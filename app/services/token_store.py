@@ -7,11 +7,21 @@ Operations:
     save(user_id, jti, ttl) — called on login / verify_otp / refresh
     is_valid(user_id, jti)  — called during /refresh to check liveness
     revoke(user_id, jti)    — called when refresh succeeds (rotate old jti out)
-    revoke_all(user_id)     — called on password reset (logout all devices)
-"""
-from typing import Protocol
+    revoke_all(user_id)     — called on password reset (logout all devices);
+                              also drops every reuse-interval grace entry
 
+Reuse interval (grace): when a refresh token is rotated, the NEW pair is
+cached for a short window under ``refresh_grace:{user_id}:{old_jti}`` so a
+retry of the same old token (lost response, double tap) is answered with the
+same pair instead of being treated as a replay attack.
+"""
+import json
+from typing import Any, Protocol
+
+from jose import JWTError
 from redis.asyncio import Redis
+
+from app.core.logger import log
 
 
 class TokenStore(Protocol):
@@ -19,6 +29,10 @@ class TokenStore(Protocol):
     async def is_valid(self, *, user_id: str, jti: str) -> bool: ...
     async def revoke(self, *, user_id: str, jti: str) -> None: ...
     async def revoke_all(self, *, user_id: str) -> None: ...
+    async def claim_grace(
+        self, *, user_id: str, old_jti: str, payload: str, ttl_seconds: int
+    ) -> bool: ...
+    async def get_grace(self, *, user_id: str, old_jti: str) -> str | None: ...
 
 
 class NullTokenStore:
@@ -40,6 +54,14 @@ class NullTokenStore:
     async def revoke_all(self, *, user_id: str) -> None:
         pass
 
+    async def claim_grace(
+        self, *, user_id: str, old_jti: str, payload: str, ttl_seconds: int
+    ) -> bool:
+        return True
+
+    async def get_grace(self, *, user_id: str, old_jti: str) -> str | None:
+        return None
+
 
 class RedisTokenStore:
     def __init__(self, *, redis: Redis) -> None:
@@ -54,10 +76,86 @@ class RedisTokenStore:
     async def revoke(self, *, user_id: str, jti: str) -> None:
         await self._r.delete(self._key(user_id, jti))
 
+    def _grace_key(self, user_id: str, old_jti: str) -> str:
+        return f"refresh_grace:{user_id}:{old_jti}"
+
     async def revoke_all(self, *, user_id: str) -> None:
-        # SCAN to avoid blocking on large keyspaces
-        async for key in self._r.scan_iter(match=f"refresh:{user_id}:*"):
-            await self._r.delete(key)
+        # SCAN to avoid blocking on large keyspaces. Grace entries go too, so
+        # a replay after "log out everywhere" cannot be answered from cache.
+        for pattern in (f"refresh:{user_id}:*", f"refresh_grace:{user_id}:*"):
+            async for key in self._r.scan_iter(match=pattern):
+                await self._r.delete(key)
+
+    async def claim_grace(
+        self, *, user_id: str, old_jti: str, payload: str, ttl_seconds: int
+    ) -> bool:
+        """SET NX: first rotation wins; a concurrent duplicate gets False."""
+        return bool(
+            await self._r.set(
+                self._grace_key(user_id, old_jti), payload, ex=ttl_seconds, nx=True
+            )
+        )
+
+    async def get_grace(self, *, user_id: str, old_jti: str) -> str | None:
+        val = await self._r.get(self._grace_key(user_id, old_jti))
+        if val is None:
+            return None
+        return val.decode() if isinstance(val, bytes) else val
 
     async def is_valid(self, *, user_id: str, jti: str) -> bool:
         return bool(await self._r.exists(self._key(user_id, jti)))
+
+
+async def commit_rotation(
+    store: TokenStore,
+    *,
+    user_id: str,
+    old_jti: str,
+    new_jti: str,
+    pair: dict[str, Any],
+    refresh_ttl_seconds: int,
+    grace_seconds: int,
+) -> dict[str, Any]:
+    """Persist a freshly minted pair, then retire the old jti.
+
+    Order matters: the new jti is saved BEFORE the old one is revoked so a
+    failure part-way cannot burn the caller's only valid token. If a
+    concurrent duplicate already claimed the grace slot, our pair is
+    discarded and the winner's is returned so both callers converge on one
+    live refresh jti.
+    """
+    await store.save(user_id=user_id, jti=new_jti, ttl_seconds=refresh_ttl_seconds)
+    if grace_seconds > 0:
+        won = await store.claim_grace(
+            user_id=user_id,
+            old_jti=old_jti,
+            payload=json.dumps(pair),
+            ttl_seconds=grace_seconds,
+        )
+        if not won:
+            winner = await store.get_grace(user_id=user_id, old_jti=old_jti)
+            if winner is not None:
+                await store.revoke(user_id=user_id, jti=new_jti)
+                won_pair: dict[str, Any] = json.loads(winner)
+                return won_pair
+    await store.revoke(user_id=user_id, jti=old_jti)
+    return pair
+
+
+async def load_grace_pair(
+    store: TokenStore, *, user_id: str, old_jti: str, decode: Any
+) -> dict[str, Any] | None:
+    """Return the cached pair for a rotated-out jti, only if its refresh
+    token is still live (never hand out an already-superseded token)."""
+    raw = await store.get_grace(user_id=user_id, old_jti=old_jti)
+    if raw is None:
+        return None
+    try:
+        pair: dict[str, Any] = json.loads(raw)
+        new_jti = decode(pair["refresh_token"])["jti"]
+    except (ValueError, KeyError, TypeError, JWTError):
+        log.warning("Corrupt refresh grace entry for user_id=%s; ignoring", user_id)
+        return None
+    if not await store.is_valid(user_id=user_id, jti=new_jti):
+        return None
+    return pair

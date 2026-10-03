@@ -17,6 +17,7 @@ from jose import JWTError
 from redis.asyncio import Redis
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.security import (
     create_access_token,
     create_refresh_token,
@@ -26,7 +27,7 @@ from app.core.security import (
     verify_pin_async,
 )
 from app.db.models.user import User
-from app.services.token_store import TokenStore
+from app.services.token_store import TokenStore, commit_rotation, load_grace_pair
 
 PIN_TOKEN_TTL = timedelta(minutes=5)
 MAX_ATTEMPTS = 5
@@ -159,9 +160,17 @@ class PinService:
         # 2. Replay defense — the token_store must say this jti is still
         # active. If not, this is either a stolen-and-already-rotated
         # token or a logout artefact. Either way, nuke every session.
+        # Reuse interval: a jti rotated out within the grace window is not a
+        # replay; the cached pair is returned once the PIN (and every other
+        # gate below) passes. revoke_all clears grace entries.
+        grace_pair: dict | None = None
         if not await token_store.is_valid(user_id=user_id, jti=jti):
-            await token_store.revoke_all(user_id=user_id)
-            raise InvalidPinLoginToken()
+            grace_pair = await load_grace_pair(
+                token_store, user_id=user_id, old_jti=jti, decode=decode_token,
+            )
+            if grace_pair is None:
+                await token_store.revoke_all(user_id=user_id)
+                raise InvalidPinLoginToken()
 
         # 3. Load user.
         try:
@@ -211,10 +220,12 @@ class PinService:
             user.pin_hash = await hash_pin_async(pin)
             self._db.commit()
 
-        # 9. Rotate refresh — drop the consumed jti, mint + persist a new
-        # pair. Same shape as /auth/refresh so mobile can reuse the
-        # existing token-storage path.
-        await token_store.revoke(user_id=user_id, jti=jti)
+        # 9. Rotate refresh — mint + persist the new pair, THEN retire the
+        # consumed jti (a failure mid-way must not burn the token). Same
+        # shape as /auth/refresh so mobile can reuse the token-storage path.
+        if grace_pair is not None:
+            return grace_pair["access_token"], grace_pair["refresh_token"]
+
         new_jti = uuid4().hex
         new_access = create_access_token(subject=user_id)
         new_refresh = create_refresh_token(
@@ -222,9 +233,13 @@ class PinService:
             jti=new_jti,
             expires_in=timedelta(days=REFRESH_TOKEN_TTL_DAYS),
         )
-        await token_store.save(
+        pair = await commit_rotation(
+            token_store,
             user_id=user_id,
-            jti=new_jti,
-            ttl_seconds=REFRESH_TOKEN_TTL_DAYS * 86400,
+            old_jti=jti,
+            new_jti=new_jti,
+            pair={"access_token": new_access, "refresh_token": new_refresh},
+            refresh_ttl_seconds=REFRESH_TOKEN_TTL_DAYS * 86400,
+            grace_seconds=settings.REFRESH_REUSE_GRACE_SECONDS,
         )
-        return new_access, new_refresh
+        return pair["access_token"], pair["refresh_token"]
