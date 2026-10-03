@@ -120,6 +120,35 @@ async def test_pin_login_undecodable_token_falls_back_to_ip(make_client):
     assert (await _pin_login(make_client("10.0.0.10"), "x")).status_code != 429
 
 
+@pytest.mark.asyncio
+async def test_forged_token_with_victim_sub_does_not_consume_victim_bucket(make_client):
+    from jose import jwt as jose_jwt
+
+    victim = str(uuid4())
+    forged = jose_jwt.encode(
+        {"sub": victim, "typ": "refresh", "jti": "x"}, "attacker-key", algorithm="HS256"
+    )
+    unsigned_parts = forged.rsplit(".", 1)[0] + "."
+    atk = make_client("10.6.6.6")
+    for bad in (forged, unsigned_parts):
+        for _ in range(12):
+            await _pin_login(atk, bad)
+    # Victim (genuine token, different IP) is unaffected.
+    r = await _pin_login(make_client("10.0.0.5"), _refresh_for(victim))
+    assert r.status_code != 429
+
+
+@pytest.mark.asyncio
+async def test_access_token_in_pin_login_does_not_use_sub_bucket(make_client):
+    from app.core.security import create_access_token
+
+    sub = str(uuid4())
+    atk = make_client("10.7.7.7")
+    for _ in range(12):
+        await _pin_login(atk, create_access_token(subject=sub))
+    assert (await _pin_login(make_client("10.0.0.6"), _refresh_for(sub))).status_code != 429
+
+
 def test_pin_login_key_function():
     class _S:
         pass

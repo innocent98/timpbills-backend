@@ -4,6 +4,7 @@ from slowapi import Limiter
 from slowapi.util import get_remote_address
 
 from app.core.config import settings
+from app.core.security import decode_token
 from app.schemas.auth import PinLoginRequest
 
 
@@ -39,12 +40,12 @@ def per_user_or_ip(request: Request) -> str:
 def pin_login_key(request: Request) -> str:
     """Rate-limit key for /auth/pin-login: the refresh token's ``sub``.
 
-    The ``pin_login_bucket`` dependency decodes the body's refresh token
-    (signature NOT verified: this only picks a bucket, it grants nothing)
-    and stashes the subject on ``request.state``. Bucketing by user stops
-    users behind one carrier NAT from sharing a quota and stops one
-    attacker IP from locking out many users; an undecodable token falls
-    back to the client IP.
+    The ``pin_login_bucket`` dependency verifies the body's refresh token
+    (signature, expiry, typ=refresh) and stashes the subject on
+    ``request.state``. Only a VERIFIED subject is trusted: an unsigned or
+    forged token carrying a victim's ``sub`` must not be able to burn that
+    victim's bucket. Anything that fails verification falls back to the
+    client IP.
     """
     sub = getattr(request.state, "pin_login_sub", None)
     if sub:
@@ -54,10 +55,11 @@ def pin_login_key(request: Request) -> str:
 
 async def pin_login_bucket(request: Request, req: PinLoginRequest) -> None:
     try:
-        sub = jwt.get_unverified_claims(req.refresh_token).get("sub")
-    except JWTError:
+        payload = decode_token(req.refresh_token)
+    except Exception:  # noqa: BLE001 - any verification failure means "use IP"
         return
-    if isinstance(sub, str) and sub:
+    sub = payload.get("sub")
+    if payload.get("typ") == "refresh" and isinstance(sub, str) and sub:
         request.state.pin_login_sub = sub[:64]
 
 

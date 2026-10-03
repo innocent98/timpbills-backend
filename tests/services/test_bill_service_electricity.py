@@ -670,3 +670,114 @@ async def test_purchase_electricity_post_processor_does_not_clobber_concurrent_m
     # Original request-shape meta keys preserved.
     assert meta["service_id"] == "ikeja-electric"
     assert meta["meter_number"] == "1234567890123"
+
+
+# ── Receipt data: customer_name copied from the meter-validation cache ───
+
+
+def _cache_key(user_id, service_id="ikeja-electric", meter="1234567890123") -> str:
+    return f"bill_validate:meter:{user_id}:{service_id}:{meter}"
+
+
+async def _buy(svc, user, **over):
+    return await svc.purchase_electricity(
+        user_id=user.id,
+        service_id=over.get("service_id", "ikeja-electric"),
+        meter_number=over.get("meter_number", "1234567890123"),
+        meter_type="prepaid",
+        phone="08012345678",
+        amount_ngn=Decimal("2000.00"),
+    )
+
+
+@pytest.mark.asyncio
+async def test_purchase_electricity_copies_customer_name_from_validation_cache(
+    db_session,
+):
+    user = _seed_user(db_session)
+    svc = _bill_service(db_session, fake=FakeVTPassClient())
+    await svc._redis.set(
+        _cache_key(user.id),
+        MeterValidation(
+            service_id="ikeja-electric",
+            meter_number="1234567890123",
+            customer_name="ADA OBI",
+            address="12 SECRET STREET, LAGOS",
+            meter_type="prepaid",
+        ).model_dump_json(),
+        ex=300,
+    )
+
+    result = await _buy(svc, user)
+
+    assert result.tx.status == TransactionStatus.success
+    assert result.tx.meta["customer_name"] == "ADA OBI"
+    # The address is deliberately NOT persisted on the receipt.
+    assert "address" not in result.tx.meta
+    assert "SECRET" not in str(result.tx.meta)
+
+
+@pytest.mark.asyncio
+async def test_purchase_electricity_without_cache_has_no_customer_name(db_session):
+    user = _seed_user(db_session)
+    svc = _bill_service(db_session, fake=FakeVTPassClient())
+
+    result = await _buy(svc, user)
+
+    assert result.tx.status == TransactionStatus.success
+    assert "customer_name" not in result.tx.meta
+
+
+@pytest.mark.asyncio
+async def test_purchase_electricity_ignores_other_users_cache_entry(db_session):
+    user = _seed_user(db_session)
+    other = _seed_user(db_session)
+    svc = _bill_service(db_session, fake=FakeVTPassClient())
+    await svc._redis.set(
+        _cache_key(other.id),
+        MeterValidation(
+            service_id="ikeja-electric",
+            meter_number="1234567890123",
+            customer_name="SOMEONE ELSE",
+            address="x",
+            meter_type="prepaid",
+        ).model_dump_json(),
+        ex=300,
+    )
+
+    result = await _buy(svc, user)
+
+    assert "customer_name" not in result.tx.meta
+
+
+@pytest.mark.asyncio
+async def test_purchase_electricity_survives_redis_error_on_cache_read(db_session):
+    class _BrokenRedis:
+        async def get(self, key):
+            raise RedisError("simulated redis outage")
+
+    user = _seed_user(db_session)
+    svc = BillService(
+        db=db_session,
+        tx_svc=TransactionService(db=db_session),
+        wallet_svc=WalletService(db=db_session),
+        provider=FakeVTPassClient(),
+        redis=_BrokenRedis(),
+    )
+
+    result = await _buy(svc, user)
+
+    assert result.tx.status == TransactionStatus.success
+    assert "customer_name" not in result.tx.meta
+
+
+@pytest.mark.asyncio
+async def test_purchase_electricity_survives_corrupt_cache_entry(db_session):
+    user = _seed_user(db_session)
+    svc = _bill_service(db_session, fake=FakeVTPassClient())
+    await svc._redis.set(_cache_key(user.id), "{not json", ex=300)
+
+    result = await _buy(svc, user)
+
+    assert result.tx.status == TransactionStatus.success
+    assert "customer_name" not in result.tx.meta
