@@ -28,7 +28,9 @@ services:
       # Loopback only: host nginx is the sole entry point (proxy_pass
       # http://127.0.0.1:${API_PORT}). Publishing on all interfaces bypasses
       # ufw (Docker writes its own iptables rules) and exposed plain HTTP on
-      # :8000 / :8001 to the internet, skipping TLS and nginx entirely.
+      # :8000 / :8001 to the internet, skipping TLS and nginx entirely, where
+      # docker-proxy could present the bridge gateway as the peer and make a
+      # forged X-Forwarded-For look trusted.
       - "127.0.0.1:${API_PORT:-8000}:8000"
     env_file: .env
     environment:
@@ -37,10 +39,11 @@ services:
       # the bridge gateway (172.16.0.0/12), never 127.0.0.1. Trust ONLY that
       # range + loopback. Do NOT use "*": uvicorn then takes the LEFTMOST
       # X-Forwarded-For entry, which a client can forge (nginx appends to the
-      # incoming header), and the port above is published on all interfaces.
+      # incoming header).
       # With a scoped list uvicorn takes the rightmost untrusted hop, i.e.
-      # the address nginx appended. Direct hits to the published port arrive
-      # with the caller's public source IP, which is not in this list.
+      # the address nginx appended. The port is published on loopback only
+      # (see ports above), so nothing outside the host can reach gunicorn
+      # without passing through nginx.
       FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1,::1,172.16.0.0/12}
     volumes:
       # Mount the Firebase admin SDK JSON from the host's deploy dir into

@@ -105,12 +105,15 @@ Not verified live: real nginx -> Docker peer address (assumed bridge gateway in
   to include it (never `*`).
 - Disable the grace without a deploy-time code change: `REFRESH_REUSE_GRACE_SECONDS=0`.
 - Roll back: revert the commits; grace keys expire on their own (60s).
-- Recommended hardening (not done, changes the published port): bind the API port
-  to `127.0.0.1` in compose since only host nginx needs it.
+- API port is now published on loopback only (`"127.0.0.1:${API_PORT:-8000}:8000"`).
+  It was on 0.0.0.0, which bypassed ufw and let docker-proxy present the bridge gateway
+  as the peer, so a direct hit could forge `X-Forwarded-For` (found by the security review).
+  After deploy, confirm from outside the host: `curl -m 5 http://<server-ip>:8000/api/v1/health`
+  must time out or be refused, while `https://<api-domain>/api/v1/health` still answers.
 
 ## Follow-ups
 - [ ] Verify the real forwarded IP on staging after deploy.
-- [ ] Consider binding `API_PORT` to 127.0.0.1 in `docker-compose.prod.yml`.
+- [x] Bind `API_PORT` to 127.0.0.1 in `docker-compose.prod.yml` (done 2026-10-03).
 - [ ] Mobile side (spec A, B, D, E, G, H) and share/receipt UI are separate work.
 - [ ] Grace-cached pair sits in Redis for 60s (refresh JWTs, same trust as the
       refresh keyspace); acceptable, noted for the security review.
