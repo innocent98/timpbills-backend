@@ -123,6 +123,12 @@ USER appuser
 
 EXPOSE 8000
 
+# gunicorn reads this env var for --forwarded-allow-ips. Loopback-only is the
+# safe image default; docker-compose.prod.yml widens it to the Docker bridge
+# range so X-Forwarded-For from the host nginx is honoured. Never "*" (see the
+# comment there).
+ENV FORWARDED_ALLOW_IPS="127.0.0.1,::1"
+
 # Belt-and-suspenders alongside docker-compose healthcheck. Uses stdlib
 # urllib so we don't ship curl into the runtime image.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \

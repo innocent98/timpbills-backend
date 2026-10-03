@@ -4,6 +4,7 @@ from slowapi import Limiter
 from slowapi.util import get_remote_address
 
 from app.core.config import settings
+from app.schemas.auth import PinLoginRequest
 
 
 def per_user_or_ip(request: Request) -> str:
@@ -33,6 +34,31 @@ def per_user_or_ip(request: Request) -> str:
         except JWTError:
             pass
     return get_remote_address(request)
+
+
+def pin_login_key(request: Request) -> str:
+    """Rate-limit key for /auth/pin-login: the refresh token's ``sub``.
+
+    The ``pin_login_bucket`` dependency decodes the body's refresh token
+    (signature NOT verified: this only picks a bucket, it grants nothing)
+    and stashes the subject on ``request.state``. Bucketing by user stops
+    users behind one carrier NAT from sharing a quota and stops one
+    attacker IP from locking out many users; an undecodable token falls
+    back to the client IP.
+    """
+    sub = getattr(request.state, "pin_login_sub", None)
+    if sub:
+        return f"pin-login:{sub}"
+    return get_remote_address(request)
+
+
+async def pin_login_bucket(request: Request, req: PinLoginRequest) -> None:
+    try:
+        sub = jwt.get_unverified_claims(req.refresh_token).get("sub")
+    except JWTError:
+        return
+    if isinstance(sub, str) and sub:
+        request.state.pin_login_sub = sub[:64]
 
 
 limiter = Limiter(key_func=get_remote_address)
