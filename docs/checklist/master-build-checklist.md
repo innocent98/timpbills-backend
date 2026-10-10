@@ -81,7 +81,7 @@ Auth: opaque admin session cookie (`require_admin`) + double-submit CSRF
 
 ## Session resilience (backend) - code-complete, unpushed (2026-10-03)
 
-Branch `fix/session-resilience`; spec `docs/superpowers/specs/2026-10-03-session-resilience-and-token-receipt-design.md`.
+Branch `fix/session-resilience` (rebased on develop 2026-10-10); spec `docs/superpowers/specs/2026-10-03-session-resilience-and-token-receipt-design.md`.
 
 - [x] **C. Refresh rotation reuse interval** (`/auth/refresh`, `/auth/pin-login`)
   - [x] 60s grace cache `refresh_grace:{user}:{old_jti}`; `REFRESH_REUSE_GRACE_SECONDS`
@@ -91,9 +91,11 @@ Branch `fix/session-resilience`; spec `docs/superpowers/specs/2026-10-03-session
   - [x] `/auth/pin-login` bucketed by verified refresh-token `sub` (fallback IP)
   - [x] Scoped `FORWARDED_ALLOW_IPS` (never `*`) in prod compose
   - [ ] Confirm real client IP in logs on staging after deploy
+  - [x] API port published on loopback only (#26 develop, #27 main 4c51ba7, verified live 2026-10-03); SOP `2026-10-03-api-port-loopback.md`
 - [x] Electricity `customer_name` in `tx.meta` (best-effort from meter-validation cache; no address)
 - [x] SOP: `2026-10-03-session-resilience-backend.md`
-- [ ] Mobile changes (A, B, D, E, G, H), share fix and electricity receipt UI (separate repo)
+- [x] Mobile changes (A, B, D, E, G, H), share fix and electricity receipt UI (separate repo, pushed 2026-10-03, v1.2.4+7)
+  - [ ] Mobile device smoke (iOS + Android) before Play/App Store upload
 
 ## Wallet funding
 
