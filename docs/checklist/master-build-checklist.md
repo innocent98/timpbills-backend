@@ -79,7 +79,7 @@ Auth: opaque admin session cookie (`require_admin`) + double-submit CSRF
   - [ ] Deploy prerequisite: confirm non-empty `DOJAH_API_KEY` in `.env.staging` / `.env.production`
 - [x] Phone-change confirm OTP compared with `hmac.compare_digest` (2026-09-30)
 
-## Session resilience (backend) - code-complete, unpushed (2026-10-03)
+## Session resilience (backend) - in review: PR #28 to develop (opened 2026-10-10)
 
 Branch `fix/session-resilience` (rebased on develop 2026-10-10); spec `docs/superpowers/specs/2026-10-03-session-resilience-and-token-receipt-design.md`.
 
