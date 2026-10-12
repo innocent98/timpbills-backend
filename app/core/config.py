@@ -30,6 +30,11 @@ class Settings(BaseSettings):
     SECRET_KEY: str
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days
     ALGORITHM: str = "HS256"
+    # Refresh-rotation reuse interval: a just-rotated refresh token may be
+    # replayed for this many seconds and gets the same new pair back (a
+    # mobile client whose response was lost retries with the old token).
+    # 0 disables the grace and restores strict replay -> revoke_all.
+    REFRESH_REUSE_GRACE_SECONDS: int = 60
 
     # CORS origins for frontend + public deletion page.
     # In development, localhost suffices. In staging/production, the env var

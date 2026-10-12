@@ -11,7 +11,7 @@ GitHub task lists so progress is visible at a glance. Complements the SOPs
 
 ## Snapshot
 
-- Modules mapped: 2 (Admin console API, Wallet funding)
+- Modules mapped: 3 (Admin console API, Wallet funding, Session resilience)
 - This file is NOT yet a complete map of the whole backend - it is seeded from
   the admin surface and grows as areas are worked. Treat unlisted modules as
   "not yet mapped here", not "not built".
@@ -78,6 +78,24 @@ Auth: opaque admin session cookie (`require_admin`) + double-submit CSRF
   - [x] SOP: `2026-09-30-kyc-fake-provider-env-gate.md`
   - [ ] Deploy prerequisite: confirm non-empty `DOJAH_API_KEY` in `.env.staging` / `.env.production`
 - [x] Phone-change confirm OTP compared with `hmac.compare_digest` (2026-09-30)
+
+## Session resilience (backend) - in review: PR #28 to develop (opened 2026-10-10)
+
+Branch `fix/session-resilience` (rebased on develop 2026-10-10); spec `docs/superpowers/specs/2026-10-03-session-resilience-and-token-receipt-design.md`.
+
+- [x] **C. Refresh rotation reuse interval** (`/auth/refresh`, `/auth/pin-login`)
+  - [x] 60s grace cache `refresh_grace:{user}:{old_jti}`; `REFRESH_REUSE_GRACE_SECONDS`
+  - [x] Save new pair before revoking old jti; `revoke_all` clears grace; `tokens_revoked_at` enforced on grace path
+- [x] **F. Rate limiting**
+  - [x] 429 -> standard envelope, `RATE_LIMITED`, `Retry-After`
+  - [x] `/auth/pin-login` bucketed by verified refresh-token `sub` (fallback IP)
+  - [x] Scoped `FORWARDED_ALLOW_IPS` (never `*`) in prod compose
+  - [ ] Confirm real client IP in logs on staging after deploy
+  - [x] API port published on loopback only (#26 develop, #27 main 4c51ba7, verified live 2026-10-03); SOP `2026-10-03-api-port-loopback.md`
+- [x] Electricity `customer_name` in `tx.meta` (best-effort from meter-validation cache; no address)
+- [x] SOP: `2026-10-03-session-resilience-backend.md`
+- [x] Mobile changes (A, B, D, E, G, H), share fix and electricity receipt UI (separate repo, pushed 2026-10-03, v1.2.4+7)
+  - [ ] Mobile device smoke (iOS + Android) before Play/App Store upload
 
 ## Wallet funding
 

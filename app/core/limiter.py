@@ -4,6 +4,8 @@ from slowapi import Limiter
 from slowapi.util import get_remote_address
 
 from app.core.config import settings
+from app.core.security import decode_token
+from app.schemas.auth import PinLoginRequest
 
 
 def per_user_or_ip(request: Request) -> str:
@@ -33,6 +35,32 @@ def per_user_or_ip(request: Request) -> str:
         except JWTError:
             pass
     return get_remote_address(request)
+
+
+def pin_login_key(request: Request) -> str:
+    """Rate-limit key for /auth/pin-login: the refresh token's ``sub``.
+
+    The ``pin_login_bucket`` dependency verifies the body's refresh token
+    (signature, expiry, typ=refresh) and stashes the subject on
+    ``request.state``. Only a VERIFIED subject is trusted: an unsigned or
+    forged token carrying a victim's ``sub`` must not be able to burn that
+    victim's bucket. Anything that fails verification falls back to the
+    client IP.
+    """
+    sub = getattr(request.state, "pin_login_sub", None)
+    if sub:
+        return f"pin-login:{sub}"
+    return get_remote_address(request)
+
+
+async def pin_login_bucket(request: Request, req: PinLoginRequest) -> None:
+    try:
+        payload = decode_token(req.refresh_token)
+    except Exception:  # noqa: BLE001 - any verification failure means "use IP"
+        return
+    sub = payload.get("sub")
+    if payload.get("typ") == "refresh" and isinstance(sub, str) and sub:
+        request.state.pin_login_sub = sub[:64]
 
 
 limiter = Limiter(key_func=get_remote_address)

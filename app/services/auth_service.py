@@ -43,7 +43,7 @@ from app.schemas.auth import (
 from app.services.app_setting_service import AppSettingService
 from app.services.referral_code import generate_referral_code
 from app.services.token_revocation_service import TokenRevocationService
-from app.services.token_store import TokenStore
+from app.services.token_store import TokenStore, commit_rotation, load_grace_pair
 from app.utils.email import normalize_email
 
 _ACCESS_EXPIRE = timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
@@ -958,7 +958,22 @@ class AuthService:
         if self._revocation_svc and await self._revocation_svc.is_revoked(old_jti):
             raise ValueError("INVALID_TOKEN")
 
+        try:
+            user_uuid = UUID(user_id)
+        except (TypeError, ValueError):
+            raise ValueError("INVALID_TOKEN")
+
         if not await self._tokens.is_valid(user_id=user_id, jti=old_jti):
+            # Reuse interval: a token rotated out moments ago is answered
+            # with the pair that rotation produced (idempotent retry). The
+            # user + tokens_revoked_at gates still apply, and revoke_all
+            # clears the grace entries, so "log out everywhere" wins.
+            grace = await load_grace_pair(
+                self._tokens, user_id=user_id, old_jti=old_jti, decode=decode_token,
+            )
+            if grace is not None:
+                self._load_user_or_raise(user_uuid, payload)
+                return AuthTokens(**grace)
             # Replay attack or revoked token — nuke all sessions for this user
             log.warning(
                 "Refresh token replay detected — revoking all sessions for user_id=%s jti=%s",
@@ -968,12 +983,23 @@ class AuthService:
             await self._tokens.revoke_all(user_id=user_id)
             raise ValueError("INVALID_TOKEN")
 
-        await self._tokens.revoke(user_id=user_id, jti=old_jti)
+        user = self._load_user_or_raise(user_uuid, payload)
 
-        try:
-            user_uuid = UUID(user_id)
-        except (TypeError, ValueError):
-            raise ValueError("INVALID_TOKEN")
+        new_tokens, new_jti = _issue_token_pair(str(user.id))
+        # Save the new pair BEFORE revoking the old jti (see commit_rotation):
+        # a failure here must not burn the caller's only valid token.
+        pair = await commit_rotation(
+            self._tokens,
+            user_id=str(user.id),
+            old_jti=old_jti,
+            new_jti=new_jti,
+            pair=new_tokens.model_dump(),
+            refresh_ttl_seconds=REFRESH_TOKEN_TTL_SECONDS,
+            grace_seconds=settings.REFRESH_REUSE_GRACE_SECONDS,
+        )
+        return AuthTokens(**pair)
+
+    def _load_user_or_raise(self, user_uuid: UUID, payload: dict) -> User:
         user = self._db.query(User).filter(User.id == user_uuid).first()
         if not user:
             raise ValueError("USER_NOT_FOUND")
@@ -995,10 +1021,7 @@ class AuthService:
                     revoked = revoked.replace(tzinfo=UTC)
                 if int(iat) <= int(revoked.timestamp()):
                     raise ValueError("INVALID_TOKEN")
-
-        new_tokens, new_jti = _issue_token_pair(str(user.id))
-        await self._tokens.save(user_id=str(user.id), jti=new_jti, ttl_seconds=REFRESH_TOKEN_TTL_SECONDS)
-        return new_tokens
+        return user
 
     async def set_pin(self, user_id: UUID, pin: str) -> None:
         user = self._db.query(User).filter(User.id == user_id).first()

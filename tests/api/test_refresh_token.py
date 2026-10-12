@@ -127,7 +127,7 @@ async def test_refresh_returns_new_access_token(client):
 
 
 # ---------------------------------------------------------------------------
-# 2. Refresh tokens rotate — same refresh used twice → 401
+# 2. Refresh tokens rotate — old token replays only within the reuse window
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
@@ -144,12 +144,15 @@ async def test_refresh_rotates_refresh_token(client):
     new_refresh = r.json()["data"]["refresh_token"]
     assert new_refresh != tokens["refresh_token"]
 
-    # Second use of the original refresh token must fail (rotated out).
-    bad = await client.post(
+    # Second use of the original refresh token inside the reuse window is
+    # an idempotent replay (returns the same pair); outside it, the jti is
+    # rotated out. See tests/api/test_refresh_reuse_interval.py for both.
+    again = await client.post(
         "/api/v1/auth/refresh",
         json={"refresh_token": tokens["refresh_token"]},
     )
-    assert bad.status_code == 401, bad.text
+    assert again.status_code == 200, again.text
+    assert again.json()["data"]["refresh_token"] == new_refresh
 
 
 # ---------------------------------------------------------------------------

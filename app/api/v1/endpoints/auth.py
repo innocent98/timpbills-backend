@@ -13,7 +13,7 @@ from app.api.deps import (
     get_token_revocation_service,
     get_token_store,
 )
-from app.core.limiter import limiter
+from app.core.limiter import limiter, pin_login_bucket, pin_login_key
 from app.core.security import decode_token, hash_password_async, verify_password_async
 from app.db.models.user import User
 from app.schemas.auth import (
@@ -352,10 +352,11 @@ async def refresh(
 # ---------------------------------------------------------------------------
 
 @router.post("/pin-login")
-@limiter.limit("10/minute")
+@limiter.limit("10/minute", key_func=pin_login_key)
 async def pin_login(
     request: Request,
     req: PinLoginRequest,
+    _bucket: None = Depends(pin_login_bucket),
     svc: PinService = Depends(get_pin_service),
     token_store: TokenStore = Depends(get_token_store),
 ):
