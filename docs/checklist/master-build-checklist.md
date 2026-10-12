@@ -89,7 +89,8 @@ Branch `fix/session-resilience` (rebased on develop 2026-10-10); spec `docs/supe
 - [x] **F. Rate limiting**
   - [x] 429 -> standard envelope, `RATE_LIMITED`, `Retry-After`
   - [x] `/auth/pin-login` bucketed by verified refresh-token `sub` (fallback IP)
-  - [x] Scoped `FORWARDED_ALLOW_IPS` (never `*`) in prod compose
+  - [x] Scoped trusted-proxy list (never `*`) in prod compose
+  - [ ] Fix staging boot crash: gunicorn 23 rejects the CIDR in `FORWARDED_ALLOW_IPS`; moved to `TRUSTED_PROXY_IPS` via `app/core/gunicorn_worker.py` (branch `fix/gunicorn-forwarded-cidr`); SOP `2026-10-12-gunicorn-trusted-proxy-cidr.md`
   - [ ] Confirm real client IP in logs on staging after deploy
   - [x] API port published on loopback only (#26 develop, #27 main 4c51ba7, verified live 2026-10-03); SOP `2026-10-03-api-port-loopback.md`
 - [x] Electricity `customer_name` in `tx.meta` (best-effort from meter-validation cache; no address)

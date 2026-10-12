@@ -13,7 +13,7 @@ With no host address on the mapping, Docker bound `0.0.0.0`, and prod (:8000)
 and staging (:8001) answered plain HTTP from the internet. Two problems:
 - Traffic skipped TLS and nginx entirely.
 - Through docker-proxy the TCP peer could appear as the bridge gateway, which is
-  inside `FORWARDED_ALLOW_IPS` (`172.16.0.0/12`). A direct hit could then forge
+  inside the trusted-proxy list (`TRUSTED_PROXY_IPS`, `172.16.0.0/12`). A direct hit could then forge
   `X-Forwarded-For` and dodge the IP-based rate limits.
 
 Found during the session-resilience security review; confirmed live by hitting

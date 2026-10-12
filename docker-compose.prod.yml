@@ -13,7 +13,7 @@ services:
       - gunicorn
       - app.main:app
       - -k
-      - uvicorn.workers.UvicornWorker
+      - app.core.gunicorn_worker.TrustedProxyUvicornWorker
       - -w
       - "${WEB_CONCURRENCY:-4}"
       - -b
@@ -44,7 +44,9 @@ services:
       # the address nginx appended. The port is published on loopback only
       # (see ports above), so nothing outside the host can reach gunicorn
       # without passing through nginx.
-      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1,::1,172.16.0.0/12}
+      # Read by app/core/gunicorn_worker.py, not gunicorn: gunicorn 23
+      # rejects CIDRs in its own FORWARDED_ALLOW_IPS and crash-loops at boot.
+      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-127.0.0.1,::1,172.16.0.0/12}
     volumes:
       # Mount the Firebase admin SDK JSON from the host's deploy dir into
       # the container at /app/secrets/. FCM_CREDENTIALS_PATH in .env must

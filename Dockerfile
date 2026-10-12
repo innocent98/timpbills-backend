@@ -123,11 +123,12 @@ USER appuser
 
 EXPOSE 8000
 
-# gunicorn reads this env var for --forwarded-allow-ips. Loopback-only is the
-# safe image default; docker-compose.prod.yml widens it to the Docker bridge
-# range so X-Forwarded-For from the host nginx is honoured. Never "*" (see the
-# comment there).
-ENV FORWARDED_ALLOW_IPS="127.0.0.1,::1"
+# Proxies whose X-Forwarded-For uvicorn trusts (read by
+# app/core/gunicorn_worker.py, which accepts CIDRs; gunicorn's own
+# FORWARDED_ALLOW_IPS does not). Loopback-only is the safe image default;
+# docker-compose.prod.yml widens it to the Docker bridge range so the host
+# nginx's X-Forwarded-For is honoured. Never "*" (see the comment there).
+ENV TRUSTED_PROXY_IPS="127.0.0.1,::1"
 
 # Belt-and-suspenders alongside docker-compose healthcheck. Uses stdlib
 # urllib so we don't ship curl into the runtime image.
@@ -138,7 +139,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
 # Gunicorn + uvicorn workers. Tune via WEB_CONCURRENCY env. Graceful
 # shutdown gives in-flight requests 30s to drain on SIGTERM.
 CMD ["sh", "-c", "exec gunicorn app.main:app \
-  -k uvicorn.workers.UvicornWorker \
+  -k app.core.gunicorn_worker.TrustedProxyUvicornWorker \
   -w ${WEB_CONCURRENCY:-4} \
   -b 0.0.0.0:8000 \
   --graceful-timeout 30 \
