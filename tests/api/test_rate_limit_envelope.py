@@ -170,9 +170,14 @@ async def test_forwarded_ips_trust_is_scoped_not_wildcard():
     root = pathlib.Path(__file__).resolve().parents[2]
     compose = (root / "docker-compose.prod.yml").read_text()
     dockerfile = (root / "Dockerfile").read_text()
+    worker = "app.core.gunicorn_worker.TrustedProxyUvicornWorker"
     for text in (compose, dockerfile):
-        assert "FORWARDED_ALLOW_IPS" in text
-    assert "FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1,::1,172.16.0.0/12}" in compose
+        assert "TRUSTED_PROXY_IPS" in text
+        assert worker in text
+        # gunicorn rejects CIDRs in its own FORWARDED_ALLOW_IPS (boot crash).
+        assert "FORWARDED_ALLOW_IPS:" not in text
+        assert "ENV FORWARDED_ALLOW_IPS" not in text
+    assert "TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-127.0.0.1,::1,172.16.0.0/12}" in compose
     assert "forwarded-allow-ips" not in compose or "*" not in compose.split("forwarded-allow-ips")[1][:12]
 
 

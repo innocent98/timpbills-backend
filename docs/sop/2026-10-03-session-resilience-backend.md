@@ -55,8 +55,11 @@ dead token).
   a forged token carrying a victim's `sub` could exhaust the victim's bucket.
   The key is set by the `pin_login_bucket` dependency because slowapi key
   functions are sync and cannot read the request body.
-- Forwarded IPs: `FORWARDED_ALLOW_IPS=127.0.0.1,::1,172.16.0.0/12` in
+- Forwarded IPs: `TRUSTED_PROXY_IPS=127.0.0.1,::1,172.16.0.0/12` in
   `docker-compose.prod.yml` (env-overridable); image default loopback-only.
+  Read by `app/core/gunicorn_worker.py`, not gunicorn: gunicorn 23 rejects
+  CIDRs in `FORWARDED_ALLOW_IPS` (this crash-looped staging on 2026-10-12, see
+  `2026-10-12-gunicorn-trusted-proxy-cidr.md`).
   **Why not `*`:** the API port is published on all interfaces
   (`"${API_PORT:-8000}:8000"` = 0.0.0.0, and Docker bypasses ufw), and under `*`
   uvicorn takes the LEFTMOST `X-Forwarded-For` entry, which a client can forge
@@ -98,10 +101,10 @@ Not verified live: real nginx -> Docker peer address (assumed bridge gateway in
 172.16.0.0/12).
 
 ## Operate / roll back
-- Deploy: pull the compose change; the API container gets `FORWARDED_ALLOW_IPS`.
+- Deploy: pull the compose change; the API container gets `TRUSTED_PROXY_IPS`.
   After deploy, call the API from a mobile-data phone and confirm the access log
   shows the caller's public IP, not `172.x.0.1`. If the Docker bridge uses a range
-  outside 172.16.0.0/12 (e.g. 192.168.x), set `FORWARDED_ALLOW_IPS` in the env file
+  outside 172.16.0.0/12 (e.g. 192.168.x), set `TRUSTED_PROXY_IPS` in the env file
   to include it (never `*`).
 - Disable the grace without a deploy-time code change: `REFRESH_REUSE_GRACE_SECONDS=0`.
 - Roll back: revert the commits; grace keys expire on their own (60s).
