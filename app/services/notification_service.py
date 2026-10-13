@@ -84,6 +84,10 @@ class NotificationEvent(str, Enum):
     # project convention. Copy states the scheduled deletion date and the
     # single cancel path (return to the deletion page).
     account_deletion_requested      = "account_deletion_requested"
+    # Security alert after biometric sign in is enrolled, so the owner can
+    # catch someone else enrolling their face/finger. Push always; email
+    # only when the address is verified (caller passes "" otherwise).
+    BIOMETRIC_ENABLED               = "biometric_enabled"
 
 
 # ─── Notification categories (Sprint 5c · Task 5.2) ─────────────────────────
@@ -125,6 +129,7 @@ EVENT_CATEGORY: dict[NotificationEvent, NotificationCategory] = {
     NotificationEvent.dva_ready:                   NotificationCategory.transaction_alerts,
     NotificationEvent.dva_failed:                  NotificationCategory.transaction_alerts,
     NotificationEvent.account_deletion_requested:  NotificationCategory.transaction_alerts,
+    NotificationEvent.BIOMETRIC_ENABLED:           NotificationCategory.transaction_alerts,
 }
 
 
@@ -221,6 +226,7 @@ _EMAIL_TEMPLATES: dict[NotificationEvent, str | None] = {
     NotificationEvent.dva_ready:                   None,
     NotificationEvent.dva_failed:                  None,
     NotificationEvent.account_deletion_requested:  "account_deletion_requested",
+    NotificationEvent.BIOMETRIC_ENABLED:           "biometric_enabled",
 }
 
 
@@ -318,6 +324,12 @@ def _push_copy(event: NotificationEvent, ctx: dict[str, Any]) -> _PushCopy | Non
             title="Account deletion scheduled",
             body=f"Your account is scheduled for deletion on "
                  f"{ctx.get('scheduled_date', '')}. Tap to cancel if this was not you.",
+        )
+    if event is NotificationEvent.BIOMETRIC_ENABLED:
+        return _PushCopy(
+            title="Biometric sign in turned on",
+            body=f"{ctx.get('method', '')} was turned on for your Timpbills account "
+                 f"on {ctx.get('device', '')}. If this wasn't you, change your PIN now.",
         )
     return None
 
@@ -617,6 +629,8 @@ def _email_subject(event: NotificationEvent, ctx: dict[str, Any]) -> str:
         return "We couldn't verify your identity"
     if event is NotificationEvent.account_deletion_requested:
         return "Your Timpbills account deletion request"
+    if event is NotificationEvent.BIOMETRIC_ENABLED:
+        return "Biometric sign in was turned on"
     return "Timpbills notification"
 
 
@@ -729,6 +743,25 @@ _VERIFICATION_TYPE_LABELS = {
     "bvn": "BVN",
     "nin": "NIN",
 }
+
+
+_BIOMETRIC_METHOD_LABELS = {
+    "face_id": "Face ID",
+    "touch_id": "Touch ID",
+    "fingerprint": "Fingerprint",
+    "face": "Face unlock",
+}
+_BIOMETRIC_DEVICE_LABELS = {"ios": "an iPhone", "android": "an Android phone"}
+
+
+def build_biometric_enabled_context(
+    *, biometric_type: str, platform: str
+) -> dict[str, Any]:
+    """Shape the context for biometric_enabled. No em/en dashes."""
+    return {
+        "method": _BIOMETRIC_METHOD_LABELS.get(biometric_type, "Biometric sign in"),
+        "device": _BIOMETRIC_DEVICE_LABELS.get(platform, "a new device"),
+    }
 
 
 def build_dva_context(

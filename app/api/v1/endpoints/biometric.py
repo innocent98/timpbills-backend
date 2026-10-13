@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends, Request
 
 from app.api.deps import get_biometric_service, get_current_user, get_token_store
@@ -22,6 +24,10 @@ from app.services.biometric_service import (
     BiometricService,
     ChallengeExpired,
 )
+from app.services.notification_service import (
+    NotificationEvent,
+    build_biometric_enabled_context,
+)
 from app.services.pin_service import (
     AccountDisabled,
     InvalidPin,
@@ -32,6 +38,9 @@ from app.services.pin_service import (
 )
 from app.services.token_store import TokenStore
 from app.utils.responses import success
+from app.workers.tasks.notification_tasks import dispatch_delay
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/auth/biometric", tags=["auth"])
 
@@ -137,6 +146,19 @@ async def enroll(
         )
     except Exception as exc:  # noqa: BLE001 - mapped below
         _raise_for(exc)
+    # Security alert (push always; email only if verified). Queued after the
+    # enroll committed; a queue failure must never fail the enroll.
+    try:
+        dispatch_delay(
+            user_id=str(user.id),
+            user_email=user.email if user.email_verified else "",
+            event=NotificationEvent.BIOMETRIC_ENABLED,
+            context=build_biometric_enabled_context(
+                biometric_type=req.biometric_type, platform=req.platform
+            ),
+        )
+    except Exception as exc:  # noqa: BLE001
+        log.warning("biometric enroll: alert enqueue failed user=%s err=%s", user.id, exc)
     return success(
         BiometricStatusResponse(enabled=True).model_dump(), request_id=_rid(request)
     )

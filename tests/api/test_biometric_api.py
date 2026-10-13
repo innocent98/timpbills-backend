@@ -333,3 +333,63 @@ async def test_delete_revokes(client, db_session):
     me = (await client.get("/api/v1/auth/me", headers=h)).json()["data"]
     assert me["biometric_enabled"] is False
     assert me["biometric_device_id"] is None
+
+
+# ---------------------------------------------------------------- security alert
+
+
+def _capture_dispatch(monkeypatch, *, raises=False):
+    import app.api.v1.endpoints.biometric as mod
+
+    calls: list[dict] = []
+
+    def _fake(**kw):
+        calls.append(kw)
+        if raises:
+            raise RuntimeError("broker down")
+
+    monkeypatch.setattr(mod, "dispatch_delay", _fake)
+    return calls
+
+
+@pytest.mark.asyncio
+async def test_enroll_queues_security_alert(client, db_session, monkeypatch):
+    calls = _capture_dispatch(monkeypatch)
+    user, h, _ = await _seed(db_session, client)
+    r = await _enroll(client, user, h, FakeDeviceKey())
+    assert r.status_code == 200
+    assert len(calls) == 1
+    kw = calls[0]
+    assert kw["event"] == "biometric_enabled"
+    assert kw["user_id"] == str(user.id)
+    assert kw["user_email"] == user.email
+    assert kw["context"] == {"method": "Face ID", "device": "an iPhone"}
+
+
+@pytest.mark.asyncio
+async def test_enroll_alert_skips_email_when_unverified(client, db_session, monkeypatch):
+    calls = _capture_dispatch(monkeypatch)
+    user, h, _ = await _seed(db_session, client)
+    user.email_verified = False
+    db_session.commit()
+    r = await _enroll(client, user, h, FakeDeviceKey())
+    assert r.status_code == 200
+    assert len(calls) == 1 and calls[0]["user_email"] == ""
+
+
+@pytest.mark.asyncio
+async def test_enroll_failure_queues_no_alert(client, db_session, monkeypatch):
+    calls = _capture_dispatch(monkeypatch)
+    user, h, _ = await _seed(db_session, client)
+    r = await _enroll(client, user, h, FakeDeviceKey(), pin="0000")
+    assert r.status_code == 401
+    assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_enroll_succeeds_when_alert_queue_fails(client, db_session, monkeypatch):
+    calls = _capture_dispatch(monkeypatch, raises=True)
+    user, h, _ = await _seed(db_session, client)
+    r = await _enroll(client, user, h, FakeDeviceKey())
+    assert r.status_code == 200
+    assert len(calls) == 1
