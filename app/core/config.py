@@ -62,6 +62,10 @@ class Settings(BaseSettings):
 
     # Redis
     REDIS_URL: str = "redis://localhost:6379/0"
+    # Rate-limit counter storage. Unset means "use REDIS_URL" so every gunicorn
+    # worker shares one set of counters; tests pin it to memory:// (see
+    # tests/conftest.py) so counts never leak between tests or into Redis.
+    RATELIMIT_STORAGE_URI: str | None = None
 
     # Email (optional)
     SMTP_TLS: bool = True

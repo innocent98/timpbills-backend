@@ -78,6 +78,10 @@ Auth: opaque admin session cookie (`require_admin`) + double-submit CSRF
   - [x] SOP: `2026-09-30-kyc-fake-provider-env-gate.md`
   - [ ] Deploy prerequisite: confirm non-empty `DOJAH_API_KEY` in `.env.staging` / `.env.production`
 - [x] Phone-change confirm OTP compared with `hmac.compare_digest` (2026-09-30)
+- [x] Rate-limit counters in shared Redis, not per-worker memory (2026-10-13)
+  - [x] `build_limiter` + `RATELIMIT_STORAGE_URI`; tests pin `memory://`
+  - [x] Tests: `tests/core/test_limiter_storage.py`; SOP: `2026-10-13-limiter-redis-storage.md`
+  - [ ] Staging burst check of 429 + `Retry-After` after deploy
 
 ## Session resilience (backend) - in review: PR #28 to develop (opened 2026-10-10)
 
