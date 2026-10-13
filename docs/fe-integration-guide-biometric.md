@@ -220,7 +220,7 @@ Strings below are exact.
 | 503 | `BIOMETRIC_DISABLED` | `Biometric authentication is temporarily disabled` | [43] to [48], every endpoint | all six | hide biometric UI, keypad only |
 | 401 | `INVALID_PIN` | `Invalid PIN` | [15], [26] to [30] | enroll | show wrong-PIN state in the enroll sheet |
 | 423 | `PIN_LOCKED` | `PIN is locked due to too many attempts` | [31] enroll, [33] unlock, [35] verify | enroll, unlock, verify | existing locked state with countdown; biometrics cannot bypass the PIN lock |
-| 401 | `INVALID_TOKEN` | `Invalid or expired token` | [16] | unlock/challenge (and unlock) | existing dead-session handling |
+| 401 | `INVALID_TOKEN` | `Invalid or expired token` | [16] | unlock/challenge, unlock (stale or revoked refresh also gives this) | existing dead-session handling |
 | 401 | `UNAUTHORIZED` | `Missing credentials` | [19] | bearer routes with no header | existing logged-out handling |
 | 422 | `VALIDATION_ERROR` | `Validation failed` | [17], [18] | any route | client bug; keypad |
 | 429 | `RATE_LIMITED` | `Too many requests. Please wait a moment and try again.` | [40], [41] | all | inline retry after `details.retry_after_seconds` (60); keypad usable |
@@ -281,10 +281,16 @@ Captured bodies:
 {"success": false, "data": null, "error": {"code": "RATE_LIMITED", "message": "Too many requests. Please wait a moment and try again.", "details": {"retry_after_seconds": 60}}, "request_id": "2fd9393a899a48a29930ea8bc3ba3a54"}
 ```
 
-Other auth codes (`TOKEN_REVOKED`, `ACCOUNT_DISABLED`, `USER_NOT_FOUND`,
-`PIN_NOT_SET`) can also come back from `/unlock` and `/enroll` with their
-existing meaning. They were NOT exercised in this run; shapes come from the
-shared auth error map, not from a capture.
+Other auth codes exist, each only on specific routes (read from
+`app/api/v1/endpoints/biometric.py` and the shared auth error map). None was
+exercised in this run, so shapes are not captured:
+
+| Code | Comes from | Never from |
+|---|---|---|
+| `INVALID_TOKEN` | `/unlock/challenge` and `/unlock`: a bad, expired, replayed, wrong-type or revoked (`tokens_revoked_at`) refresh token all surface as `INVALID_TOKEN` [16] | |
+| `USER_NOT_FOUND`, `ACCOUNT_DISABLED` | `/unlock` (user looked up from the refresh token) | `/unlock/challenge` |
+| `TOKEN_REVOKED` | bearer routes only: `/challenge`, `/enroll`, `/verify`, `DELETE` (the access token was revoked, for example by logout) | `/unlock/challenge`, `/unlock` |
+| `PIN_NOT_SET` | `/enroll` only (it checks the PIN) | `/unlock`, `/verify`, `/challenge` |
 
 ### Order of checks (matters for what you see)
 
@@ -337,7 +343,8 @@ Per spec section 4.4. "Keypad" is the always-present PIN fallback.
 | `BIOMETRIC_INVALID_SIGNATURE`, `BIOMETRIC_NOT_ENROLLED` | delete local key quietly, keypad |
 | `BIOMETRIC_DISABLED` (or `biometric_available: false`) | hide biometric UI, keypad |
 | `PIN_LOCKED` | existing locked state and countdown |
-| Dead-session codes (`INVALID_TOKEN`, etc.) | existing dead-session card; delete local key |
+| `INVALID_TOKEN` (unlock routes), `TOKEN_REVOKED` (bearer routes), `USER_NOT_FOUND`, `ACCOUNT_DISABLED` | existing dead-session card; delete local key |
+| `PIN_NOT_SET` (enroll only) | send the user to set a PIN first |
 | Payment: any biometric failure | PIN sheet keypad; transient errors get inline retry |
 
 Polling: none. Every call is request/response; nonces last 60 seconds, so do
@@ -366,7 +373,10 @@ not fetch a challenge until the biometric prompt is about to show.
    unlock returns 404 `BIOMETRIC_NOT_ENROLLED`. After logout or a PIN/password
    change, re-offer enrollment (the user must enroll again with their PIN).
    Tell the user in the PIN/password change success state that biometrics must
-   be turned on again. (Live-verified: enroll, replace, DELETE. The other
+   be turned on again. **Logging out on ANY device deletes the single biometric key**, so biometrics
+   turn off on the enrolled phone even if the logout happened elsewhere. The
+   app must treat `BIOMETRIC_NOT_ENROLLED` as normal here: delete its local key
+   and show the PIN keypad, with no error banner. (Live-verified: enroll, replace, DELETE. The other
    revocation triggers are covered by backend tests, not by this live run.)
 5. **PIN lock beats biometrics.** A locked PIN blocks unlock and pay even with a
    valid signature [33], [35]. Show the existing locked countdown.
@@ -375,6 +385,10 @@ not fetch a challenge until the biometric prompt is about to show.
    minute per user. Verified live: after 10 unlock-challenge calls the next
    unlock-challenge [40] AND a `/auth/pin-login` call [41] both returned 429.
    Do not auto-retry in a loop: one auto-prompt = one challenge + one unlock.
+   Biometric unlock retries therefore share the pin-login 10/min budget: after
+   repeated biometric failures the PIN keypad (`/auth/pin-login`) can briefly
+   hit 429 `RATE_LIMITED`. Show the retry-after message from
+   `details.retry_after_seconds`, not a generic error, and let the user try again after it.
 7. **Kill switch.** When `biometric_available` is false (or any call returns
    503), hide the toggle, the button and the auto-prompt.
 8. **Never auto-logout on a biometric error.** Biometric codes only affect the
@@ -400,7 +414,7 @@ not fetch a challenge until the biometric prompt is about to show.
 | 422 bad `device_id`, 422 `purpose: unlock` on bearer route, 401 no bearer | verified-live | [17], [18], [19] |
 | 429 shape and shared pin-login bucket | verified-live | [40], [41] |
 | `BIOMETRIC_DISABLED` on all six endpoints | verified-live (server restarted with `AUTH_BIOMETRIC_ENABLED=false`) | [43] to [48] |
-| `/unlock/challenge` and `/unlock` error shapes for `TOKEN_REVOKED`, `ACCOUNT_DISABLED`, `PIN_NOT_SET`, `USER_NOT_FOUND` | not exercised live; shapes from shared auth error map | `app/api/v1/endpoints/auth.py` |
+| Error shapes for `TOKEN_REVOKED` (bearer routes), `ACCOUNT_DISABLED` and `USER_NOT_FOUND` (`/unlock`), `PIN_NOT_SET` (`/enroll`) | not exercised live; which route returns which code is read from `app/api/v1/endpoints/biometric.py`, shapes from the shared auth error map | `app/api/v1/endpoints/biometric.py` |
 | Key revocation on PIN/password change, phone change, logout, replay, account deletion | not exercised live; backend tests only | `tests/services/test_biometric_revocation.py` |
 | Security alert push and email actually delivered, and the copy | not exercised live (needs Celery worker + FCM/Resend); copy from code | `app/services/notification_service.py` |
 | Real device behaviour (Secure Enclave / Keystore key creation, DER signature format from native APIs) | not exercised; the sim uses `cryptography`. Native signatures must be ECDSA-SHA256 DER | n/a |

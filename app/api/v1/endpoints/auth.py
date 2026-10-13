@@ -3,6 +3,8 @@ from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request
 from fastapi import status as http_status
+from loguru import logger
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.api.deps import (
@@ -442,13 +444,6 @@ async def logout(
     if jti and exp:
         await revocation_svc.revoke(jti=jti, exp_unix_seconds=exp)
 
-    # Logout is a session reset: the device key must not outlive it.
-    try:
-        delete_biometric_key(db, UUID(str(claims.get("sub"))))
-        db.commit()
-    except (TypeError, ValueError):
-        pass  # no parseable sub: nothing to clear
-
     if body and body.refresh_token:
         try:
             refresh_payload = decode_token(body.refresh_token)
@@ -463,6 +458,24 @@ async def logout(
             await token_store.revoke(
                 user_id=refresh_payload["sub"],
                 jti=refresh_payload["jti"],
+            )
+
+    # Logout is a session reset: the device key must not outlive it. Runs
+    # after both token revocations and never changes logout's outcome.
+    try:
+        biometric_user_id = UUID(str(claims.get("sub")))
+    except (TypeError, ValueError):
+        biometric_user_id = None  # no parseable sub: nothing to clear
+    if biometric_user_id is not None:
+        try:
+            delete_biometric_key(db, biometric_user_id)
+            db.commit()
+        except SQLAlchemyError as exc:
+            db.rollback()
+            logger.warning(
+                "logout: biometric key delete failed",
+                user_id=str(biometric_user_id),
+                error_type=type(exc).__name__,
             )
     return None
 

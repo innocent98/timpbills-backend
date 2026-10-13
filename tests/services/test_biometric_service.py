@@ -354,3 +354,23 @@ async def test_unlock_grace_pair_blocked_by_pin_lockout(svc, store, fake_redis, 
 
     with pytest.raises(PinLocked):
         await _unlock(svc, store, user, key, refresh)
+
+
+@pytest.mark.asyncio
+async def test_verify_fails_closed_when_key_revoked_concurrently(
+    svc, user, db_session, monkeypatch
+):
+    from sqlalchemy.orm.exc import StaleDataError
+
+    key = FakeDeviceKey()
+    await _enroll(svc, user, key)
+    nonce = await svc.create_challenge(user_id=user.id, device_id=DEV_A, purpose="pay")
+    sig = _sig(key, purpose="pay", nonce=nonce, user=user, device=DEV_A)
+
+    def stale():
+        raise StaleDataError("row vanished")
+
+    monkeypatch.setattr(db_session, "commit", stale)
+    with pytest.raises(BiometricNotEnrolled):
+        await svc.verify_for_payment(
+            user=user, device_id=DEV_A, nonce=nonce, signature_b64=sig)
