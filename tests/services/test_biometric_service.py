@@ -311,3 +311,46 @@ async def test_revoke_is_idempotent(svc, user, db_session):
     svc.revoke(user_id=user.id)
     svc.revoke(user_id=user.id)
     assert db_session.query(BiometricKey).filter_by(user_id=user.id).count() == 0
+
+
+async def _rotated_within_grace(svc, store, user, key):
+    """Enroll, unlock once (rotating the refresh), return the old refresh and
+    the pair cached by that first rotation."""
+    await _enroll(svc, user, key)
+    refresh, _ = await _refresh_for(user, store)
+    first_pair = await _unlock(svc, store, user, key, refresh)
+    return refresh, first_pair
+
+
+@pytest.mark.asyncio
+async def test_unlock_grace_pair_returned_within_reuse_window(svc, store, user):
+    key = FakeDeviceKey()
+    refresh, first_pair = await _rotated_within_grace(svc, store, user, key)
+
+    second_pair = await _unlock(svc, store, user, key, refresh)
+
+    assert second_pair == first_pair
+
+
+@pytest.mark.asyncio
+async def test_unlock_grace_pair_requires_valid_signature(svc, store, user):
+    key = FakeDeviceKey()
+    refresh, first_pair = await _rotated_within_grace(svc, store, user, key)
+
+    nonce = await svc.create_challenge(user_id=user.id, device_id=DEV_A, purpose="unlock")
+    bad = _sig(FakeDeviceKey(), purpose="unlock", nonce=nonce, user=user, device=DEV_A)
+    with pytest.raises(InvalidBiometricSignature):
+        await svc.unlock(
+            refresh_token=refresh, device_id=DEV_A, nonce=nonce, signature_b64=bad,
+            token_store=store,
+        )
+
+
+@pytest.mark.asyncio
+async def test_unlock_grace_pair_blocked_by_pin_lockout(svc, store, fake_redis, user):
+    key = FakeDeviceKey()
+    refresh, _ = await _rotated_within_grace(svc, store, user, key)
+    await fake_redis.set(f"pin_locked:{user.id}", "1", ex=600)
+
+    with pytest.raises(PinLocked):
+        await _unlock(svc, store, user, key, refresh)
