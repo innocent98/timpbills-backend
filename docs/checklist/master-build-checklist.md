@@ -107,7 +107,15 @@ Branch `fix/session-resilience` (rebased on develop 2026-10-10); spec `docs/supe
 - [x] Mobile changes (A, B, D, E, G, H), share fix and electricity receipt UI (separate repo, pushed 2026-10-03, v1.2.4+7)
   - [ ] Mobile device smoke (iOS + Android) before Play/App Store upload
 
-## Phase 2 - Biometric unlock and payments (backend) - code-complete, PR pending
+- [x] Sessions revoked on credential change (2026-10-13, PR #34)
+  - [x] `reset_password` stamps `tokens_revoked_at` (access tokens were surviving a reset)
+  - [x] `/pin/change` requires refresh_token, uses shared PIN lockout + 10/min limit, revokes all sessions, returns fresh pair (`data.tokens`)
+  - [x] Tests: `tests/api/test_credential_change_revocation.py`; SOP: `2026-10-13-revoke-sessions-on-credential-change.md`; FE guide: `fe-integration-guide-credential-change-sessions.md`
+  - [x] Mobile sends `refresh_token` and stores `data.tokens` on `/auth/pin/change` (timpbills `eb06db2`, in 1.2.5+8)
+  - [ ] Remove the legacy no-`refresh_token` branch of `/pin/change` once app >= 1.2.5+8 is the minimum supported
+  - [x] Biometric key revoked on PIN change, both paths (merged with #31's `delete_biometric_key`)
+
+## Phase 2 - Biometric unlock and payments (backend) - merged to develop 2026-10-13 (PR #31)
 
 Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13-biometric-unlock-and-payments-design.md`; SOP `2026-10-13-biometric-backend.md`; FE guide `fe-integration-guide-biometric.md` (captured live, 2026-10-13).
 
@@ -119,9 +127,10 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
 - [x] **T6** Key revocation on PIN/password/phone change, logout, replay, account deletion + anonymisation
 - [x] **T7** Security alert (`NotificationCategory.security`, push always, email if verified)
 - [x] **T8** Docs, live-captured FE guide, device simulator, local CI green (1180 passed)
-- [ ] Open PR to `develop`, merge, deploy to staging (backend PR rule: develop first)
+- [x] Open PR to `develop`, merge (PR #31, 2026-10-13), deploy to staging
 - [ ] Verify the security alert push and email on a real device/inbox (staging)
-- [ ] **Mobile (pending, separate repo):** key creation in Secure Enclave/Keystore, enroll flow with PIN, lock-screen auto-prompt, payment approval, revocation handling, Settings toggle
+- [x] **Mobile (separate repo):** key creation in Secure Enclave/Keystore, enroll flow with PIN, lock-screen auto-prompt, payment approval, revocation handling, Settings toggle (pushed, in 1.2.5+8)
+- [ ] Mobile device smoke (real iPhone + Android)
 - [ ] Production release (`develop` to `main`) after mobile smoke
 
 ## Wallet funding

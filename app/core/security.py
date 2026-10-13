@@ -90,13 +90,22 @@ def create_access_token(*, subject: str, extra: dict[str, Any] | None = None, ex
     return jwt.encode(to_encode, settings.SECRET_KEY, algorithm="HS256")
 
 
-def create_refresh_token(*, subject: str, jti: str, expires_in: timedelta = timedelta(days=30)) -> str:
+def create_refresh_token(
+    *,
+    subject: str,
+    jti: str,
+    expires_in: timedelta = timedelta(days=30),
+    issued_at: datetime | None = None,
+) -> str:
+    """``issued_at`` lets a caller date the token explicitly (used when a
+    session is re-minted in the same second as a revocation stamp)."""
+    iat = issued_at or datetime.now(tz=UTC)
     to_encode = {
         "sub": subject,
         "jti": jti,
         "typ": "refresh",
-        "iat": datetime.now(tz=UTC),
-        "exp": datetime.now(tz=UTC) + expires_in,
+        "iat": iat,
+        "exp": iat + expires_in,
     }
     return jwt.encode(to_encode, settings.SECRET_KEY, algorithm="HS256")
 

@@ -96,9 +96,27 @@ async def test_set_pin_first_time_deletes_key(db_session, store, fake_redis):
 
 
 @pytest.mark.asyncio
-async def test_change_pin_deletes_key(db_session, store):
+async def test_change_pin_deletes_key(db_session, store, fake_redis):
+    from app.core.security import create_refresh_token
+
     u = _user(db_session)
-    await _auth(db_session, store).change_pin(u.id, "1357", "2468")
+    jti = uuid.uuid4().hex
+    refresh = create_refresh_token(subject=str(u.id), jti=jti)
+    await store.save(user_id=str(u.id), jti=jti, ttl_seconds=3600)
+    await PinService(db=db_session, redis=fake_redis).change_pin(
+        user=u, refresh_token=refresh, old_pin="1357", new_pin="2468",
+        token_store=store,
+    )
+    assert not _has_key(db_session, u.id)
+
+
+@pytest.mark.asyncio
+async def test_change_pin_legacy_path_deletes_key(db_session, store, fake_redis):
+    u = _user(db_session)
+    await PinService(db=db_session, redis=fake_redis).change_pin(
+        user=u, refresh_token=None, old_pin="1357", new_pin="2468",
+        token_store=store,
+    )
     assert not _has_key(db_session, u.id)
 
 
