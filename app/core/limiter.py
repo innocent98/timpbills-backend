@@ -63,4 +63,15 @@ async def pin_login_bucket(request: Request, req: PinLoginRequest) -> None:
         request.state.pin_login_sub = sub[:64]
 
 
-limiter = Limiter(key_func=get_remote_address)
+def build_limiter(storage_uri: str | None = None, key_prefix: str = "") -> Limiter:
+    """Build the app limiter. Counters live in ``storage_uri`` (default: the
+    shared Redis) rather than per-process memory, so N gunicorn workers
+    enforce one limit instead of N times the limit."""
+    return Limiter(
+        key_func=get_remote_address,
+        storage_uri=storage_uri or settings.RATELIMIT_STORAGE_URI or settings.REDIS_URL,
+        key_prefix=key_prefix,
+    )
+
+
+limiter = build_limiter()
