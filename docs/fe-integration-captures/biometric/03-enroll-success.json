@@ -1,0 +1,31 @@
+{
+  "_note": "Captured live by scripts/biometric_device_sim.py. Tokens trimmed to 12 chars, phone/email/name/user id and PIN replaced by placeholders; nonces, signatures, keys and device ids are verbatim (single-use, throwaway).",
+  "request": {
+    "method": "POST",
+    "path": "/auth/biometric/enroll",
+    "headers": {
+      "Content-Type": "application/json",
+      "Authorization": "Bearer eyJhbGciOiJI..."
+    },
+    "body": {
+      "device_id": "sim_device_aaaaaaaaaaaa",
+      "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEF/VVnMcrYVVaPDMqXZTmpC85IlSSKZqMrHw57X+lTTCs3afjN/F/SqNMJfoDsUIL252P5M24qorCY52FwZ80fw==",
+      "platform": "ios",
+      "biometric_type": "face_id",
+      "pin": "0000",
+      "nonce": "LUtAgIRtgxQR3MaVaYD1QmfFphnNFm98Pzb6PclIGYE",
+      "signature": "MEUCIHK2ZgVH1ItTUGRo5SlB7R0KJ+1hmUdxtXgXioK/Vmx1AiEA9+2x7Z4Nu0yZ7HQw7DjE28zQ/hKBSIXonwV8hmDX1Ac="
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "enabled": true
+      },
+      "error": null,
+      "request_id": "0173866b8cf8490595a25463c5b185f2"
+    }
+  }
+}

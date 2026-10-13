@@ -1,0 +1,29 @@
+{
+  "_note": "Captured live by scripts/biometric_device_sim.py. Tokens trimmed to 12 chars, phone/email/name/user id and PIN replaced by placeholders; nonces, signatures, keys and device ids are verbatim (single-use, throwaway).",
+  "request": {
+    "method": "POST",
+    "path": "/auth/pin-login",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "refresh_token": "eyJhbGciOiJI...",
+      "pin": "0000"
+    }
+  },
+  "response": {
+    "status": 429,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "RATE_LIMITED",
+        "message": "Too many requests. Please wait a moment and try again.",
+        "details": {
+          "retry_after_seconds": 60
+        }
+      },
+      "request_id": "ab8a94bb78204f538505d95e090a47d3"
+    }
+  }
+}

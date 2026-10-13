@@ -1,0 +1,29 @@
+{
+  "_note": "Captured live by scripts/biometric_device_sim.py. Tokens trimmed to 12 chars, phone/email/name/user id and PIN replaced by placeholders; nonces, signatures, keys and device ids are verbatim (single-use, throwaway).",
+  "request": {
+    "method": "POST",
+    "path": "/auth/biometric/unlock",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "refresh_token": "eyJhbGciOiJI...",
+      "device_id": "sim_device_bbbbbbbbbbbb",
+      "nonce": "qPWzWWJylCMCy37t5sbb5Z3K2eMS3jI1jDhGs_LCJIQ",
+      "signature": "MEYCIQDjBdA8jTT6c7tSu/A3AN3J39fgZ5Cd4ig/BPFs1C8TdgIhAMkKFejokK+W9bzaMn1ZTum73RxIe4vFkS9mLZRZF2rT"
+    }
+  },
+  "response": {
+    "status": 404,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "BIOMETRIC_NOT_ENROLLED",
+        "message": "Biometrics are not enrolled for this account",
+        "details": null
+      },
+      "request_id": "3452cb2a88c1452b9f454d6699e62eeb"
+    }
+  }
+}

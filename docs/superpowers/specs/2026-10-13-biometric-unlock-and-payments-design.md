@@ -90,14 +90,20 @@ All responses use the standard `success(...)` envelope. Error codes are added to
 
 | Endpoint | Auth | Body | Response `data` |
 |---|---|---|---|
-| `POST /challenge` | unlock: none (refresh token in body, verified); enroll/pay: bearer | `{purpose, device_id, refresh_token?}` | `{nonce, expires_in: 60}` |
-| `POST /enroll` | bearer | `{device_id, public_key, platform, pin, nonce, signature}` | `{enabled: true}` |
-| `POST /unlock` | none | `{refresh_token, device_id, nonce, signature}` | same as `/auth/pin-login` (`tokens{access_token, refresh_token, expires_in}`) |
+| `POST /challenge` | bearer | `{purpose: "enroll" or "pay", device_id}` (`unlock` is a 422) | `{nonce, expires_in: 60}` |
+| `POST /unlock/challenge` | none (refresh token in body, decoded only) | `{device_id, refresh_token}` | `{nonce, expires_in: 60}` |
+| `POST /enroll` | bearer | `{device_id, public_key, platform, biometric_type, pin, nonce, signature}` | `{enabled: true}` |
+| `POST /unlock` | none | `{refresh_token, device_id, nonce, signature}` | same as `/auth/pin-login` (`tokens{access_token, refresh_token, expires_in}`, `pin_set`) |
 | `POST /verify` | bearer | `{device_id, nonce, signature}` | `{pin_token, expires_in: 300}` (same as `/auth/pin/verify`) |
-| `DELETE /` | bearer | — | `{enabled: false}` |
+| `DELETE ""` (`DELETE /auth/biometric`) | bearer | none | `{enabled: false}` |
 
-Rate limits: `/unlock` and unlock-purpose `/challenge` share PIN-login's `10/minute` bucket keyed by
-the verified refresh-token `sub` (generalise `pin_login_bucket` to any body with `refresh_token`);
+The challenge route is split in two (shipped; supersedes the single `/challenge` originally drawn here):
+FastAPI cannot cleanly make the bearer optional per body value, so unlock has its own pre-auth route.
+The public key is stored canonicalised (uncompressed SPKI DER, base64). Signed message:
+`timpbills-bio-v1|{purpose}|{nonce}|{user_id}|{device_id}`, ECDSA P-256 SHA-256, DER signature, base64.
+
+Rate limits: `/unlock`, `/unlock/challenge` and `/auth/pin-login` share ONE `10/minute` bucket
+(slowapi `shared_limit`, scope `pin-login`) keyed by the verified refresh-token `sub`;
 `/verify`, `/enroll` and bearer `/challenge` use `per_user_or_ip` at `10/minute`.
 
 Kill switch: when `AUTH_BIOMETRIC_ENABLED` is false every endpoint returns `BIOMETRIC_DISABLED` (503).
