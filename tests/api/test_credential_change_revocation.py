@@ -165,56 +165,147 @@ async def test_password_reset_clears_refresh_grace_entries(client, db_session):
 # ---- change_pin -------------------------------------------------------------
 
 
+def _change(client, caller, *, old="1234", new="9876", refresh="__own__"):
+    if refresh == "__own__":
+        refresh = caller["refresh_token"]
+    body = {"old_pin": old, "new_pin": new}
+    if refresh is not None:
+        body["refresh_token"] = refresh
+    return client.post("/api/v1/auth/pin/change", json=body, headers=_bearer(caller))
+
+
 @pytest.mark.asyncio
-async def test_pin_change_revokes_other_sessions_and_keeps_caller(client):
+async def test_pin_change_revokes_everything_and_returns_working_pair(client):
     phone = "+2348077700003"
     caller = await _seed(client, email="revoke3@test.co", phone=phone)
     other = await _login(client, phone)  # second device
-    assert await _me(client, other) == 200
 
-    r = await client.post(
-        "/api/v1/auth/pin/change",
-        json={"old_pin": "1234", "new_pin": "9876"},
-        headers=_bearer(caller),
-    )
+    r = await _change(client, caller)
     assert r.status_code == 200, r.text
     data = r.json()["data"]
     assert data["ok"] is True
     new = data["tokens"]
     assert set(new) == {"access_token", "refresh_token", "expires_in"}
 
-    # The caller continues on the pair returned by the change. Checked BEFORE
-    # the other device's refresh attempt: refreshing a revoked jti is treated
-    # as a replay and (pre-existing behaviour) revokes every session.
+    # New pair works immediately (no waiting): access, step-up with the new
+    # PIN, and refresh rotation. Checked before touching the dead sessions
+    # because refreshing a revoked jti is handled as a replay.
     assert await _me(client, new) == 200
+    v = await client.post("/api/v1/auth/pin/verify", json={"pin": "9876"}, headers=_bearer(new))
+    assert v.status_code == 200, v.text
     rotated = await _refresh(client, new)
     assert rotated.status_code == 200, rotated.text
 
-    # The other device is signed out everywhere it could come back from.
-    other_me = await client.get("/api/v1/auth/me", headers=_bearer(other))
-    assert other_me.status_code == 401, other_me.text
-    assert other_me.json()["error"]["code"] == "TOKEN_REVOKED"
+    # Old pair of this device and the other device are dead.
+    for dead in (caller, other):
+        me = await client.get("/api/v1/auth/me", headers=_bearer(dead))
+        assert me.status_code == 401, me.text
+        assert me.json()["error"]["code"] == "TOKEN_REVOKED"
+    assert (await _refresh(client, caller)).status_code == 401
     assert (await _refresh(client, other)).status_code == 401
-
-    # And the new PIN works for step-up.
-    v = await client.post(
-        "/api/v1/auth/pin/verify", json={"pin": "9876"}, headers=_bearer(rotated.json()["data"])
-    )
-    assert v.status_code == 200, v.text
 
 
 @pytest.mark.asyncio
-async def test_pin_change_failure_does_not_revoke_anything(client):
-    phone = "+2348077700004"
-    caller = await _seed(client, email="revoke4@test.co", phone=phone)
-    other = await _login(client, phone)
-
-    r = await client.post(
-        "/api/v1/auth/pin/change",
-        json={"old_pin": "0000", "new_pin": "9876"},
-        headers=_bearer(caller),
-    )
-    assert r.status_code == 401, r.text
+async def test_pin_change_bruteforce_hits_shared_lockout(client):
+    caller = await _seed(client, email="revoke5@test.co", phone="+2348077700005")
+    for _ in range(5):
+        r = await _change(client, caller, old="0000")
+        assert r.status_code == 401
+        assert r.json()["error"]["code"] == "INVALID_PIN"
+    # Locked now: even the CORRECT old PIN is refused, and so are pin/verify
+    # and pin-login (one shared counter).
+    r = await _change(client, caller, old="1234")
+    assert r.json()["error"]["code"] == "PIN_LOCKED"
+    v = await client.post("/api/v1/auth/pin/verify", json={"pin": "1234"}, headers=_bearer(caller))
+    assert v.json()["error"]["code"] == "PIN_LOCKED"
+    # Nothing was revoked by the failures.
     assert await _me(client, caller) == 200
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("variant", ["missing", "garbage", "access_token", "other_user"])
+async def test_pin_change_bad_refresh_token_rejected_and_nothing_revoked(client, variant):
+    phone = "+2348077700006"
+    caller = await _seed(client, email="revoke6@test.co", phone=phone)
+    other_session = await _login(client, phone)
+    victim = await _seed(client, email="revoke7@test.co", phone="+2348077700007")
+    refresh = {
+        "missing": None,
+        "garbage": "not-a-jwt",
+        "access_token": caller["access_token"],
+        "other_user": victim["refresh_token"],
+    }[variant]
+
+    r = await _change(client, caller, refresh=refresh)
+    assert r.status_code == 401, r.text
+    assert r.json()["error"]["code"] == "INVALID_TOKEN"
+    # Rejected before any PIN work: a wrong-token request with the right PIN
+    # changed nothing, burned no attempts and revoked nobody.
+    assert await _me(client, caller) == 200
+    assert await _me(client, other_session) == 200
+    assert await _me(client, victim) == 200
+    ok = await client.post("/api/v1/auth/pin/verify", json={"pin": "1234"}, headers=_bearer(caller))
+    assert ok.status_code == 200, ok.text
+
+
+@pytest.mark.asyncio
+async def test_pin_change_revoked_refresh_token_rejected(client):
+    caller = await _seed(client, email="revoke8@test.co", phone="+2348077700008")
+    first = await _change(client, caller)
+    assert first.status_code == 200
+    # The pre-change refresh token is no longer live.
+    again = await client.post(
+        "/api/v1/auth/pin/change",
+        json={"old_pin": "9876", "new_pin": "1111", "refresh_token": caller["refresh_token"]},
+        headers=_bearer(first.json()["data"]["tokens"]),
+    )
+    assert again.status_code == 401, again.text
+    assert again.json()["error"]["code"] == "INVALID_TOKEN"
+
+
+@pytest.mark.asyncio
+async def test_pin_change_is_rate_limited(client):
+    from app.core.limiter import limiter
+
+    caller = await _seed(client, email="revoke9@test.co", phone="+2348077700009")
+    limiter.enabled = True
+    limiter.reset()
+    try:
+        codes = [(await _change(client, caller, refresh="bad")).status_code for _ in range(11)]
+    finally:
+        limiter.reset()
+        limiter.enabled = False
+    assert codes[:10] == [401] * 10
+    assert codes[10] == 429
+
+
+@pytest.mark.asyncio
+async def test_pin_change_stale_rotated_refresh_token_is_side_effect_free(client):
+    """The app refreshes on access-token expiry (rotating the refresh token)
+    and replays the /pin/change body with the now-stale refresh token. That
+    must be a plain 401 INVALID_TOKEN: no replay detection, no revoke_all."""
+    phone = "+2348077700010"
+    caller = await _seed(client, email="revoke10@test.co", phone=phone)
+    other = await _login(client, phone)
+    rotated = await _refresh(client, caller)
+    assert rotated.status_code == 200, rotated.text
+    fresh = rotated.json()["data"]
+
+    stale = await client.post(
+        "/api/v1/auth/pin/change",
+        json={"old_pin": "1234", "new_pin": "9876", "refresh_token": caller["refresh_token"]},
+        headers=_bearer(fresh),
+    )
+    assert stale.status_code == 401, stale.text
+    assert stale.json()["error"]["code"] == "INVALID_TOKEN"
+    # Nothing revoked: rotated pair and the other device still work.
+    assert await _me(client, fresh) == 200
     assert await _me(client, other) == 200
     assert (await _refresh(client, other)).status_code == 200
+
+    retry = await client.post(
+        "/api/v1/auth/pin/change",
+        json={"old_pin": "1234", "new_pin": "9876", "refresh_token": fresh["refresh_token"]},
+        headers=_bearer(fresh),
+    )
+    assert retry.status_code == 200, retry.text

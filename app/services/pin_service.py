@@ -10,7 +10,7 @@ the persisted refresh + PIN for a fresh token pair. Reuses the same
 lockout machinery as ``verify_async`` so brute-force attempts against
 either entry point share the counter and 30-minute freeze.
 """
-from datetime import UTC, timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 from jose import JWTError
@@ -243,3 +243,87 @@ class PinService:
             grace_seconds=settings.REFRESH_REUSE_GRACE_SECONDS,
         )
         return pair["access_token"], pair["refresh_token"]
+
+
+    async def change_pin(
+        self,
+        *,
+        user: User,
+        refresh_token: str | None,
+        old_pin: str,
+        new_pin: str,
+        token_store: TokenStore,
+    ) -> tuple[str, str]:
+        """Rotate the PIN, revoke every session, return a fresh pair for the
+        caller's device.
+
+        A bearer access token alone must not be enough to rotate a PIN and
+        evict the owner, so the caller's own live refresh token is required
+        and verified (signature, typ, sub == user, still live in the store,
+        not predating a revocation stamp) BEFORE the PIN is looked at. A bad
+        token revokes nothing. The old PIN then goes through the same
+        Redis attempt counter / 30-minute lockout as pin-login and money ops.
+
+        Raises: InvalidPinLoginToken, PinLocked, PinNotSet, InvalidPin.
+        """
+        if not refresh_token:
+            raise InvalidPinLoginToken()
+        try:
+            payload = decode_token(refresh_token)
+        except JWTError:
+            raise InvalidPinLoginToken()
+        jti = payload.get("jti")
+        if (
+            payload.get("typ") != "refresh"
+            or not jti
+            or payload.get("sub") != str(user.id)
+            or not await token_store.is_valid(user_id=str(user.id), jti=jti)
+        ):
+            raise InvalidPinLoginToken()
+        if user.tokens_revoked_at is not None:
+            revoked = user.tokens_revoked_at
+            if revoked.tzinfo is None:
+                revoked = revoked.replace(tzinfo=UTC)
+            iat = payload.get("iat")
+            if iat is None or int(iat) <= int(revoked.timestamp()):
+                raise InvalidPinLoginToken()
+
+        uid: UUID = user.id  # type: ignore[assignment]
+        pin_hash: str | None = user.pin_hash  # type: ignore[assignment]
+        if await self._is_locked(uid):
+            raise PinLocked()
+        if pin_hash is None:
+            raise PinNotSet()
+        if not await verify_pin_async(old_pin, pin_hash):
+            await self._register_failed_pin(uid)
+            raise InvalidPin()
+        await self._redis.delete(self._attempts_key(uid))
+
+        user.pin_hash = await hash_pin_async(new_pin)  # type: ignore[assignment]
+        # The revocation gate compares integer-second ``iat`` with ``<=``.
+        # Stamp at whole-second precision and date the caller's NEW pair one
+        # second after the stamp, so it is newer than the stamp (not born
+        # revoked) while every token issued up to and including the stamp
+        # second is still revoked. No waiting in the request.
+        stamp = datetime.now(UTC).replace(microsecond=0)
+        user.tokens_revoked_at = stamp  # type: ignore[assignment]
+        self._db.commit()
+        await token_store.revoke_all(user_id=str(user.id))
+
+        issued_at = stamp + timedelta(seconds=1)
+        new_jti = uuid4().hex
+        access = create_access_token(
+            subject=str(user.id), extra={"iat": issued_at}
+        )
+        refresh = create_refresh_token(
+            subject=str(user.id),
+            jti=new_jti,
+            expires_in=timedelta(days=REFRESH_TOKEN_TTL_DAYS),
+            issued_at=issued_at,
+        )
+        await token_store.save(
+            user_id=str(user.id),
+            jti=new_jti,
+            ttl_seconds=REFRESH_TOKEN_TTL_DAYS * 86400,
+        )
+        return access, refresh

@@ -18,3 +18,7 @@ from pydantic import BaseModel, Field
 class PinChangeRequest(BaseModel):
     old_pin: str = Field(min_length=4, max_length=4, pattern=r"^\d{4}$")
     new_pin: str = Field(min_length=4, max_length=4, pattern=r"^\d{4}$")
+    # Required by contract. Typed optional so a missing value yields the
+    # same 401 INVALID_TOKEN as a bad one (checked before any PIN work)
+    # instead of a 422.
+    refresh_token: str | None = None

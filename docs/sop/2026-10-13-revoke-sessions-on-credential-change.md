@@ -2,7 +2,7 @@
 
 ## What shipped
 * `reset_password` stamps `users.tokens_revoked_at` (plus the existing `revoke_all`).
-* `change_pin` revokes all sessions and returns a fresh token pair for the caller.
+* `/auth/pin/change` verifies the caller's refresh token and old PIN (shared lockout, rate limited), revokes all sessions and returns a fresh pair for the caller.
 Branch `fix/revoke-sessions-on-credential-change` -> `develop`.
 
 ## Why
@@ -13,27 +13,26 @@ Pre-existing gaps.
 ## How
 | Decision | Why |
 |---|---|
-| Reset uses the same stamp + `revoke_all` as `/password/change` | One revocation mechanism; `revoke_all` already deletes `refresh_grace:*` keys, so a replay cannot be answered from cache. |
-| `change_pin` revokes everything, then mints a new pair for the caller | Access tokens carry no session id and `/pin/change` does not receive the caller's refresh token, so "all but this one" cannot be expressed. The gate compares the token `iat` with the stamp, so the caller's own old pair dies too; reissuing keeps the user signed in. |
-| Response gains `data.tokens` (additive; `data.ok` unchanged) | The app must store it. Old builds that ignore it are signed out on their next request (documented in the FE guide). |
-| Stamp = whole second; wait for the next second before minting | The gate is `iat <= stamp` on integer seconds, so a pair minted inside the stamp second would be born revoked. Costs up to 1 s on a rare operation. Rejected: stamping `now - 1s` (leaves tokens minted in the last second alive), future-dated `iat`. |
-| Wrong old PIN revokes nothing | Revocation happens only after the PIN verifies. |
-
-Judgement call for review: the alternative (keep the old behaviour, no revocation on PIN change) leaves a 7-day window; the alternative of revoking only refresh tokens does nothing useful with 7-day access tokens.
+| Reset uses the same stamp + `revoke_all` as `/password/change` | One revocation mechanism; `revoke_all` also deletes `refresh_grace:*` keys. |
+| `/pin/change` now requires the caller's live `refresh_token` and verifies it BEFORE the PIN (signature, `typ=refresh`, `sub` == current user, live in the token store, not older than the revocation stamp) | A bearer access token plus a guessed PIN must not be enough to rotate the PIN, mint a 30-day refresh token and evict the owner. Review found this as an account-takeover path in the first version. Bad token: 401 `INVALID_TOKEN`, nothing revoked, no PIN attempt counted. An unknown jti does not escalate to replay-revoke-all here (an attacker could use that to log the owner out). |
+| Stale / already-rotated refresh token on `/pin/change`: plain 401 `INVALID_TOKEN`, no side effects (no replay detection, no `revoke_all`, no PIN attempt) | The app refreshes on access-token expiry (rotating the refresh token) and replays the `/pin/change` body with the stale token, then retries once with the fresh one. Rejecting is simpler and safer than also honouring the 60s reuse-grace window (a grace hit would let a just-rotated, possibly leaked, token authorise a PIN change). Test: `test_pin_change_stale_rotated_refresh_token_is_side_effect_free`. |
+| Old PIN goes through `PinService` (new `PinService.change_pin`): same Redis counter and 30-minute lockout as pin-login and `/pin/verify`, same codes (`INVALID_PIN` 401, `PIN_LOCKED` 423) | Brute force on any entry point trips one lock. Rejected: a separate counter (would multiply the guess budget). |
+| Rate limit `10/minute` keyed per user (`per_user_or_ip`), own bucket | pin-login's key is derived from the refresh token in its own body model and its bucket is for the lock screen; sharing it would let PIN changes starve cold-start login. |
+| On success: whole-second stamp, `revoke_all`, then a new pair for this device dated `stamp + 1s` | The gate is integer-second `iat <= stamp`. A pair minted in the stamp second would be born revoked. Rather than sleeping (removed: it held the request up to 1s) the new pair is dated one second after the stamp: it is newer than the stamp, and every token issued up to and including the stamp second is still revoked. `create_refresh_token` gained an optional `issued_at`. Rejected: sub-second stamp (JWT `iat` is whole seconds, so the gate cannot compare finer), stamping `now - 1s` (leaves tokens minted in the last second alive). Side effect: the new pair's `iat` is up to 1s in the future; nothing validates `iat` except this gate. |
+| Response `data.tokens` is additive, request field `refresh_token` is new and required | Old app builds get 401 `INVALID_TOKEN` on PIN change until updated. Ship the mobile change first. |
 
 ## What's involved
-- `app/services/auth_service.py` (`change_pin`, `reset_password`)
-- `app/api/v1/endpoints/auth.py` (`/pin/change` response)
-- `tests/api/test_credential_change_revocation.py` (4 tests), `tests/api/test_pin_change.py` (2 updated: the old "does not revoke session" contract was replaced)
+- `app/services/pin_service.py` (`PinService.change_pin`), `app/services/auth_service.py` (`reset_password`; the old `AuthService.change_pin` is removed), `app/core/security.py` (`issued_at`), `app/schemas/pin_change.py`, `app/api/v1/endpoints/auth.py`
+- `tests/api/test_credential_change_revocation.py` (7 tests incl. brute-force lockout, bad/other-user refresh token, rate limit), `tests/api/test_pin_change.py` (2 updated: the old "does not revoke session" contract was replaced)
 - `docs/fe-integration-guide-credential-change-sessions.md`, `docs/fe-integration-captures/credential-change-revocation/`, `scripts/capture_credential_change_revocation.py`
 
 ## Verification
 Red first: reset left the old access token valid (200) and `/pin/change` had no `tokens`. Green: other device -> `TOKEN_REVOKED` + refresh 401, caller continues on the returned pair, failed PIN change revokes nothing, reset revokes access + refresh + grace. Full suite green; live captures in the FE guide.
 
 ## Operate / roll back
-No migration, no config. Revert the commit to roll back. Deploy ordering: ship the mobile change (store `data.tokens` after `/pin/change`) first or together, otherwise users on old builds are signed out after changing their PIN.
+No migration, no config. Revert the commit to roll back. Deploy ordering: ship the mobile change (send `refresh_token`, store `data.tokens`) first or together; old builds get 401 `INVALID_TOKEN` on PIN change.
 
 ## Follow-ups
-- Mobile: store `data.tokens` from `/auth/pin/change`.
-- PR #31 (biometric): consider revoking the enrolled biometric key on PIN change, since biometric verify mints a pin_token without the PIN.
+- Mobile: send `refresh_token` and store `data.tokens` for `/auth/pin/change`.
+- PR #31 (feat/biometric, not on develop so not done here): revoke the enrolled biometric key(s) on PIN change (call `delete_biometric_key` from `PinService.change_pin`), since biometric verify mints a pin_token without the PIN.
 - Revoked-refresh retries trigger replay detection that signs out all sessions (pre-existing); consider not escalating when the stamp already explains the rejection.

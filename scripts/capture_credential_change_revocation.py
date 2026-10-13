@@ -91,6 +91,7 @@ def reset_dev_user() -> None:
         u.password_hash = hash_password(PASSWORD)
         u.pin_hash = hash_pin(PIN)
         u.tokens_revoked_at = None
+        u.email_verified = True
         db.commit()
     finally:
         db.close()
@@ -146,15 +147,37 @@ def main() -> None:
         # --- PIN change: device A changes the PIN, device B is signed out.
         a, b = login(), login()
         _user_id = httpx.get(f"{BASE}/auth/me", headers=bearer(a), timeout=15).json()["data"]["user_id"]
-        call("error-pin-change-wrong-old-pin", "POST", "/auth/pin/change",
-             body={"old_pin": "9999", "new_pin": "2468"}, headers=bearer(a))
+        _real_user_id = _user_id
+        pc = "/auth/pin/change"
+        call("error-pin-change-missing-refresh-token", "POST", pc,
+             body={"old_pin": PIN, "new_pin": "2468"}, headers=bearer(a))
+        call("error-pin-change-access-token-as-refresh-token", "POST", pc,
+             body={"old_pin": PIN, "new_pin": "2468", "refresh_token": a["access_token"]},
+             headers=bearer(a))
+        call("error-pin-change-wrong-old-pin", "POST", pc,
+             body={"old_pin": "9999", "new_pin": "2468", "refresh_token": a["refresh_token"]},
+             headers=bearer(a))
         call("me-device-b-after-failed-pin-change", "GET", "/auth/me", headers=bearer(b))
-        ch = call("pin-change-success", "POST", "/auth/pin/change",
-                  body={"old_pin": PIN, "new_pin": "2468"}, headers=bearer(a))
+        ch = call("pin-change-success", "POST", pc,
+                  body={"old_pin": PIN, "new_pin": "2468", "refresh_token": a["refresh_token"]},
+                  headers=bearer(a))
         new_a = ch.json()["data"]["tokens"]
         call("me-device-a-new-access-token", "GET", "/auth/me", headers=bearer(new_a))
-        call("refresh-device-a-new-refresh-token", "POST", "/auth/refresh",
-             body={"refresh_token": new_a["refresh_token"]})
+        # Brute force: five wrong old PINs lock the shared PIN counter.
+        for i in range(5):
+            call(f"error-pin-change-bruteforce-{i + 1}", "POST", pc,
+                 body={"old_pin": "0000", "new_pin": "1357", "refresh_token": new_a["refresh_token"]},
+                 headers=bearer(new_a))
+        call("error-pin-change-locked", "POST", pc,
+             body={"old_pin": "2468", "new_pin": "1357", "refresh_token": new_a["refresh_token"]},
+             headers=bearer(new_a))
+        import redis as _redis
+        _redis.Redis.from_url(os.environ["REDIS_URL"]).delete(
+            f"pin_attempts:{_user_id}".replace(_user_id, _real_user_id),
+            f"pin_locked:{_real_user_id}")
+
+        # Dead sessions last: refreshing a revoked jti is treated as a replay and
+        # revokes every session, so it must not precede the checks above.
         call("error-me-device-a-old-access-token", "GET", "/auth/me", headers=bearer(a))
         call("error-me-device-b-access-token", "GET", "/auth/me", headers=bearer(b))
         call("error-refresh-device-b-refresh-token", "POST", "/auth/refresh",

@@ -13,7 +13,8 @@ from app.api.deps import (
     get_token_revocation_service,
     get_token_store,
 )
-from app.core.limiter import limiter, pin_login_bucket, pin_login_key
+from app.core.config import settings
+from app.core.limiter import limiter, per_user_or_ip, pin_login_bucket, pin_login_key
 from app.core.security import decode_token, hash_password_async, verify_password_async
 from app.db.models.user import User
 from app.schemas.auth import (
@@ -478,28 +479,48 @@ async def set_pin(
 
 
 @router.post("/pin/change")
+@limiter.limit("10/minute", key_func=per_user_or_ip)
 async def change_pin(
     request: Request,
     req: PinChangeRequest,
-    svc: AuthService = Depends(get_auth_service),
+    svc: PinService = Depends(get_pin_service),
+    token_store: TokenStore = Depends(get_token_store),
     user: User = Depends(get_current_user),
 ):
-    """Rotate an existing PIN. Requires the current PIN to verify.
+    """Rotate an existing PIN. Requires the current PIN AND this device's
+    live refresh token (a bearer access token alone is not enough).
 
-    Distinct from /pin/set, which creates the first PIN on accounts where
-    pin_hash is NULL. /pin/change refuses to operate without an existing PIN.
-    Revokes every other session; this device continues on the fresh
-    ``tokens`` pair returned in the response (its old pair is revoked too,
-    so the app MUST replace its stored tokens). See AuthService.change_pin.
+    The refresh token is verified first (401 INVALID_TOKEN, nothing
+    revoked); the old PIN then goes through the shared PIN lockout
+    (INVALID_PIN / PIN_LOCKED). On success every session is revoked and
+    ``tokens`` is a fresh pair for this device - the app MUST replace its
+    stored tokens. Distinct from /pin/set (first PIN).
     """
     try:
-        tokens = await svc.change_pin(
-            user_id=user.id, old_pin=req.old_pin, new_pin=req.new_pin
+        access, refresh_tok = await svc.change_pin(
+            user=user,
+            refresh_token=req.refresh_token,
+            old_pin=req.old_pin,
+            new_pin=req.new_pin,
+            token_store=token_store,
         )
-    except ValueError as e:
-        _raise(str(e))
+    except InvalidPinLoginToken:
+        _raise("INVALID_TOKEN")
+    except PinNotSet:
+        _raise("PIN_NOT_SET")
+    except PinLocked:
+        _raise("PIN_LOCKED")
+    except InvalidPin:
+        _raise("INVALID_PIN")
     return success(
-        {"ok": True, "tokens": tokens.model_dump()},
+        {
+            "ok": True,
+            "tokens": AuthTokens(
+                access_token=access,
+                refresh_token=refresh_tok,
+                expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+            ).model_dump(),
+        },
         request_id=getattr(request.state, "request_id", None),
     )
 

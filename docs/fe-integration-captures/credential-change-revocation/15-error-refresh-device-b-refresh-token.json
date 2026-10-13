@@ -2,25 +2,25 @@
   "_note": "Captured live by scripts/capture_credential_change_revocation.py. Tokens trimmed to 12 chars; phone/email/name/user id and PIN replaced by placeholders.",
   "request": {
     "method": "POST",
-    "path": "/auth/password/reset",
+    "path": "/auth/refresh",
     "headers": {
       "Content-Type": "application/json"
     },
     "body": {
-      "identifier": "+2340000000000",
-      "code": "123456",
-      "new_password": "Newpass2!"
+      "refresh_token": "eyJhbGciOiJI..."
     }
   },
   "response": {
-    "status": 200,
+    "status": 401,
     "body": {
-      "success": true,
-      "data": {
-        "ok": true
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "INVALID_TOKEN",
+        "message": "Invalid or expired token",
+        "details": null
       },
-      "error": null,
-      "request_id": "b5efa433c1134b5489ff9d9bbd045a56"
+      "request_id": "b6623ca85f774f48abea37fb4cff4d74"
     }
   }
 }

@@ -2,12 +2,14 @@
   "_note": "Captured live by scripts/capture_credential_change_revocation.py. Tokens trimmed to 12 chars; phone/email/name/user id and PIN replaced by placeholders.",
   "request": {
     "method": "POST",
-    "path": "/auth/refresh",
+    "path": "/auth/pin/change",
     "headers": {
+      "Authorization": "Bearer eyJhbGciOiJI...",
       "Content-Type": "application/json"
     },
     "body": {
-      "refresh_token": "eyJhbGciOiJI..."
+      "old_pin": "1357",
+      "new_pin": "2468"
     }
   },
   "response": {
@@ -20,7 +22,7 @@
         "message": "Invalid or expired token",
         "details": null
       },
-      "request_id": "ccf59cf545664eee8ef7b1951016f43a"
+      "request_id": "ec3e9cb845214464bb9aba94e93d357e"
     }
   }
 }

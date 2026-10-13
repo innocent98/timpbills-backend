@@ -1,4 +1,3 @@
-import asyncio
 import hmac
 import secrets
 import uuid as _uuid_mod
@@ -1244,49 +1243,6 @@ class AuthService:
         # One-shot: a successful confirm consumes the request. Replay
         # protection — a leaked request_id+OTP pair cannot be reused.
         await self._redis.delete(self._phone_change_key(request_id))
-
-    async def change_pin(self, user_id: UUID, old_pin: str, new_pin: str) -> AuthTokens:
-        """Rotate an existing PIN. Requires the current PIN to verify.
-
-        Raises:
-          PIN_NOT_SET  - user has no PIN yet; they should hit /auth/pin/set instead.
-          INVALID_PIN  - the supplied old_pin does not match the stored hash.
-          USER_NOT_FOUND - user row missing (defensive; shouldn't happen
-                           when called from an authenticated endpoint).
-
-        A PIN change revokes every OTHER session: someone who obtained the PIN
-        (shoulder-surf, a stolen unlocked device) must not keep a live session
-        on another device after the owner rotates it. The caller stays signed
-        in: all sessions are revoked with the same ``tokens_revoked_at`` +
-        ``revoke_all`` mechanism as /password/change, then a fresh pair is
-        minted for this device and returned. A failed PIN check revokes
-        nothing.
-        """
-        user = self._db.query(User).filter(User.id == user_id).first()
-        if not user:
-            raise ValueError("USER_NOT_FOUND")
-        if user.pin_hash is None:
-            raise ValueError("PIN_NOT_SET")
-        if not await verify_pin_async(old_pin, user.pin_hash):
-            raise ValueError("INVALID_PIN")
-        user.pin_hash = await hash_pin_async(new_pin)
-        # Whole-second stamp: the revocation gate compares integer epoch
-        # seconds with ``<=``, so the caller's new pair must be minted in a
-        # LATER second than the stamp or it would be born revoked.
-        stamp = datetime.now(UTC).replace(microsecond=0)
-        user.tokens_revoked_at = stamp  # type: ignore[assignment]
-        self._db.commit()
-
-        await self._tokens.revoke_all(user_id=str(user.id))
-
-        now = datetime.now(UTC)
-        if now.replace(microsecond=0) <= stamp:
-            await asyncio.sleep(1.0 - now.microsecond / 1_000_000 + 0.01)
-        tokens, jti = _issue_token_pair(str(user.id))
-        await self._tokens.save(
-            user_id=str(user.id), jti=jti, ttl_seconds=REFRESH_TOKEN_TTL_SECONDS,
-        )
-        return tokens
 
     async def forgot_password(self, identifier: str) -> None:
         from app.utils.phone import InvalidPhoneFormat, normalize_to_e164
