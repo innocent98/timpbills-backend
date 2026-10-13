@@ -27,6 +27,7 @@ from app.core.security import (
     verify_pin_async,
 )
 from app.db.models.user import User
+from app.services.biometric_revocation import delete_biometric_key
 from app.services.token_store import TokenStore, commit_rotation, load_grace_pair
 
 PIN_TOKEN_TTL = timedelta(minutes=5)
@@ -128,6 +129,11 @@ class PinService:
             )
             if grace_pair is None:
                 await token_store.revoke_all(user_id=user_id)
+                try:
+                    delete_biometric_key(self._db, UUID(user_id))
+                    self._db.commit()
+                except (TypeError, ValueError):
+                    pass  # malformed sub: no user row to clear
                 raise InvalidPinLoginToken()
         return payload, user_id, jti, grace_pair
 

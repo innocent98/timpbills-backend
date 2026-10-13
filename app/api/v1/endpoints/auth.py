@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request
 from fastapi import status as http_status
@@ -40,6 +41,7 @@ from app.schemas.pin import VerifyPinRequest, VerifyPinResponse
 from app.schemas.pin_change import PinChangeRequest
 from app.schemas.user_update import GenderEnum, UserResponse, UserUpdateRequest
 from app.services.auth_service import AuthService
+from app.services.biometric_revocation import delete_biometric_key
 from app.services.pin_service import (
     AccountDisabled,
     InvalidPin,
@@ -420,6 +422,7 @@ async def logout(
     claims: dict = Depends(get_current_token_claims),
     revocation_svc: TokenRevocationService = Depends(get_token_revocation_service),
     token_store: TokenStore = Depends(get_token_store),
+    db: Session = Depends(get_db),
 ):
     """Revoke the current access token (and optionally the refresh token).
 
@@ -438,6 +441,13 @@ async def logout(
     exp = int(claims.get("exp", 0))
     if jti and exp:
         await revocation_svc.revoke(jti=jti, exp_unix_seconds=exp)
+
+    # Logout is a session reset: the device key must not outlive it.
+    try:
+        delete_biometric_key(db, UUID(str(claims.get("sub"))))
+        db.commit()
+    except (TypeError, ValueError):
+        pass  # no parseable sub: nothing to clear
 
     if body and body.refresh_token:
         try:
@@ -582,6 +592,7 @@ async def change_password(
     user.password_hash = await hash_password_async(payload.new_password)
     user.tokens_revoked_at = datetime.now(UTC)
     db.add(user)
+    delete_biometric_key(db, user.id)
     db.commit()
 
     # Revoke every outstanding refresh token. The access-token side is

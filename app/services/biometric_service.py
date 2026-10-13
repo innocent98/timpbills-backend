@@ -28,6 +28,7 @@ from app.services.biometric_crypto import (
     load_public_key,
     verify_signature,
 )
+from app.services.biometric_revocation import delete_biometric_key
 from app.services.pin_service import InvalidPinLoginToken, PinLocked, PinService
 from app.services.token_store import TokenStore
 
@@ -238,6 +239,6 @@ class BiometricService:
         return self._pin.mint_pin_token(user.id)
 
     def revoke(self, *, user_id: UUID) -> None:
-        self._db.query(BiometricKey).filter_by(user_id=user_id).delete()
+        delete_biometric_key(self._db, user_id)
         self._db.commit()
         self._log("revoke", user_id, None, "success")
