@@ -515,3 +515,14 @@ def require_full_auth_gates(user: User = Depends(get_current_user)) -> User:
         user.id, missing,
     )
     return user
+
+
+# --- Biometric unlock + payments ---
+from app.services.biometric_service import BiometricService
+
+
+def get_biometric_service(
+    db: Session = Depends(get_db),
+    redis: Redis = Depends(get_redis),
+) -> BiometricService:
+    return BiometricService(db=db, redis=redis, pin_service=PinService(db=db, redis=redis))

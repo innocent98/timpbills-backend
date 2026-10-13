@@ -79,3 +79,6 @@ class UserResponse(BaseModel):
     gender: str | None = None
     address: str | None = None
     avatar_url: str | None = None
+    biometric_available: bool = False
+    biometric_enabled: bool = False
+    biometric_device_id: str | None = None

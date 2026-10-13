@@ -269,6 +269,8 @@ class Settings(BaseSettings):
     to True after ~80% mobile-version adoption of the migration build."""
 
     AUTH_PIN_LOGIN_ENABLED: bool = True
+    # Kill switch for /auth/biometric/* (Face ID / fingerprint unlock + pay).
+    AUTH_BIOMETRIC_ENABLED: bool = True
     """Master switch for /auth/pin-login. Disable to temporarily force
     all users back to phone+password login."""
 

@@ -1,0 +1,29 @@
+{
+  "_note": "Captured live by scripts/biometric_device_sim.py. Tokens trimmed to 12 chars, phone/email/name/user id and PIN replaced by placeholders; nonces, signatures, keys and device ids are verbatim (single-use, throwaway).",
+  "request": {
+    "method": "POST",
+    "path": "/auth/biometric/verify",
+    "headers": {
+      "Content-Type": "application/json",
+      "Authorization": "Bearer eyJhbGciOiJI..."
+    },
+    "body": {
+      "device_id": "sim_device_aaaaaaaaaaaa",
+      "nonce": "nBrvXJkk9ckbFcI0TnwZaADPMOao3EN_svHWupa-COw",
+      "signature": "MEUCIQDJQZsrsIUyslFIOoxsrSwDxducjGQ+sZi0SsOvWOjPkQIgYhsqKqa6Xbs5VEEygjcQLRseF2gYiJgW0NgVRdRYyrQ="
+    }
+  },
+  "response": {
+    "status": 401,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "BIOMETRIC_INVALID_SIGNATURE",
+        "message": "Biometric verification failed",
+        "details": null
+      },
+      "request_id": "89c79a145b654d06881f25ef5f6e0ada"
+    }
+  }
+}

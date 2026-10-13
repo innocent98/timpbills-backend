@@ -208,3 +208,30 @@ async def test_scoped_trust_ignores_client_forged_xff_prefix():
     }
     await mw(scope, None, None)
     assert seen["client"] == "198.51.100.4"
+
+
+@pytest.mark.asyncio
+async def test_pin_login_and_biometric_unlock_share_one_bucket(make_client):
+    c = make_client()
+    tok = _refresh_for(str(uuid4()))
+    bio = {
+        "refresh_token": tok,
+        "device_id": "dev_aaaaaaaaaaaaaaaa",
+        "nonce": "n",
+        "signature": "s",
+    }
+    for i in range(10):
+        if i % 2 == 0:
+            r = await _pin_login(c, tok)
+        else:
+            r = await c.post("/api/v1/auth/biometric/unlock", json=bio)
+        assert r.status_code != 429
+    assert (await _pin_login(c, tok)).status_code == 429
+    r = await c.post("/api/v1/auth/biometric/unlock", json=bio)
+    assert r.status_code == 429
+    assert r.json()["error"]["code"] == "RATE_LIMITED"
+    r = await c.post(
+        "/api/v1/auth/biometric/unlock/challenge",
+        json={"refresh_token": tok, "device_id": "dev_aaaaaaaaaaaaaaaa"},
+    )
+    assert r.status_code == 429

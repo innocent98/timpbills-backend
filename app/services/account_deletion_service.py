@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.security import verify_password_async
 from app.db.models.user import User
 from app.db.models.wallet import Wallet
+from app.services.biometric_revocation import delete_biometric_key
 from app.services.notification_service import NotificationEvent
 from app.services.token_store import TokenStore
 from app.utils.email import normalize_email
@@ -84,6 +85,7 @@ class AccountDeletionService:
         user.deleted_at = now
         user.tokens_revoked_at = now
         self._db.add(user)
+        delete_biometric_key(self._db, user.id)
         self._db.commit()
 
         await self._token_store.revoke_all(user_id=str(user.id))
