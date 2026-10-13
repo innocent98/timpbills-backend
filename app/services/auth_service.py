@@ -224,6 +224,50 @@ class AuthService:
             except Exception as exc:  # noqa: BLE001
                 log.warning("auth: otp log mark_sent failed err=%s", exc)
 
+    async def _send_password_reset_email(
+        self, *, to: str, code: str, user_id: UUID,
+    ) -> None:
+        """Email a password-reset OTP and audit-log the send.
+
+        Email twin of ``_send_otp_sms`` (same pending → sent/failed row,
+        event ``otp``, channel email, provider resend). Re-raises a send
+        failure so ``forgot_password`` can decide whether any channel landed.
+        """
+        from app.db.models.notification_log import NotificationChannel
+        from app.integrations.email.templates.password_reset_otp import (
+            SUBJECT,
+            render_password_reset_otp,
+        )
+        from app.services.notification_log_service import NotificationLogService
+
+        log_row = None
+        try:
+            log_row = NotificationLogService(db=self._db).record_pending(
+                user_id=user_id, event="otp",
+                channel=NotificationChannel.email, provider="resend",
+            )
+        except Exception as exc:  # noqa: BLE001
+            log.warning("auth: otp email log record_pending failed err=%s", exc)
+
+        html, text = render_password_reset_otp(code=code)
+        try:
+            await self._email.send_text(to=to, subject=SUBJECT, html=html, text=text)
+        except Exception as exc:
+            if log_row is not None:
+                try:
+                    NotificationLogService(db=self._db).mark_failed(
+                        log_row, error=str(exc),
+                    )
+                except Exception as log_exc:  # noqa: BLE001
+                    log.warning("auth: otp email log mark_failed failed err=%s", log_exc)
+            raise
+
+        if log_row is not None:
+            try:
+                NotificationLogService(db=self._db).mark_sent(log_row)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("auth: otp email log mark_sent failed err=%s", exc)
+
     async def register(self, req: RegisterRequest) -> RegisterResponse:
         """Phase A: register the user and emit ONLY the email OTP.
 
@@ -1271,6 +1315,24 @@ class AuthService:
             # Silent — do not reveal whether account exists
             return
 
+        # Channels (spec 2026-10-13-password-reset-email-delivery-design.md):
+        # an SMS can be rejected carrier-side while Termii still reports
+        # success, so a verified email is a second, independent route. An
+        # email identifier gets email only; an email the owner never verified
+        # never receives a reset code (a typo'd address would be a takeover),
+        # so that case falls back to SMS.
+        email_ok = bool(user.email_verified)
+        send_email = email_ok
+        send_sms = "@" not in identifier or not email_ok
+
+        try:
+            _check_otp_cooldown(
+                self._db, user_id=user.id, purpose=OtpPurpose.password_reset,
+            )
+        except (OtpCooldownActive, OtpDailyCapExceeded):
+            # Silent like the not-found arm; the previous code stays valid.
+            return
+
         code = f"{secrets.randbelow(1_000_000):06d}"
         otp = OtpCode(
             user_id=user.id,
@@ -1282,7 +1344,33 @@ class AuthService:
         self._db.add(otp)
         self._db.commit()
 
-        await self._send_otp_sms(phone=user.phone, code=code, user_id=user.id)
+        # Channels are isolated: one failing must not stop the other. Only
+        # when nothing went out does the caller see an error.
+        delivered = False
+        last_exc: Exception | None = None
+        if send_email:
+            try:
+                await self._send_password_reset_email(
+                    to=user.email, code=code, user_id=user.id,  # type: ignore[arg-type]
+                )
+                delivered = True
+            except Exception as exc:  # noqa: BLE001
+                log.warning("auth: password reset email failed user=%s err=%s", user.id, exc)
+                last_exc = exc
+                send_sms = True  # email was the only route: fall back to SMS
+        if send_sms:
+            try:
+                await self._send_otp_sms(phone=user.phone, code=code, user_id=user.id)
+                delivered = True
+            except Exception as exc:  # noqa: BLE001
+                log.warning("auth: password reset sms failed user=%s err=%s", user.id, exc)
+                last_exc = exc
+        if not delivered and last_exc is not None:
+            # Nothing reached the user: drop the code so it neither starts the
+            # resend cooldown nor counts toward the daily cap on a retry.
+            self._db.delete(otp)
+            self._db.commit()
+            raise last_exc
 
     async def reset_password(self, identifier: str, code: str, new_password: str) -> None:
         from app.utils.phone import InvalidPhoneFormat, normalize_to_e164

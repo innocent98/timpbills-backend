@@ -86,6 +86,10 @@ Auth: opaque admin session cookie (`require_admin`) + double-submit CSRF
   - [x] `build_limiter` + `RATELIMIT_STORAGE_URI`; tests pin `memory://`
   - [x] Tests: `tests/core/test_limiter_storage.py`; SOP: `2026-10-13-limiter-redis-storage.md`
   - [ ] Staging burst check of 429 + `Retry-After` after deploy
+- [x] Password-reset code by SMS + verified email; channel isolation; per-account cooldown (2026-10-13, branch `fix/password-reset-email-delivery`)
+  - [x] Root cause: Termii DND route rejected `C-Alert` sends carrier-side (not our request); app implied email delivery that never existed
+  - [x] Tests (9 new) + live captures; SOP `2026-10-13-password-reset-email-delivery.md`; FE guide `fe-integration-guide-password-reset-delivery.md`
+  - [ ] Merge to develop, staging smoke (phone + email identifier), then develop to main
 
 ## Session resilience (backend) - in review: PR #28 to develop (opened 2026-10-10)
 
@@ -150,5 +154,7 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
       defaults (unrelated to feature work; confirmed red before the edit-user change).
 - [x] CI latent break fixed: pinned `sqlalchemy <2.1` (2.1 defaults `postgresql://` to
       psycopg 3, not installed). Follow-up: commit `poetry.lock` (currently gitignored).
+- [ ] Termii delivery reports (store `message_id`, consume DLR) so `notification_logs.sent` means delivered; ask Termii about `C-Alert` route rejections.
+- [ ] Forgot-password: constant-time / background send (timing enumeration); check `is_phone_verified` before SMS; block grace-window (soft-deleted) accounts.
 - [ ] Boot-time "missing key" validation for `TERMII_API_KEY` / `RESEND_API_KEY`;
       consolidate per-factory `_FAKE_ELIGIBLE_ENVS` onto `app.core.config.FAKE_ELIGIBLE_ENVS`.

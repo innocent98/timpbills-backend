@@ -1,0 +1,26 @@
+{
+  "_note": "Captured live by scripts/capture_password_reset_delivery.py. Phone/email replaced by placeholders. server_side_effects is read from the DB after the call, not part of the HTTP response.",
+  "request": {
+    "method": "POST",
+    "path": "/auth/password/forgot",
+    "body": {
+      "identifier": "08000000000"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {},
+    "body": {
+      "success": true,
+      "data": {
+        "ok": true
+      },
+      "error": null,
+      "request_id": "e0e0287df4394d9299021989d81c4c7c"
+    }
+  },
+  "server_side_effects": {
+    "password_reset_otps_minted": 0,
+    "notification_logs": []
+  }
+}

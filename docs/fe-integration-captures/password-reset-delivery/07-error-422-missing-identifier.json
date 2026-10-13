@@ -1,0 +1,32 @@
+{
+  "_note": "Captured live by scripts/capture_password_reset_delivery.py. Phone/email replaced by placeholders. server_side_effects is read from the DB after the call, not part of the HTTP response.",
+  "request": {
+    "method": "POST",
+    "path": "/auth/password/forgot",
+    "body": {}
+  },
+  "response": {
+    "status": 422,
+    "headers": {},
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "VALIDATION_ERROR",
+        "message": "Validation failed",
+        "details": [
+          {
+            "type": "missing",
+            "loc": [
+              "body",
+              "identifier"
+            ],
+            "msg": "Field required",
+            "input": {}
+          }
+        ]
+      },
+      "request_id": "c42cb7ffd107463dbaefa9413bfc1f8d"
+    }
+  }
+}
