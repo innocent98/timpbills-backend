@@ -1,0 +1,29 @@
+{
+  "_note": "Captured live by scripts/capture_pin_token_bearer.py. Tokens trimmed to 12 chars; phone/email/name/user id and PIN replaced by placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/wallet/fund",
+    "headers": {
+      "Authorization": "Bearer eyJhbGciOiJI...",
+      "X-Pin-Token": "eyJhbGciOiJI...",
+      "Idempotency-Key": "d7077332-9be1-48d4-b4a9-4bde5839f66b",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "amount": "5000.00"
+    }
+  },
+  "response": {
+    "status": 401,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "INVALID_TOKEN",
+        "message": "Invalid or expired token",
+        "details": null
+      },
+      "request_id": "167deab3168843c49a3c6e0dd5ab93e3"
+    }
+  }
+}

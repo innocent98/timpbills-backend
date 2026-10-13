@@ -1,0 +1,26 @@
+{
+  "_note": "Captured live by scripts/capture_pin_token_bearer.py. Tokens trimmed to 12 chars; phone/email/name/user id and PIN replaced by placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/auth/pin/verify",
+    "headers": {
+      "Authorization": "Bearer eyJhbGciOiJI...",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "pin": "0000"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "pin_token": "eyJhbGciOiJI...",
+        "expires_in": 300
+      },
+      "error": null,
+      "request_id": "26c157e086244b549a553cc27cd2394b"
+    }
+  }
+}

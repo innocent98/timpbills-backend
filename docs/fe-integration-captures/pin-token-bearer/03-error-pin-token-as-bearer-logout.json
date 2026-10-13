@@ -1,0 +1,25 @@
+{
+  "_note": "Captured live by scripts/capture_pin_token_bearer.py. Tokens trimmed to 12 chars; phone/email/name/user id and PIN replaced by placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/auth/logout",
+    "headers": {
+      "Authorization": "Bearer eyJhbGciOiJI...",
+      "Content-Type": "application/json"
+    },
+    "body": {}
+  },
+  "response": {
+    "status": 401,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "INVALID_TOKEN",
+        "message": "Invalid or expired token",
+        "details": null
+      },
+      "request_id": "61b01648b68d4dec89fd463da5787821"
+    }
+  }
+}

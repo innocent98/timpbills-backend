@@ -67,6 +67,10 @@ Auth: opaque admin session cookie (`require_admin`) + double-submit CSRF
 
 ## Security hardening
 
+- [x] Scoped tokens (money-ops pin_token, pin_setup) rejected as `Authorization: Bearer` (2026-10-13)
+  - [x] `get_current_token_claims` 401 `INVALID_TOKEN` when a `scope` claim is present
+  - [x] Tests: `tests/api/test_pin_token_not_bearer.py`; SOP: `2026-10-13-reject-pin-token-bearer.md`; FE guide: `fe-integration-guide-pin-token-bearer.md`
+  - [ ] Confirm mobile never sends pin_token as a bearer
 - [x] API docs (Swagger/ReDoc/OpenAPI) disabled on staging + production, local-only (2026-09-15)
   - [x] `Settings.docs_enabled`; `main.py` gates the three doc URLs
   - [x] Tests: `tests/core/test_docs_gate.py`; SOP: `2026-09-15-disable-swagger-docs-staging-prod.md`
