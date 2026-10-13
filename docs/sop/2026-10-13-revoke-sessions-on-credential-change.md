@@ -19,7 +19,7 @@ Pre-existing gaps.
 | Old PIN goes through `PinService` (new `PinService.change_pin`): same Redis counter and 30-minute lockout as pin-login and `/pin/verify`, same codes (`INVALID_PIN` 401, `PIN_LOCKED` 423) | Brute force on any entry point trips one lock. Rejected: a separate counter (would multiply the guess budget). |
 | Rate limit `10/minute` keyed per user (`per_user_or_ip`), own bucket | pin-login's key is derived from the refresh token in its own body model and its bucket is for the lock screen; sharing it would let PIN changes starve cold-start login. |
 | On success: whole-second stamp, `revoke_all`, then a new pair for this device dated `stamp + 1s` | The gate is integer-second `iat <= stamp`. A pair minted in the stamp second would be born revoked. Rather than sleeping (removed: it held the request up to 1s) the new pair is dated one second after the stamp: it is newer than the stamp, and every token issued up to and including the stamp second is still revoked. `create_refresh_token` gained an optional `issued_at`. Rejected: sub-second stamp (JWT `iat` is whole seconds, so the gate cannot compare finer), stamping `now - 1s` (leaves tokens minted in the last second alive). Side effect: the new pair's `iat` is up to 1s in the future; nothing validates `iat` except this gate. |
-| Response `data.tokens` is additive, request field `refresh_token` is new and required | Old app builds get 401 `INVALID_TOKEN` on PIN change until updated. Ship the mobile change first. |
+| Transition fallback (Adebayo's call): `refresh_token` ABSENT (null/missing) -> rate limit, shared lockout and old-PIN check as normal, PIN changes, NOTHING is revoked, body is the legacy `{ok:true}`, and `pin_change_legacy_no_refresh_token user_id=...` is logged. An empty or invalid value is present-but-bad: 401, never legacy (no downgrade by sending `""`). Marked `TODO(remove once app >= 1.2.5+8 is the minimum supported)` in `PinService.change_pin` and the endpoint. | Old builds keep working while the app rolls out. Cost: until removed, a stolen access token plus the PIN can still change the PIN (lockout and rate limit apply) without revoking anyone; it cannot mint tokens or evict the owner. |
 
 ## What's involved
 - `app/services/pin_service.py` (`PinService.change_pin`), `app/services/auth_service.py` (`reset_password`; the old `AuthService.change_pin` is removed), `app/core/security.py` (`issued_at`), `app/schemas/pin_change.py`, `app/api/v1/endpoints/auth.py`
@@ -30,9 +30,14 @@ Pre-existing gaps.
 Red first: reset left the old access token valid (200) and `/pin/change` had no `tokens`. Green: other device -> `TOKEN_REVOKED` + refresh 401, caller continues on the returned pair, failed PIN change revokes nothing, reset revokes access + refresh + grace. Full suite green; live captures in the FE guide.
 
 ## Operate / roll back
-No migration, no config. Revert the commit to roll back. Deploy ordering: ship the mobile change (send `refresh_token`, store `data.tokens`) first or together; old builds get 401 `INVALID_TOKEN` on PIN change.
+No migration, no config. Revert the commit to roll back. Ship the mobile change (send `refresh_token`, store `data.tokens`); old builds use the legacy path meanwhile. Watch the `pin_change_legacy_no_refresh_token` log line for adoption, then delete the branch.
 
 ## Follow-ups
+- Remove the legacy no-`refresh_token` branch once app >= 1.2.5+8 is the minimum supported.
 - Mobile: send `refresh_token` and store `data.tokens` for `/auth/pin/change`.
 - PR #31 (feat/biometric, not on develop so not done here): revoke the enrolled biometric key(s) on PIN change (call `delete_biometric_key` from `PinService.change_pin`), since biometric verify mints a pin_token without the PIN.
 - Revoked-refresh retries trigger replay detection that signs out all sessions (pre-existing); consider not escalating when the stamp already explains the rejection.
+
+## Known limitations
+- TOCTOU: a concurrent `/auth/refresh` that passed `is_valid` before `revoke_all` ran, and mints its pair in a later second than the stamp, survives the revocation. Same pre-existing race as `/password/change`; window about 1 s, low likelihood.
+- Legacy path (above) revokes nothing until removed.

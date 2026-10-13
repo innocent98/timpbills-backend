@@ -8,22 +8,25 @@
       "Content-Type": "application/json"
     },
     "body": {
-      "old_pin": "0000",
-      "new_pin": "1357",
+      "old_pin": "1357",
+      "new_pin": "2468",
       "refresh_token": "eyJhbGciOiJI..."
     }
   },
   "response": {
-    "status": 401,
+    "status": 200,
     "body": {
-      "success": false,
-      "data": null,
-      "error": {
-        "code": "INVALID_PIN",
-        "message": "Invalid PIN",
-        "details": null
+      "success": true,
+      "data": {
+        "ok": true,
+        "tokens": {
+          "access_token": "eyJhbGciOiJI...",
+          "refresh_token": "eyJhbGciOiJI...",
+          "expires_in": 604800
+        }
       },
-      "request_id": "eed704a92e8144d2a99ed9add625af44"
+      "error": null,
+      "request_id": "7aab6d540bc44ddc88d5384079edf76e"
     }
   }
 }

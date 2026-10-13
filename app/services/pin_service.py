@@ -18,6 +18,7 @@ from redis.asyncio import Redis
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.logger import log
 from app.core.security import (
     create_access_token,
     create_refresh_token,
@@ -253,7 +254,7 @@ class PinService:
         old_pin: str,
         new_pin: str,
         token_store: TokenStore,
-    ) -> tuple[str, str]:
+    ) -> tuple[str, str] | None:
         """Rotate the PIN, revoke every session, return a fresh pair for the
         caller's device.
 
@@ -264,8 +265,24 @@ class PinService:
         token revokes nothing. The old PIN then goes through the same
         Redis attempt counter / 30-minute lockout as pin-login and money ops.
 
+        Returns None on the legacy path (``refresh_token`` absent, see below).
+
         Raises: InvalidPinLoginToken, PinLocked, PinNotSet, InvalidPin.
         """
+        if refresh_token is None:
+            # TODO(remove once app >= 1.2.5+8 is the minimum supported
+            # version): transition fallback for app builds that predate the
+            # required ``refresh_token``. Lockout and old-PIN verification
+            # still apply; the PIN changes but no session is revoked and no
+            # tokens are returned. Only an ABSENT field lands here: an empty
+            # or invalid value is rejected below, never downgraded.
+            log.warning(
+                "pin_change_legacy_no_refresh_token user_id=%s", user.id
+            )
+            await self._verify_old_pin(user, old_pin)
+            user.pin_hash = await hash_pin_async(new_pin)  # type: ignore[assignment]
+            self._db.commit()
+            return None
         if not refresh_token:
             raise InvalidPinLoginToken()
         try:
@@ -288,17 +305,7 @@ class PinService:
             if iat is None or int(iat) <= int(revoked.timestamp()):
                 raise InvalidPinLoginToken()
 
-        uid: UUID = user.id  # type: ignore[assignment]
-        pin_hash: str | None = user.pin_hash  # type: ignore[assignment]
-        if await self._is_locked(uid):
-            raise PinLocked()
-        if pin_hash is None:
-            raise PinNotSet()
-        if not await verify_pin_async(old_pin, pin_hash):
-            await self._register_failed_pin(uid)
-            raise InvalidPin()
-        await self._redis.delete(self._attempts_key(uid))
-
+        await self._verify_old_pin(user, old_pin)
         user.pin_hash = await hash_pin_async(new_pin)  # type: ignore[assignment]
         # The revocation gate compares integer-second ``iat`` with ``<=``.
         # Stamp at whole-second precision and date the caller's NEW pair one
@@ -327,3 +334,16 @@ class PinService:
             ttl_seconds=REFRESH_TOKEN_TTL_DAYS * 86400,
         )
         return access, refresh
+
+    async def _verify_old_pin(self, user: User, old_pin: str) -> None:
+        """Shared lockout + counter + hash check for both change_pin paths."""
+        uid: UUID = user.id  # type: ignore[assignment]
+        pin_hash: str | None = user.pin_hash  # type: ignore[assignment]
+        if await self._is_locked(uid):
+            raise PinLocked()
+        if pin_hash is None:
+            raise PinNotSet()
+        if not await verify_pin_async(old_pin, pin_hash):
+            await self._register_failed_pin(uid)
+            raise InvalidPin()
+        await self._redis.delete(self._attempts_key(uid))

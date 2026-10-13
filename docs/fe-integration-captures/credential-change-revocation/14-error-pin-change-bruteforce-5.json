@@ -8,22 +8,22 @@
       "Content-Type": "application/json"
     },
     "body": {
-      "old_pin": "2468",
+      "old_pin": "0000",
       "new_pin": "1357",
       "refresh_token": "eyJhbGciOiJI..."
     }
   },
   "response": {
-    "status": 423,
+    "status": 401,
     "body": {
       "success": false,
       "data": null,
       "error": {
-        "code": "PIN_LOCKED",
-        "message": "PIN is locked due to too many attempts",
+        "code": "INVALID_PIN",
+        "message": "Invalid PIN",
         "details": null
       },
-      "request_id": "356571f10c1344619867b00fae49839d"
+      "request_id": "d284b20928ac49358292505b2a264512"
     }
   }
 }

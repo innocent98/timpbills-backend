@@ -14,19 +14,16 @@
     }
   },
   "response": {
-    "status": 200,
+    "status": 401,
     "body": {
-      "success": true,
-      "data": {
-        "ok": true,
-        "tokens": {
-          "access_token": "eyJhbGciOiJI...",
-          "refresh_token": "eyJhbGciOiJI...",
-          "expires_in": 604800
-        }
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "INVALID_TOKEN",
+        "message": "Invalid or expired token",
+        "details": null
       },
-      "error": null,
-      "request_id": "f7fca51ff62d48a288a066330e922f0c"
+      "request_id": "c91e8ef083ed47c196a2d788e0590a05"
     }
   }
 }

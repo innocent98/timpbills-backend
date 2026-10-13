@@ -8,9 +8,9 @@
       "Content-Type": "application/json"
     },
     "body": {
-      "old_pin": "0000",
-      "new_pin": "1357",
-      "refresh_token": "eyJhbGciOiJI..."
+      "old_pin": "1357",
+      "new_pin": "2468",
+      "refresh_token": ""
     }
   },
   "response": {
@@ -19,11 +19,11 @@
       "success": false,
       "data": null,
       "error": {
-        "code": "INVALID_PIN",
-        "message": "Invalid PIN",
+        "code": "INVALID_TOKEN",
+        "message": "Invalid or expired token",
         "details": null
       },
-      "request_id": "486bb8fad564448baa9ee3f243086426"
+      "request_id": "80b25c24ca094bc296b8f43a8d7313e1"
     }
   }
 }

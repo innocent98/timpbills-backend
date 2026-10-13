@@ -494,10 +494,13 @@ async def change_pin(
     revoked); the old PIN then goes through the shared PIN lockout
     (INVALID_PIN / PIN_LOCKED). On success every session is revoked and
     ``tokens`` is a fresh pair for this device - the app MUST replace its
-    stored tokens. Distinct from /pin/set (first PIN).
+    stored tokens. Transition fallback: an ABSENT ``refresh_token`` still
+    changes the PIN (lockout applies) but revokes nothing and returns
+    ``{ok: true}``; a present-but-bad one is always 401. Distinct from
+    /pin/set (first PIN).
     """
     try:
-        access, refresh_tok = await svc.change_pin(
+        result = await svc.change_pin(
             user=user,
             refresh_token=req.refresh_token,
             old_pin=req.old_pin,
@@ -512,6 +515,13 @@ async def change_pin(
         _raise("PIN_LOCKED")
     except InvalidPin:
         _raise("INVALID_PIN")
+    if result is None:
+        # TODO(remove once app >= 1.2.5+8 is the minimum supported version):
+        # legacy request without refresh_token; nothing was revoked.
+        return success(
+            {"ok": True}, request_id=getattr(request.state, "request_id", None)
+        )
+    access, refresh_tok = result
     return success(
         {
             "ok": True,

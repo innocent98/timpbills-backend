@@ -103,6 +103,7 @@ Branch `fix/session-resilience` (rebased on develop 2026-10-10); spec `docs/supe
   - [x] `/pin/change` requires refresh_token, uses shared PIN lockout + 10/min limit, revokes all sessions, returns fresh pair (`data.tokens`)
   - [x] Tests: `tests/api/test_credential_change_revocation.py`; SOP: `2026-10-13-revoke-sessions-on-credential-change.md`; FE guide: `fe-integration-guide-credential-change-sessions.md`
   - [ ] Mobile sends `refresh_token` and stores `data.tokens` on `/auth/pin/change` (ship before or with this backend)
+  - [ ] Remove the legacy no-`refresh_token` branch of `/pin/change` once app >= 1.2.5+8 is the minimum supported
   - [ ] After PR #31 merges: revoke biometric key on PIN change
 
 ## Wallet funding

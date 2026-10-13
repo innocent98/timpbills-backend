@@ -149,8 +149,15 @@ def main() -> None:
         _user_id = httpx.get(f"{BASE}/auth/me", headers=bearer(a), timeout=15).json()["data"]["user_id"]
         _real_user_id = _user_id
         pc = "/auth/pin/change"
-        call("error-pin-change-missing-refresh-token", "POST", pc,
+        call("error-pin-change-empty-refresh-token", "POST", pc,
+             body={"old_pin": PIN, "new_pin": "2468", "refresh_token": ""}, headers=bearer(a))
+        # Legacy transition path: no refresh_token field at all. Changes the PIN,
+        # revokes nothing, returns {ok: true}. Done twice so the PIN ends as before.
+        call("legacy-pin-change-no-refresh-token", "POST", pc,
              body={"old_pin": PIN, "new_pin": "2468"}, headers=bearer(a))
+        call("me-device-b-after-legacy-pin-change", "GET", "/auth/me", headers=bearer(b))
+        call("legacy-pin-change-restore", "POST", pc,
+             body={"old_pin": "2468", "new_pin": PIN}, headers=bearer(a))
         call("error-pin-change-access-token-as-refresh-token", "POST", pc,
              body={"old_pin": PIN, "new_pin": "2468", "refresh_token": a["access_token"]},
              headers=bearer(a))
@@ -163,6 +170,7 @@ def main() -> None:
                   headers=bearer(a))
         new_a = ch.json()["data"]["tokens"]
         call("me-device-a-new-access-token", "GET", "/auth/me", headers=bearer(new_a))
+        time.sleep(62)  # the earlier calls used up this minute's 10/min rate-limit budget
         # Brute force: five wrong old PINs lock the shared PIN counter.
         for i in range(5):
             call(f"error-pin-change-bruteforce-{i + 1}", "POST", pc,

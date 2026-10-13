@@ -223,14 +223,14 @@ async def test_pin_change_bruteforce_hits_shared_lockout(client):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("variant", ["missing", "garbage", "access_token", "other_user"])
+@pytest.mark.parametrize("variant", ["empty", "garbage", "access_token", "other_user"])
 async def test_pin_change_bad_refresh_token_rejected_and_nothing_revoked(client, variant):
     phone = "+2348077700006"
     caller = await _seed(client, email="revoke6@test.co", phone=phone)
     other_session = await _login(client, phone)
     victim = await _seed(client, email="revoke7@test.co", phone="+2348077700007")
     refresh = {
-        "missing": None,
+        "empty": "",
         "garbage": "not-a-jwt",
         "access_token": caller["access_token"],
         "other_user": victim["refresh_token"],
@@ -309,3 +309,43 @@ async def test_pin_change_stale_rotated_refresh_token_is_side_effect_free(client
         headers=_bearer(fresh),
     )
     assert retry.status_code == 200, retry.text
+
+
+@pytest.mark.asyncio
+async def test_pin_change_legacy_no_refresh_token_changes_pin_revokes_nothing(client, caplog):
+    # TODO(remove with the legacy branch once app >= 1.2.5+8 is the minimum).
+    phone = "+2348077700011"
+    caller = await _seed(client, email="revoke11@test.co", phone=phone)
+    other = await _login(client, phone)
+    r = await _change(client, caller, refresh=None)
+    assert r.status_code == 200, r.text
+    assert r.json()["data"] == {"ok": True}
+    # Sessions intact, PIN actually changed.
+    assert await _me(client, caller) == 200
+    assert await _me(client, other) == 200
+    v = await client.post("/api/v1/auth/pin/verify", json={"pin": "9876"}, headers=_bearer(caller))
+    assert v.status_code == 200, v.text
+
+
+@pytest.mark.asyncio
+async def test_pin_change_legacy_wrong_pin_counts_toward_lockout(client):
+    caller = await _seed(client, email="revoke12@test.co", phone="+2348077700012")
+    for _ in range(5):
+        r = await _change(client, caller, old="0000", refresh=None)
+        assert r.status_code == 401
+        assert r.json()["error"]["code"] == "INVALID_PIN"
+    r = await _change(client, caller, old="1234", refresh=None)
+    assert r.json()["error"]["code"] == "PIN_LOCKED"
+    # The lockout is shared: the token-bearing path is locked too.
+    r = await _change(client, caller, old="1234")
+    assert r.json()["error"]["code"] == "PIN_LOCKED"
+
+
+@pytest.mark.asyncio
+async def test_pin_change_empty_refresh_token_is_not_a_legacy_downgrade(client):
+    caller = await _seed(client, email="revoke13@test.co", phone="+2348077700013")
+    r = await _change(client, caller, refresh="")
+    assert r.status_code == 401, r.text
+    assert r.json()["error"]["code"] == "INVALID_TOKEN"
+    ok = await client.post("/api/v1/auth/pin/verify", json={"pin": "1234"}, headers=_bearer(caller))
+    assert ok.status_code == 200, ok.text  # PIN unchanged
