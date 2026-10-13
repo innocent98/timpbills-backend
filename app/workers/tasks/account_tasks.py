@@ -13,6 +13,7 @@ from app.db.models.virtual_account import VirtualAccount
 from app.db.models.wallet import Wallet
 from app.db.session import SessionLocal
 from app.services.account_deletion_service import GRACE_DAYS
+from app.services.biometric_revocation import delete_biometric_key
 from app.workers.celery_app import celery_app
 
 _DELETED_PASSWORD = "!ACCOUNT_DELETED!"  # not a valid hash; never verifies
@@ -67,6 +68,7 @@ def anonymize_deleted_accounts() -> dict:
                     continue
                 # Delete PII child rows.
                 db.query(PushToken).filter(PushToken.user_id == locked.id).delete()
+                delete_biometric_key(db, locked.id)
                 db.query(OtpCode).filter(OtpCode.user_id == locked.id).delete()
                 db.query(KycRecord).filter(KycRecord.user_id == locked.id).delete()
                 # Detach the DVA from Paystack identity but keep the row. The
