@@ -114,7 +114,7 @@ _ERROR_MAP: dict[str, tuple[int, str]] = {
     "BIOMETRIC_DISABLED": (503, "Biometric authentication is temporarily disabled"),
     "BIOMETRIC_NOT_ENROLLED": (404, "Biometrics are not enrolled for this account"),
     "BIOMETRIC_INVALID_SIGNATURE": (401, "Biometric verification failed"),
-    "CHALLENGE_EXPIRED": (401, "Biometric challenge expired or already used"),
+    "CHALLENGE_EXPIRED": (410, "Biometric challenge expired or already used"),
     # B11: /auth/pin/set scoped-token contract.
     "INVALID_PIN_SETUP_TOKEN": (401, "Invalid or expired pin_setup token"),
     "GATES_NOT_MET":           (400, "Email or phone verification not complete"),
@@ -364,7 +364,7 @@ async def refresh(
 # ---------------------------------------------------------------------------
 
 @router.post("/pin-login")
-@limiter.limit("10/minute", key_func=pin_login_key)
+@limiter.shared_limit("10/minute", scope="pin-login", key_func=pin_login_key)
 async def pin_login(
     request: Request,
     req: PinLoginRequest,

@@ -96,7 +96,7 @@ async def challenge(
 
 
 @router.post("/unlock/challenge")
-@limiter.limit("10/minute", key_func=pin_login_key)
+@limiter.shared_limit("10/minute", scope="pin-login", key_func=pin_login_key)
 async def unlock_challenge(
     request: Request,
     req: BiometricUnlockChallengeRequest,
@@ -143,7 +143,7 @@ async def enroll(
 
 
 @router.post("/unlock")
-@limiter.limit("10/minute", key_func=pin_login_key)
+@limiter.shared_limit("10/minute", scope="pin-login", key_func=pin_login_key)
 async def unlock(
     request: Request,
     req: BiometricUnlockRequest,

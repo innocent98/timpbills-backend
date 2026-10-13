@@ -280,7 +280,7 @@ async def test_replayed_nonce_challenge_expired(client, db_session):
     body = await _verify_body(client, user, h, key)
     assert (await client.post(f"{B}/verify", headers=h, json=body)).status_code == 200
     r = await client.post(f"{B}/verify", headers=h, json=body)
-    assert r.status_code == 401
+    assert r.status_code == 410
     assert r.json()["error"]["code"] == "CHALLENGE_EXPIRED"
 
 
