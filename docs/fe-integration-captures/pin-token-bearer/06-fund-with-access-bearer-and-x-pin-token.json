@@ -1,0 +1,30 @@
+{
+  "_note": "Captured live by scripts/capture_pin_token_bearer.py. Tokens trimmed to 12 chars; phone/email/name/user id and PIN replaced by placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/wallet/fund",
+    "headers": {
+      "Authorization": "Bearer eyJhbGciOiJI...",
+      "X-Pin-Token": "eyJhbGciOiJI...",
+      "Idempotency-Key": "ba4a5ab9-bb74-4ab9-a5c8-ce3f597b2d42",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "amount": "5000.00"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "202610130953TMP7274b0RFNTAS5RMC",
+        "authorization_url": "https://checkout.paystack.com/fake/202610130953TMP7274b0RFNTAS5RMC",
+        "amount": "5000.00",
+        "fee": "0.00"
+      },
+      "error": null,
+      "request_id": "2bc152ffce5244ad9e5c46f76e2780a6"
+    }
+  }
+}
