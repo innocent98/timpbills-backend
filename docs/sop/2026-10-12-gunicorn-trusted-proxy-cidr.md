@@ -60,8 +60,13 @@ worker. The encrypted staging and production env files set neither variable.
   - Peer not in the list: XFF ignored, client stays `127.0.0.1`.
   - Variable unset: loopback default applies.
 - Local CI reproduction (ruff, alembic, full pytest) before push.
-- After merge: staging CD green and `/api/v1/health` 200; access log shows
-  public client IPs, not `172.x`.
+- After merge (#29, `62f7d24`): staging CD run 38319430979 green including the
+  staging API E2E job; `/api/v1/health` 200; container `Up (healthy)` on image
+  `62f7d24`.
+- Client IP live on staging (2026-10-13): a request sent with a forged
+  `X-Forwarded-For: 6.6.6.6` was logged with the caller's public IP, not `6.6.6.6`
+  and not `172.x`. Staging DNS points at the VPS directly (no CDN), so that IP is
+  the real caller. The only `172.18.0.1` entries are CD's localhost health check.
 
 ## Operate / roll back
 - Widen trust (e.g. a bridge outside 172.16.0.0/12): set `TRUSTED_PROXY_IPS` in

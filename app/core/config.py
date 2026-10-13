@@ -62,6 +62,10 @@ class Settings(BaseSettings):
 
     # Redis
     REDIS_URL: str = "redis://localhost:6379/0"
+    # Rate-limit counter storage. Unset means "use REDIS_URL" so every gunicorn
+    # worker shares one set of counters; tests pin it to memory:// (see
+    # tests/conftest.py) so counts never leak between tests or into Redis.
+    RATELIMIT_STORAGE_URI: str | None = None
 
     # Email (optional)
     SMTP_TLS: bool = True
@@ -265,6 +269,8 @@ class Settings(BaseSettings):
     to True after ~80% mobile-version adoption of the migration build."""
 
     AUTH_PIN_LOGIN_ENABLED: bool = True
+    # Kill switch for /auth/biometric/* (Face ID / fingerprint unlock + pay).
+    AUTH_BIOMETRIC_ENABLED: bool = True
     """Master switch for /auth/pin-login. Disable to temporarily force
     all users back to phone+password login."""
 

@@ -1,0 +1,29 @@
+{
+  "_note": "Captured live by scripts/biometric_device_sim.py. Tokens trimmed to 12 chars, phone/email/name/user id and PIN replaced by placeholders; nonces, signatures, keys and device ids are verbatim (single-use, throwaway).",
+  "request": {
+    "method": "POST",
+    "path": "/auth/biometric/verify",
+    "headers": {
+      "Content-Type": "application/json",
+      "Authorization": "Bearer eyJhbGciOiJI..."
+    },
+    "body": {
+      "device_id": "sim_device_bbbbbbbbbbbb",
+      "nonce": "5oQLNAylXhO90W9BRDaDMzkmoYpglsPCs7MHKw6TOAI",
+      "signature": "MEUCIQC1BSXD+bDOzvhprjoPQWvtGNxhmkbBaxba2NTsSYpwQgIgAtYPXne+rSVf5ryRA7CYrJNrqLOQm7Mq8nJhR9GNHko="
+    }
+  },
+  "response": {
+    "status": 423,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "PIN_LOCKED",
+        "message": "PIN is locked due to too many attempts",
+        "details": null
+      },
+      "request_id": "0b5e4a11fb8649cd9ed45516f34beb7a"
+    }
+  }
+}

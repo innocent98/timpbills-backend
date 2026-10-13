@@ -1,3 +1,8 @@
+import os
+
+# Must run before app.core.config is imported (Settings loads at import).
+os.environ.setdefault("RATELIMIT_STORAGE_URI", "memory://")
+
 import pytest
 import pytest_asyncio
 from fastapi.testclient import TestClient

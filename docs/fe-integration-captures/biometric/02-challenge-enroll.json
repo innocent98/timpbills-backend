@@ -1,0 +1,27 @@
+{
+  "_note": "Captured live by scripts/biometric_device_sim.py. Tokens trimmed to 12 chars, phone/email/name/user id and PIN replaced by placeholders; nonces, signatures, keys and device ids are verbatim (single-use, throwaway).",
+  "request": {
+    "method": "POST",
+    "path": "/auth/biometric/challenge",
+    "headers": {
+      "Content-Type": "application/json",
+      "Authorization": "Bearer eyJhbGciOiJI..."
+    },
+    "body": {
+      "purpose": "enroll",
+      "device_id": "sim_device_aaaaaaaaaaaa"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "nonce": "LUtAgIRtgxQR3MaVaYD1QmfFphnNFm98Pzb6PclIGYE",
+        "expires_in": 60
+      },
+      "error": null,
+      "request_id": "6e5782af6f344e4c8fd021b661d4f939"
+    }
+  }
+}

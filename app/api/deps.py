@@ -142,6 +142,15 @@ async def get_current_token_claims(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": "INVALID_TOKEN", "message": "Refresh token cannot be used as access token"},
         )
+    if payload.get("scope") is not None:
+        # Purpose-scoped tokens (money-ops pin_token, pin_setup) are signed
+        # with the same key and carry sub+jti, so without this check they
+        # would pass as a full session. They are only valid in their own
+        # header (X-Pin-Token / X-Pin-Setup-Token), never as a bearer.
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"code": "INVALID_TOKEN", "message": "Invalid or expired token"},
+        )
     jti = payload.get("jti")
     if jti:
         # Lazy import — avoids circular import in test bootstrap.
@@ -515,3 +524,14 @@ def require_full_auth_gates(user: User = Depends(get_current_user)) -> User:
         user.id, missing,
     )
     return user
+
+
+# --- Biometric unlock + payments ---
+from app.services.biometric_service import BiometricService
+
+
+def get_biometric_service(
+    db: Session = Depends(get_db),
+    redis: Redis = Depends(get_redis),
+) -> BiometricService:
+    return BiometricService(db=db, redis=redis, pin_service=PinService(db=db, redis=redis))

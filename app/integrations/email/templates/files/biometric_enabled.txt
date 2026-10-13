@@ -1,0 +1,9 @@
+Biometric sign in was turned on
+
+{{ method }} was turned on for your Timpbills account on {{ device }}.
+
+If this wasn't you, change your PIN now from the app.
+
+Need help? Reply to this email.
+
+Timpbills.

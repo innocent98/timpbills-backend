@@ -11,7 +11,7 @@ GitHub task lists so progress is visible at a glance. Complements the SOPs
 
 ## Snapshot
 
-- Modules mapped: 3 (Admin console API, Wallet funding, Session resilience)
+- Modules mapped: 4 (Admin console API, Wallet funding, Session resilience, Phase 2 biometric backend)
 - This file is NOT yet a complete map of the whole backend - it is seeded from
   the admin surface and grows as areas are worked. Treat unlisted modules as
   "not yet mapped here", not "not built".
@@ -67,6 +67,10 @@ Auth: opaque admin session cookie (`require_admin`) + double-submit CSRF
 
 ## Security hardening
 
+- [x] Scoped tokens (money-ops pin_token, pin_setup) rejected as `Authorization: Bearer` (2026-10-13)
+  - [x] `get_current_token_claims` 401 `INVALID_TOKEN` when a `scope` claim is present
+  - [x] Tests: `tests/api/test_pin_token_not_bearer.py`; SOP: `2026-10-13-reject-pin-token-bearer.md`; FE guide: `fe-integration-guide-pin-token-bearer.md`
+  - [ ] Confirm mobile never sends pin_token as a bearer
 - [x] API docs (Swagger/ReDoc/OpenAPI) disabled on staging + production, local-only (2026-09-15)
   - [x] `Settings.docs_enabled`; `main.py` gates the three doc URLs
   - [x] Tests: `tests/core/test_docs_gate.py`; SOP: `2026-09-15-disable-swagger-docs-staging-prod.md`
@@ -78,6 +82,10 @@ Auth: opaque admin session cookie (`require_admin`) + double-submit CSRF
   - [x] SOP: `2026-09-30-kyc-fake-provider-env-gate.md`
   - [ ] Deploy prerequisite: confirm non-empty `DOJAH_API_KEY` in `.env.staging` / `.env.production`
 - [x] Phone-change confirm OTP compared with `hmac.compare_digest` (2026-09-30)
+- [x] Rate-limit counters in shared Redis, not per-worker memory (2026-10-13)
+  - [x] `build_limiter` + `RATELIMIT_STORAGE_URI`; tests pin `memory://`
+  - [x] Tests: `tests/core/test_limiter_storage.py`; SOP: `2026-10-13-limiter-redis-storage.md`
+  - [ ] Staging burst check of 429 + `Retry-After` after deploy
 
 ## Session resilience (backend) - in review: PR #28 to develop (opened 2026-10-10)
 
@@ -90,21 +98,40 @@ Branch `fix/session-resilience` (rebased on develop 2026-10-10); spec `docs/supe
   - [x] 429 -> standard envelope, `RATE_LIMITED`, `Retry-After`
   - [x] `/auth/pin-login` bucketed by verified refresh-token `sub` (fallback IP)
   - [x] Scoped trusted-proxy list (never `*`) in prod compose
-  - [ ] Fix staging boot crash: gunicorn 23 rejects the CIDR in `FORWARDED_ALLOW_IPS`; moved to `TRUSTED_PROXY_IPS` via `app/core/gunicorn_worker.py` (branch `fix/gunicorn-forwarded-cidr`); SOP `2026-10-12-gunicorn-trusted-proxy-cidr.md`
-  - [ ] Confirm real client IP in logs on staging after deploy
+  - [x] Fix staging boot crash: gunicorn 23 rejects the CIDR in `FORWARDED_ALLOW_IPS`; moved to `TRUSTED_PROXY_IPS` via `app/core/gunicorn_worker.py` (#29, develop `62f7d24`, staging deployed 2026-10-12); SOP `2026-10-12-gunicorn-trusted-proxy-cidr.md`
+  - [x] Confirm real client IP in logs on staging after deploy (2026-10-13: access log shows caller's public IP; forged leftmost XFF ignored)
+  - [ ] Same on prod after the `develop`→`main` release (prod still trusts loopback only: all users share one limiter bucket until then)
   - [x] API port published on loopback only (#26 develop, #27 main 4c51ba7, verified live 2026-10-03); SOP `2026-10-03-api-port-loopback.md`
 - [x] Electricity `customer_name` in `tx.meta` (best-effort from meter-validation cache; no address)
 - [x] SOP: `2026-10-03-session-resilience-backend.md`
 - [x] Mobile changes (A, B, D, E, G, H), share fix and electricity receipt UI (separate repo, pushed 2026-10-03, v1.2.4+7)
   - [ ] Mobile device smoke (iOS + Android) before Play/App Store upload
 
-- [x] Sessions revoked on credential change (2026-10-13)
+- [x] Sessions revoked on credential change (2026-10-13, PR #34)
   - [x] `reset_password` stamps `tokens_revoked_at` (access tokens were surviving a reset)
   - [x] `/pin/change` requires refresh_token, uses shared PIN lockout + 10/min limit, revokes all sessions, returns fresh pair (`data.tokens`)
   - [x] Tests: `tests/api/test_credential_change_revocation.py`; SOP: `2026-10-13-revoke-sessions-on-credential-change.md`; FE guide: `fe-integration-guide-credential-change-sessions.md`
-  - [ ] Mobile sends `refresh_token` and stores `data.tokens` on `/auth/pin/change` (ship before or with this backend)
+  - [x] Mobile sends `refresh_token` and stores `data.tokens` on `/auth/pin/change` (timpbills `eb06db2`, in 1.2.5+8)
   - [ ] Remove the legacy no-`refresh_token` branch of `/pin/change` once app >= 1.2.5+8 is the minimum supported
-  - [ ] After PR #31 merges: revoke biometric key on PIN change
+  - [x] Biometric key revoked on PIN change, both paths (merged with #31's `delete_biometric_key`)
+
+## Phase 2 - Biometric unlock and payments (backend) - merged to develop 2026-10-13 (PR #31)
+
+Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13-biometric-unlock-and-payments-design.md`; SOP `2026-10-13-biometric-backend.md`; FE guide `fe-integration-guide-biometric.md` (captured live, 2026-10-13).
+
+- [x] **T1** `biometric_keys` table + `cryptography` dependency
+- [x] **T2** Extract shared pin-login helpers and pin-token minter from `PinService`
+- [x] **T3** P-256 signature verification core (`biometric_crypto.py`)
+- [x] **T4** `BiometricService`: challenge, enroll, unlock, verify (nonce `GETDEL`, canonical key)
+- [x] **T5** `/auth/biometric/*` endpoints, kill switch `AUTH_BIOMETRIC_ENABLED`, `/auth/me` fields, shared `pin-login` rate bucket
+- [x] **T6** Key revocation on PIN/password/phone change, logout, replay, account deletion + anonymisation
+- [x] **T7** Security alert (`NotificationCategory.security`, push always, email if verified)
+- [x] **T8** Docs, live-captured FE guide, device simulator, local CI green (1180 passed)
+- [x] Open PR to `develop`, merge (PR #31, 2026-10-13), deploy to staging
+- [ ] Verify the security alert push and email on a real device/inbox (staging)
+- [x] **Mobile (separate repo):** key creation in Secure Enclave/Keystore, enroll flow with PIN, lock-screen auto-prompt, payment approval, revocation handling, Settings toggle (pushed, in 1.2.5+8)
+- [ ] Mobile device smoke (real iPhone + Android)
+- [ ] Production release (`develop` to `main`) after mobile smoke
 
 ## Wallet funding
 

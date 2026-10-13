@@ -41,6 +41,7 @@ from app.schemas.auth import (
     VerifyOtpResponse,
 )
 from app.services.app_setting_service import AppSettingService
+from app.services.biometric_revocation import delete_biometric_key
 from app.services.referral_code import generate_referral_code
 from app.services.token_revocation_service import TokenRevocationService
 from app.services.token_store import TokenStore, commit_rotation, load_grace_pair
@@ -981,6 +982,8 @@ class AuthService:
                 old_jti,
             )
             await self._tokens.revoke_all(user_id=user_id)
+            delete_biometric_key(self._db, user_uuid)
+            self._db.commit()
             raise ValueError("INVALID_TOKEN")
 
         user = self._load_user_or_raise(user_uuid, payload)
@@ -1028,6 +1031,7 @@ class AuthService:
         if not user:
             raise ValueError("USER_NOT_FOUND")
         user.pin_hash = await hash_pin_async(pin)
+        delete_biometric_key(self._db, user.id)
         self._db.commit()
 
     async def set_pin_first_time(
@@ -1078,6 +1082,7 @@ class AuthService:
             raise ValueError("PIN_ALREADY_SET")
 
         user.pin_hash = await hash_pin_async(pin)
+        delete_biometric_key(self._db, user.id)
         self._db.commit()
 
         # One-time use: blocklist the jti for the remainder of its TTL.
@@ -1233,6 +1238,7 @@ class AuthService:
         user.phone = new_phone
         user.is_phone_verified = True
         user.tokens_revoked_at = datetime.now(UTC)
+        delete_biometric_key(self._db, user.id)
         self._db.commit()
 
         # Drop every outstanding refresh token. The access-token side is
@@ -1322,6 +1328,7 @@ class AuthService:
         # Same mechanism as /password/change: the stamp kills outstanding
         # access tokens (7-day TTL), revoke_all kills refresh + grace keys.
         user.tokens_revoked_at = datetime.now(UTC)  # type: ignore[assignment]
+        delete_biometric_key(self._db, user.id)
         self._db.commit()
 
         await self._tokens.revoke_all(user_id=str(user.id))

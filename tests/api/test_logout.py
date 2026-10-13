@@ -201,3 +201,75 @@ async def test_logout_with_malformed_refresh_token_still_204(client):
         json={"refresh_token": "this.is.notajwt"},
     )
     assert r.status_code == 204
+
+
+# ---------------------------------------------------------------------------
+# Biometric key cleanup (must never break logout)
+# ---------------------------------------------------------------------------
+
+def _enroll_key_row(db_session, tokens):
+    from uuid import UUID
+
+    from app.core.security import decode_token
+    from app.db.models.biometric_key import BiometricKey
+
+    uid = UUID(decode_token(tokens["access_token"])["sub"])
+    db_session.add(BiometricKey(
+        user_id=uid, device_id="dev_aaaaaaaaaaaaaaaa",
+        public_key="placeholder", platform="ios",
+    ))
+    db_session.commit()
+    return uid
+
+
+@pytest.mark.asyncio
+async def test_logout_revokes_refresh_and_deletes_biometric_key(client, db_session):
+    from app.db.models.biometric_key import BiometricKey
+
+    headers, tokens = await _seed_user(
+        client, email="lo3@test.co", phone="+2348066666603"
+    )
+    uid = _enroll_key_row(db_session, tokens)
+
+    r = await client.post(
+        "/api/v1/auth/logout", headers=headers,
+        json={"refresh_token": tokens["refresh_token"]},
+    )
+    assert r.status_code == 204, r.text
+    assert db_session.query(BiometricKey).filter_by(user_id=uid).count() == 0
+    # Refresh token no longer usable.
+    r2 = await client.post(
+        "/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]}
+    )
+    assert r2.status_code == 401, r2.text
+
+
+@pytest.mark.asyncio
+async def test_logout_survives_biometric_delete_db_error(client, db_session, monkeypatch):
+    from sqlalchemy.exc import OperationalError
+
+    headers, tokens = await _seed_user(
+        client, email="lo4@test.co", phone="+2348066666604"
+    )
+    _enroll_key_row(db_session, tokens)
+
+    real_commit = db_session.commit
+    calls = {"n": 0}
+
+    def boom():
+        calls["n"] += 1
+        db_session.rollback()
+        raise OperationalError("DELETE", {}, Exception("db down"))
+
+    monkeypatch.setattr(db_session, "commit", boom)
+    r = await client.post(
+        "/api/v1/auth/logout", headers=headers,
+        json={"refresh_token": tokens["refresh_token"]},
+    )
+    monkeypatch.setattr(db_session, "commit", real_commit)
+    assert calls["n"] >= 1
+    assert r.status_code == 204, r.text
+    r2 = await client.post(
+        "/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]}
+    )
+    assert r2.status_code == 401, r2.text

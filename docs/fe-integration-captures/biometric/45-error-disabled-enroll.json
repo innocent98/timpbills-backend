@@ -1,0 +1,33 @@
+{
+  "_note": "Captured live by scripts/biometric_device_sim.py. Tokens trimmed to 12 chars, phone/email/name/user id and PIN replaced by placeholders; nonces, signatures, keys and device ids are verbatim (single-use, throwaway).",
+  "request": {
+    "method": "POST",
+    "path": "/auth/biometric/enroll",
+    "headers": {
+      "Content-Type": "application/json",
+      "Authorization": "Bearer eyJhbGciOiJI..."
+    },
+    "body": {
+      "device_id": "sim_device_bbbbbbbbbbbb",
+      "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEOaFMoBHgEwzQLJThBrmzWCZUZNi5OvPkvVavSTwM58U1wCNe1F4SL1UyAjneUmbAks/579Pek+sgM/e1R8tnBA==",
+      "platform": "ios",
+      "biometric_type": "face_id",
+      "pin": "0000",
+      "nonce": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "signature": "MEUCIQDd4fsxX1erZFvahOUPBQ0Im7OC6dw9iaCUQtKdhOc44gIgZa6Ze+MporYsgPHSLWq42mlfDRhHQZIS063LpoZdFtI="
+    }
+  },
+  "response": {
+    "status": 503,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "BIOMETRIC_DISABLED",
+        "message": "Biometric authentication is temporarily disabled",
+        "details": null
+      },
+      "request_id": "f26344ec75c141b5bb5e724ca1338605"
+    }
+  }
+}
