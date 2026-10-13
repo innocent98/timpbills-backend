@@ -1,0 +1,33 @@
+{
+  "_note": "Captured live by scripts/capture_credential_change_revocation.py. Tokens trimmed to 12 chars; phone/email/name/user id and PIN replaced by placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/auth/me",
+    "headers": {
+      "Authorization": "Bearer eyJhbGciOiJI..."
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "user_id": "00000000-0000-0000-0000-000000000000",
+        "email": "user@example.com",
+        "phone": "+2340000000000",
+        "full_name": "Test User",
+        "email_verified": true,
+        "phone_verified": true,
+        "pin_set": true,
+        "kyc_level": 1,
+        "date_of_birth": null,
+        "gender": null,
+        "address": null,
+        "avatar_url": null
+      },
+      "error": null,
+      "request_id": "6e74ab2491d64a408599d75dcc8ea934"
+    }
+  }
+}

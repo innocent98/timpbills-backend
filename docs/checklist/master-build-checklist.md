@@ -98,6 +98,12 @@ Branch `fix/session-resilience` (rebased on develop 2026-10-10); spec `docs/supe
 - [x] Mobile changes (A, B, D, E, G, H), share fix and electricity receipt UI (separate repo, pushed 2026-10-03, v1.2.4+7)
   - [ ] Mobile device smoke (iOS + Android) before Play/App Store upload
 
+- [x] Sessions revoked on credential change (2026-10-13)
+  - [x] `reset_password` stamps `tokens_revoked_at` (access tokens were surviving a reset)
+  - [x] `change_pin` revokes all sessions and returns a fresh pair for the caller (`data.tokens`)
+  - [x] Tests: `tests/api/test_credential_change_revocation.py`; SOP: `2026-10-13-revoke-sessions-on-credential-change.md`; FE guide: `fe-integration-guide-credential-change-sessions.md`
+  - [ ] Mobile stores `data.tokens` from `/auth/pin/change` (ship before or with this backend)
+
 ## Wallet funding
 
 - [x] Timpbills absorbs Paystack card funding fee; N100 server minimum (2026-09-15, prod)

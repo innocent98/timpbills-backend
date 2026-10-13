@@ -488,14 +488,20 @@ async def change_pin(
 
     Distinct from /pin/set, which creates the first PIN on accounts where
     pin_hash is NULL. /pin/change refuses to operate without an existing PIN.
-    Unlike /password/change, PIN rotation does NOT revoke sessions — see
-    AuthService.change_pin for the rationale.
+    Revokes every other session; this device continues on the fresh
+    ``tokens`` pair returned in the response (its old pair is revoked too,
+    so the app MUST replace its stored tokens). See AuthService.change_pin.
     """
     try:
-        await svc.change_pin(user_id=user.id, old_pin=req.old_pin, new_pin=req.new_pin)
+        tokens = await svc.change_pin(
+            user_id=user.id, old_pin=req.old_pin, new_pin=req.new_pin
+        )
     except ValueError as e:
         _raise(str(e))
-    return success({"ok": True}, request_id=getattr(request.state, "request_id", None))
+    return success(
+        {"ok": True, "tokens": tokens.model_dump()},
+        request_id=getattr(request.state, "request_id", None),
+    )
 
 
 @router.post("/password/forgot")

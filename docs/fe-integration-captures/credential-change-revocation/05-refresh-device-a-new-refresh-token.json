@@ -1,0 +1,26 @@
+{
+  "_note": "Captured live by scripts/capture_credential_change_revocation.py. Tokens trimmed to 12 chars; phone/email/name/user id and PIN replaced by placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/auth/refresh",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "refresh_token": "eyJhbGciOiJI..."
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "access_token": "eyJhbGciOiJI...",
+        "refresh_token": "eyJhbGciOiJI...",
+        "expires_in": 604800
+      },
+      "error": null,
+      "request_id": "1f441893dd874f39a86c5d6375ec6cfd"
+    }
+  }
+}

@@ -6,7 +6,8 @@ Covers:
   * malformed PIN (wrong length, non-digit): 422
   * PIN not yet set: 400 PIN_NOT_SET
   * auth required: 401
-  * sessions NOT revoked (unlike password change — PIN is step-up only)
+  * sessions revoked, caller continues on the returned token pair
+    (2026-10-13; cross-device behaviour is in test_credential_change_revocation)
 """
 from __future__ import annotations
 
@@ -152,6 +153,9 @@ async def test_change_pin_happy_path(client):
     assert r.status_code == 200, r.text
     assert r.json()["data"]["ok"] is True
 
+    # The pre-change access token is revoked; continue on the returned pair.
+    headers = {"Authorization": f"Bearer {r.json()['data']['tokens']['access_token']}"}
+
     # New PIN verifies
     v_new = await client.post("/api/v1/auth/pin/verify", json={"pin": "9876"}, headers=headers)
     assert v_new.status_code == 200, v_new.text
@@ -222,11 +226,11 @@ async def test_change_pin_requires_auth(client):
 # ---- sessions stay valid --------------------------------------------------
 
 @pytest.mark.asyncio
-async def test_change_pin_does_not_revoke_session(client):
-    """Unlike /password/change, PIN rotation should NOT invalidate the
-    access token. PIN is a step-up factor, not the session credential."""
+async def test_change_pin_caller_continues_on_returned_tokens(client):
+    """Rotating the PIN revokes the pre-change pair (same mechanism as
+    /password/change) but the response carries a fresh pair, so the user
+    who is actively using the app is not signed out."""
     headers = await _seed_user_with_pin(client, email="pinchg6@test.co", phone="+2348011110006", pin="1234")
-    # Rotate PIN
     r = await client.post(
         "/api/v1/auth/pin/change",
         json={"old_pin": "1234", "new_pin": "9876"},
@@ -234,6 +238,10 @@ async def test_change_pin_does_not_revoke_session(client):
     )
     assert r.status_code == 200, r.text
 
-    # The same access token still works on a protected endpoint
-    me = await client.get("/api/v1/auth/me", headers=headers)
+    old = await client.get("/api/v1/auth/me", headers=headers)
+    assert old.status_code == 401, old.text
+    assert old.json()["error"]["code"] == "TOKEN_REVOKED"
+
+    new_headers = {"Authorization": f"Bearer {r.json()['data']['tokens']['access_token']}"}
+    me = await client.get("/api/v1/auth/me", headers=new_headers)
     assert me.status_code == 200, me.text
