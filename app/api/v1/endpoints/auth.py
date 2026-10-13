@@ -15,6 +15,7 @@ from app.api.deps import (
 )
 from app.core.limiter import limiter, pin_login_bucket, pin_login_key
 from app.core.security import decode_token, hash_password_async, verify_password_async
+from app.db.models.biometric_key import BiometricKey
 from app.db.models.user import User
 from app.schemas.auth import (
     AuthTokens,
@@ -55,7 +56,7 @@ from app.utils.responses import success
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
-def _build_me_response(user: User) -> UserResponse:
+def _build_me_response(user: User, db: Session) -> UserResponse:
     """Project a User row to the public /me shape.
 
     Centralised so GET and PATCH /me cannot drift — both must surface
@@ -65,6 +66,9 @@ def _build_me_response(user: User) -> UserResponse:
     the response field is ``phone_verified`` (matches mobile's existing
     contract). We keep the rename in this single place.
     """
+    from app.core.config import settings
+
+    bio_row = db.query(BiometricKey).filter(BiometricKey.user_id == user.id).first()
     return UserResponse(
         user_id=str(user.id),
         email=user.email,
@@ -78,6 +82,9 @@ def _build_me_response(user: User) -> UserResponse:
         gender=user.gender,
         address=user.address,
         avatar_url=user.avatar_url,
+        biometric_available=settings.AUTH_BIOMETRIC_ENABLED,
+        biometric_enabled=bio_row is not None,
+        biometric_device_id=bio_row.device_id if bio_row is not None else None,
     )
 
 _ERROR_MAP: dict[str, tuple[int, str]] = {
@@ -103,6 +110,11 @@ _ERROR_MAP: dict[str, tuple[int, str]] = {
     "INVALID_PIN_TOKEN":  (401, "Invalid or expired PIN token"),
     # B13: /auth/pin-login kill switch.
     "PIN_LOGIN_DISABLED": (503, "PIN-based login is temporarily disabled"),
+    # Biometric unlock + payments.
+    "BIOMETRIC_DISABLED": (503, "Biometric authentication is temporarily disabled"),
+    "BIOMETRIC_NOT_ENROLLED": (404, "Biometrics are not enrolled for this account"),
+    "BIOMETRIC_INVALID_SIGNATURE": (401, "Biometric verification failed"),
+    "CHALLENGE_EXPIRED": (401, "Biometric challenge expired or already used"),
     # B11: /auth/pin/set scoped-token contract.
     "INVALID_PIN_SETUP_TOKEN": (401, "Invalid or expired pin_setup token"),
     "GATES_NOT_MET":           (400, "Email or phone verification not complete"),
@@ -585,9 +597,13 @@ async def change_password(
 # ---------------------------------------------------------------------------
 
 @router.get("/me")
-async def me(request: Request, user: User = Depends(get_current_user)):
+async def me(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
     return success(
-        _build_me_response(user).model_dump(mode="json"),
+        _build_me_response(user, db).model_dump(mode="json"),
         request_id=getattr(request.state, "request_id", None),
     )
 
@@ -622,7 +638,7 @@ async def patch_me(
     db.refresh(user)
 
     return success(
-        _build_me_response(user).model_dump(mode="json"),
+        _build_me_response(user, db).model_dump(mode="json"),
         request_id=getattr(request.state, "request_id", None),
     )
 
