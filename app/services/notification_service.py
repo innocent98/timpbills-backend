@@ -108,6 +108,11 @@ class NotificationCategory(str, Enum):
     transaction_alerts = "transaction_alerts"
     referral_updates = "referral_updates"
     promotions = "promotions"
+    # Always-on security alerts. Deliberately has NO NotificationPreference
+    # column and is never user-toggleable: neither push nor email gating
+    # consults user preferences for it, so an attacker with a live session
+    # cannot silence the alert by flipping a setting.
+    security = "security"
 
 
 # Single source of truth for "which preference flag gates which event".
@@ -129,7 +134,7 @@ EVENT_CATEGORY: dict[NotificationEvent, NotificationCategory] = {
     NotificationEvent.dva_ready:                   NotificationCategory.transaction_alerts,
     NotificationEvent.dva_failed:                  NotificationCategory.transaction_alerts,
     NotificationEvent.account_deletion_requested:  NotificationCategory.transaction_alerts,
-    NotificationEvent.BIOMETRIC_ENABLED:           NotificationCategory.transaction_alerts,
+    NotificationEvent.BIOMETRIC_ENABLED:           NotificationCategory.security,
 }
 
 
@@ -155,7 +160,7 @@ class _ResolvedPrefs:
             return self.referral_updates
         if category is NotificationCategory.promotions:
             return self.promotions
-        return True  # pragma: no cover — exhaustive above
+        return True  # security: never preference-gated
 
     @property
     def email_allowed(self) -> bool:
@@ -380,13 +385,16 @@ class NotificationService:
         falls back to spec defaults on any miss/error so a transient DB
         blip never silently drops a transactional push."""
         prefs = _resolve_prefs(self._db, user_id)
+        category = EVENT_CATEGORY.get(event)
 
-        if prefs.email_allowed:
+        # Security alerts bypass the email_notifications switch too (the
+        # address must still be verified, which the caller enforces by
+        # passing an empty user_email).
+        if prefs.email_allowed or category is NotificationCategory.security:
             await self._maybe_email(
                 user_id=user_id, user_email=user_email, event=event, context=context,
             )
 
-        category = EVENT_CATEGORY.get(event)
         # An event without a category mapping is a bug (the dedicated
         # test_event_category_map_covers_every_event test catches this
         # at CI). Be defensive at runtime: if it ever happens in prod,
