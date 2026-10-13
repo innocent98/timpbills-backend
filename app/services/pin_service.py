@@ -70,7 +70,7 @@ class PinService:
     def _lock_key(self, user_id: UUID) -> str:
         return f"pin_locked:{user_id}"
 
-    async def _is_locked(self, user_id: UUID) -> bool:
+    async def is_locked(self, user_id: UUID) -> bool:
         return bool(await self._redis.exists(self._lock_key(user_id)))
 
     async def _register_failed_pin(self, user_id: UUID) -> None:
@@ -87,12 +87,117 @@ class PinService:
                 self._lock_key(user_id), "1", ex=LOCKOUT_TTL_SECONDS,
             )
 
+    def mint_pin_token(self, user_id: UUID) -> str:
+        """Mint the short-lived money-ops JWT (X-Pin-Token). Shared by PIN
+        verification and biometric login."""
+        return create_access_token(
+            subject=str(user_id),
+            extra={"scope": "money-ops"},
+            expires_in=PIN_TOKEN_TTL,
+        )
+
+    async def verify_refresh_for_login(
+        self, *, refresh_token: str, token_store: TokenStore,
+    ) -> tuple[dict, str, str, dict | None]:
+        """Decode + replay-check a refresh token for cold-start login.
+
+        Returns (payload, user_id_str, jti, grace_pair). Raises
+        InvalidPinLoginToken (revoking all sessions on replay)."""
+        # 1. Decode refresh_token.
+        try:
+            payload = decode_token(refresh_token)
+        except JWTError:
+            raise InvalidPinLoginToken()
+        if payload.get("typ") != "refresh":
+            raise InvalidPinLoginToken()
+        user_id = payload.get("sub")
+        jti = payload.get("jti")
+        if not user_id or not jti:
+            raise InvalidPinLoginToken()
+
+        # 2. Replay defense — the token_store must say this jti is still
+        # active. If not, this is either a stolen-and-already-rotated
+        # token or a logout artefact. Either way, nuke every session.
+        # Reuse interval: a jti rotated out within the grace window is not a
+        # replay; the cached pair is returned once the PIN (and every other
+        # gate below) passes. revoke_all clears grace entries.
+        grace_pair: dict | None = None
+        if not await token_store.is_valid(user_id=user_id, jti=jti):
+            grace_pair = await load_grace_pair(
+                token_store, user_id=user_id, old_jti=jti, decode=decode_token,
+            )
+            if grace_pair is None:
+                await token_store.revoke_all(user_id=user_id)
+                raise InvalidPinLoginToken()
+        return payload, user_id, jti, grace_pair
+
+    def load_active_user(self, user_id_str: str) -> User:
+        """Load the user for a refresh token's sub. Raises
+        InvalidPinLoginToken (bad UUID), UserNotFound, AccountDisabled."""
+        # 3. Load user.
+        try:
+            user_uuid = UUID(user_id_str)
+        except (TypeError, ValueError):
+            raise InvalidPinLoginToken()
+        user = self._db.query(User).filter(User.id == user_uuid).first()
+        if user is None:
+            raise UserNotFound()
+        if user.is_active is False:
+            raise AccountDisabled()
+        return user
+
+    @staticmethod
+    def check_not_revoked(user: User, payload: dict) -> None:
+        # 4. tokens_revoked_at check — same gate get_current_user enforces
+        # on the access-token side. A refresh token whose iat predates the
+        # "log me out everywhere" stamp must not be honoured.
+        if user.tokens_revoked_at is not None:
+            iat = payload.get("iat")
+            if iat is not None:
+                revoked = user.tokens_revoked_at
+                if revoked.tzinfo is None:
+                    revoked = revoked.replace(tzinfo=UTC)
+                if int(iat) <= int(revoked.timestamp()):
+                    raise InvalidPinLoginToken()
+
+    async def rotate_after_login(
+        self,
+        *,
+        token_store: TokenStore,
+        user_id_str: str,
+        old_jti: str,
+        grace_pair: dict | None,
+    ) -> tuple[str, str]:
+        # 9. Rotate refresh — mint + persist the new pair, THEN retire the
+        # consumed jti (a failure mid-way must not burn the token). Same
+        # shape as /auth/refresh so mobile can reuse the token-storage path.
+        if grace_pair is not None:
+            return grace_pair["access_token"], grace_pair["refresh_token"]
+
+        new_jti = uuid4().hex
+        new_access = create_access_token(subject=user_id_str)
+        new_refresh = create_refresh_token(
+            subject=user_id_str,
+            jti=new_jti,
+            expires_in=timedelta(days=REFRESH_TOKEN_TTL_DAYS),
+        )
+        pair = await commit_rotation(
+            token_store,
+            user_id=user_id_str,
+            old_jti=old_jti,
+            new_jti=new_jti,
+            pair={"access_token": new_access, "refresh_token": new_refresh},
+            refresh_ttl_seconds=REFRESH_TOKEN_TTL_DAYS * 86400,
+            grace_seconds=settings.REFRESH_REUSE_GRACE_SECONDS,
+        )
+        return pair["access_token"], pair["refresh_token"]
+
     async def verify_async(self, *, user_id: UUID, pin: str) -> str:
         """Verify the PIN and return the pin_token JWT.
 
         Raises InvalidPin, PinLocked, or PinNotSet.
         """
-        if await self._is_locked(user_id):
+        if await self.is_locked(user_id):
             raise PinLocked()
 
         user = self._db.query(User).filter(User.id == user_id).first()
@@ -112,12 +217,7 @@ class PinService:
             user.pin_hash = await hash_pin_async(pin)
             self._db.commit()
 
-        token = create_access_token(
-            subject=str(user_id),
-            extra={"scope": "money-ops"},
-            expires_in=PIN_TOKEN_TTL,
-        )
-        return token
+        return self.mint_pin_token(user_id)
 
     async def pin_login(
         self,
@@ -145,60 +245,16 @@ class PinService:
 
         Returns: (access_token, refresh_token) on success.
         """
-        # 1. Decode refresh_token.
-        try:
-            payload = decode_token(refresh_token)
-        except JWTError:
-            raise InvalidPinLoginToken()
-        if payload.get("typ") != "refresh":
-            raise InvalidPinLoginToken()
-        user_id = payload.get("sub")
-        jti = payload.get("jti")
-        if not user_id or not jti:
-            raise InvalidPinLoginToken()
-
-        # 2. Replay defense — the token_store must say this jti is still
-        # active. If not, this is either a stolen-and-already-rotated
-        # token or a logout artefact. Either way, nuke every session.
-        # Reuse interval: a jti rotated out within the grace window is not a
-        # replay; the cached pair is returned once the PIN (and every other
-        # gate below) passes. revoke_all clears grace entries.
-        grace_pair: dict | None = None
-        if not await token_store.is_valid(user_id=user_id, jti=jti):
-            grace_pair = await load_grace_pair(
-                token_store, user_id=user_id, old_jti=jti, decode=decode_token,
-            )
-            if grace_pair is None:
-                await token_store.revoke_all(user_id=user_id)
-                raise InvalidPinLoginToken()
-
-        # 3. Load user.
-        try:
-            user_uuid = UUID(user_id)
-        except (TypeError, ValueError):
-            raise InvalidPinLoginToken()
-        user = self._db.query(User).filter(User.id == user_uuid).first()
-        if user is None:
-            raise UserNotFound()
-        if user.is_active is False:
-            raise AccountDisabled()
-
-        # 4. tokens_revoked_at check — same gate get_current_user enforces
-        # on the access-token side. A refresh token whose iat predates the
-        # "log me out everywhere" stamp must not be honoured.
-        if user.tokens_revoked_at is not None:
-            iat = payload.get("iat")
-            if iat is not None:
-                revoked = user.tokens_revoked_at
-                if revoked.tzinfo is None:
-                    revoked = revoked.replace(tzinfo=UTC)
-                if int(iat) <= int(revoked.timestamp()):
-                    raise InvalidPinLoginToken()
+        payload, user_id, jti, grace_pair = await self.verify_refresh_for_login(
+            refresh_token=refresh_token, token_store=token_store,
+        )
+        user = self.load_active_user(user_id)
+        self.check_not_revoked(user, payload)
 
         # 5. Lockout — checked AFTER the refresh validation so a stolen
         # refresh on a locked account doesn't leak lockout state (the
         # caller already failed at the token layer).
-        if await self._is_locked(user_uuid):
+        if await self.is_locked(user.id):
             raise PinLocked()
 
         # 6. PIN must be set. Defensive: a user without a pin_hash
@@ -210,36 +266,19 @@ class PinService:
 
         # 7. Verify PIN with attempts counter / lockout.
         if not await verify_pin_async(pin, user.pin_hash):
-            await self._register_failed_pin(user_uuid)
+            await self._register_failed_pin(user.id)
             raise InvalidPin()
 
-        await self._redis.delete(self._attempts_key(user_uuid))
+        await self._redis.delete(self._attempts_key(user.id))
 
         # 8. Transparent argon2 rehash on legacy bcrypt PINs.
         if pin_needs_rehash(user.pin_hash):
             user.pin_hash = await hash_pin_async(pin)
             self._db.commit()
 
-        # 9. Rotate refresh — mint + persist the new pair, THEN retire the
-        # consumed jti (a failure mid-way must not burn the token). Same
-        # shape as /auth/refresh so mobile can reuse the token-storage path.
-        if grace_pair is not None:
-            return grace_pair["access_token"], grace_pair["refresh_token"]
-
-        new_jti = uuid4().hex
-        new_access = create_access_token(subject=user_id)
-        new_refresh = create_refresh_token(
-            subject=user_id,
-            jti=new_jti,
-            expires_in=timedelta(days=REFRESH_TOKEN_TTL_DAYS),
-        )
-        pair = await commit_rotation(
-            token_store,
-            user_id=user_id,
+        return await self.rotate_after_login(
+            token_store=token_store,
+            user_id_str=user_id,
             old_jti=jti,
-            new_jti=new_jti,
-            pair={"access_token": new_access, "refresh_token": new_refresh},
-            refresh_ttl_seconds=REFRESH_TOKEN_TTL_DAYS * 86400,
-            grace_seconds=settings.REFRESH_REUSE_GRACE_SECONDS,
+            grace_pair=grace_pair,
         )
-        return pair["access_token"], pair["refresh_token"]
