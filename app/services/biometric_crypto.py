@@ -24,6 +24,8 @@ class InvalidBiometricSignature(Exception):
 
 
 def build_message(*, purpose: str, nonce: str, user_id: str, device_id: str) -> bytes:
+    if any("|" in field for field in (purpose, nonce, user_id, device_id)):
+        raise ValueError("message fields must not contain '|'")
     return f"{MESSAGE_VERSION}|{purpose}|{nonce}|{user_id}|{device_id}".encode()
 
 

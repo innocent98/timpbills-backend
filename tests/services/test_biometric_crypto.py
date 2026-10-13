@@ -67,3 +67,9 @@ def test_rsa_key_rejected():
 def test_garbage_key_rejected(pk):
     with pytest.raises(InvalidPublicKey):
         load_public_key(pk)
+
+
+@pytest.mark.parametrize("field", ["purpose", "nonce", "user_id", "device_id"])
+def test_build_message_rejects_delimiter_in_any_field(field):
+    with pytest.raises(ValueError):
+        _msg(**{field: "a|b"})
