@@ -38,8 +38,8 @@ Keystore (Android) and can only be used after a successful biometric prompt.
 |---|---|
 | Key type | ECDSA, curve P-256 (secp256r1), private key non-exportable, in Secure Enclave / Android Keystore |
 | Biometry binding | key must be bound to the current biometric set (iOS `.biometryCurrentSet`, Android `setInvalidatedByBiometricEnrollment(true)`), so adding a face/finger invalidates it |
-| `public_key` sent at enroll | base64 of the DER `SubjectPublicKeyInfo` (uncompressed point). Example [03]: `MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE0RYl...` |
-| Hash / signature | ECDSA with SHA-256, signature in ASN.1 DER, then base64. Example [06]: `MEUCIQCix3r9...` |
+| `public_key` sent at enroll | base64 of the DER `SubjectPublicKeyInfo` (uncompressed point). Example [03]: `MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE...` |
+| Hash / signature | ECDSA with SHA-256, signature in ASN.1 DER, then base64. Example [06]: `MEQCIHFfMsyg...` |
 | `device_id` | 16 to 64 chars, `[A-Za-z0-9_-]` only. Generate once per install and keep it. Anything else is a 422 [17] |
 | Nonce | opaque string from a challenge call, valid 60 seconds, usable ONCE |
 
@@ -79,7 +79,8 @@ is a 422 [18]. Before the user is logged in, call `/unlock/challenge`.
 Before enrolling [01]:
 
 ```json
-{"success": true, "data": {"user_id": "00000000-0000-0000-0000-000000000000", "email": "user@example.com", "phone": "+2340000000000", "full_name": "Test User", "email_verified": true, "phone_verified": true, "pin_set": true, "kyc_level": 1, "date_of_birth": null, "gender": null, "address": null, "avatar_url": null, "biometric_available": true, "biometric_enabled": false, "biometric_device_id": null}, "error": null, "request_id": "e56b95e2c1174ae493d0dd36916b9256"}
+// capture: 01-me-before-enroll.json
+{"success": true, "data": {"user_id": "00000000-0000-0000-0000-000000000000", "email": "user@example.com", "phone": "+2340000000000", "full_name": "Test User", "email_verified": true, "phone_verified": true, "pin_set": true, "kyc_level": 1, "date_of_birth": null, "gender": null, "address": null, "avatar_url": null, "biometric_available": true, "biometric_enabled": false, "biometric_device_id": null}, "error": null, "request_id": "5b3b726ca60847aa894fd1a99b74a913"}
 ```
 
 After enrolling device A [04]: `"biometric_available": true, "biometric_enabled": true, "biometric_device_id": "sim_device_aaaaaaaaaaaa"`.
@@ -99,7 +100,8 @@ POST /api/v1/auth/biometric/challenge   (Authorization: Bearer eyJhbGciOiJI...)
 {"purpose": "enroll", "device_id": "sim_device_aaaaaaaaaaaa"}
 ```
 ```json
-200 {"success": true, "data": {"nonce": "P0pPxkYnjm8vndSwI2-5C5aeYEBR6v20NMUhQljlKjE", "expires_in": 60}, "error": null, "request_id": "c5b539a3c6b747458aa7f6de00ee7618"}
+// capture: 02-challenge-enroll.json
+200 {"success": true, "data": {"nonce": "LUtAgIRtgxQR3MaVaYD1QmfFphnNFm98Pzb6PclIGYE", "expires_in": 60}, "error": null, "request_id": "6e5782af6f344e4c8fd021b661d4f939"}
 ```
 
 Enroll [03] (the user must type their PIN first, then the biometric prompt signs the nonce):
@@ -108,18 +110,20 @@ Enroll [03] (the user must type their PIN first, then the biometric prompt signs
 POST /api/v1/auth/biometric/enroll   (Authorization: Bearer eyJhbGciOiJI...)
 ```
 ```json
+// capture: 03-enroll-success.json
 {
   "device_id": "sim_device_aaaaaaaaaaaa",
-  "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE0RYlAop/7by+Fy8VOOwD5jvuRZjLrOHTqDoLqJlm8fZ1Vr0ZwqyRj4rup8Y9ySlEkciuFv9t77LsjIJ6fIn2Ew==",
+  "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEF/VVnMcrYVVaPDMqXZTmpC85IlSSKZqMrHw57X+lTTCs3afjN/F/SqNMJfoDsUIL252P5M24qorCY52FwZ80fw==",
   "platform": "ios",
   "biometric_type": "face_id",
   "pin": "0000",
-  "nonce": "P0pPxkYnjm8vndSwI2-5C5aeYEBR6v20NMUhQljlKjE",
-  "signature": "MEQCIA3lVBjzmcev8mYLHC7eaRFI8o7U2YzDmBueZ4vagl3nAiB4wzFznmpv4DfGN8SdLCiHJRfLI8Oj3wz8S2yeLGFHTQ=="
+  "nonce": "LUtAgIRtgxQR3MaVaYD1QmfFphnNFm98Pzb6PclIGYE",
+  "signature": "MEUCIHK2ZgVH1ItTUGRo5SlB7R0KJ+1hmUdxtXgXioK/Vmx1AiEA9+2x7Z4Nu0yZ7HQw7DjE28zQ/hKBSIXonwV8hmDX1Ac="
 }
 ```
 ```json
-200 {"success": true, "data": {"enabled": true}, "error": null, "request_id": "f34e266d42fe4dc28dfbdad7bfc153b5"}
+// capture: 03-enroll-success.json
+200 {"success": true, "data": {"enabled": true}, "error": null, "request_id": "0173866b8cf8490595a25463c5b185f2"}
 ```
 
 `platform` is `ios` or `android`. `biometric_type` is one of `face_id`,
@@ -135,17 +139,20 @@ POST /api/v1/auth/biometric/unlock/challenge   (no Authorization header)
 {"device_id": "sim_device_aaaaaaaaaaaa", "refresh_token": "eyJhbGciOiJI..."}
 ```
 ```json
-200 {"success": true, "data": {"nonce": "ABESgO_K8xiFzyEIhbLwwSXblGCuwUkJHwILBkJDAFc", "expires_in": 60}, "error": null, "request_id": "662d3ecf94cc4f4db6910a23b0f400b0"}
+// capture: 05-unlock-challenge.json
+200 {"success": true, "data": {"nonce": "GF42N5EN-t0s4dXxuJfAHuUS2-CRZmGy-uT6rV-kRwk", "expires_in": 60}, "error": null, "request_id": "d57bbdc02b0742cc883d66822fbb0652"}
 ```
 
 Unlock [06]:
 
 ```
 POST /api/v1/auth/biometric/unlock   (no Authorization header)
-{"refresh_token": "eyJhbGciOiJI...", "device_id": "sim_device_aaaaaaaaaaaa", "nonce": "ABESgO_K8xiFzyEIhbLwwSXblGCuwUkJHwILBkJDAFc", "signature": "MEUCIQCix3r9HTmTbWQ9Bj4xUcwiL0YKKSH1nogZamCA2nPMdQIgZg3Wcxlhip/CmhtnqMTGIQB7TJBHqMg9jiA/7mMxiN0="}
+// capture: 06-unlock-success.json
+{"refresh_token": "eyJhbGciOiJI...", "device_id": "sim_device_aaaaaaaaaaaa", "nonce": "GF42N5EN-t0s4dXxuJfAHuUS2-CRZmGy-uT6rV-kRwk", "signature": "MEQCIHFfMsygXdmsuonr6tvAKbNO8XVapE1URDVr3JIqtAdCAiBRMzllxybrEBcnbonBebW22wL4lH4C1FI6i8+uvxfrbw=="}
 ```
 ```json
-200 {"success": true, "data": {"tokens": {"access_token": "eyJhbGciOiJI...", "refresh_token": "eyJhbGciOiJI...", "expires_in": 3600}, "pin_set": true}, "error": null, "request_id": "cfdd66e799ec4c2d88dc1ccb9eeb1402"}
+// capture: 06-unlock-success.json
+200 {"success": true, "data": {"tokens": {"access_token": "eyJhbGciOiJI...", "refresh_token": "eyJhbGciOiJI...", "expires_in": 3600}, "pin_set": true}, "error": null, "request_id": "1f21ac80eb3a40bf8b240fbf38326aeb"}
 ```
 
 **Nesting trap:** this mirrors `/auth/pin-login`. Tokens are at
@@ -164,17 +171,20 @@ POST /api/v1/auth/biometric/challenge   (Authorization: Bearer eyJhbGciOiJI...)
 {"purpose": "pay", "device_id": "sim_device_aaaaaaaaaaaa"}
 ```
 ```json
-200 {"success": true, "data": {"nonce": "M40jEEFHr4Zkt6t2kwXc0d7Gjhi1kMBL4x4lQ_vMXEg", "expires_in": 60}, "error": null, "request_id": "25f84d925170443e8ebbaf777c07da80"}
+// capture: 07-challenge-pay.json
+200 {"success": true, "data": {"nonce": "rBPhpXJHhrRub2kA_PapOKd_B7FNf1aJ9GcnLsTvTsw", "expires_in": 60}, "error": null, "request_id": "0b93f570394c46e599deead023f5a4d0"}
 ```
 
 Verify [08]:
 
 ```
 POST /api/v1/auth/biometric/verify   (Authorization: Bearer eyJhbGciOiJI...)
-{"device_id": "sim_device_aaaaaaaaaaaa", "nonce": "M40jEEFHr4Zkt6t2kwXc0d7Gjhi1kMBL4x4lQ_vMXEg", "signature": "MEUCIBvgZJmnY6wBhKD/B18WtTf6GqNc71EqKTdkcVeYVDMVAiEA64b+N3R9kwloOG7S23RzvYv7uqWaTVzqQRz5q+BqWK4="}
+// capture: 08-verify-success.json
+{"device_id": "sim_device_aaaaaaaaaaaa", "nonce": "rBPhpXJHhrRub2kA_PapOKd_B7FNf1aJ9GcnLsTvTsw", "signature": "MEYCIQCf6fw/mLpMNz1cP2LiOP+fKMqpKzcFyEkZZYadO2UoUwIhAN606Ra52cFeAw0E0EUmdzIjamdXyZ3MXAQT9cjoY4An"}
 ```
 ```json
-200 {"success": true, "data": {"pin_token": "eyJhbGciOiJI...", "expires_in": 300}, "error": null, "request_id": "01a126be76684b47a709b5ea866026e0"}
+// capture: 08-verify-success.json
+200 {"success": true, "data": {"pin_token": "eyJhbGciOiJI...", "expires_in": 300}, "error": null, "request_id": "15d8eb97e36f44c79d5a5019cc3d40c3"}
 ```
 
 **Nesting trap:** mirrors `POST /auth/pin/verify`: `data.pin_token` and
@@ -190,7 +200,8 @@ here; it is the same minter as `/auth/pin/verify`, see verification table.)
 DELETE /api/v1/auth/biometric   (Authorization: Bearer eyJhbGciOiJI...)
 ```
 ```json
-200 {"success": true, "data": {"enabled": false}, "error": null, "request_id": "0754660991954ce49a1a96542966fc31"}
+// capture: 36-revoke.json
+200 {"success": true, "data": {"enabled": false}, "error": null, "request_id": "09f08d6e713745dc9e2c01d00ce7ac15"}
 ```
 
 [37]: afterwards `/auth/me` shows `"biometric_enabled": false, "biometric_device_id": null`.
@@ -218,46 +229,55 @@ Captured bodies:
 
 `CHALLENGE_EXPIRED` [09], status 410:
 ```json
-{"success": false, "data": null, "error": {"code": "CHALLENGE_EXPIRED", "message": "Biometric challenge expired or already used", "details": null}, "request_id": "692b30b0d6044356ab6fdc1d46439d0d"}
+// capture: 09-error-challenge-expired-nonce-reused.json
+{"success": false, "data": null, "error": {"code": "CHALLENGE_EXPIRED", "message": "Biometric challenge expired or already used", "details": null}, "request_id": "84b69cfd5ab84e15a68ad388602e25e6"}
 ```
 
 `BIOMETRIC_INVALID_SIGNATURE` [11], status 401 (signature made with a different key):
 ```json
-{"success": false, "data": null, "error": {"code": "BIOMETRIC_INVALID_SIGNATURE", "message": "Biometric verification failed", "details": null}, "request_id": "16ed70bcb7b44347b23234a2782f5e02"}
+// capture: 11-error-invalid-signature.json
+{"success": false, "data": null, "error": {"code": "BIOMETRIC_INVALID_SIGNATURE", "message": "Biometric verification failed", "details": null}, "request_id": "89c79a145b654d06881f25ef5f6e0ada"}
 ```
 
 `BIOMETRIC_NOT_ENROLLED` [24], status 404 (unlock from the old phone after a second phone enrolled):
 ```json
-{"success": false, "data": null, "error": {"code": "BIOMETRIC_NOT_ENROLLED", "message": "Biometrics are not enrolled for this account", "details": null}, "request_id": "37d1153f05eb47f584bca7663a040ed8"}
+// capture: 24-error-unlock-not-enrolled-stale-device.json
+{"success": false, "data": null, "error": {"code": "BIOMETRIC_NOT_ENROLLED", "message": "Biometrics are not enrolled for this account", "details": null}, "request_id": "62ab3eb3d1054ba3a419844daf4833e6"}
 ```
 
 `BIOMETRIC_DISABLED` [44], status 503 (kill switch off, valid body):
 ```json
-{"success": false, "data": null, "error": {"code": "BIOMETRIC_DISABLED", "message": "Biometric authentication is temporarily disabled", "details": null}, "request_id": "28eee5c961084191bb270146bb312d45"}
+// capture: 44-error-disabled-unlock-challenge.json
+{"success": false, "data": null, "error": {"code": "BIOMETRIC_DISABLED", "message": "Biometric authentication is temporarily disabled", "details": null}, "request_id": "586f3e84692c4f9caa5a346924b97b85"}
 ```
 
 `INVALID_PIN` [15], status 401:
 ```json
-{"success": false, "data": null, "error": {"code": "INVALID_PIN", "message": "Invalid PIN", "details": null}, "request_id": "d9d8934285b34c518bbbb4d2853304e3"}
+// capture: 15-error-enroll-invalid-pin.json
+{"success": false, "data": null, "error": {"code": "INVALID_PIN", "message": "Invalid PIN", "details": null}, "request_id": "a8620cadab77477d8778caf954ad8014"}
 ```
 
 `PIN_LOCKED` [33], status 423:
 ```json
-{"success": false, "data": null, "error": {"code": "PIN_LOCKED", "message": "PIN is locked due to too many attempts", "details": null}, "request_id": "4c341d8bfcec4fb389b0ef61e4db11fa"}
+// capture: 33-error-unlock-pin-locked.json
+{"success": false, "data": null, "error": {"code": "PIN_LOCKED", "message": "PIN is locked due to too many attempts", "details": null}, "request_id": "3e040e1f885a46299ba43970d38a0a37"}
 ```
 
 `INVALID_TOKEN` [16], status 401:
 ```json
-{"success": false, "data": null, "error": {"code": "INVALID_TOKEN", "message": "Invalid or expired token", "details": null}, "request_id": "6b414e3d9ad242fba86f673a9928d3cb"}
+// capture: 16-error-unlock-challenge-invalid-token.json
+{"success": false, "data": null, "error": {"code": "INVALID_TOKEN", "message": "Invalid or expired token", "details": null}, "request_id": "2fb64ffee6d64cbb958ca22ad0240888"}
 ```
 
 `VALIDATION_ERROR` [17], status 422 (note `details` is a LIST here, `null` on the others):
 ```json
-{"success": false, "data": null, "error": {"code": "VALIDATION_ERROR", "message": "Validation failed", "details": [{"type": "string_too_short", "loc": ["body", "device_id"], "msg": "String should have at least 16 characters", "input": "short", "ctx": {"min_length": 16}}]}, "request_id": "725ac57761d64eecb81adc409f7596e5"}
+// capture: 17-error-challenge-422-bad-device-id.json
+{"success": false, "data": null, "error": {"code": "VALIDATION_ERROR", "message": "Validation failed", "details": [{"type": "string_too_short", "loc": ["body", "device_id"], "msg": "String should have at least 16 characters", "input": "short", "ctx": {"min_length": 16}}]}, "request_id": "823071f422d448d7b34e3ca03130994c"}
 ```
 
 `RATE_LIMITED` [40], status 429 (`details` is an object here):
 ```json
+// capture: 40-error-rate-limit-unlock-challenge.json
 {"success": false, "data": null, "error": {"code": "RATE_LIMITED", "message": "Too many requests. Please wait a moment and try again.", "details": {"retry_after_seconds": 60}}, "request_id": "2fd9393a899a48a29930ea8bc3ba3a54"}
 ```
 
@@ -384,3 +404,57 @@ not fetch a challenge until the biometric prompt is about to show.
 | Key revocation on PIN/password change, phone change, logout, replay, account deletion | not exercised live; backend tests only | `tests/services/test_biometric_revocation.py` |
 | Security alert push and email actually delivered, and the copy | not exercised live (needs Celery worker + FCM/Resend); copy from code | `app/services/notification_service.py` |
 | Real device behaviour (Secure Enclave / Keystore key creation, DER signature format from native APIs) | not exercised; the sim uses `cryptography`. Native signatures must be ECDSA-SHA256 DER | n/a |
+
+
+## Capture index
+
+Every `[NN]` above is the committed file `docs/fe-integration-captures/biometric/NN-*.json`; each pasted block carries a `// capture: file` line. Files:
+
+- [01] `01-me-before-enroll.json`
+- [02] `02-challenge-enroll.json`
+- [03] `03-enroll-success.json`
+- [04] `04-me-after-enroll.json`
+- [05] `05-unlock-challenge.json`
+- [06] `06-unlock-success.json`
+- [07] `07-challenge-pay.json`
+- [08] `08-verify-success.json`
+- [09] `09-error-challenge-expired-nonce-reused.json`
+- [10] `10-challenge-pay-for-bad-signature.json`
+- [11] `11-error-invalid-signature.json`
+- [12] `12-unlock-challenge-for-bad-signature.json`
+- [13] `13-error-unlock-invalid-signature.json`
+- [14] `14-challenge-enroll-for-wrong-pin.json`
+- [15] `15-error-enroll-invalid-pin.json`
+- [16] `16-error-unlock-challenge-invalid-token.json`
+- [17] `17-error-challenge-422-bad-device-id.json`
+- [18] `18-error-challenge-422-purpose-unlock.json`
+- [19] `19-error-challenge-no-bearer.json`
+- [20] `20-challenge-enroll-second-device.json`
+- [21] `21-enroll-second-device-replaces-first.json`
+- [22] `22-me-after-second-device.json`
+- [23] `23-unlock-challenge-stale-device.json`
+- [24] `24-error-unlock-not-enrolled-stale-device.json`
+- [25] `25-challenge-enroll-for-lockout.json`
+- [26] `26-error-enroll-wrong-pin-attempt-1.json`
+- [27] `27-error-enroll-wrong-pin-attempt-2.json`
+- [28] `28-error-enroll-wrong-pin-attempt-3.json`
+- [29] `29-error-enroll-wrong-pin-attempt-4.json`
+- [30] `30-error-enroll-wrong-pin-attempt-5.json`
+- [31] `31-error-enroll-wrong-pin-attempt-6.json`
+- [32] `32-unlock-challenge-while-locked.json`
+- [33] `33-error-unlock-pin-locked.json`
+- [34] `34-challenge-pay-while-locked.json`
+- [35] `35-error-verify-pin-locked.json`
+- [36] `36-revoke.json`
+- [37] `37-me-after-revoke.json`
+- [38] `38-unlock-challenge-after-revoke.json`
+- [39] `39-error-unlock-not-enrolled-after-revoke.json`
+- [40] `40-error-rate-limit-unlock-challenge.json`
+- [41] `41-error-rate-limit-pin-login-shares-bucket.json`
+- [42] `42-me-kill-switch-off.json`
+- [43] `43-error-disabled-challenge.json`
+- [44] `44-error-disabled-unlock-challenge.json`
+- [45] `45-error-disabled-enroll.json`
+- [46] `46-error-disabled-unlock.json`
+- [47] `47-error-disabled-verify.json`
+- [48] `48-error-disabled-revoke.json`

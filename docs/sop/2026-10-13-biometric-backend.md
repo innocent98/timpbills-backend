@@ -107,7 +107,7 @@ API surface (all under `/api/v1/auth/biometric`): `POST /challenge`,
   captures). A client that retries unlock aggressively can now 429 its own PIN
   fallback for up to a minute. Rolling back the branch restores the old bucket.
 - Rate-limit counters are in-process memory (no `storage_uri`), so they are
-  per worker and reset on restart.
+  per worker and reset on restart (see Follow-ups).
 
 ## Follow-ups
 Deferred minors from the SDD ledger (`.superpowers/sdd/2026-10-13-biometric-backend/progress.md`):
@@ -128,6 +128,7 @@ Deferred minors from the SDD ledger (`.superpowers/sdd/2026-10-13-biometric-back
 - T7: enum member upper-case vs siblings; unreachable fallback labels.
 - Pre-existing (not this branch): `reset_password` does not stamp
   `tokens_revoked_at`; `change_pin` revokes no tokens. Raise separately.
+- Rate limiter storage: the slowapi `Limiter` has no `storage_uri`, so every limit (including the shared `pin-login` bucket) is in-process memory and effectively per gunicorn worker, resetting on restart. Fix: `storage_uri=REDIS_URL`, as a separate PR.
 - Format/typing debt: 12 new files fail `ruff format --check` and `mypy app` gained
   36 errors, all the repo's existing classes (untyped defs, `Column[...]` ORM
   typing). Clean in a repo-wide format pass.
