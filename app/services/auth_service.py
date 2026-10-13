@@ -41,9 +41,10 @@ from app.schemas.auth import (
     VerifyOtpResponse,
 )
 from app.services.app_setting_service import AppSettingService
+from app.services.biometric_revocation import delete_biometric_key
 from app.services.referral_code import generate_referral_code
 from app.services.token_revocation_service import TokenRevocationService
-from app.services.token_store import TokenStore
+from app.services.token_store import TokenStore, commit_rotation, load_grace_pair
 from app.utils.email import normalize_email
 
 _ACCESS_EXPIRE = timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
@@ -222,6 +223,50 @@ class AuthService:
                 NotificationLogService(db=self._db).mark_sent(log_row)
             except Exception as exc:  # noqa: BLE001
                 log.warning("auth: otp log mark_sent failed err=%s", exc)
+
+    async def _send_password_reset_email(
+        self, *, to: str, code: str, user_id: UUID,
+    ) -> None:
+        """Email a password-reset OTP and audit-log the send.
+
+        Email twin of ``_send_otp_sms`` (same pending → sent/failed row,
+        event ``otp``, channel email, provider resend). Re-raises a send
+        failure so ``forgot_password`` can decide whether any channel landed.
+        """
+        from app.db.models.notification_log import NotificationChannel
+        from app.integrations.email.templates.password_reset_otp import (
+            SUBJECT,
+            render_password_reset_otp,
+        )
+        from app.services.notification_log_service import NotificationLogService
+
+        log_row = None
+        try:
+            log_row = NotificationLogService(db=self._db).record_pending(
+                user_id=user_id, event="otp",
+                channel=NotificationChannel.email, provider="resend",
+            )
+        except Exception as exc:  # noqa: BLE001
+            log.warning("auth: otp email log record_pending failed err=%s", exc)
+
+        html, text = render_password_reset_otp(code=code)
+        try:
+            await self._email.send_text(to=to, subject=SUBJECT, html=html, text=text)
+        except Exception as exc:
+            if log_row is not None:
+                try:
+                    NotificationLogService(db=self._db).mark_failed(
+                        log_row, error=str(exc),
+                    )
+                except Exception as log_exc:  # noqa: BLE001
+                    log.warning("auth: otp email log mark_failed failed err=%s", log_exc)
+            raise
+
+        if log_row is not None:
+            try:
+                NotificationLogService(db=self._db).mark_sent(log_row)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("auth: otp email log mark_sent failed err=%s", exc)
 
     async def register(self, req: RegisterRequest) -> RegisterResponse:
         """Phase A: register the user and emit ONLY the email OTP.
@@ -958,7 +1003,22 @@ class AuthService:
         if self._revocation_svc and await self._revocation_svc.is_revoked(old_jti):
             raise ValueError("INVALID_TOKEN")
 
+        try:
+            user_uuid = UUID(user_id)
+        except (TypeError, ValueError):
+            raise ValueError("INVALID_TOKEN")
+
         if not await self._tokens.is_valid(user_id=user_id, jti=old_jti):
+            # Reuse interval: a token rotated out moments ago is answered
+            # with the pair that rotation produced (idempotent retry). The
+            # user + tokens_revoked_at gates still apply, and revoke_all
+            # clears the grace entries, so "log out everywhere" wins.
+            grace = await load_grace_pair(
+                self._tokens, user_id=user_id, old_jti=old_jti, decode=decode_token,
+            )
+            if grace is not None:
+                self._load_user_or_raise(user_uuid, payload)
+                return AuthTokens(**grace)
             # Replay attack or revoked token — nuke all sessions for this user
             log.warning(
                 "Refresh token replay detected — revoking all sessions for user_id=%s jti=%s",
@@ -966,14 +1026,27 @@ class AuthService:
                 old_jti,
             )
             await self._tokens.revoke_all(user_id=user_id)
+            delete_biometric_key(self._db, user_uuid)
+            self._db.commit()
             raise ValueError("INVALID_TOKEN")
 
-        await self._tokens.revoke(user_id=user_id, jti=old_jti)
+        user = self._load_user_or_raise(user_uuid, payload)
 
-        try:
-            user_uuid = UUID(user_id)
-        except (TypeError, ValueError):
-            raise ValueError("INVALID_TOKEN")
+        new_tokens, new_jti = _issue_token_pair(str(user.id))
+        # Save the new pair BEFORE revoking the old jti (see commit_rotation):
+        # a failure here must not burn the caller's only valid token.
+        pair = await commit_rotation(
+            self._tokens,
+            user_id=str(user.id),
+            old_jti=old_jti,
+            new_jti=new_jti,
+            pair=new_tokens.model_dump(),
+            refresh_ttl_seconds=REFRESH_TOKEN_TTL_SECONDS,
+            grace_seconds=settings.REFRESH_REUSE_GRACE_SECONDS,
+        )
+        return AuthTokens(**pair)
+
+    def _load_user_or_raise(self, user_uuid: UUID, payload: dict) -> User:
         user = self._db.query(User).filter(User.id == user_uuid).first()
         if not user:
             raise ValueError("USER_NOT_FOUND")
@@ -995,16 +1068,14 @@ class AuthService:
                     revoked = revoked.replace(tzinfo=UTC)
                 if int(iat) <= int(revoked.timestamp()):
                     raise ValueError("INVALID_TOKEN")
-
-        new_tokens, new_jti = _issue_token_pair(str(user.id))
-        await self._tokens.save(user_id=str(user.id), jti=new_jti, ttl_seconds=REFRESH_TOKEN_TTL_SECONDS)
-        return new_tokens
+        return user
 
     async def set_pin(self, user_id: UUID, pin: str) -> None:
         user = self._db.query(User).filter(User.id == user_id).first()
         if not user:
             raise ValueError("USER_NOT_FOUND")
         user.pin_hash = await hash_pin_async(pin)
+        delete_biometric_key(self._db, user.id)
         self._db.commit()
 
     async def set_pin_first_time(
@@ -1055,6 +1126,7 @@ class AuthService:
             raise ValueError("PIN_ALREADY_SET")
 
         user.pin_hash = await hash_pin_async(pin)
+        delete_biometric_key(self._db, user.id)
         self._db.commit()
 
         # One-time use: blocklist the jti for the remainder of its TTL.
@@ -1210,6 +1282,7 @@ class AuthService:
         user.phone = new_phone
         user.is_phone_verified = True
         user.tokens_revoked_at = datetime.now(UTC)
+        delete_biometric_key(self._db, user.id)
         self._db.commit()
 
         # Drop every outstanding refresh token. The access-token side is
@@ -1220,32 +1293,6 @@ class AuthService:
         # One-shot: a successful confirm consumes the request. Replay
         # protection — a leaked request_id+OTP pair cannot be reused.
         await self._redis.delete(self._phone_change_key(request_id))
-
-    async def change_pin(self, user_id: UUID, old_pin: str, new_pin: str) -> None:
-        """Rotate an existing PIN. Requires the current PIN to verify.
-
-        Raises:
-          PIN_NOT_SET  — user has no PIN yet; they should hit /auth/pin/set instead.
-          INVALID_PIN  — the supplied old_pin does not match the stored hash.
-          USER_NOT_FOUND — user row missing (defensive; shouldn't happen
-                           when called from an authenticated endpoint).
-
-        Unlike /auth/password/change, a PIN change does NOT revoke
-        access/refresh tokens: the PIN is a step-up factor on money
-        operations, not the session-establishing credential. Killing
-        sessions here would be a UX regression with no security gain —
-        the PIN itself only matters at money-op time, where the new
-        hash will be the one consulted.
-        """
-        user = self._db.query(User).filter(User.id == user_id).first()
-        if not user:
-            raise ValueError("USER_NOT_FOUND")
-        if user.pin_hash is None:
-            raise ValueError("PIN_NOT_SET")
-        if not await verify_pin_async(old_pin, user.pin_hash):
-            raise ValueError("INVALID_PIN")
-        user.pin_hash = await hash_pin_async(new_pin)
-        self._db.commit()
 
     async def forgot_password(self, identifier: str) -> None:
         from app.utils.phone import InvalidPhoneFormat, normalize_to_e164
@@ -1268,6 +1315,24 @@ class AuthService:
             # Silent — do not reveal whether account exists
             return
 
+        # Channels (spec 2026-10-13-password-reset-email-delivery-design.md):
+        # an SMS can be rejected carrier-side while Termii still reports
+        # success, so a verified email is a second, independent route. An
+        # email identifier gets email only; an email the owner never verified
+        # never receives a reset code (a typo'd address would be a takeover),
+        # so that case falls back to SMS.
+        email_ok = bool(user.email_verified)
+        send_email = email_ok
+        send_sms = "@" not in identifier or not email_ok
+
+        try:
+            _check_otp_cooldown(
+                self._db, user_id=user.id, purpose=OtpPurpose.password_reset,
+            )
+        except (OtpCooldownActive, OtpDailyCapExceeded):
+            # Silent like the not-found arm; the previous code stays valid.
+            return
+
         code = f"{secrets.randbelow(1_000_000):06d}"
         otp = OtpCode(
             user_id=user.id,
@@ -1279,7 +1344,33 @@ class AuthService:
         self._db.add(otp)
         self._db.commit()
 
-        await self._send_otp_sms(phone=user.phone, code=code, user_id=user.id)
+        # Channels are isolated: one failing must not stop the other. Only
+        # when nothing went out does the caller see an error.
+        delivered = False
+        last_exc: Exception | None = None
+        if send_email:
+            try:
+                await self._send_password_reset_email(
+                    to=user.email, code=code, user_id=user.id,  # type: ignore[arg-type]
+                )
+                delivered = True
+            except Exception as exc:  # noqa: BLE001
+                log.warning("auth: password reset email failed user=%s err=%s", user.id, exc)
+                last_exc = exc
+                send_sms = True  # email was the only route: fall back to SMS
+        if send_sms:
+            try:
+                await self._send_otp_sms(phone=user.phone, code=code, user_id=user.id)
+                delivered = True
+            except Exception as exc:  # noqa: BLE001
+                log.warning("auth: password reset sms failed user=%s err=%s", user.id, exc)
+                last_exc = exc
+        if not delivered and last_exc is not None:
+            # Nothing reached the user: drop the code so it neither starts the
+            # resend cooldown nor counts toward the daily cap on a retry.
+            self._db.delete(otp)
+            self._db.commit()
+            raise last_exc
 
     async def reset_password(self, identifier: str, code: str, new_password: str) -> None:
         from app.utils.phone import InvalidPhoneFormat, normalize_to_e164
@@ -1322,6 +1413,10 @@ class AuthService:
 
         otp.used_at = datetime.now(UTC)
         user.password_hash = await hash_password_async(new_password)
+        # Same mechanism as /password/change: the stamp kills outstanding
+        # access tokens (7-day TTL), revoke_all kills refresh + grace keys.
+        user.tokens_revoked_at = datetime.now(UTC)  # type: ignore[assignment]
+        delete_biometric_key(self._db, user.id)
         self._db.commit()
 
         await self._tokens.revoke_all(user_id=str(user.id))

@@ -4,6 +4,8 @@ from slowapi import Limiter
 from slowapi.util import get_remote_address
 
 from app.core.config import settings
+from app.core.security import decode_token
+from app.schemas.auth import PinLoginRequest
 
 
 def per_user_or_ip(request: Request) -> str:
@@ -35,4 +37,48 @@ def per_user_or_ip(request: Request) -> str:
     return get_remote_address(request)
 
 
-limiter = Limiter(key_func=get_remote_address)
+def pin_login_key(request: Request) -> str:
+    """Rate-limit key for /auth/pin-login: the refresh token's ``sub``.
+
+    The ``pin_login_bucket`` dependency verifies the body's refresh token
+    (signature, expiry, typ=refresh) and stashes the subject on
+    ``request.state``. Only a VERIFIED subject is trusted: an unsigned or
+    forged token carrying a victim's ``sub`` must not be able to burn that
+    victim's bucket. Anything that fails verification falls back to the
+    client IP.
+    """
+    sub = getattr(request.state, "pin_login_sub", None)
+    if sub:
+        return f"pin-login:{sub}"
+    return get_remote_address(request)
+
+
+def set_refresh_sub(request: Request, refresh_token: str | None) -> None:
+    """Stash a VERIFIED refresh-token subject for ``pin_login_key``."""
+    if not refresh_token:
+        return
+    try:
+        payload = decode_token(refresh_token)
+    except Exception:  # noqa: BLE001 - any verification failure means "use IP"
+        return
+    sub = payload.get("sub")
+    if payload.get("typ") == "refresh" and isinstance(sub, str) and sub:
+        request.state.pin_login_sub = sub[:64]
+
+
+async def pin_login_bucket(request: Request, req: PinLoginRequest) -> None:
+    set_refresh_sub(request, req.refresh_token)
+
+
+def build_limiter(storage_uri: str | None = None, key_prefix: str = "") -> Limiter:
+    """Build the app limiter. Counters live in ``storage_uri`` (default: the
+    shared Redis) rather than per-process memory, so N gunicorn workers
+    enforce one limit instead of N times the limit."""
+    return Limiter(
+        key_func=get_remote_address,
+        storage_uri=storage_uri or settings.RATELIMIT_STORAGE_URI or settings.REDIS_URL,
+        key_prefix=key_prefix,
+    )
+
+
+limiter = build_limiter()

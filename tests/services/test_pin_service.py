@@ -110,3 +110,15 @@ async def test_correct_pin_clears_attempts(db_session):
     assert counter is None
 
     await fake_redis.aclose()
+
+
+@pytest.mark.asyncio
+async def test_mint_pin_token_matches_verify_shape(db_session):
+    fake_redis = FakeRedis(decode_responses=True)
+    svc = PinService(db=db_session, redis=fake_redis)
+    user = _make_user(db_session)
+    payload = jwt.decode(svc.mint_pin_token(user.id), settings.SECRET_KEY, algorithms=["HS256"])
+    assert payload["sub"] == str(user.id) and payload["scope"] == "money-ops"
+    assert payload["exp"] - payload["iat"] == 300
+    assert await svc.is_locked(user.id) is False
+    await fake_redis.aclose()

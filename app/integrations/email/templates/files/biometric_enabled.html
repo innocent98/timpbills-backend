@@ -1,0 +1,13 @@
+{% extends "_layout.html" %}
+{% block body %}
+  <h2 style="color: #0F172A; font-size: 24px; font-weight: 700; margin: 0 0 12px;">Biometric sign in was turned on</h2>
+  <p style="color: #475569; font-size: 15px; line-height: 1.6; margin: 0 0 24px;">
+    {{ method }} was turned on for your Timpbills account on {{ device }}.
+  </p>
+  <p style="color: #475569; font-size: 15px; line-height: 1.6; margin: 0 0 24px;">
+    If this wasn't you, change your PIN now from the app.
+  </p>
+  <p style="color: #64748B; font-size: 13px; line-height: 1.6; margin: 0;">
+    Need help? Reply to this email.
+  </p>
+{% endblock %}

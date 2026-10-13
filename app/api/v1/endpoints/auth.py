@@ -1,7 +1,10 @@
 from datetime import UTC, datetime
+from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request
 from fastapi import status as http_status
+from loguru import logger
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.api.deps import (
@@ -13,8 +16,10 @@ from app.api.deps import (
     get_token_revocation_service,
     get_token_store,
 )
-from app.core.limiter import limiter
+from app.core.config import settings
+from app.core.limiter import limiter, per_user_or_ip, pin_login_bucket, pin_login_key
 from app.core.security import decode_token, hash_password_async, verify_password_async
+from app.db.models.biometric_key import BiometricKey
 from app.db.models.user import User
 from app.schemas.auth import (
     AuthTokens,
@@ -39,6 +44,7 @@ from app.schemas.pin import VerifyPinRequest, VerifyPinResponse
 from app.schemas.pin_change import PinChangeRequest
 from app.schemas.user_update import GenderEnum, UserResponse, UserUpdateRequest
 from app.services.auth_service import AuthService
+from app.services.biometric_revocation import delete_biometric_key
 from app.services.pin_service import (
     AccountDisabled,
     InvalidPin,
@@ -55,7 +61,7 @@ from app.utils.responses import success
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
-def _build_me_response(user: User) -> UserResponse:
+def _build_me_response(user: User, db: Session) -> UserResponse:
     """Project a User row to the public /me shape.
 
     Centralised so GET and PATCH /me cannot drift — both must surface
@@ -65,6 +71,9 @@ def _build_me_response(user: User) -> UserResponse:
     the response field is ``phone_verified`` (matches mobile's existing
     contract). We keep the rename in this single place.
     """
+    from app.core.config import settings
+
+    bio_row = db.query(BiometricKey).filter(BiometricKey.user_id == user.id).first()
     return UserResponse(
         user_id=str(user.id),
         email=user.email,
@@ -78,6 +87,9 @@ def _build_me_response(user: User) -> UserResponse:
         gender=user.gender,
         address=user.address,
         avatar_url=user.avatar_url,
+        biometric_available=settings.AUTH_BIOMETRIC_ENABLED,
+        biometric_enabled=bio_row is not None,
+        biometric_device_id=bio_row.device_id if bio_row is not None else None,
     )
 
 _ERROR_MAP: dict[str, tuple[int, str]] = {
@@ -103,6 +115,11 @@ _ERROR_MAP: dict[str, tuple[int, str]] = {
     "INVALID_PIN_TOKEN":  (401, "Invalid or expired PIN token"),
     # B13: /auth/pin-login kill switch.
     "PIN_LOGIN_DISABLED": (503, "PIN-based login is temporarily disabled"),
+    # Biometric unlock + payments.
+    "BIOMETRIC_DISABLED": (503, "Biometric authentication is temporarily disabled"),
+    "BIOMETRIC_NOT_ENROLLED": (404, "Biometrics are not enrolled for this account"),
+    "BIOMETRIC_INVALID_SIGNATURE": (401, "Biometric verification failed"),
+    "CHALLENGE_EXPIRED": (410, "Biometric challenge expired or already used"),
     # B11: /auth/pin/set scoped-token contract.
     "INVALID_PIN_SETUP_TOKEN": (401, "Invalid or expired pin_setup token"),
     "GATES_NOT_MET":           (400, "Email or phone verification not complete"),
@@ -352,10 +369,11 @@ async def refresh(
 # ---------------------------------------------------------------------------
 
 @router.post("/pin-login")
-@limiter.limit("10/minute")
+@limiter.shared_limit("10/minute", scope="pin-login", key_func=pin_login_key)
 async def pin_login(
     request: Request,
     req: PinLoginRequest,
+    _bucket: None = Depends(pin_login_bucket),
     svc: PinService = Depends(get_pin_service),
     token_store: TokenStore = Depends(get_token_store),
 ):
@@ -407,6 +425,7 @@ async def logout(
     claims: dict = Depends(get_current_token_claims),
     revocation_svc: TokenRevocationService = Depends(get_token_revocation_service),
     token_store: TokenStore = Depends(get_token_store),
+    db: Session = Depends(get_db),
 ):
     """Revoke the current access token (and optionally the refresh token).
 
@@ -440,6 +459,24 @@ async def logout(
             await token_store.revoke(
                 user_id=refresh_payload["sub"],
                 jti=refresh_payload["jti"],
+            )
+
+    # Logout is a session reset: the device key must not outlive it. Runs
+    # after both token revocations and never changes logout's outcome.
+    try:
+        biometric_user_id = UUID(str(claims.get("sub")))
+    except (TypeError, ValueError):
+        biometric_user_id = None  # no parseable sub: nothing to clear
+    if biometric_user_id is not None:
+        try:
+            delete_biometric_key(db, biometric_user_id)
+            db.commit()
+        except SQLAlchemyError as exc:
+            db.rollback()
+            logger.warning(
+                "logout: biometric key delete failed",
+                user_id=str(biometric_user_id),
+                error_type=type(exc).__name__,
             )
     return None
 
@@ -477,24 +514,60 @@ async def set_pin(
 
 
 @router.post("/pin/change")
+@limiter.limit("10/minute", key_func=per_user_or_ip)
 async def change_pin(
     request: Request,
     req: PinChangeRequest,
-    svc: AuthService = Depends(get_auth_service),
+    svc: PinService = Depends(get_pin_service),
+    token_store: TokenStore = Depends(get_token_store),
     user: User = Depends(get_current_user),
 ):
-    """Rotate an existing PIN. Requires the current PIN to verify.
+    """Rotate an existing PIN. Requires the current PIN AND this device's
+    live refresh token (a bearer access token alone is not enough).
 
-    Distinct from /pin/set, which creates the first PIN on accounts where
-    pin_hash is NULL. /pin/change refuses to operate without an existing PIN.
-    Unlike /password/change, PIN rotation does NOT revoke sessions — see
-    AuthService.change_pin for the rationale.
+    The refresh token is verified first (401 INVALID_TOKEN, nothing
+    revoked); the old PIN then goes through the shared PIN lockout
+    (INVALID_PIN / PIN_LOCKED). On success every session is revoked and
+    ``tokens`` is a fresh pair for this device - the app MUST replace its
+    stored tokens. Transition fallback: an ABSENT ``refresh_token`` still
+    changes the PIN (lockout applies) but revokes nothing and returns
+    ``{ok: true}``; a present-but-bad one is always 401. Distinct from
+    /pin/set (first PIN).
     """
     try:
-        await svc.change_pin(user_id=user.id, old_pin=req.old_pin, new_pin=req.new_pin)
-    except ValueError as e:
-        _raise(str(e))
-    return success({"ok": True}, request_id=getattr(request.state, "request_id", None))
+        result = await svc.change_pin(
+            user=user,
+            refresh_token=req.refresh_token,
+            old_pin=req.old_pin,
+            new_pin=req.new_pin,
+            token_store=token_store,
+        )
+    except InvalidPinLoginToken:
+        _raise("INVALID_TOKEN")
+    except PinNotSet:
+        _raise("PIN_NOT_SET")
+    except PinLocked:
+        _raise("PIN_LOCKED")
+    except InvalidPin:
+        _raise("INVALID_PIN")
+    if result is None:
+        # TODO(remove once app >= 1.2.5+8 is the minimum supported version):
+        # legacy request without refresh_token; nothing was revoked.
+        return success(
+            {"ok": True}, request_id=getattr(request.state, "request_id", None)
+        )
+    access, refresh_tok = result
+    return success(
+        {
+            "ok": True,
+            "tokens": AuthTokens(
+                access_token=access,
+                refresh_token=refresh_tok,
+                expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+            ).model_dump(),
+        },
+        request_id=getattr(request.state, "request_id", None),
+    )
 
 
 @router.post("/password/forgot")
@@ -569,6 +642,7 @@ async def change_password(
     user.password_hash = await hash_password_async(payload.new_password)
     user.tokens_revoked_at = datetime.now(UTC)
     db.add(user)
+    delete_biometric_key(db, user.id)
     db.commit()
 
     # Revoke every outstanding refresh token. The access-token side is
@@ -584,9 +658,13 @@ async def change_password(
 # ---------------------------------------------------------------------------
 
 @router.get("/me")
-async def me(request: Request, user: User = Depends(get_current_user)):
+async def me(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
     return success(
-        _build_me_response(user).model_dump(mode="json"),
+        _build_me_response(user, db).model_dump(mode="json"),
         request_id=getattr(request.state, "request_id", None),
     )
 
@@ -621,7 +699,7 @@ async def patch_me(
     db.refresh(user)
 
     return success(
-        _build_me_response(user).model_dump(mode="json"),
+        _build_me_response(user, db).model_dump(mode="json"),
         request_id=getattr(request.state, "request_id", None),
     )
 

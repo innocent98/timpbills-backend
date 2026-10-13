@@ -26,6 +26,7 @@ from app.db.models.transaction import Transaction
 from app.db.models.transaction_event import TransactionEvent
 from app.db.models.user import KycLevel, User
 from app.db.models.wallet import Wallet
+from app.services.biometric_revocation import delete_biometric_key
 from app.utils.email import normalize_email
 from app.utils.phone import InvalidPhoneFormat, normalize_to_e164
 
@@ -631,6 +632,7 @@ class AdminService:
                 # access-token gate and nuke the refresh keyspace (below, after
                 # commit) exactly as confirm_phone_change does.
                 user.tokens_revoked_at = datetime.now(UTC)
+                delete_biometric_key(self._db, user.id)
                 revoke_tokens = True
                 changed.append("phone")
 

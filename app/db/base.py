@@ -7,6 +7,7 @@ Base = declarative_base()
 from app.db.mixins import TimestampMixin  # noqa: F401,E402
 from app.db.models import (  # noqa: F401,E402  # noqa: F401,E402  # noqa: F401,E402  # noqa: F401,E402
     app_setting,
+    biometric_key,
     idempotency_key,
     notification_preference,
     otp,

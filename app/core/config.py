@@ -30,6 +30,11 @@ class Settings(BaseSettings):
     SECRET_KEY: str
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days
     ALGORITHM: str = "HS256"
+    # Refresh-rotation reuse interval: a just-rotated refresh token may be
+    # replayed for this many seconds and gets the same new pair back (a
+    # mobile client whose response was lost retries with the old token).
+    # 0 disables the grace and restores strict replay -> revoke_all.
+    REFRESH_REUSE_GRACE_SECONDS: int = 60
 
     # CORS origins for frontend + public deletion page.
     # In development, localhost suffices. In staging/production, the env var
@@ -57,6 +62,10 @@ class Settings(BaseSettings):
 
     # Redis
     REDIS_URL: str = "redis://localhost:6379/0"
+    # Rate-limit counter storage. Unset means "use REDIS_URL" so every gunicorn
+    # worker shares one set of counters; tests pin it to memory:// (see
+    # tests/conftest.py) so counts never leak between tests or into Redis.
+    RATELIMIT_STORAGE_URI: str | None = None
 
     # Email (optional)
     SMTP_TLS: bool = True
@@ -260,6 +269,8 @@ class Settings(BaseSettings):
     to True after ~80% mobile-version adoption of the migration build."""
 
     AUTH_PIN_LOGIN_ENABLED: bool = True
+    # Kill switch for /auth/biometric/* (Face ID / fingerprint unlock + pay).
+    AUTH_BIOMETRIC_ENABLED: bool = True
     """Master switch for /auth/pin-login. Disable to temporarily force
     all users back to phone+password login."""
 

@@ -76,6 +76,7 @@ async def client(db_session):
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as c:
+        c._fake_redis = fake_redis  # type: ignore[attr-defined]
         yield c
 
     limiter.enabled = True
@@ -321,7 +322,18 @@ async def test_login_then_refresh_rotation(client):
     # New refresh token must differ from the old one (rotation)
     assert new_tokens["refresh_token"] != tokens1["refresh_token"]
 
-    # Replay old refresh token → 401 and revoke_all triggers
+    # Inside the reuse window the old token is an idempotent replay.
+    r_dup = await client.post(
+        "/api/v1/auth/refresh", json={"refresh_token": tokens1["refresh_token"]}
+    )
+    assert r_dup.status_code == 200, r_dup.text
+    assert r_dup.json()["data"]["refresh_token"] == new_tokens["refresh_token"]
+
+    # Window elapsed (drop the grace entries) -> replay → 401 and revoke_all
+    fake_redis = client._fake_redis if hasattr(client, "_fake_redis") else None
+    assert fake_redis is not None, "e2e client must expose its fake redis"
+    async for key in fake_redis.scan_iter(match="refresh_grace:*"):
+        await fake_redis.delete(key)
     r_replay = await client.post(
         "/api/v1/auth/refresh", json={"refresh_token": tokens1["refresh_token"]}
     )

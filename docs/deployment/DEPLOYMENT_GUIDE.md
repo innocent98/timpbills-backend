@@ -114,6 +114,17 @@ server {
 }
 ```
 
+> **Real client IP and rate limiting.** nginx reaches the container through
+> Docker's bridge, so uvicorn only honours `X-Forwarded-For` from the peers in
+> `TRUSTED_PROXY_IPS` (set in `docker-compose.prod.yml` to loopback +
+> `172.16.0.0/12`, applied by `app/core/gunicorn_worker.py`). Do not move it
+> back to gunicorn's `FORWARDED_ALLOW_IPS`: gunicorn 23 rejects CIDRs and the
+> API crash-loops at boot. Never set it to `*`: uvicorn would then trust the
+> leftmost (client-forgeable) entry and per-IP limits become bypassable.
+> Verify after deploy: hit the API from a phone on mobile data and confirm the
+> gunicorn access log / rate-limit key shows the caller's public IP, not
+> `172.x.0.1`.
+
 ```bash
 sudo ln -s /etc/nginx/sites-available/timpbills /etc/nginx/sites-enabled/
 sudo nginx -t && sudo systemctl reload nginx

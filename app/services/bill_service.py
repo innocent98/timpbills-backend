@@ -338,6 +338,15 @@ class BillService:
             "meter_type":   meter_type,
             "phone":        phone,
         }
+        # Receipt data: carry the DisCo-registered customer name from the
+        # per-user meter-validation cache onto the tx. Best-effort — a cache
+        # miss or Redis/parse error must never fail a purchase. The address
+        # is deliberately NOT copied.
+        customer_name = await self._cached_meter_customer_name(
+            user_id=user_id, service_id=service_id, meter_number=meter_number,
+        )
+        if customer_name:
+            meta["customer_name"] = customer_name
         result = await self._execute_bill(
             user_id=user_id,
             tx_type=TransactionType.electricity,
@@ -410,6 +419,20 @@ class BillService:
                 # the merged meta, not the stale pre-patch copy.
                 self._db.refresh(result.tx)
         return result
+
+    async def _cached_meter_customer_name(
+        self, *, user_id: UUID, service_id: str, meter_number: str,
+    ) -> str | None:
+        key = f"bill_validate:meter:{user_id}:{service_id}:{meter_number}"
+        try:
+            cached = await self._redis.get(key)
+            if cached is None:
+                return None
+            name = MeterValidation.model_validate_json(cached).customer_name
+        except (RedisError, ValueError) as exc:
+            log.warning("purchase_electricity: customer_name lookup skipped: %s", exc)
+            return None
+        return name.strip() or None
 
     # ── Electricity: meter validation (no tx row, no wallet debit) ──────
 

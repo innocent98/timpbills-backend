@@ -1,0 +1,22 @@
+{
+  "_note": "Captured live by scripts/biometric_device_sim.py. Tokens trimmed to 12 chars, phone/email/name/user id and PIN replaced by placeholders; nonces, signatures, keys and device ids are verbatim (single-use, throwaway).",
+  "request": {
+    "method": "DELETE",
+    "path": "/auth/biometric",
+    "headers": {
+      "Authorization": "Bearer eyJhbGciOiJI..."
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "enabled": false
+      },
+      "error": null,
+      "request_id": "09f08d6e713745dc9e2c01d00ce7ac15"
+    }
+  }
+}

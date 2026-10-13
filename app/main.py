@@ -2,8 +2,6 @@ import time
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from slowapi import _rate_limit_exceeded_handler
-from slowapi.errors import RateLimitExceeded
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.api.v1.api import api_router
@@ -50,7 +48,6 @@ app = FastAPI(
 app.state.limiter = limiter
 
 # Exception handlers — must be registered before middleware runs
-app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 install_error_handlers(app)
 
 # Middleware — runs outermost first (LIFO for add_middleware)

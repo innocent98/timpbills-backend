@@ -6,7 +6,8 @@ Covers:
   * malformed PIN (wrong length, non-digit): 422
   * PIN not yet set: 400 PIN_NOT_SET
   * auth required: 401
-  * sessions NOT revoked (unlike password change — PIN is step-up only)
+  * sessions revoked, caller continues on the returned token pair
+    (2026-10-13; cross-device behaviour is in test_credential_change_revocation)
 """
 from __future__ import annotations
 
@@ -67,6 +68,9 @@ async def client(db_session):
     app.dependency_overrides.clear()
 
 
+_REFRESH: dict[str, str] = {}
+
+
 async def _seed_user_with_pin(client: AsyncClient, *, email: str, phone: str, pin: str = "1234") -> dict:
     """Register → verify email (migration path, PIN pre-stamped) → return
     auth headers. B9: /email/verify only issues tokens when all three
@@ -93,7 +97,9 @@ async def _seed_user_with_pin(client: AsyncClient, *, email: str, phone: str, pi
     )
     assert r2.status_code == 200, r2.text
     tokens = r2.json()["data"]["tokens"]
-    return {"Authorization": f"Bearer {tokens['access_token']}"}
+    h = {"Authorization": f"Bearer {tokens['access_token']}"}
+    _REFRESH[h["Authorization"]] = tokens["refresh_token"]
+    return h
 
 
 async def _seed_user_no_pin(client: AsyncClient, *, email: str, phone: str) -> dict:
@@ -136,7 +142,17 @@ async def _seed_user_no_pin(client: AsyncClient, *, email: str, phone: str) -> d
     user.pin_hash = None
     db.commit()
 
-    return {"Authorization": f"Bearer {tokens['access_token']}"}
+    h = {"Authorization": f"Bearer {tokens['access_token']}"}
+    _REFRESH[h["Authorization"]] = tokens["refresh_token"]
+    return h
+
+
+def _body(headers: dict, old_pin: str, new_pin: str) -> dict:
+    return {
+        "old_pin": old_pin,
+        "new_pin": new_pin,
+        "refresh_token": _REFRESH[headers["Authorization"]],
+    }
 
 
 # ---- happy path -----------------------------------------------------------
@@ -146,11 +162,14 @@ async def test_change_pin_happy_path(client):
     headers = await _seed_user_with_pin(client, email="pinchg1@test.co", phone="+2348011110001", pin="1234")
     r = await client.post(
         "/api/v1/auth/pin/change",
-        json={"old_pin": "1234", "new_pin": "9876"},
+        json=_body(headers, "1234", "9876"),
         headers=headers,
     )
     assert r.status_code == 200, r.text
     assert r.json()["data"]["ok"] is True
+
+    # The pre-change access token is revoked; continue on the returned pair.
+    headers = {"Authorization": f"Bearer {r.json()['data']['tokens']['access_token']}"}
 
     # New PIN verifies
     v_new = await client.post("/api/v1/auth/pin/verify", json={"pin": "9876"}, headers=headers)
@@ -169,7 +188,7 @@ async def test_change_pin_wrong_old(client):
     headers = await _seed_user_with_pin(client, email="pinchg2@test.co", phone="+2348011110002", pin="1234")
     r = await client.post(
         "/api/v1/auth/pin/change",
-        json={"old_pin": "0000", "new_pin": "5678"},
+        json=_body(headers, "0000", "5678"),
         headers=headers,
     )
     assert r.status_code == 401, r.text
@@ -181,7 +200,7 @@ async def test_change_pin_requires_pin_already_set(client):
     headers = await _seed_user_no_pin(client, email="pinchg3@test.co", phone="+2348011110003")
     r = await client.post(
         "/api/v1/auth/pin/change",
-        json={"old_pin": "1234", "new_pin": "5678"},
+        json=_body(headers, "1234", "5678"),
         headers=headers,
     )
     assert r.status_code == 400, r.text
@@ -193,7 +212,7 @@ async def test_change_pin_rejects_non_digit(client):
     headers = await _seed_user_with_pin(client, email="pinchg4@test.co", phone="+2348011110004", pin="1234")
     r = await client.post(
         "/api/v1/auth/pin/change",
-        json={"old_pin": "1234", "new_pin": "abcd"},
+        json=_body(headers, "1234", "abcd"),
         headers=headers,
     )
     assert r.status_code == 422
@@ -204,7 +223,7 @@ async def test_change_pin_rejects_wrong_length(client):
     headers = await _seed_user_with_pin(client, email="pinchg5@test.co", phone="+2348011110005", pin="1234")
     r = await client.post(
         "/api/v1/auth/pin/change",
-        json={"old_pin": "1234", "new_pin": "12345"},
+        json=_body(headers, "1234", "12345"),
         headers=headers,
     )
     assert r.status_code == 422
@@ -214,7 +233,7 @@ async def test_change_pin_rejects_wrong_length(client):
 async def test_change_pin_requires_auth(client):
     r = await client.post(
         "/api/v1/auth/pin/change",
-        json={"old_pin": "1234", "new_pin": "5678"},
+        json={"old_pin": "1234", "new_pin": "5678", "refresh_token": "x"},
     )
     assert r.status_code == 401
 
@@ -222,18 +241,22 @@ async def test_change_pin_requires_auth(client):
 # ---- sessions stay valid --------------------------------------------------
 
 @pytest.mark.asyncio
-async def test_change_pin_does_not_revoke_session(client):
-    """Unlike /password/change, PIN rotation should NOT invalidate the
-    access token. PIN is a step-up factor, not the session credential."""
+async def test_change_pin_caller_continues_on_returned_tokens(client):
+    """Rotating the PIN revokes the pre-change pair (same mechanism as
+    /password/change) but the response carries a fresh pair, so the user
+    who is actively using the app is not signed out."""
     headers = await _seed_user_with_pin(client, email="pinchg6@test.co", phone="+2348011110006", pin="1234")
-    # Rotate PIN
     r = await client.post(
         "/api/v1/auth/pin/change",
-        json={"old_pin": "1234", "new_pin": "9876"},
+        json=_body(headers, "1234", "9876"),
         headers=headers,
     )
     assert r.status_code == 200, r.text
 
-    # The same access token still works on a protected endpoint
-    me = await client.get("/api/v1/auth/me", headers=headers)
+    old = await client.get("/api/v1/auth/me", headers=headers)
+    assert old.status_code == 401, old.text
+    assert old.json()["error"]["code"] == "TOKEN_REVOKED"
+
+    new_headers = {"Authorization": f"Bearer {r.json()['data']['tokens']['access_token']}"}
+    me = await client.get("/api/v1/auth/me", headers=new_headers)
     assert me.status_code == 200, me.text

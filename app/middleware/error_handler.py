@@ -1,10 +1,52 @@
+import math
+import time
+
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from slowapi.errors import RateLimitExceeded
+
+from app.core.logger import log
+
+
+def _retry_after_seconds(request: Request) -> int | None:
+    """Seconds until the exceeded window resets, from slowapi's own stats."""
+    limiter = getattr(request.app.state, "limiter", None)
+    hit = getattr(request.state, "view_rate_limit", None)
+    if limiter is None or not hit:
+        return None
+    try:
+        reset_at, _remaining = limiter.limiter.get_window_stats(hit[0], *hit[1])
+        return int(max(1, math.ceil(reset_at - time.time())))
+    except Exception:  # noqa: BLE001 - header is best-effort; never mask the 429
+        log.warning("Could not compute Retry-After for rate-limited request")
+        return None
 
 
 def install_error_handlers(app: FastAPI) -> None:
+    @app.exception_handler(RateLimitExceeded)
+    async def rate_limit_handler(
+        request: Request, exc: RateLimitExceeded
+    ) -> JSONResponse:
+        retry_after = _retry_after_seconds(request)
+        return JSONResponse(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            headers={"Retry-After": str(retry_after)} if retry_after else None,
+            content={
+                "success": False,
+                "data": None,
+                "error": {
+                    "code": "RATE_LIMITED",
+                    "message": "Too many requests. Please wait a moment and try again.",
+                    "details": (
+                        {"retry_after_seconds": retry_after} if retry_after else None
+                    ),
+                },
+                "request_id": getattr(request.state, "request_id", None),
+            },
+        )
+
     @app.exception_handler(HTTPException)
     async def http_exception_handler(request: Request, exc: HTTPException):
         detail = exc.detail
