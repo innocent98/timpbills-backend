@@ -16,8 +16,8 @@ from cryptography.hazmat.primitives import serialization
 from jose import JWTError
 from loguru import logger
 from redis.asyncio import Redis
-from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from app.core.security import decode_token
 from app.db.models.biometric_key import BiometricKey
@@ -207,8 +207,9 @@ class BiometricService:
         try:
             row.last_used_at = datetime.now(UTC)
             self._db.commit()
-        except SQLAlchemyError:
-            # Key revoked/replaced concurrently: fail closed.
+        except StaleDataError:
+            # Key revoked/replaced concurrently: fail closed. Any other DB
+            # error is an outage, not a revoke: it propagates as a 5xx.
             self._db.rollback()
             self._log(event, user.id, device_id, "not_enrolled")
             raise BiometricNotEnrolled()

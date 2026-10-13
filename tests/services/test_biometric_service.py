@@ -374,3 +374,25 @@ async def test_verify_fails_closed_when_key_revoked_concurrently(
     with pytest.raises(BiometricNotEnrolled):
         await svc.verify_for_payment(
             user=user, device_id=DEV_A, nonce=nonce, signature_b64=sig)
+
+
+@pytest.mark.asyncio
+async def test_verify_propagates_non_stale_db_errors(
+    svc, user, db_session, monkeypatch
+):
+    """Only a concurrent revoke (StaleDataError) maps to BiometricNotEnrolled;
+    any other DB failure is an outage and must surface as a 5xx, not a 404."""
+    from sqlalchemy.exc import OperationalError
+
+    key = FakeDeviceKey()
+    await _enroll(svc, user, key)
+    nonce = await svc.create_challenge(user_id=user.id, device_id=DEV_A, purpose="pay")
+    sig = _sig(key, purpose="pay", nonce=nonce, user=user, device=DEV_A)
+
+    def db_down():
+        raise OperationalError("UPDATE biometric_keys", {}, Exception("conn lost"))
+
+    monkeypatch.setattr(db_session, "commit", db_down)
+    with pytest.raises(OperationalError):
+        await svc.verify_for_payment(
+            user=user, device_id=DEV_A, nonce=nonce, signature_b64=sig)
