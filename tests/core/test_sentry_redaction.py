@@ -104,6 +104,37 @@ def test_redact_text_pairs():
         ("login pin=1234 ok", ["1234"], "login "),
         ("token: abc other=1", ["abc"], "other=1"),
         ("amount=5", [], "amount=5"),
+        # A sensitive key's bracketed value is redacted through its close.
+        ("{'delivered_items': [{'pin': '1234'}], 'amount': 5}", ["1234"], "'amount': 5"),
+        ('{"voucher": {"a": [1, {"b": "9876"}]}, "amount": 5}', ["9876"], '"amount": 5'),
+        (
+            '{"delivered_items": [{"value": "12]34", "serial": "56}78"}], "amount": 5}',
+            ["12]34", "56}78"],
+            '"amount": 5',
+        ),
+        ("pin=[} 1234] amount=5", ["1234"], "amount=5"),
+        ('say pin=[1234, {"x": 5678', ["1234", "5678"], "say "),
+        # Non-sensitive values are still scanned.
+        ('{"a": {"pin": "1"}, "amount": 5}', ['"1"'], '"amount": 5'),
+        ('{"items": [{"pin": "1234"}], "amount": 5}', ["1234"], '"amount": 5'),
+        # Any whitespace around the separator.
+        ("pin:\t1234 ok", ["1234"], " ok"),
+        ("pin\t=\t1234 ok", ["1234"], " ok"),
+        ("pin\r\n:\r\n1234 ok", ["1234"], " ok"),
+        ("pin:\n\n  1234 ok", ["1234"], " ok"),
+        ('{"token"\n:\n"abc", "amount": 5}', ["abc"], '"amount": 5'),
+        ("pin=&amount=5", [], "amount=5"),
+        # Escaped close quotes.
+        ('{"pin": "12\\"34 56", "amount": 5}', ["34", "56"], '"amount": 5'),
+        ('{"pin": "12\\\\\\"34 56", "amount": 5}', ["34", "56"], '"amount": 5'),
+        ('{"pin": "12\\\\", "amount": 5}', ["12"], '"amount": 5'),
+        # Quoted keys are taken whole.
+        ('{"user pin": "1234", "amount": 5}', ["1234"], '"amount": 5'),
+        ("{'user pin': '1234', 'amount': 5}", ["1234"], "'amount': 5"),
+        ('{"card.number": "4111", "amount": 5}', ["4111"], '"amount": 5'),
+        ('{"pin.code": "1234", "amount": 5}', ["1234"], '"amount": 5'),
+        ('{"a:pin": "1234", "amount": 5}', ["1234"], '"amount": 5'),
+        ('{"pin\\"x": "1234", "amount": 5}', ["1234"], '"amount": 5'),
     ]
     for text, gone, kept in cases:
         out = _redact_text(text)
@@ -130,6 +161,11 @@ def test_redact_text_is_linear_on_hostile_input():
         'pin:"' * 2000,
         "= " * 5000,
         "pin = " * 2000,
+        "[" * 10_000,
+        '{"pin":[' * 1250,
+        '\\"' * 5000,
+        'pin:[\\"' * 1500,
+        '"a b": ' * 1500,
     ):
         t0 = time.perf_counter()
         _redact_text(hostile)

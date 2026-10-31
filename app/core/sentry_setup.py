@@ -48,51 +48,125 @@ _NO_BODY_PATH_FRAGMENT = "/webhooks/"
 # loop. Anything past the cap is dropped, not scanned.
 _MAX_TEXT = 2048
 _MAX_BODY = 65536
-_KEY_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-\"'")
+_KEY_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")
 _MAX_KEY = 64
-_VALUE_END = frozenset(" \t\r\n&;,}]")
+_QUOTES = frozenset("\"'")
+_CLOSERS = {"[": "]", "{": "}"}
+_VALUE_END = frozenset("&;,}]")
+
+
+def _is_escaped(text: str, pos: int, low: int) -> bool:
+    """True when ``text[pos]`` follows an odd run of backslashes."""
+    j = pos
+    while j > low and text[j - 1] == "\\":
+        j -= 1
+    return (pos - j) % 2 == 1
+
+
+def _quoted_end(text: str, start: int) -> int:
+    """Index just past the quote closing ``text[start]``, skipping
+    backslash escapes; the end of the input if it never closes."""
+    n = len(text)
+    j = start + 1
+    while j < n:
+        if text[j] == "\\":
+            j += 2
+        elif text[j] == text[start]:
+            return j + 1
+        else:
+            j += 1
+    return n
+
+
+def _bracketed_end(text: str, start: int) -> int:
+    """Index just past the bracket closing ``text[start]``, honouring quotes
+    and depth; the end of the input if it never closes."""
+    n = len(text)
+    expected: list[str] = []
+    j = start
+    while j < n:
+        c = text[j]
+        if c == "\\":
+            j += 2
+            continue
+        if c in _QUOTES:
+            j = _quoted_end(text, j)
+            continue
+        if c in _CLOSERS:
+            expected.append(_CLOSERS[c])
+        elif c == expected[-1]:
+            expected.pop()
+            if not expected:
+                return j + 1
+        j += 1
+    return n
+
+
+def _value_end(text: str, start: int) -> int:
+    """Index just past the value opening at ``text[start]``."""
+    n = len(text)
+    if start < n and text[start] in _QUOTES:
+        return _quoted_end(text, start)
+    if start < n and text[start] in _CLOSERS:
+        return _bracketed_end(text, start)
+    j = start
+    while j < n and not text[j].isspace() and text[j] not in _VALUE_END:
+        j += 1
+    return j
+
+
+def _key_before(text: str, end: int, copied: int) -> str:
+    """The key ending at ``end``: a whole quoted key (spaces, dots and all)
+    or a run of word and ``-`` characters. Look-back stops at ``_MAX_KEY``
+    and never enters text already handled."""
+    low = max(copied, end - _MAX_KEY)
+    if end > low and text[end - 1] in _QUOTES and not _is_escaped(text, end - 1, low):
+        j = end - 2
+        while j >= low and (text[j] != text[end - 1] or _is_escaped(text, j, low)):
+            j -= 1
+        return text[max(j + 1, low) : end - 1]
+    j = end
+    while j > low and text[j - 1] in _KEY_CHARS:
+        j -= 1
+    return text[j:end]
 
 
 def _redact_text(text: str) -> str:
-    """Redact the value after every ``=`` / ``:`` whose key (the run of
-    word, ``-`` and quote characters just before it, spaces skipped) is
-    sensitive. A quoted value runs to its closing quote (or the end of the
-    input); an unquoted one to whitespace or ``& ; , } ]``.
+    """Redact the value after every ``=`` / ``:`` whose key is sensitive,
+    with any whitespace allowed either side of the separator. A quoted value
+    runs to its closing quote, a ``[`` / ``{`` value to its matching bracket,
+    either to the end of the input if unclosed; a bare value runs to
+    whitespace or ``& ; , } ]``. Non-sensitive values are scanned too.
 
-    One forward pass over input capped at ``_MAX_TEXT``; the key look-back
-    is bounded by ``_MAX_KEY``, so there is no backtracking."""
+    One forward pass over input capped at ``_MAX_TEXT``: redacted values are
+    jumped, never rescanned, whitespace is walked back only as far as the
+    previous separator and keys by at most ``_MAX_KEY``, so nothing
+    backtracks."""
     truncated = len(text) > _MAX_TEXT
     text = text[:_MAX_TEXT]
     n = len(text)
     out: list[str] = []
     copied = 0  # text[:copied] is already in `out`
+    floor = 0  # whitespace look-back stops here
     i = 0
     while i < n:
         if text[i] not in "=:":
             i += 1
             continue
-        j = i
-        while j > 0 and text[j - 1] == " ":
-            j -= 1
-        end = j
-        while j > 0 and end - j < _MAX_KEY and text[j - 1] in _KEY_CHARS:
-            j -= 1
-        if j == end or not _is_sensitive(text[j:end].strip("\"'")):
+        end = i
+        while end > floor and text[end - 1].isspace():
+            end -= 1
+        floor = i + 1
+        if not _is_sensitive(_key_before(text, end, copied)):
             i += 1
             continue
         k = i + 1
-        while k < n and text[k] == " ":
+        while k < n and text[k].isspace():
             k += 1
-        if k < n and text[k] in "\"'":
-            close = text.find(text[k], k + 1)
-            stop = n if close < 0 else close + 1
-        else:
-            stop = k
-            while stop < n and text[stop] not in _VALUE_END:
-                stop += 1
+        stop = _value_end(text, k)
         out.append(text[copied:k])
         out.append("[REDACTED]")
-        copied = i = stop
+        copied = i = floor = stop
     out.append(text[copied:])
     return "".join(out) + ("[TRUNCATED]" if truncated else "")
 
