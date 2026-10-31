@@ -16,6 +16,25 @@ GitHub task lists so progress is visible at a glance. Complements the SOPs
   the admin surface and grows as areas are worked. Treat unlisted modules as
   "not yet mapped here", not "not built".
 
+## ⬜ New VTPass services (spec approved), 2026-10-31
+
+Spec: `docs/superpowers/specs/2026-10-31-new-vtpass-services-design.md` in `timpbills-backend`.
+NECO and all insurance are out of scope (Adebayo, 2026-10-31).
+
+- [ ] Prove quantity amount behaviour against sandbox (`translate_response`)
+- [ ] `tx_type_enum`: add `education`, `international_airtime`
+- [ ] `delivered_items` extraction, persisted in `apply_provider_result`
+- [ ] `delivery_issue` flag and ops alert
+- [ ] Mask delivered items in admin APIs, logs and `webhook_events`
+- [ ] `GET /bills/services` with env flags
+- [ ] Showmax: plans, purchase, voucher email
+- [ ] Education: products, JAMB validate, purchase, PIN email
+- [ ] International airtime: countries, operators
+- [ ] International airtime: variations and purchase (blocked on VTPass pricing)
+- [ ] Admin console: new types, masked items (`timpbills-marketing`)
+- [ ] SOP and FE integration guide from live sandbox captures
+- [ ] Confirm live availability with VTPass, enable flags
+
 ## Wallet funding (`/api/v1/wallet`) - in progress
 
 Auth: bearer access token; money ops also require `X-Pin-Token` +
