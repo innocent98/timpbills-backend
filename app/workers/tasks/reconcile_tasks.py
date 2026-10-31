@@ -289,6 +289,11 @@ async def _reconcile_bills() -> dict:
         escalated = 0
 
         for tx in pending_bills:
+            # Release the previous row's lock before this row's await: a
+            # row lock must never be held across a provider call, or a
+            # webhook blocked on it stalls the event loop. Runs on every
+            # path out of the previous iteration (all `continue`s).
+            db.commit()
             # 1. Ask VTPass what happened to this request_id.
             try:
                 result = await provider.requery(request_id=tx.reference)
@@ -335,23 +340,17 @@ async def _reconcile_bills() -> dict:
                     # reason so the tx drops out of the pending/processing
                     # sweep. We do NOT refund — the bill may have
                     # actually delivered upstream; ops decides.
-                    locked = (
-                        db.query(Transaction)
-                        .filter(Transaction.id == tx.id)
-                        .with_for_update()
-                        .one()
+                    # tx is already locked and fresh (above).
+                    tx_svc.transition(
+                        tx,
+                        to_status=TransactionStatus.failed,
+                        reason="needs_ops_review",
+                        context={
+                            "last_requery_error": str(exc),
+                            "attempts": attempts,
+                        },
                     )
-                    if locked.status not in _TX_FINAL_STATES:
-                        tx_svc.transition(
-                            locked,
-                            to_status=TransactionStatus.failed,
-                            reason="needs_ops_review",
-                            context={
-                                "last_requery_error": str(exc),
-                                "attempts": attempts,
-                            },
-                        )
-                        escalated += 1
+                    escalated += 1
                 continue
             except Exception as exc:
                 # Never let a single bad row kill the batch.

@@ -15,6 +15,7 @@ from app.schemas.transaction import (
     TransactionView,
 )
 from app.services.transaction_service import TransactionService
+from app.utils.masking import without_delivered_items
 from app.utils.responses import success
 
 router = APIRouter(prefix="/transactions", tags=["transactions"])
@@ -92,7 +93,7 @@ async def list_transactions(
             fee=t.fee,
             currency=t.currency,
             created_at=t.created_at,
-            meta=t.meta,
+            meta=without_delivered_items(t.meta),
         )
         for t in rows
     ]

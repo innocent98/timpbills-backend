@@ -633,17 +633,17 @@ class VTPassClient(BillProvider):
     def _handle_response(r: httpx.Response) -> dict[str, Any]:
         if r.status_code >= 500:
             raise ProviderTemporaryFailure(
-                f"vtpass {r.status_code}: {r.text[:200]}"
+                f"vtpass {r.status_code}"
             )
         if r.status_code >= 400:
             raise ProviderPermanentFailure(
-                f"vtpass {r.status_code}: {r.text[:200]}"
+                f"vtpass {r.status_code}"
             )
         try:
             return r.json()
         except ValueError as exc:
             raise ProviderPermanentFailure(
-                f"vtpass returned non-JSON body: {r.text[:200]}"
+                "vtpass returned a non-JSON body"
             ) from exc
 
 def _safe_decimal(v: Any) -> Decimal:

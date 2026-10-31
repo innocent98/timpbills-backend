@@ -17,15 +17,28 @@ _REDACTED = "[REDACTED]"
 # Secret-bearing keys VTPass sends, at the top level, under ``content`` and
 # under ``content.transactions`` (``extras`` arrives there). Compared
 # case-insensitively because the casing differs per service (Pin / pin).
-_SECRET_KEYS = frozenset({"purchased_code", "cards", "tokens", "pin", "voucher", "extras"})
+_SECRET_KEYS = frozenset(
+    {
+        "purchased_code",
+        "cards",
+        "tokens",
+        "pin",
+        "voucher",
+        "extras",
+        "unique_element",
+        "token",
+        "maintoken",
+    }
+)
 
 # VTPass echoes our merchant account's contact details on every transaction.
 _ECHOED_PII_KEYS = frozenset({"email", "phone"})
 
 
 def _mask_value(value: Any) -> Any:
+    # Fail closed: anything that is not a string is hidden, not passed on.
     if not isinstance(value, str):
-        return value
+        return _MASK
     # A value of four characters or fewer would be shown in full by "last4".
     return _MASK + value[-4:] if len(value) > 4 else _MASK
 
@@ -35,12 +48,21 @@ def mask_tx_meta(meta: dict | None) -> dict:
     ``****`` plus its last four characters. ``serial`` and every other key
     (``delivery_issue``, electricity ``token``) are left as they are."""
     out = copy.deepcopy(meta) if meta else {}
-    items = out.get("delivered_items")
-    if isinstance(items, list):
-        for item in items:
-            if isinstance(item, dict) and "value" in item:
-                item["value"] = _mask_value(item["value"])
+    if "delivered_items" in out:
+        items = out["delivered_items"]
+        if isinstance(items, list):
+            for item in items:
+                if isinstance(item, dict):
+                    item["value"] = _mask_value(item.get("value"))
+        elif items is not None:
+            out["delivered_items"] = _MASK
     return out
+
+
+def without_delivered_items(meta: dict | None) -> dict:
+    """Copy of ``meta`` with only the ``delivered_items`` key removed (list
+    views never carry the secrets; the detail view does)."""
+    return {k: v for k, v in (meta or {}).items() if k != "delivered_items"}
 
 
 def _strip(node: Any) -> Any:

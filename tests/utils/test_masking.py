@@ -111,3 +111,34 @@ def test_scrub_does_not_mutate_input():
     snapshot = copy.deepcopy(body)
     scrub_vtpass_payload(body)
     assert body == snapshot
+
+
+def test_mask_fails_closed_on_odd_shapes():
+    out = mask_tx_meta({"delivered_items": [{"kind": "pin", "value": 12345678}, {"kind": "pin"}]})
+    assert [i["value"] for i in out["delivered_items"]] == ["****", "****"]
+    assert mask_tx_meta({"delivered_items": "RAWPIN123456"})["delivered_items"] == "****"
+    assert mask_tx_meta({"delivered_items": {"value": "RAWPIN123456"}})["delivered_items"] == "****"
+
+
+def test_mask_five_char_value_keeps_last4():
+    out = mask_tx_meta({"delivered_items": [{"kind": "pin", "value": "12345"}]})
+    assert out["delivered_items"][0]["value"] == "****2345"
+
+
+def test_without_delivered_items_removes_only_that_key():
+    from app.utils.masking import without_delivered_items
+
+    meta = {"delivered_items": [{"value": "x"}], "delivery_issue": "items_short", "a": 1}
+    assert without_delivered_items(meta) == {"delivery_issue": "items_short", "a": 1}
+    assert "delivered_items" in meta
+    assert without_delivered_items(None) == {}
+
+
+def test_scrub_removes_unique_element_token_and_main_token():
+    body = {
+        "content": {"transactions": {"unique_element": "0801", "transactionId": "T"}},
+        "token": "t",
+        "mainToken": "m",
+        "Token": "u",
+    }
+    assert scrub_vtpass_payload(body) == {"content": {"transactions": {"transactionId": "T"}}}
