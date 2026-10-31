@@ -29,7 +29,7 @@ ENV_FILE = Path(os.environ.get(
 WANTED = {"VTPASS_API_KEY", "VTPASS_PUBLIC_KEY", "VTPASS_SECRET_KEY", "VTPASS_BASE_URL"}
 SANDBOX = "https://sandbox.vtpass.com"
 _SECRET_KEYS = {"pin", "serial", "token", "voucher", "purchased_code", "cards_pin",
-                "Pin", "Serial", "Token", "Voucher", "extras"}
+                "Pin", "Serial", "Token", "Voucher", "extras", "tokens", "Tokens"}
 # Merchant contact details echoed back by VTPass: personal data, not committed.
 _PII = {"email": "merchant@example.invalid", "phone": "08000000000"}
 
@@ -69,7 +69,17 @@ def _redact_cards(body):
     return body
 
 
+def _shape(v):
+    """Mask digits/letters so the FORMAT of a secret is recordable, never its value."""
+    import re
+    return re.sub(r"[A-Za-z]", "A", re.sub(r"\d", "9", v)) if isinstance(v, str) else v
+
+
 def _save(name: str, body) -> None:
+    if isinstance(body, dict):
+        for k in ("purchased_code", "Pin", "Serial", "Token"):
+            if k in body:
+                print(f"  shape {name}.{k}:", repr(_shape(body[k])))
     body = _redact_cards(_redact(body))
     (OUT / f"{name}.json").write_text(json.dumps(body, indent=2) + "\n")
 
@@ -86,24 +96,57 @@ def main() -> int:
     post_h = {"api-key": env["VTPASS_API_KEY"], "secret-key": env["VTPASS_SECRET_KEY"],
               "Content-Type": "application/json"}
     uid = "00000000-0000-0000-0000-000000000001"
-    cases = {
+    only = os.environ.get("CAPTURE_ONLY")  # "extra" runs only the pending/jamb cases
+    cases = {} if only == "extra" else {
         "waec_quantity_2": {"serviceID": "waec", "variation_code": "waecdirect",
                             "quantity": 2, "phone": "08011111111"},
         "showmax": {"serviceID": "showmax", "billersCode": "08011111111",
                     "variation_code": "full_3", "phone": "08011111111"},
     }
+    # Extra cases: JAMB verify+pay, WAEC registration, and the sandbox
+    # "pending" simulation (phone/billersCode 201000000000).
+    extra = {
+        "waec_registration": {"serviceID": "waec-registration",
+                              "variation_code": "waec-registraion",  # sic: VTPass spelling
+                              "quantity": 1, "phone": "08011111111"},
+        "showmax_pending": {"serviceID": "showmax", "billersCode": "201000000000",
+                            "variation_code": "full_3", "phone": "201000000000"},
+        "waec_pending": {"serviceID": "waec", "variation_code": "waecdirect",
+                         "quantity": 1, "phone": "201000000000"},
+    }
     with httpx.Client(timeout=30.0) as c:
+        vr = c.get(f"{SANDBOX}/api/service-variations", params={"serviceID": "jamb"})
+        vbody = vr.json()
+        _save("jamb_variations", vbody)
+        variations = (vbody.get("content") or {}).get("variations") or (
+            vbody.get("content") or {}).get("varations") or []
+        print("jamb variations", [(v.get("variation_code"), v.get("variation_amount"))
+                                  for v in variations])
+        if variations:
+            var = variations[0]
+            vc = var["variation_code"]
+            mv = c.post(f"{SANDBOX}/api/merchant-verify", headers=post_h,
+                        json={"billersCode": "0123456789", "serviceID": "jamb", "type": vc})
+            mbody = mv.json()
+            _save("jamb_merchant_verify", mbody)
+            print("jamb verify http", mv.status_code, "code", mbody.get("code"))
+            extra["jamb"] = {"serviceID": "jamb", "variation_code": vc,
+                             "billersCode": "0123456789", "phone": "08011111111",
+                             "amount": int(float(var.get("variation_amount") or 0))}
+        cases.update(extra)
         for name, payload in cases.items():
             rid = new_transaction_reference(user_id=uid)
             payload = {"request_id": rid, **payload}
             r = c.post(f"{SANDBOX}/api/pay", json=payload, headers=post_h)
             body = r.json()
             _save(f"{name}_pay", body)
-            print(name, "pay http", r.status_code, "code", body.get("code"))
+            print(name, "pay http", r.status_code, "code", body.get("code"),
+                  "tx.status", ((body.get("content") or {}).get("transactions") or {}).get("status"))
             rq = c.post(f"{SANDBOX}/api/requery", json={"request_id": rid}, headers=post_h)
             rbody = rq.json()
             _save(f"{name}_requery", rbody)
-            print(name, "requery http", rq.status_code, "code", rbody.get("code"))
+            print(name, "requery http", rq.status_code, "code", rbody.get("code"),
+                  "tx.status", ((rbody.get("content") or {}).get("transactions") or {}).get("status"))
     return 0
 
 

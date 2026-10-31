@@ -1,0 +1,36 @@
+{
+  "response_description": "000",
+  "content": {
+    "ServiceName": "JAMB PIN VENDING (UTME & Direct Entry)",
+    "serviceID": "jamb",
+    "convinience_fee": "0 %",
+    "variations": [
+      {
+        "variation_code": "utme-mock",
+        "name": "UTME PIN (with mock)",
+        "variation_amount": "7700.00",
+        "fixedPrice": "Yes"
+      },
+      {
+        "variation_code": "utme-no-mock",
+        "name": "UTME PIN (without mock)",
+        "variation_amount": "6200.00",
+        "fixedPrice": "Yes"
+      }
+    ],
+    "varations": [
+      {
+        "variation_code": "utme-mock",
+        "name": "UTME PIN (with mock)",
+        "variation_amount": "7700.00",
+        "fixedPrice": "Yes"
+      },
+      {
+        "variation_code": "utme-no-mock",
+        "name": "UTME PIN (without mock)",
+        "variation_amount": "6200.00",
+        "fixedPrice": "Yes"
+      }
+    ]
+  }
+}

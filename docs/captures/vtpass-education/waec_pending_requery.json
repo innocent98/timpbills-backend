@@ -1,0 +1,53 @@
+{
+  "response_description": "TRANSACTION PROCESSING - PENDING",
+  "code": "000",
+  "content": {
+    "transactions": {
+      "status": "pending",
+      "product_name": "WAEC Result Checker PIN",
+      "unique_element": "201000000000",
+      "unit_price": 900,
+      "quantity": 1,
+      "service_verification": null,
+      "channel": "api",
+      "commission": 100,
+      "total_amount": 800,
+      "discount": null,
+      "type": "Education",
+      "email": "merchant@example.invalid",
+      "phone": "08000000000",
+      "name": null,
+      "extras": "PLACEHOLDER-EXTRAS",
+      "convinience_fee": 0,
+      "amount": 900,
+      "platform": "api",
+      "method": "wallet",
+      "transactionId": "17934504218074418898810510",
+      "product_id": 16,
+      "commission_details": {
+        "amount": 100,
+        "rate": "100.00",
+        "rate_type": "flat",
+        "computation_type": "default"
+      }
+    }
+  },
+  "requestId": "202610311340TMP000000ZPX7C3JNND",
+  "amount": 900,
+  "transaction_date": "2026-10-31T12:40:21.000000Z",
+  "purchased_code": "PLACEHOLDER-PURCHASED_CODE",
+  "cards": [
+    {
+      "Serial": "PLACEHOLDER-SERIAL",
+      "Pin": "PLACEHOLDER-PIN"
+    },
+    {
+      "Serial": "PLACEHOLDER-SERIAL",
+      "Pin": "PLACEHOLDER-PIN"
+    },
+    {
+      "Serial": "PLACEHOLDER-SERIAL",
+      "Pin": "PLACEHOLDER-PIN"
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "response_description": "TRANSACTION SUCCESSFUL",
+  "code": "000",
+  "content": {
+    "transactions": {
+      "status": "delivered",
+      "product_name": "JAMB PIN VENDING (UTME & Direct Entry)",
+      "unique_element": "0123456789",
+      "unit_price": 7700,
+      "quantity": 1,
+      "service_verification": null,
+      "channel": "api",
+      "commission": 100,
+      "total_amount": 7600,
+      "discount": null,
+      "type": "Education",
+      "email": "merchant@example.invalid",
+      "phone": "08000000000",
+      "name": null,
+      "extras": "PLACEHOLDER-EXTRAS",
+      "convinience_fee": 0,
+      "amount": 7700,
+      "platform": "api",
+      "method": "wallet",
+      "transactionId": "17934504431908904372169194",
+      "product_id": 638,
+      "commission_details": {
+        "amount": 100,
+        "rate": "100.00",
+        "rate_type": "flat",
+        "computation_type": "default"
+      }
+    }
+  },
+  "requestId": "202610311340TMP0000003VAKK4CSN1",
+  "amount": 7700,
+  "transaction_date": "2026-10-31T12:40:43.000000Z",
+  "purchased_code": "PLACEHOLDER-PURCHASED_CODE",
+  "Pin": "PLACEHOLDER-PIN"
+}
