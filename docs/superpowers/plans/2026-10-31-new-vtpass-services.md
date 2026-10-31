@@ -229,7 +229,8 @@ Do not start until VTPass explains the naira charge and Adebayo decides on the d
 
 - [ ] **Step 1:** Write failing tests: each interceptor treats `/bills/showmax` and `/bills/education` as money paths, and `/bills/education/validate-jamb` is not one.
 - [ ] **Step 2:** Run: `flutter test test/core/network/`. Expected: FAIL.
-- [ ] **Step 3:** Replace the three private lists. Add `education`, `international_airtime` titles and icons, and both to the `bills` filter. Pay-again returns nothing for them.
+- [ ] **Step 3:** Replace the three private lists. Add `education`, `international_airtime` titles and icons, and both to the `bills` filter. Pay-again returns nothing for them, and excludes `cable` rows with `meta.service_id == 'showmax'` (no smartcard).
+- [ ] **Step 3a (double-debit fix, all bill types):** On a money-path POST, treat 5xx as pending, not failed: never show "Your wallet wasn't charged", and direct the user to the transaction or status poll. "Try again" on the payment sheet reuses the same `Idempotency-Key` instead of minting a fresh UUID. 409 `TX_IN_FLIGHT` shows the pending state. Add tests: 500 on `/bills/airtime` then Try again sends the same key; the "wasn't charged" copy is absent on 5xx. Touch `payment_sheet.dart`, `vtpass_failure_kind.dart`, `idempotency_interceptor.dart`.
 - [ ] **Step 4:** Run. Expected: PASS.
 - [ ] **Step 5:** Commit: `feat(bills): register new money paths and tx types`.
 
