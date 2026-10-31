@@ -4,6 +4,7 @@ Sentry SDK itself is not active in tests (SENTRY_DSN unset → setup_sentry()
 is a no-op). We still verify the pure redaction logic because the
 consequences of leaking a PIN or card number into Sentry are severe.
 """
+
 from app.core.sentry_setup import _before_send, _redact_mapping
 
 
@@ -85,10 +86,31 @@ from app.core.sentry_setup import _redact_text  # noqa: E402
 
 
 def test_redact_text_pairs():
-    assert _redact_text("login pin=1234 ok") == "login pin=[REDACTED] ok"
-    assert _redact_text('{"pin": "1234", "amount": 5}') == '{"pin": [REDACTED], "amount": 5}'
-    assert _redact_text("token: abc other=1") == "token: [REDACTED] other=1"
-    assert _redact_text("amount=5") == "amount=5"
+    cases = [
+        (
+            '{"purchased_code": "Pin : 1234 5678 9012", "amount": 5}',
+            ["1234", "5678", "9012"],
+            '"amount": 5',
+        ),
+        ("{'purchased_code': 'Pin: 1234 5678', 'amount': 5}", ["1234", "5678"], "'amount': 5"),
+        ('{"token":"a,b"}', ["a,b", '"a', 'b"'], "token"),
+        ("GET https://h/v?pin=1234&amount=5", ["1234"], "amount=5"),
+        ("failed:pin=1234", ["1234"], "failed:"),
+        ("err=pin=1234", ["1234"], "err="),
+        ("url=http://h/?token=abc", ["abc"], "url=http://h/?"),
+        ("pin =1234 ok", ["1234"], " ok"),
+        ("pin :1234 ok", ["1234"], " ok"),
+        ('say pin: "1234 5678 tail', ["1234", "5678", "tail"], "say "),
+        ("login pin=1234 ok", ["1234"], "login "),
+        ("token: abc other=1", ["abc"], "other=1"),
+        ("amount=5", [], "amount=5"),
+    ]
+    for text, gone, kept in cases:
+        out = _redact_text(text)
+        for secret in gone:
+            assert secret not in out, (text, out)
+        assert kept in out, (text, out)
+        assert "[REDACTED]" in out or not gone, (text, out)
 
 
 def test_redact_text_caps_input():
@@ -98,7 +120,17 @@ def test_redact_text_caps_input():
 
 def test_redact_text_is_linear_on_hostile_input():
     """Regression: a regex here took 16s on 2KB of 'pin'. Budget 50ms."""
-    for hostile in ("pin" * 4000, "a" * 10_000, "pin=" * 4000, "pin:" * 4000, "pin " * 4000):
+    for hostile in (
+        "pin" * 4000,
+        "a" * 10_000,
+        "pin=" * 4000,
+        "pin:" * 4000,
+        "pin " * 4000,
+        '"' * 10_000,
+        'pin:"' * 2000,
+        "= " * 5000,
+        "pin = " * 2000,
+    ):
         t0 = time.perf_counter()
         _redact_text(hostile)
         assert time.perf_counter() - t0 < 0.05, hostile[:8]

@@ -14,7 +14,6 @@ Call `setup_sentry()` once at process start (web + worker).
 from __future__ import annotations
 
 import json
-import re
 from typing import Any
 from urllib.parse import parse_qsl, urlencode
 
@@ -49,43 +48,53 @@ _NO_BODY_PATH_FRAGMENT = "/webhooks/"
 # loop. Anything past the cap is dropped, not scanned.
 _MAX_TEXT = 2048
 _MAX_BODY = 65536
-_SEPARATORS = re.compile(r"([&;,\s]+)")
+_KEY_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-\"'")
+_MAX_KEY = 64
+_VALUE_END = frozenset(" \t\r\n&;,}]")
 
 
 def _redact_text(text: str) -> str:
-    """Redact the value of every ``key=value`` / ``key:value`` token whose
-    key contains a sensitive substring. Linear in the (capped) input."""
+    """Redact the value after every ``=`` / ``:`` whose key (the run of
+    word, ``-`` and quote characters just before it, spaces skipped) is
+    sensitive. A quoted value runs to its closing quote (or the end of the
+    input); an unquoted one to whitespace or ``& ; , } ]``.
+
+    One forward pass over input capped at ``_MAX_TEXT``; the key look-back
+    is bounded by ``_MAX_KEY``, so there is no backtracking."""
     truncated = len(text) > _MAX_TEXT
-    parts = _SEPARATORS.split(text[:_MAX_TEXT])
+    text = text[:_MAX_TEXT]
+    n = len(text)
     out: list[str] = []
-    pending = False  # previous token ended in "key:" with the value to follow
-    prev = ""
-    for part in parts:
-        if not part or _SEPARATORS.fullmatch(part):
-            out.append(part)
+    copied = 0  # text[:copied] is already in `out`
+    i = 0
+    while i < n:
+        if text[i] not in "=:":
+            i += 1
             continue
-        if pending:
-            out.append("[REDACTED]")
-            pending = False
-            prev = part
+        j = i
+        while j > 0 and text[j - 1] == " ":
+            j -= 1
+        end = j
+        while j > 0 and end - j < _MAX_KEY and text[j - 1] in _KEY_CHARS:
+            j -= 1
+        if j == end or not _is_sensitive(text[j:end].strip("\"'")):
+            i += 1
             continue
-        if part in ("=", ":") and _is_sensitive(prev):
-            out.append(part)
-            pending = True
-            prev = part
-            continue
-        cut = min((i for i in (part.find("="), part.find(":")) if i >= 0), default=-1)
-        if cut >= 0 and _is_sensitive(part[:cut]):
-            if part[cut + 1 :].strip("\"'{}[] "):
-                out.append(part[: cut + 1] + "[REDACTED]")
-            else:
-                out.append(part)
-                pending = True
+        k = i + 1
+        while k < n and text[k] == " ":
+            k += 1
+        if k < n and text[k] in "\"'":
+            close = text.find(text[k], k + 1)
+            stop = n if close < 0 else close + 1
         else:
-            out.append(part)
-        prev = part
-    result = "".join(out)
-    return result + "[TRUNCATED]" if truncated else result
+            stop = k
+            while stop < n and text[stop] not in _VALUE_END:
+                stop += 1
+        out.append(text[copied:k])
+        out.append("[REDACTED]")
+        copied = i = stop
+    out.append(text[copied:])
+    return "".join(out) + ("[TRUNCATED]" if truncated else "")
 
 
 def _redact_query_string(qs: Any) -> Any:
