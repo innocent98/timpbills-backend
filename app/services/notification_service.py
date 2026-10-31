@@ -777,6 +777,7 @@ _TX_TYPE_LABELS = {
     "data":        "data",
     "electricity": "electricity token",
     "cable":       "cable TV",
+    "showmax":     "Showmax",
     "flight":      "flight",
     "education":   "exam PIN",
     "international_airtime": "international airtime",

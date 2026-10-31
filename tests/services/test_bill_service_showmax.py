@@ -12,6 +12,7 @@ from app.db.models._enums import TransactionStatus, TransactionType
 from app.db.models.transaction import Transaction
 from app.db.models.user import User
 from app.db.models.wallet import Wallet
+from app.integrations.vtpass.base import ProviderTemporaryFailure
 from app.integrations.vtpass.client import translate_response
 from app.integrations.vtpass.fake import FakeVTPassClient
 from app.integrations.vtpass.schemas import (
@@ -69,8 +70,10 @@ class _RepeatingProvider:
 
     def __init__(self, inner: FakeVTPassClient) -> None:
         self._inner = inner
+        self.list_calls = 0
 
     async def list_service_plans(self, *, service_id: str) -> CablePlanList:
+        self.list_calls += 1
         plan = CablePlanVariation(
             variation_code="full_3",
             name="Full 3 Months",
@@ -86,13 +89,15 @@ class _RepeatingProvider:
 @pytest.mark.asyncio
 async def test_list_service_plans_dedupes_and_caches(db_session):
     redis = FakeRedis(decode_responses=True)
-    svc = _svc(db_session, _RepeatingProvider(FakeVTPassClient()), redis)
+    provider = _RepeatingProvider(FakeVTPassClient())
+    svc = _svc(db_session, provider, redis)
     plans = await svc.list_service_plans("showmax")
     assert isinstance(plans, CablePlanList)
     assert [v.variation_code for v in plans.variations] == ["full_3"]
     assert await redis.ttl("vtpass:plans:showmax") > 0
     again = await svc.list_service_plans("showmax")
     assert again == plans
+    assert provider.list_calls == 1  # second call was served from the cache
 
 
 @pytest.mark.asyncio
@@ -179,7 +184,14 @@ async def test_unknown_variation_raises_before_any_tx(db_session):
 @pytest.mark.asyncio
 async def test_insufficient_balance_does_not_call_provider(db_session):
     user = _user(db_session, balance=Decimal("100.00"))
-    svc = _svc(db_session, FakeVTPassClient(), FakeRedis(decode_responses=True))
+    fake = FakeVTPassClient()
+    calls = []
+
+    async def _spy(**kw):
+        calls.append(kw)
+
+    fake.purchase_showmax = _spy
+    svc = _svc(db_session, fake, FakeRedis(decode_responses=True))
     with pytest.raises(InsufficientBalance):
         await svc.purchase_showmax(
             user_id=user.id,
@@ -187,6 +199,7 @@ async def test_insufficient_balance_does_not_call_provider(db_session):
             variation_code="full_3",
             expected_amount=Decimal("8400.00"),
         )
+    assert calls == []
     assert _balance(db_session, user.id) == Decimal("100.00")
 
 
@@ -236,3 +249,62 @@ async def test_real_capture_with_vtpass_fee_triggers_no_partial_refund(db_sessio
     ]
     # Debited 8400 once, nothing credited back.
     assert _balance(db_session, user2.id) == Decimal("11600.00")
+
+
+class _EmptyProvider:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def list_service_plans(self, *, service_id: str) -> CablePlanList:
+        self.calls += 1
+        return CablePlanList(service_id=service_id, variations=[])
+
+
+@pytest.mark.asyncio
+async def test_empty_catalogue_is_a_provider_failure_and_never_cached(db_session):
+    redis = FakeRedis(decode_responses=True)
+    svc = _svc(db_session, _EmptyProvider(), redis)
+    with pytest.raises(ProviderTemporaryFailure):
+        await svc.list_service_plans("showmax")
+    assert await redis.get("vtpass:plans:showmax") is None
+
+
+@pytest.mark.asyncio
+async def test_purchase_with_empty_catalogue_fails_before_any_tx(db_session):
+    user = _user(db_session)
+    redis = FakeRedis(decode_responses=True)
+    svc = _svc(db_session, _EmptyProvider(), redis)
+    with pytest.raises(ProviderTemporaryFailure):
+        await svc.purchase_showmax(
+            user_id=user.id,
+            phone="08011111111",
+            variation_code="full_3",
+            expected_amount=Decimal("8400.00"),
+        )
+    assert await redis.get("vtpass:plans:showmax") is None
+    assert db_session.query(Transaction).filter_by(user_id=user.id).count() == 0
+    assert _balance(db_session, user.id) == Decimal("20000.00")
+
+
+@pytest.mark.asyncio
+async def test_raising_dispatch_does_not_fail_a_delivered_purchase(
+    db_session,
+    monkeypatch,
+):
+    def _boom(**kw):
+        raise RuntimeError("broker down")
+
+    monkeypatch.setattr(
+        "app.workers.tasks.notification_tasks.dispatch_delay",
+        _boom,
+    )
+    user = _user(db_session)
+    svc = _svc(db_session, FakeVTPassClient(), FakeRedis(decode_responses=True))
+    result = await svc.purchase_showmax(
+        user_id=user.id,
+        phone="08011111111",
+        variation_code="full_3",
+        expected_amount=Decimal("8400.00"),
+    )
+    assert result.tx.status is TransactionStatus.success
+    assert result.tx.meta["delivered_items"]

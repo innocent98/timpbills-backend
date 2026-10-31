@@ -2,6 +2,7 @@
 and the voucher email. Money path."""
 
 import json
+from pathlib import Path
 from decimal import Decimal
 from uuid import uuid4
 
@@ -32,13 +33,18 @@ from app.db.models.user import User
 from app.db.models.wallet import Wallet
 from app.integrations.email.fake import FakeEmailClient
 from app.integrations.vtpass import factory as _vtpass_factory
+from app.integrations.vtpass.base import ProviderTemporaryFailure
 from app.main import app
+from app.services.bill_service import BillService
+from app.integrations.vtpass.client import translate_response
 from app.services.notification_service import (
     NotificationEvent,
     NotificationService,
     build_showmax_voucher_context,
 )
 from app.services.token_store import RedisTokenStore
+from app.services.transaction_service import TransactionService
+from app.services.wallet_service import WalletService
 
 import tests.e2e.test_auth_full_flows as _e2e_mod
 from tests.e2e.test_auth_full_flows import _seed_logged_in_user
@@ -260,6 +266,8 @@ async def test_missing_idempotency_key_rejected(client, db_session):
 async def test_cable_providers_still_excludes_showmax(client):
     _, headers = await _seed_logged_in_user(client)
     r = await client.get("/api/v1/bills/cable/providers", headers=headers)
+    assert r.status_code == 200, r.text
+    assert r.json()["data"]["providers"]
     assert "showmax" not in [p["id"] for p in r.json()["data"]["providers"]]
 
 
@@ -352,3 +360,212 @@ async def test_notification_logs_never_hold_the_voucher(db_session):
             {c.name: str(getattr(row, c.name)) for c in NotificationLog.__table__.columns}
         )
         assert voucher not in dumped
+
+
+# ── Retry safety (no double debit) ──────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_transport_failure_same_key_retry_is_one_debit(client, db_session):
+    """ConnectTimeout-style failures surface as ProviderTemporaryFailure:
+    the tx stays processing with the debit held, and a same-key retry
+    replays the cached response instead of debiting again."""
+    _, headers = await _seed_logged_in_user(client)
+    _fund(db_session)
+    pin = await _pin_token(client, headers)
+    fake = _vtpass_factory.get_fake_singleton()
+
+    async def _timeout(**kw):
+        raise ProviderTemporaryFailure("vtpass network error: ConnectTimeout")
+
+    fake.purchase_showmax = _timeout
+    key = str(uuid4())
+    r1 = await client.post("/api/v1/bills/showmax", json=_body(), headers=_hdrs(headers, pin, key))
+    r2 = await client.post("/api/v1/bills/showmax", json=_body(), headers=_hdrs(headers, pin, key))
+    assert r1.status_code == r2.status_code == 200
+    assert r1.json()["data"]["status"] == "processing"
+    assert r2.json()["data"]["reference"] == r1.json()["data"]["reference"]
+    assert db_session.query(Transaction).filter_by(type=TransactionType.cable).count() == 1
+    assert _balance(db_session) == Decimal("11600.00")
+
+
+@pytest.mark.asyncio
+async def test_unexpected_error_keeps_key_held_so_retry_is_409_in_flight(client, db_session):
+    _, headers = await _seed_logged_in_user(client)
+    _fund(db_session)
+    pin = await _pin_token(client, headers)
+    fake = _vtpass_factory.get_fake_singleton()
+
+    async def _boom(**kw):
+        raise RuntimeError("unexpected")
+
+    fake.purchase_showmax = _boom
+    key = str(uuid4())
+    with pytest.raises(RuntimeError):
+        await client.post("/api/v1/bills/showmax", json=_body(), headers=_hdrs(headers, pin, key))
+    r2 = await client.post("/api/v1/bills/showmax", json=_body(), headers=_hdrs(headers, pin, key))
+    assert r2.status_code == 409
+    assert r2.json()["error"]["code"] == "TX_IN_FLIGHT"
+    assert db_session.query(Transaction).filter_by(type=TransactionType.cable).count() == 1
+    assert _balance(db_session) == Decimal("11600.00")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "path,method,body",
+    [
+        (
+            "/api/v1/bills/airtime",
+            "purchase_airtime",
+            {"network": "MTN", "phone": "08011111111", "amount": "500.00"},
+        ),
+        (
+            "/api/v1/bills/data",
+            "purchase_data",
+            {"network": "MTN", "phone": "08011111111", "variation_code": "mtn-1gb-monthly"},
+        ),
+        (
+            "/api/v1/bills/cable",
+            "purchase_cable",
+            {
+                "service_id": "dstv",
+                "smartcard_number": "1234567890",
+                "mode": "change",
+                "variation_code": "dstv-premium",
+            },
+        ),
+        (
+            "/api/v1/bills/electricity",
+            "purchase_electricity",
+            {
+                "service_id": "ikeja-electric",
+                "meter_number": "1234567890123",
+                "meter_type": "prepaid",
+                "amount": "2000.00",
+            },
+        ),
+    ],
+)
+async def test_every_purchase_endpoint_keeps_key_on_unexpected_error(
+    client,
+    db_session,
+    path,
+    method,
+    body,
+):
+    _, headers = await _seed_logged_in_user(client)
+    _fund(db_session, amount=Decimal("150000.00"))
+    pin = await _pin_token(client, headers)
+    fake = _vtpass_factory.get_fake_singleton()
+
+    async def _boom(**kw):
+        raise RuntimeError("unexpected")
+
+    setattr(fake, method, _boom)
+    key = str(uuid4())
+    try:
+        r1 = await client.post(path, json=body, headers=_hdrs(headers, pin, key))
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError(r1.text)
+    debited = _balance(db_session)
+    assert debited < Decimal("150000.00")
+    r2 = await client.post(path, json=body, headers=_hdrs(headers, pin, key))
+    assert r2.status_code == 409
+    assert r2.json()["error"]["code"] == "TX_IN_FLIGHT"
+    assert _balance(db_session) == debited
+
+
+@pytest.mark.asyncio
+async def test_raising_dispatch_still_returns_200_for_delivered_purchase(
+    client,
+    db_session,
+    monkeypatch,
+):
+    _, headers = await _seed_logged_in_user(client)
+    _fund(db_session)
+    pin = await _pin_token(client, headers)
+
+    def _boom(**kw):
+        raise RuntimeError("broker down")
+
+    monkeypatch.setattr("app.workers.tasks.notification_tasks.dispatch_delay", _boom)
+    key = str(uuid4())
+    r = await client.post("/api/v1/bills/showmax", json=_body(), headers=_hdrs(headers, pin, key))
+    assert r.status_code == 200, r.text
+    assert r.json()["data"]["status"] == "success"
+    r2 = await client.post("/api/v1/bills/showmax", json=_body(), headers=_hdrs(headers, pin, key))
+    assert r2.json()["data"]["reference"] == r.json()["data"]["reference"]
+    assert _balance(db_session) == Decimal("11600.00")
+
+
+@pytest.mark.asyncio
+async def test_plan_lookup_failure_is_503_no_tx_and_key_released(client, db_session):
+    _, headers = await _seed_logged_in_user(client)
+    _fund(db_session)
+    pin = await _pin_token(client, headers)
+    fake = _vtpass_factory.get_fake_singleton()
+    real = fake.list_service_plans
+
+    async def _down(**kw):
+        raise ProviderTemporaryFailure("vtpass network error: ConnectTimeout")
+
+    fake.list_service_plans = _down
+    key = str(uuid4())
+    before = db_session.query(Transaction).count()
+    r = await client.post("/api/v1/bills/showmax", json=_body(), headers=_hdrs(headers, pin, key))
+    assert r.status_code == 503, r.text
+    assert r.json()["error"]["code"] == "VTPASS_UNAVAILABLE"
+    assert db_session.query(Transaction).count() == before
+    assert _balance(db_session) == Decimal("20000.00")
+
+    fake.list_service_plans = real  # key was released: same-key retry works
+    r2 = await client.post("/api/v1/bills/showmax", json=_body(), headers=_hdrs(headers, pin, key))
+    assert r2.status_code == 200, r2.text
+    assert _balance(db_session) == Decimal("11600.00")
+
+
+@pytest.mark.asyncio
+async def test_reconcile_delivered_showmax_sends_voucher_email(client, db_session):
+    """Purchase times out (tx processing); the later requery result goes
+    through apply_provider_result and the voucher email still goes out."""
+    _, headers = await _seed_logged_in_user(client)
+    _fund(db_session)
+    pin = await _pin_token(client, headers)
+    fake = _vtpass_factory.get_fake_singleton()
+
+    async def _timeout(**kw):
+        raise ProviderTemporaryFailure("vtpass network error: ReadTimeout")
+
+    fake.purchase_showmax = _timeout
+    r = await client.post("/api/v1/bills/showmax", json=_body(), headers=_hdrs(headers, pin))
+    assert r.json()["data"]["status"] == "processing"
+    tx = db_session.query(Transaction).filter_by(reference=r.json()["data"]["reference"]).one()
+
+    cap = json.loads(
+        (
+            Path(__file__).parents[2]
+            / "docs"
+            / "captures"
+            / "vtpass-education"
+            / "showmax_requery.json"
+        ).read_text()
+    )
+    result = translate_response(cap, request_id=tx.reference, requested=tx.amount)
+    emails_before = len(_fake_email_singleton.sent)
+    pushes_before = len(_fake_push_singleton.sent)
+    svc = BillService(
+        db=db_session,
+        tx_svc=TransactionService(db=db_session),
+        wallet_svc=WalletService(db=db_session),
+        provider=fake,
+        redis=client.fake_redis,
+    )
+    svc.apply_provider_result(tx=tx, amount=tx.amount, result=result)
+
+    new = _fake_email_singleton.sent[emails_before:]
+    assert any("PLACEHOLDER-VOUCHER" in e.code_or_body for e in new)
+    assert [p.data.get("event") for p in _fake_push_singleton.sent[pushes_before:]] == [
+        "showmax_voucher_delivered"
+    ]

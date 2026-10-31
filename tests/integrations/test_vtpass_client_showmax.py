@@ -11,6 +11,7 @@ import httpx
 import pytest
 
 from app.core.config import settings
+from app.integrations.vtpass.base import ProviderTemporaryFailure
 from app.integrations.vtpass.client import VTPassClient
 from app.integrations.vtpass.schemas import BillDeliveryStatus, CablePlanList
 
@@ -103,3 +104,25 @@ async def test_list_service_plans_reads_variations_and_dedupes(vtpass_client):
     assert [v.variation_code for v in plans.variations] == ["full_3", "sports-only-1"]
     assert plans.variations[0].price_ngn == Decimal("8400.00")
     assert inner.get.call_args.kwargs["params"] == {"serviceID": "showmax"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "exc",
+    [
+        httpx.ConnectTimeout("t"),
+        httpx.WriteTimeout("t"),
+        httpx.PoolTimeout("t"),
+        httpx.RemoteProtocolError("t"),
+        httpx.ReadTimeout("t"),
+    ],
+)
+async def test_transport_errors_become_temporary_failures(vtpass_client, exc):
+    inner = MagicMock()
+    inner.post = AsyncMock(side_effect=exc)
+    inner.get = AsyncMock(side_effect=exc)
+    with patch("app.integrations.vtpass.client._http", return_value=inner):
+        with pytest.raises(ProviderTemporaryFailure):
+            await vtpass_client._post("/api/pay", {}, use_secret_key=True)
+        with pytest.raises(ProviderTemporaryFailure):
+            await vtpass_client._get("/api/service-variations", {})

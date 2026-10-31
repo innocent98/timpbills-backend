@@ -770,6 +770,12 @@ class BillService:
     async def _fetch_service_plans(self, service_id: str) -> CablePlanList:
         """Live fetch, de-duplicated, written back to the browse cache."""
         raw = await self._provider.list_service_plans(service_id=service_id)
+        if not raw.variations:
+            # A 200 with no plans is a provider fault, not a catalogue.
+            # Never cache it: it would blank plans for everyone.
+            raise ProviderTemporaryFailure(
+                f"empty {service_id} plan catalogue from provider"
+            )
         seen: set[str] = set()
         unique = []
         for v in raw.variations:
@@ -1041,7 +1047,19 @@ class BillService:
                 reason="provider_delivered",
                 context={"code": result.code},
             )
-            _notify_bill_success(db=self._db, tx=tx, amount=amount, result=result)
+            try:
+                _notify_bill_success(
+                    db=self._db, tx=tx, amount=amount, result=result,
+                )
+            except Exception as exc:  # noqa: BLE001
+                # The purchase is delivered and committed; a broker or
+                # template fault must not turn it into a 500 (the client
+                # would retry a paid purchase). Reference only: the
+                # context can hold a voucher.
+                log.error(
+                    "notify: success dispatch failed tx=%s err=%s",
+                    tx.reference, type(exc).__name__,
+                )
             # Sprint 5b: fire the referral credit pipeline for this user's
             # first qualifying paid tx (≥ REFERRAL_MIN_TX_AMOUNT_NAIRA).
             # The threshold guard lives at the call site so a sub-threshold
@@ -1251,6 +1269,14 @@ def _build_push_adapter(db: Session):
 
 # ── Placeholder response builders for transient / permanent failure paths
 
+def _label_key(tx: Transaction) -> str:
+    """Key into the notification type labels: Showmax is stored as cable
+    but must not read as "cable TV" in copy."""
+    if (tx.meta or {}).get("service_id") == "showmax":
+        return "showmax"
+    return tx.type.value
+
+
 def _notify_bill_success(
     *, db: Session, tx: Transaction, amount: Decimal, result: BillPurchaseResponse
 ) -> None:
@@ -1377,7 +1403,7 @@ def _notify_bill_success(
 
     partial = result.delivered_amount_ngn < amount
     ctx = build_bill_context(
-        tx_type=tx.type.value,
+        tx_type=_label_key(tx),
         amount=amount,
         destination=str(meta.get("phone") or meta.get("destination") or ""),
         reference=tx.reference,
@@ -1408,7 +1434,7 @@ def _notify_bill_failure_refund(
 
     meta = tx.meta or {}
     ctx = build_bill_context(
-        tx_type=tx.type.value,
+        tx_type=_label_key(tx),
         amount=amount,
         destination=str(meta.get("phone") or meta.get("destination") or ""),
         reference=tx.reference,
