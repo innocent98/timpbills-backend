@@ -10,6 +10,7 @@ from app.integrations.vtpass.schemas import (
     BillPurchaseResponse,
     CablePlanList,
     DataPlanList,
+    JambValidation,
     MeterValidation,
     ServiceCatalog,
     SmartcardValidation,
@@ -132,6 +133,34 @@ class BillProvider(Protocol):
     ) -> BillPurchaseResponse:
         """Buy a Showmax plan. The voucher arrives in the response under
         ``Voucher`` and is persisted by ``BillService.apply_provider_result``."""
+        ...
+
+    # ── Education (WAEC checker / registration, JAMB) ───────────────────
+
+    async def validate_jamb_profile(
+        self,
+        *,
+        request_id: str,
+        profile_id: str,
+        variation_code: str,
+    ) -> JambValidation:
+        """Look up a JAMB profile. An empty ``Customer_Name`` is a failed
+        validation (ProviderPermanentFailure)."""
+        ...
+
+    async def purchase_education(
+        self,
+        *,
+        request_id: str,
+        service_id: str,                 # "waec" | "waec-registration" | "jamb"
+        variation_code: str,
+        quantity: int,
+        phone: str,
+        amount_ngn: Decimal,             # the TOTAL (unit price x quantity)
+        profile_id: str | None = None,   # JAMB only
+    ) -> BillPurchaseResponse:
+        """Buy exam PINs. They arrive in the response (``cards``, ``tokens``
+        or ``Pin``) and are persisted by ``BillService.apply_provider_result``."""
         ...
 
     # ── Status requery (used by the reconcile worker) ───────────────────

@@ -2,12 +2,14 @@
 are appended alongside electricity as Sprint 4 lands."""
 import re
 from decimal import Decimal
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.api.deps import (
     enabled_services,
+    ensure_service_enabled,
     get_bill_service,
     get_idempotency_service,
     get_wallet_service,
@@ -39,8 +41,14 @@ from app.schemas.bills import (
     DataPurchaseResponse,
     DiscoListResponse,
     DiscoView,
+    EducationProductListResponse,
+    EducationProductView,
+    EducationPurchaseRequest,
+    EducationPurchaseResponse,
     ElectricityPurchaseRequest,
     ElectricityPurchaseResponse,
+    JambValidationRequest,
+    JambValidationResponse,
     MeterValidationRequest,
     MeterValidationResponse,
     NetworkListResponse,
@@ -52,10 +60,14 @@ from app.schemas.bills import (
     SmartcardValidationResponse,
 )
 from app.services.bill_service import (
+    EDUCATION_SERVICE_EXAM,
     BillService,
     CablePlanNotFound,
     CableRenewalUnavailable,
     DataPlanNotFound,
+    EducationProductNotFound,
+    InvalidEducationRequest,
+    JambValidationRequired,
     PriceChanged,
 )
 from app.services.idempotency_service import IdempotencyConflict, IdempotencyService
@@ -931,6 +943,250 @@ async def purchase_showmax(
         # Unexpected failure: a debit may already be held, so keep the
         # in-flight key. A same-key retry then gets 409 TX_IN_FLIGHT until
         # the 60s sentinel TTL lapses, instead of creating a second tx.
+        raise
+
+
+# ── Education (WAEC, JAMB) ───────────────────────────────────────────────
+
+
+def _vtpass_phone(phone: str) -> str:
+    """Account phones are stored as +234XXXXXXXXXX; VTPass takes the local
+    0XXXXXXXXXX form (as the sandbox capture was made with)."""
+    p = phone.strip()
+    if p.startswith("+234"):
+        return "0" + p[4:]
+    if p.startswith("234") and len(p) == 13:
+        return "0" + p[3:]
+    return p
+
+
+@router.get("/education/products", response_model=None)
+@limiter.limit("60/minute", key_func=per_user_or_ip)
+async def list_education_products(
+    request: Request,
+    exam: Literal["waec", "jamb"],
+    user: User = Depends(require_full_auth_gates),
+    bill_svc: BillService = Depends(get_bill_service),
+):
+    """Products for an exam (``waec`` covers the result checker and the
+    registration PIN), cached 30 minutes. Unit prices."""
+    ensure_service_enabled(exam)
+    try:
+        products = await bill_svc.list_education_products(exam)
+    except (ProviderPermanentFailure, ProviderTemporaryFailure) as exc:
+        log.warning("list_education_products failure: %s", _scrub_vtpass_error(exc))
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "VTPASS_UNAVAILABLE",
+                "message": "Exam products are temporarily unavailable. Please try again shortly.",
+            },
+        )
+    body_out = EducationProductListResponse(
+        exam=exam,
+        products=[
+            EducationProductView(
+                service_id=service_id,
+                variation_code=v.variation_code,
+                name=v.name,
+                price=v.price_ngn,
+                validity=v.validity,
+            )
+            for service_id, v in products
+        ],
+    )
+    return success(
+        body_out.model_dump(mode="json"),
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.post("/education/validate-jamb", response_model=None, status_code=200)
+@limiter.limit("30/minute", key_func=per_user_or_ip)
+async def validate_jamb_profile(
+    request: Request,
+    body: JambValidationRequest,
+    user: User = Depends(require_service_enabled("jamb")),
+    bill_svc: BillService = Depends(get_bill_service),
+):
+    """JAMB profile lookup. Not money-moving: no pin_token, no
+    Idempotency-Key. A fresh validation (5 minutes) is required to buy."""
+    try:
+        validation = await bill_svc.validate_jamb_profile(
+            user_id=UUID(str(user.id)),
+            profile_id=body.profile_id,
+            variation_code=body.variation_code,
+        )
+    except ProviderPermanentFailure as exc:
+        log.warning("validate_jamb permanent failure: %s", _scrub_vtpass_error(exc))
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "INVALID_JAMB_PROFILE",
+                "message": "JAMB profile could not be verified. Check the profile code and try again.",
+            },
+        )
+    except ProviderTemporaryFailure as exc:
+        log.warning("validate_jamb transient failure: %s", _scrub_vtpass_error(exc))
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "VTPASS_UNAVAILABLE",
+                "message": "JAMB verification is temporarily unavailable. Please try again shortly.",
+            },
+        )
+    return success(
+        JambValidationResponse(
+            profile_id=validation.profile_id,
+            variation_code=validation.variation_code,
+            customer_name=validation.customer_name,
+        ).model_dump(mode="json"),
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.post("/education", response_model=None, status_code=200)
+@limiter.limit("30/minute", key_func=per_user_or_ip)
+async def purchase_education(
+    request: Request,
+    body: EducationPurchaseRequest,
+    idem_key: str = Depends(require_idempotency_key),
+    user: User = Depends(require_full_auth_gates),
+    _pin_token: str = Depends(require_pin_token),
+    bill_svc: BillService = Depends(get_bill_service),
+    idem: IdempotencyService = Depends(get_idempotency_service),
+):
+    """Buy WAEC checker / registration PINs or a JAMB PIN. The availability
+    flag follows the exam of ``service_id``, so it is checked here, ahead of
+    any idempotency or debit work. The response never carries the PINs (it
+    is cached for idempotent replay); read them from GET /transactions/{ref}."""
+    exam = EDUCATION_SERVICE_EXAM.get(body.service_id)
+    if exam is None:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "UNKNOWN_EDUCATION_SERVICE",
+                "message": "Unknown exam service",
+            },
+        )
+    ensure_service_enabled(exam)
+
+    req_hash = idem.hash_body(
+        user_id=str(user.id),
+        endpoint="/bills/education",
+        body=body.model_dump(mode="json"),
+    )
+    try:
+        state, cached = await idem.lookup_or_acquire(
+            user_id=str(user.id), key=idem_key, request_hash=req_hash,
+        )
+    except IdempotencyConflict:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "IDEMPOTENCY_CONFLICT",
+                    "message": "Idempotency key reused with different request"},
+        )
+    if state == "hit":
+        assert cached is not None
+        return cached[1]
+    if state == "in_flight":
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "TX_IN_FLIGHT",
+                    "message": "Transaction is still being processed; retry shortly"},
+        )
+
+    try:
+        try:
+            result = await bill_svc.purchase_education(
+                user_id=UUID(str(user.id)),
+                service_id=body.service_id,
+                variation_code=body.variation_code,
+                quantity=body.quantity,
+                expected_amount=body.expected_amount,
+                phone=_vtpass_phone(user.phone),
+                profile_id=body.profile_id,
+            )
+        except InvalidEducationRequest as exc:
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "INVALID_EDUCATION_REQUEST", "message": str(exc)},
+            )
+        except JambValidationRequired:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "JAMB_VALIDATION_REQUIRED",
+                    "message": "Verify the JAMB profile again before buying.",
+                },
+            )
+        except PriceChanged as exc:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "PRICE_CHANGED",
+                    "message": "The price has changed. Please review the new price.",
+                    "details": {"current_amount": str(exc.current_amount)},
+                },
+            )
+        except EducationProductNotFound as exc:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "UNKNOWN_EDUCATION_PRODUCT", "message": str(exc)},
+            )
+        except (ProviderPermanentFailure, ProviderTemporaryFailure) as exc:
+            # Only the pre-purchase plan lookup raises these; no tx exists.
+            log.warning("purchase_education plan lookup failure: %s", _scrub_vtpass_error(exc))
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "code": "VTPASS_UNAVAILABLE",
+                    "message": "This service is temporarily unavailable. Please try again shortly.",
+                },
+            )
+        except WalletSpendLocked:
+            raise HTTPException(
+                status_code=423,
+                detail={
+                    "code": "WALLET_SPEND_LOCKED",
+                    "message": (
+                        "Your wallet is on hold because a recent transfer put "
+                        "your balance above your KYC limit. Upgrade your KYC to "
+                        "spend from your wallet."
+                    ),
+                },
+            )
+        except InsufficientBalance:
+            raise HTTPException(
+                status_code=402,
+                detail={"code": "INSUFFICIENT_BALANCE",
+                        "message": "Wallet balance is not enough for this purchase"},
+            )
+
+        tx = result.tx
+        meta = tx.meta or {}
+        body_out = success(
+            EducationPurchaseResponse(
+                reference=tx.reference,
+                status=tx.status.value,
+                amount=tx.amount,
+                quantity=int(meta.get("quantity", body.quantity)),
+            ).model_dump(mode="json"),
+            request_id=getattr(request.state, "request_id", None),
+        )
+
+        await idem.store(
+            user_id=str(user.id), key=idem_key, request_hash=req_hash,
+            response_status=200, response_body=body_out,
+        )
+        return body_out
+    except HTTPException:
+        await idem.release_in_flight(user_id=str(user.id), key=idem_key)
+        raise
+    except Exception:
+        # Unexpected failure: a debit may already be held, so keep the
+        # in-flight key. A same-key retry then gets 409 TX_IN_FLIGHT until
+        # the sentinel TTL lapses, instead of creating a second tx.
         raise
 
 

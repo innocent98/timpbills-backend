@@ -2,7 +2,7 @@
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 # Canonical NG network identifiers. Accepted both upper and lower cased;
 # BillService normalizes via `.lower()` for VTPass service IDs.
@@ -191,6 +191,66 @@ class ShowmaxPurchaseResponse(BaseModel):
     status: str
     plan_name: str
     amount: Decimal
+
+
+# ── Education (WAEC, JAMB) ──────────────────────────────────────────────
+
+
+class EducationProductView(BaseModel):
+    service_id: str                  # "waec" | "waec-registration" | "jamb"
+    variation_code: str
+    name: str
+    price: Decimal                   # unit price
+    validity: str | None = None
+
+
+class EducationProductListResponse(BaseModel):
+    exam: str
+    products: list[EducationProductView]
+
+
+class JambValidationRequest(BaseModel):
+    # JAMB profile codes are 10 digits; the bound keeps odd input out of
+    # the cache key and the VTPass call.
+    profile_id: str = Field(min_length=1, max_length=20)
+    variation_code: str = Field(min_length=1, max_length=64)
+
+
+class JambValidationResponse(BaseModel):
+    profile_id: str
+    variation_code: str
+    customer_name: str
+
+
+class EducationPurchaseRequest(BaseModel):
+    # A plain str, not a Literal: an unknown id is a 400 from the route
+    # (it picks the availability flag from this value), not a 422.
+    service_id: str = Field(min_length=1, max_length=40)
+    variation_code: str = Field(min_length=1, max_length=64)
+    # 1 to 5 PINs (MAX_QUANTITY_WAEC); JAMB is always 1.
+    quantity: int = Field(ge=1, le=5)
+    profile_id: str | None = Field(default=None, min_length=1, max_length=20)
+    # The TOTAL the user saw (unit price x quantity). A mismatch with the
+    # server total is a 409 PRICE_CHANGED before any debit.
+    expected_amount: Decimal = Field(gt=Decimal("0"))
+
+    @model_validator(mode="after")
+    def _jamb_rules(self) -> "EducationPurchaseRequest":
+        if self.service_id == "jamb":
+            if self.quantity != 1:
+                raise ValueError("JAMB is one PIN per purchase")
+            if not self.profile_id:
+                raise ValueError("profile_id is required for JAMB")
+        return self
+
+
+class EducationPurchaseResponse(BaseModel):
+    """No PINs here: clients read them from GET /transactions/{ref}, and
+    this body is stored in the idempotency cache."""
+    reference: str
+    status: str
+    amount: Decimal
+    quantity: int
 
 
 # ── Networks catalog (for GET /bills/airtime/networks) ─────────────────

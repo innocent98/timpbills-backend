@@ -26,6 +26,7 @@ from app.integrations.vtpass.schemas import (
     CablePlanVariation,
     DataPlanList,
     DataPlanVariation,
+    JambValidation,
     MeterValidation,
     ServiceCatalog,
     ServiceCatalogEntry,
@@ -66,6 +67,14 @@ class FakeVTPassClient(BillProvider):
     # the same codes as the original purchase.
     _vouchers: dict[str, list[str]] = field(default_factory=dict)
 
+    # request_id → provider-specific delivery fields (cards, tokens, Pin)
+    # handed out for an education purchase, so requery returns the same
+    # codes as the original purchase.
+    _education_raw: dict[str, dict] = field(default_factory=dict)
+
+    # JAMB profile ids flagged for failure by `will_reject_jamb_profile`.
+    _rejected_jamb_profiles: set[str] = field(default_factory=set)
+
     # ── Test hooks ──────────────────────────────────────────────────────
 
     def will_succeed(self, request_id: str) -> None:
@@ -100,6 +109,11 @@ class FakeVTPassClient(BillProvider):
         """Force `validate_smartcard` to raise ProviderPermanentFailure
         for this (service_id, smartcard_number) pair. Sprint 4 — B2."""
         self._rejected_smartcards.add((service_id, smartcard_number))
+
+    def will_reject_jamb_profile(self, profile_id: str) -> None:
+        """Force `validate_jamb_profile` to raise ProviderPermanentFailure
+        for this profile id."""
+        self._rejected_jamb_profiles.add(profile_id)
 
     # ── Protocol methods: airtime + data ───────────────────────────────
 
@@ -277,7 +291,10 @@ class FakeVTPassClient(BillProvider):
     async def list_service_plans(self, *, service_id: str) -> CablePlanList:
         return CablePlanList(
             service_id=service_id,
-            variations=_DEFAULT_CABLE_PLANS.get(service_id, []),
+            variations=(
+                _DEFAULT_CABLE_PLANS.get(service_id)
+                or _DEFAULT_EDUCATION_PLANS.get(service_id, [])
+            ),
         )
 
     async def purchase_showmax(
@@ -300,6 +317,61 @@ class FakeVTPassClient(BillProvider):
         self._transaction_ids[request_id] = f"vtp_{request_id[:12]}"
         self._vouchers[request_id] = [f"FAKE-VOUCHER-{request_id[-8:]}"]
         return self._build_response(request_id, match.price_ngn)
+
+    # ── Education ──────────────────────────────────────────────────────
+
+    async def validate_jamb_profile(
+        self,
+        *,
+        request_id: str,
+        profile_id: str,
+        variation_code: str,
+    ) -> JambValidation:
+        if profile_id in self._rejected_jamb_profiles:
+            raise ProviderPermanentFailure(f"invalid jamb profile {profile_id}")
+        return JambValidation(
+            profile_id=profile_id,
+            variation_code=variation_code,
+            customer_name=f"FAKE CANDIDATE {profile_id[-4:]}",
+        )
+
+    async def purchase_education(
+        self,
+        *,
+        request_id: str,
+        service_id: str,
+        variation_code: str,
+        quantity: int,
+        phone: str,
+        amount_ngn: Decimal,
+        profile_id: str | None = None,
+    ) -> BillPurchaseResponse:
+        plans = await self.list_service_plans(service_id=service_id)
+        match = next(
+            (v for v in plans.variations if v.variation_code == variation_code),
+            None,
+        )
+        if match is None:
+            self.will_fail(request_id)
+            return self._build_response(request_id, Decimal("0.00"))
+        total = match.price_ngn * quantity
+        self._requested_amounts[request_id] = total
+        self._transaction_ids[request_id] = f"vtp_{request_id[:12]}"
+        tail = request_id[-6:]
+        if service_id == "jamb":
+            # Real shape: one string, "Pin : <digits>".
+            raw = {"Pin": f"Pin : FAKEJAMB{tail}"}
+        elif service_id == "waec-registration":
+            raw = {"tokens": [f"FAKE-TOKEN-{tail}-{i}" for i in range(quantity)]}
+        else:
+            raw = {
+                "cards": [
+                    {"Serial": f"FAKE-SERIAL-{tail}-{i}", "Pin": f"FAKE-PIN-{tail}-{i}"}
+                    for i in range(quantity)
+                ]
+            }
+        self._education_raw[request_id] = raw
+        return self._build_response(request_id, total)
 
     # ── Service catalog ────────────────────────────────────────────────
 
@@ -342,6 +414,7 @@ class FakeVTPassClient(BillProvider):
                         {"Voucher": list(self._vouchers[request_id])}
                         if request_id in self._vouchers else {}
                     ),
+                    **self._education_raw.get(request_id, {}),
                 },
             )
         if outcome == "partial":
@@ -550,6 +623,31 @@ _DEFAULT_CABLE_PLANS: dict[str, list[CablePlanVariation]] = {
                            name="Sports Only 1 Month",
                            price_ngn=Decimal("3200.00"),
                            validity="1 month"),
+    ],
+}
+
+
+# Education catalogs. waecdirect/900 matches the sandbox capture (unit_price 900).
+# The waec-registration and JAMB codes and prices are from the VTPass docs and
+# the spec (utme-mock, utme-no-mock), not sandbox captures; prices indicative.
+_DEFAULT_EDUCATION_PLANS: dict[str, list[CablePlanVariation]] = {
+    "waec": [
+        CablePlanVariation(variation_code="waecdirect",
+                           name="WAEC Result Checker PIN",
+                           price_ngn=Decimal("900.00")),
+    ],
+    "waec-registration": [
+        CablePlanVariation(variation_code="waec-registraion",
+                           name="WAEC GCE Registration PIN",
+                           price_ngn=Decimal("14450.00")),
+    ],
+    "jamb": [
+        CablePlanVariation(variation_code="utme-mock",
+                           name="UTME PIN (with mock)",
+                           price_ngn=Decimal("7700.00")),
+        CablePlanVariation(variation_code="utme-no-mock",
+                           name="UTME PIN (without mock)",
+                           price_ngn=Decimal("6200.00")),
     ],
 }
 

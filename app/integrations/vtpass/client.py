@@ -36,6 +36,7 @@ from app.integrations.vtpass.schemas import (
     CablePlanVariation,
     DataPlanList,
     DataPlanVariation,
+    JambValidation,
     MeterValidation,
     ServiceCatalog,
     ServiceCatalogEntry,
@@ -581,6 +582,69 @@ class VTPassClient(BillProvider):
             "variation_code": variation_code,
             "phone":          phone,
         })
+        return translate_response(body, request_id=request_id, requested=amount_ngn)
+
+    # ── Education ──────────────────────────────────────────────────────
+
+    async def validate_jamb_profile(
+        self,
+        *,
+        request_id: str,
+        profile_id: str,
+        variation_code: str,
+    ) -> JambValidation:
+        """JAMB profile lookup. Like meter validation but ``type`` carries
+        the variation code. VTPass can answer 000 with no name for a bad
+        profile, so an empty ``Customer_Name`` is a permanent failure."""
+        body = await self._post(
+            "/api/merchant-verify",
+            {
+                "billersCode": profile_id,
+                "serviceID":   "jamb",
+                "type":        variation_code,
+            },
+            use_secret_key=True,
+        )
+        code = str(body.get("code", ""))
+        content = body.get("content") or {}
+        name = str(content.get("Customer_Name") or "").strip() if isinstance(content, dict) else ""
+        if code != _SUCCESS_CODE or not name:
+            desc = str(body.get("response_description", "")) or "invalid profile"
+            raise ProviderPermanentFailure(
+                f"vtpass validate_jamb_profile: code={code} {desc}"
+            )
+        return JambValidation(
+            profile_id=profile_id,
+            variation_code=variation_code,
+            customer_name=name,
+        )
+
+    async def purchase_education(
+        self,
+        *,
+        request_id: str,
+        service_id: str,
+        variation_code: str,
+        quantity: int,
+        phone: str,
+        amount_ngn: Decimal,
+        profile_id: str | None = None,
+    ) -> BillPurchaseResponse:
+        payload: dict[str, Any] = {
+            "request_id":     request_id,
+            "serviceID":      service_id,
+            "variation_code": variation_code,
+            "phone":          phone,
+        }
+        if service_id == "jamb":
+            # Documented JAMB shape: profile as billersCode, amount sent.
+            payload["billersCode"] = profile_id
+            payload["amount"] = int(amount_ngn)
+        else:
+            # WAEC: the shape the sandbox capture was made with. VTPass
+            # prices from variation_code x quantity.
+            payload["quantity"] = quantity
+        body = await self._post_pay(payload)
         return translate_response(body, request_id=request_id, requested=amount_ngn)
 
     async def list_services(self, *, identifier: str) -> ServiceCatalog:

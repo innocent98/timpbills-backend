@@ -105,6 +105,16 @@ class MeterValidation(BaseModel):
     meter_type: str       # "prepaid" or "postpaid"
 
 
+class JambValidation(BaseModel):
+    """Result of a JAMB profile lookup. VTPass returns the candidate name
+    only; an empty name is a failed validation, never a success."""
+    model_config = ConfigDict(frozen=True)
+
+    profile_id: str
+    variation_code: str
+    customer_name: str
+
+
 class SmartcardValidation(BaseModel):
     """Result of a cable-smartcard lookup (DStv / GOtv / Startimes).
 

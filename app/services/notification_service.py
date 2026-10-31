@@ -65,6 +65,9 @@ class NotificationEvent(str, Enum):
     # push never does. No smartcard or bouquet fields, so it cannot reuse
     # cable_activated.
     showmax_voucher_delivered       = "showmax_voucher_delivered"
+    # WAEC / JAMB purchase delivered. The email carries the PINs (and
+    # serials / tokens); the push never does.
+    education_pins_delivered        = "education_pins_delivered"
     # Reserved for a future flow (e.g. ops-initiated refunds, reconcile
     # worker refunds where we want a distinct user-visible message).
     refund_complete                 = "refund_complete"
@@ -130,6 +133,7 @@ EVENT_CATEGORY: dict[NotificationEvent, NotificationCategory] = {
     NotificationEvent.electricity_token_delivered: NotificationCategory.transaction_alerts,
     NotificationEvent.cable_activated:             NotificationCategory.transaction_alerts,
     NotificationEvent.showmax_voucher_delivered:   NotificationCategory.transaction_alerts,
+    NotificationEvent.education_pins_delivered:    NotificationCategory.transaction_alerts,
     NotificationEvent.refund_complete:             NotificationCategory.transaction_alerts,
     NotificationEvent.referrer_signup_notified:    NotificationCategory.referral_updates,
     NotificationEvent.referral_credited:           NotificationCategory.referral_updates,
@@ -228,6 +232,7 @@ _EMAIL_TEMPLATES: dict[NotificationEvent, str | None] = {
     NotificationEvent.electricity_token_delivered: "electricity_token_delivered",
     NotificationEvent.cable_activated:             "cable_activated",
     NotificationEvent.showmax_voucher_delivered:   "showmax_voucher_delivered",
+    NotificationEvent.education_pins_delivered:    "education_pins_delivered",
     NotificationEvent.refund_complete:             None,
     NotificationEvent.referrer_signup_notified:    None,
     NotificationEvent.referral_credited:           None,
@@ -294,6 +299,12 @@ def _push_copy(event: NotificationEvent, ctx: dict[str, Any]) -> _PushCopy | Non
         return _PushCopy(
             title="Your Showmax voucher is ready",
             body=f"{ctx.get('plan_name', '')}. Open the app to see your code.",
+        )
+    if event is NotificationEvent.education_pins_delivered:
+        # Never the PINs: push bodies sit on lock screens.
+        return _PushCopy(
+            title="Your exam PINs are ready",
+            body=f"{ctx.get('plan_name', '')}. Open the app to see them.",
         )
     if event is NotificationEvent.kyc_verification_success:
         return _PushCopy(
@@ -645,6 +656,8 @@ def _email_subject(event: NotificationEvent, ctx: dict[str, Any]) -> str:
         return f"{ctx.get('provider_label', 'Cable')} {verb}: {ctx.get('plan_name', '')}"
     if event is NotificationEvent.showmax_voucher_delivered:
         return f"Your Showmax voucher: {ctx.get('plan_name', '')}"
+    if event is NotificationEvent.education_pins_delivered:
+        return f"Your exam PINs: {ctx.get('plan_name', '')}"
     if event is NotificationEvent.kyc_verification_success:
         return "You're verified"
     if event is NotificationEvent.kyc_verification_failed:
@@ -766,6 +779,32 @@ def build_showmax_voucher_context(
     return {
         "voucher":   voucher,
         "plan_name": plan_name,
+        "amount":    str(amount),
+        "reference": reference,
+        "when":      when,
+    }
+
+
+def build_education_pins_context(
+    *,
+    items: list[dict],
+    plan_name: str,
+    quantity: int,
+    amount: Decimal,
+    reference: str,
+    when: str,
+) -> dict[str, Any]:
+    """Context for education_pins_delivered. ``items`` hold secrets: they
+    are rendered into the email only, and the push copy ignores them."""
+    kind = items[0].get("kind") if items else "pin"
+    return {
+        "items": [
+            {"value": i.get("value", ""), "serial": i.get("serial") or ""}
+            for i in items
+        ],
+        "item_label": "Token" if kind == "token" else "PIN",
+        "plan_name": plan_name,
+        "quantity":  quantity,
         "amount":    str(amount),
         "reference": reference,
         "when":      when,

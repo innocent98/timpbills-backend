@@ -1,0 +1,16 @@
+Your exam {{ item_label }}{% if items|length > 1 %}s are{% else %} is{% endif %} ready
+
+Your {{ plan_name }} purchase has been paid for. Your {{ item_label }}{% if items|length > 1 %}s are{% else %} is{% endif %} below.
+
+{% for item in items %}{{ item_label }} {{ loop.index }}: {{ item.value }}
+{% if item.serial %}Serial {{ loop.index }}: {{ item.serial }}
+{% endif %}{% endfor %}
+Product: {{ plan_name }}
+Amount: ₦{{ amount }}
+Reference: {{ reference }}
+When: {{ when }}
+
+Keep {% if items|length > 1 %}these{% else %}this{% endif %} private. You can also find {% if items|length > 1 %}them{% else %}it{% endif %} in the app on your transaction details.
+Need help? Reply to this email.
+
+Timpbills

@@ -551,23 +551,27 @@ def enabled_services() -> list[str]:
     return [sid for sid, flag in SERVICE_FLAGS.items() if getattr(settings, flag)]
 
 
+def ensure_service_enabled(service: str) -> None:
+    """503 SERVICE_UNAVAILABLE while ``service`` is off. For routes whose
+    service is only known from the request (e.g. POST /bills/education)."""
+    if not getattr(settings, SERVICE_FLAGS[service]):
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "SERVICE_UNAVAILABLE",
+                "message": "This service is not available right now",
+            },
+        )
+
+
 def require_service_enabled(service: str):
     """Dependency factory: 503 SERVICE_UNAVAILABLE while ``service`` is off.
 
     Gated by ``require_full_auth_gates`` so it also authenticates. Attach it
     ahead of any idempotency or debit work so a disabled service never
     touches the wallet."""
-    flag = SERVICE_FLAGS[service]
-
     def _dep(user: User = Depends(require_full_auth_gates)) -> User:
-        if not getattr(settings, flag):
-            raise HTTPException(
-                status_code=503,
-                detail={
-                    "code": "SERVICE_UNAVAILABLE",
-                    "message": "This service is not available right now",
-                },
-            )
+        ensure_service_enabled(service)
         return user
 
     return _dep

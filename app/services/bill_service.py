@@ -72,7 +72,9 @@ from app.integrations.vtpass.schemas import (
     BillDeliveryStatus,
     BillPurchaseResponse,
     CablePlanList,
+    CablePlanVariation,
     DataPlanList,
+    JambValidation,
     MeterValidation,
     ServiceCatalog,
     SmartcardValidation,
@@ -120,6 +122,20 @@ class PriceChanged(Exception):
         self.current_amount = current_amount
 
 
+class EducationProductNotFound(Exception):
+    """The variation_code is not in the live catalogue for this exam service."""
+
+
+class InvalidEducationRequest(Exception):
+    """Unknown education service, quantity out of range, or a JAMB purchase
+    without a profile id. Raised before any transaction row exists."""
+
+
+class JambValidationRequired(Exception):
+    """No fresh JAMB profile validation for this user, profile and variation
+    (never validated, expired after 5 minutes, or a different profile)."""
+
+
 class CableRenewalUnavailable(Exception):
     """Renew requested but the smartcard validation cache is empty
     (user never validated, or 5-minute TTL expired), or the cached
@@ -153,6 +169,25 @@ REFUNDABLE_ON_FAILURE = {
     TransactionType.education,
     TransactionType.international_airtime,
 }
+
+
+# Education: exam -> the VTPass service ids it covers. The exam name is also
+# the availability flag (SERVICE_FLAGS key). Quantity 1 to 5 was proven for
+# `waec` against the sandbox (docs/captures/vtpass-education); the same range
+# is applied to `waec-registration`, which the capture does not prove.
+EDUCATION_EXAM_SERVICES: dict[str, tuple[str, ...]] = {
+    "waec": ("waec", "waec-registration"),
+    "jamb": ("jamb",),
+}
+EDUCATION_SERVICE_EXAM: dict[str, str] = {
+    sid: exam for exam, sids in EDUCATION_EXAM_SERVICES.items() for sid in sids
+}
+EDUCATION_PROVIDER_LABELS = {
+    "waec": "WAEC",
+    "waec-registration": "WAEC",
+    "jamb": "JAMB",
+}
+MAX_QUANTITY_WAEC = 5
 
 
 # Display labels for cable providers — used only by the
@@ -836,6 +871,164 @@ class BillService:
             ),
         )
 
+    # ── Education: products, JAMB validation, purchase ──────────────────
+
+    async def list_education_products(
+        self, exam: str
+    ) -> list[tuple[str, CablePlanVariation]]:
+        """Products for an exam as ``(service_id, variation)`` pairs, from
+        the 30-minute plan cache. If one service of the exam is down the
+        others are still returned; only when all fail does the error
+        propagate (nothing to show)."""
+        out: list[tuple[str, CablePlanVariation]] = []
+        last_exc: Exception | None = None
+        for service_id in EDUCATION_EXAM_SERVICES[exam]:
+            try:
+                plans = await self.list_service_plans(service_id)
+            except (ProviderPermanentFailure, ProviderTemporaryFailure) as exc:
+                log.warning(
+                    "list_education_products: %s unavailable: %s",
+                    service_id, type(exc).__name__,
+                )
+                last_exc = exc
+                continue
+            out.extend((service_id, v) for v in plans.variations)
+        if not out and last_exc is not None:
+            raise last_exc
+        return out
+
+    @staticmethod
+    def _jamb_key(user_id: UUID, profile_id: str, variation_code: str) -> str:
+        return f"bill_validate:jamb:{user_id}:{profile_id}:{variation_code}"
+
+    async def validate_jamb_profile(
+        self,
+        *,
+        user_id: UUID,
+        profile_id: str,
+        variation_code: str,
+    ) -> JambValidation:
+        """Look up a JAMB profile, cached 5 minutes per user, profile and
+        variation. No Transaction row, no debit. A successful validation is
+        the precondition for ``purchase_education`` on JAMB, so only
+        successes are cached; failures re-raise unwrapped."""
+        key = self._jamb_key(user_id, profile_id, variation_code)
+        try:
+            cached = await self._redis.get(key)
+        except RedisError as exc:
+            log.warning("validate_jamb_profile: cache read failed: %s", exc)
+            cached = None
+        if cached is not None:
+            return JambValidation.model_validate_json(cached)
+
+        request_id = new_transaction_reference(user_id=str(user_id), prefix="TMPMV")
+        validation = await self._provider.validate_jamb_profile(
+            request_id=request_id,
+            profile_id=profile_id,
+            variation_code=variation_code,
+        )
+        try:
+            await self._redis.set(key, validation.model_dump_json(), ex=300)
+        except RedisError as exc:
+            log.warning("validate_jamb_profile: cache write failed: %s", exc)
+        return validation
+
+    async def _cached_jamb_validation(
+        self, *, user_id: UUID, profile_id: str, variation_code: str
+    ) -> JambValidation | None:
+        try:
+            cached = await self._redis.get(
+                self._jamb_key(user_id, profile_id, variation_code)
+            )
+            if cached is None:
+                return None
+            return JambValidation.model_validate_json(cached)
+        except (RedisError, ValueError) as exc:
+            # Fail closed: without proof of validation, no JAMB debit.
+            log.warning("purchase_education: jamb validation read failed: %s", exc)
+            return None
+
+    async def purchase_education(
+        self,
+        *,
+        user_id: UUID,
+        service_id: str,
+        variation_code: str,
+        quantity: int,
+        expected_amount: Decimal,
+        phone: str,
+        profile_id: str | None = None,
+    ) -> BillResult:
+        """Buy WAEC checker / registration PINs or a JAMB PIN. The user pays
+        unit price x quantity, resolved from a live catalogue fetch (never
+        the browse cache) and compared with ``expected_amount`` (the total)
+        BEFORE a transaction row exists. JAMB additionally needs a fresh
+        profile validation for exactly this profile and variation."""
+        exam = EDUCATION_SERVICE_EXAM.get(service_id)
+        if exam is None:
+            raise InvalidEducationRequest(f"Unknown education service {service_id!r}")
+        if exam == "jamb":
+            if quantity != 1:
+                raise InvalidEducationRequest("JAMB is one PIN per purchase")
+            if not profile_id:
+                raise InvalidEducationRequest("JAMB needs a profile id")
+        elif not 1 <= quantity <= MAX_QUANTITY_WAEC:
+            raise InvalidEducationRequest(
+                f"Quantity must be between 1 and {MAX_QUANTITY_WAEC}"
+            )
+
+        validation: JambValidation | None = None
+        if exam == "jamb":
+            assert profile_id is not None
+            validation = await self._cached_jamb_validation(
+                user_id=user_id, profile_id=profile_id, variation_code=variation_code,
+            )
+            if validation is None:
+                raise JambValidationRequired(
+                    "Verify the JAMB profile before buying"
+                )
+
+        plans = await self._fetch_service_plans(service_id)
+        match = next(
+            (v for v in plans.variations if v.variation_code == variation_code),
+            None,
+        )
+        if match is None:
+            raise EducationProductNotFound(
+                f"Unknown {service_id} product {variation_code!r}"
+            )
+        total = match.price_ngn * quantity
+        if total != expected_amount:
+            raise PriceChanged(current_amount=total)
+
+        meta: dict = {
+            "service_id": service_id,
+            "exam":       exam,
+            "provider":   EDUCATION_PROVIDER_LABELS[service_id],
+            "phone":      phone,
+            "plan_code":  variation_code,
+            "plan_name":  match.name,
+            "quantity":   quantity,
+        }
+        if validation is not None:
+            meta["profile_id"] = validation.profile_id
+            meta["customer_name"] = validation.customer_name
+        return await self._execute_bill(
+            user_id=user_id,
+            tx_type=TransactionType.education,
+            amount=total,
+            meta=meta,
+            provider_fn=lambda req_id: self._provider.purchase_education(
+                request_id=req_id,
+                service_id=service_id,
+                variation_code=variation_code,
+                quantity=quantity,
+                phone=phone,
+                amount_ngn=total,
+                profile_id=profile_id,
+            ),
+        )
+
     # ── Orchestration internals ─────────────────────────────────────────
 
     async def _execute_bill(
@@ -1374,6 +1567,35 @@ def _notify_bill_success(
             return
         log.warning(
             "notify: showmax tx %s delivered without voucher; "
+            "falling back to generic bill_success",
+            tx.reference,
+        )
+    elif tx.type is TransactionType.education:
+        from app.services.notification_service import (
+            build_education_pins_context,
+        )
+        # PINs come from tx.meta["delivered_items"]. They travel in the
+        # email only; the PIN event needs an address to go to, so a user
+        # with no email (or a delivery with no items) gets the generic
+        # notice and finds the PINs in the transaction detail.
+        items = meta.get("delivered_items") or []
+        if items and user.email:
+            ctx = build_education_pins_context(
+                items=items,
+                plan_name=str(meta.get("plan_name", "")),
+                quantity=int(meta.get("quantity", 1) or 1),
+                amount=amount,
+                reference=tx.reference,
+                when=when,
+            )
+            dispatch_delay(
+                user_id=str(tx.user_id), user_email=user.email,
+                event=NotificationEvent.education_pins_delivered,
+                context=ctx,
+            )
+            return
+        log.warning(
+            "notify: education tx %s has no email or no items; "
             "falling back to generic bill_success",
             tx.reference,
         )
