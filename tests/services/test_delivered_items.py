@@ -512,3 +512,41 @@ def test_reconcile_permanent_requery_keeps_items_committed_during_await(db_sessi
     assert fresh.status == TransactionStatus.success
     assert fresh.meta["delivered_items"] == first
     assert "requery_permanent_attempts" not in fresh.meta
+
+
+# ── purchased_code fallback (formats observed in sandbox captures) ──────
+
+
+@pytest.mark.parametrize(
+    "service,raw,expected",
+    [
+        (
+            "jamb",
+            {"purchased_code": "Pin : 1234567890123456"},
+            [{"kind": "pin", "value": "1234567890123456", "serial": None}],
+        ),
+        (
+            "waec-registration",
+            {"purchased_code": "Token: 1234567890123456789"},
+            [{"kind": "token", "value": "1234567890123456789", "serial": None}],
+        ),
+        (
+            "waec",
+            {"purchased_code": "Serial No:WRN123456789, Pin: 123456789012||"
+                               "Serial No:WRN987654321, Pin: 210987654321"},
+            [
+                {"kind": "pin", "value": "123456789012", "serial": "WRN123456789"},
+                {"kind": "pin", "value": "210987654321", "serial": "WRN987654321"},
+            ],
+        ),
+        ("jamb", {"purchased_code": ""}, []),
+        ("showmax", {"purchased_code": "anything"}, []),
+    ],
+)
+def test_extract_purchased_code_fallback(service, raw, expected):
+    assert extract_delivered_items(service, raw) == expected
+
+
+def test_structured_field_wins_over_purchased_code():
+    raw = {"Pin": "Pin : 1111", "purchased_code": "Pin : 2222"}
+    assert extract_delivered_items("jamb", raw)[0]["value"] == "1111"

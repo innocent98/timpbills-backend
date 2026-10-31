@@ -34,11 +34,13 @@ from app.db.models.virtual_account import VirtualAccount
 from app.db.models.webhook_event import WebhookEvent
 from app.integrations.paystack.base import PaymentProvider
 from app.integrations.vtpass.client import translate_response as vtpass_translate
+from app.integrations.vtpass.schemas import BillDeliveryStatus
 from app.integrations.vtpass.signature import (
     WebhookSecretNotConfigured,
     verify_vtpass_secret,
 )
 from app.services.bill_service import REFUNDABLE_ON_FAILURE, BillService
+from app.services.delivered_items import DELIVERABLE_SERVICES, extract_delivered_items
 from app.services.notification_service import (
     NotificationEvent,
     build_dva_context,
@@ -561,6 +563,25 @@ async def vtpass_webhook(
     #    Same shape as purchase + requery responses, so we reuse the
     #    client's parser.
     result = vtpass_translate(payload, request_id=reference, requested=tx.amount)
+
+    # 6b. A PIN / token / voucher product reported delivered with nothing we
+    #     can extract: finalising now would strand the buyer with a paid tx and
+    #     no code. Record the event and leave the tx processing; the reconcile
+    #     worker requeries and finalises once the items are in the response.
+    meta_service_id = str((tx.meta or {}).get("service_id", ""))
+    if (
+        result.status == BillDeliveryStatus.delivered
+        and meta_service_id in DELIVERABLE_SERVICES
+        and not extract_delivered_items(meta_service_id, payload)
+    ):
+        log.warning(
+            "vtpass webhook: delivered without items tx=%s event=%s; "
+            "leaving processing for reconcile",
+            reference, vtpass_event_id,
+        )
+        we.processed = True
+        db.commit()
+        return success({"ok": True, "note": "awaiting_items"})
 
     # 7. Apply state changes. For delivered → success (refunds the
     #    shortfall on partial); for failed → failed + refund (gated by

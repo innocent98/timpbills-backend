@@ -42,6 +42,39 @@ def _item(kind: str, value: Any, serial: Any = None) -> dict | None:
     return {"kind": kind, "value": cleaned, "serial": _clean(serial)}
 
 
+def _from_purchased_code(service_id: str, raw: dict) -> list[dict | None]:
+    """Fallback: parse the human-readable ``purchased_code`` string.
+
+    Formats seen in docs/captures/vtpass-education (digits/letters masked):
+      jamb               "Pin : 9999999999999999"
+      waec-registration  "Token: 9999999999999999999"
+      waec               "Serial No:WRN999999999, Pin: 999999999999" with
+                         several cards joined by "||"
+    Used only when the structured field (Pin / tokens / cards) is absent."""
+    text = _clean(_first(raw, "purchased_code", "Purchased_code"))
+    if text is None:
+        return []
+    found: list[dict | None] = []
+    if service_id == "jamb":
+        found.append(_item("pin", text.split(":", 1)[-1]))
+    elif service_id == "waec-registration":
+        found.append(_item("token", text.split(":", 1)[-1]))
+    elif service_id == "waec":
+        for chunk in text.split("||"):
+            serial = pin = None
+            for part in chunk.split(","):
+                label, sep, val = part.partition(":")
+                if not sep:
+                    continue
+                label = label.strip().lower()
+                if label.startswith("serial"):
+                    serial = val
+                elif label == "pin":
+                    pin = val
+            found.append(_item("pin", pin, serial))
+    return found
+
+
 def extract_delivered_items(service_id: str, raw: dict) -> list[dict]:
     """Return ``[{"kind", "value", "serial"}]`` for a delivered response.
 
@@ -72,4 +105,7 @@ def extract_delivered_items(service_id: str, raw: dict) -> list[dict]:
         for voucher in _as_list(_first(raw, "Voucher", "voucher")):
             found.append(_item("voucher", voucher))
 
-    return [i for i in found if i is not None]
+    items = [i for i in found if i is not None]
+    if not items:
+        items = [i for i in _from_purchased_code(service_id, raw) if i is not None]
+    return items
