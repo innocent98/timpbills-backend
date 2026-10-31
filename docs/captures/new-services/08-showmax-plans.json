@@ -1,0 +1,36 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE VTPass provider) by scripts/capture_new_services.py. Not a sandbox or live capture. Tokens, PINs, vouchers and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/bills/showmax/plans",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "service_id": "showmax",
+        "plans": [
+          {
+            "variation_code": "full_3",
+            "name": "Full 3 Months",
+            "price": "8400.00",
+            "validity": "3 months"
+          },
+          {
+            "variation_code": "sports-only-1",
+            "name": "Sports Only 1 Month",
+            "price": "3200.00",
+            "validity": "1 month"
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "8aacebc546b34bb0951d55c6c0d92471"
+    }
+  }
+}

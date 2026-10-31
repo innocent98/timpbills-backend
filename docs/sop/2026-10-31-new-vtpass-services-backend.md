@@ -4,7 +4,7 @@
 Backend support for four newer VTPass products plus the money-path hardening they forced, all on `feature/new-vtpass-services` (not pushed or merged yet; PR targets `develop`).
 * Showmax: `GET /bills/showmax/plans`, `POST /bills/showmax` (voucher).
 * Education: `GET /bills/education/products`, `POST /bills/education/validate-jamb`, `POST /bills/education` for `waec`, `waec-registration`, `jamb` (PINs).
-* International airtime: country and operator catalog only (`GET /bills/airtime/international/{countries,operators}`). Purchase (plan Task 9) is NOT built; blocked on VTPass pricing.
+* International airtime: country and operator catalog only (`GET /bills/airtime/international/{countries,operators}`). Purchase (plan Task 9) is NOT built; it is blocked on one approved real purchase to learn VTPass's real response and pricing.
 * `GET /bills/services`: which of the above the server currently allows.
 * Cross-cutting: delivered items (PINs, tokens, vouchers) stored on `tx.meta`, masked everywhere except the owner's detail view, redacted in Sentry; 24h in-flight idempotency sentinel; status-aware parsing of VTPass `000/044`.
 Commit range `956679c..HEAD` (review fixes at the end: `c640509`, `48e349e`, `308c04b`, `eac8bcc`, `473f86b`).
@@ -41,23 +41,32 @@ Adebayo wants Showmax, exam PINs and international airtime on sale. These produc
 ## Verification
 * TDD per item. Unit and API tests for each branch: `tests/integrations/test_vtpass_client_translate.py` (000/044/001 x pending, failed, reversed, delivered, empty, plus the real captures), `tests/api/test_webhooks_vtpass.py`, `tests/services/test_delivered_items.py`, `tests/api/test_bills_*.py`, `tests/services/test_idempotency_reference.py`.
 * Sandbox captures prove: `jamb` merchant-verify and pay (`000`, `delivered`), `waec-registration` pay (`000`, `delivered`), `showmax` and `waec` with `201000000000` (`000`, status `pending`, requery also `pending`), `waec` quantity 2 amount.
-* Not yet run against the live app end to end (plan Task 18).
+* Task 18 (2026-10-31): the app was run for real (local uvicorn, scratch Postgres and Redis, all four flags on and then off, **fake provider**) and 39 request/response pairs were captured by `scripts/capture_new_services.py` into `docs/captures/new-services/`. They cover `GET /bills/services`, Showmax, WAEC, JAMB, the international catalog, the admin detail, `PRICE_CHANGED`, `SERVICE_UNAVAILABLE`, `TX_IN_FLIGHT` (sentinel pre-seeded in Redis), replay and 422s. These are **not** sandbox or live captures; the fake decides item values and counts. The FE guide labels every row as app capture (fake), sandbox capture or not captured.
+* What the captures corrected in the FE guide: schema-level 422s are `VALIDATION_ERROR` with `details` as a list (not `INVALID_EDUCATION_REQUEST`); `error.details` is `null`, not absent; Showmax transactions have `type: "cable"`; the education purchase response also carries `quantity`.
+* Not reached through the app: the pending path, a real crash after debit, a non-empty `unavailable_services`, email/push delivery, a real Showmax voucher or webhook.
 
 ## Operate / roll back
 * Run `alembic upgrade head` before deploying. **Old images hit `LookupError` on `education` rows once any exist** (SQLAlchemy enum has no such member), which breaks transaction listing for the user who owns one. Roll the code forward, or keep the flags off so no `education` row is ever created, until every replica runs the new image.
 * **The enum downgrade is a no-op** (Postgres cannot drop enum values); rolling back the code leaves the values in place. Roll back by turning the flags off and redeploying the old image only if no `education` rows exist.
 * Enable per service by setting the env flag; `GET /bills/services` reflects it. Flags are read from env, so changing one needs a redeploy or env reload.
-* **Showmax fee: the sandbox charges a 100 naira convenience fee and commission nets VTPass cost to 8416 on an 8400 plan, about 16 naira loss per sale.** Do not enable `BILL_SHOWMAX_ENABLED` until Adebayo decides pricing (spec section 8).
+* **Showmax fee (decided): the fee is dropped for launch.** Showmax is priced at the plan price (captured: `amount` `8400.00`, `fee` `0.00`) and any VTPass fee is absorbed by us. Sandbox figures: a 100 naira convenience fee, with commission netting VTPass cost to 8416 on an 8400 plan, about 16 naira loss per sale.
+* **Production availability: VTPass answers "Service is Not Valid" for `showmax`, `jamb` and `waec-registration`** (reported to this task by the lead). Keep `BILL_SHOWMAX_ENABLED`, `BILL_JAMB_ENABLED` off until VTPass confirms the live account can sell them; `waec` (result checker) is not in that list. `BILL_WAEC_ENABLED` also covers `waec-registration`, so enabling it exposes the registration product too.
 * A crash after the wallet debit holds the idempotency key for **24h**; the user sees 409 `TX_IN_FLIGHT` (with `details.reference` when known). Reconcile finalises the tx.
 * Keep `BILL_INTL_AIRTIME_ENABLED` off until purchase ships.
 
 ## Follow-ups
 * **Known bug, pre-existing, not fixed here:** `bill_service` commits `failed` before the refund credit; a `KycCapExceeded` on the credit rolls the refund back, the tx is already final, reconcile skips it and the user loses the money. Rare; needs its own fix.
-* International airtime purchase (Task 9), blocked on VTPass pricing.
-* Showmax `purchased_code` / webhook voucher shape unverified; Showmax pricing decision.
-* Live app captures for the FE guide (Task 18); mobile and admin consoles (Tasks 10 to 17).
+* International airtime purchase (Task 9), blocked on one approved real purchase.
+* Showmax `purchased_code` / webhook voucher shape unverified (production also rejects the service today).
+* Mobile and admin consoles (Tasks 10 to 17). The mobile behaviour for retry, idempotency key reuse and the pending outcome is documented in the `timpbills` repo: `docs/sop/2026-10-31-payment-outcome-idempotency.md`.
 * A stuck unknown nested status (logged as a warning with request_id and the status word) has no age cap and no alert; it requeries indefinitely.
 * `meta.token` is written only in the sync purchase path, so an electricity tx finalised by reconcile may lack a stored token.
 * Confirm whether `log.error` for `delivery_issue` alerts ops.
 * Parked: Sentry free-text redaction does not catch escaped JSON, `pin.code=` or `pin -> x`; structured event fields are redacted by key.
 * A nested status other than delivered/failed/reversed (for example a new VTPass word for success) is treated as pending; reconcile will keep requerying. Watch for stuck `processing` rows after enabling.
+* **Mask `serial`** in `app/utils/masking.py` (`mask_tx_meta` leaves it as is; the admin detail returns result checker serials in clear, captures [38], [39]).
+* **`KycCapExceeded` on refund:** same item as the known bug above (refund credit rolls back after the tx is final); needs its own fix before volume.
+* **Reconcile the electricity token:** same item as the `meta.token` gap above; a reconcile-finalised electricity tx may lack the token.
+* **No age cap on an unknown VTPass status:** same item as the stuck unknown nested status above; add a maximum age and an alert.
+* **PINs in Celery args:** delivered PINs and vouchers should not travel as Celery task arguments (broker and result-backend exposure); pass the transaction reference and read the items inside the task.
+* **Redis sentinel key loss** (`app/services/idempotency_service.py:108`): if the sentinel or cache key is lost (eviction, Redis restart) between `SET NX` and `GET`, the code acquires again with no in-flight protection, so a retry after key loss can debit twice. Needs a DB-side uniqueness guard on the idempotency key, not only Redis.
