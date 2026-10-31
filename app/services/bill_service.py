@@ -856,6 +856,16 @@ class BillService:
                 "skipping apply",
                 locked_tx.reference, locked_tx.status.value,
             )
+            if result is not None and result.status == BillDeliveryStatus.delivered:
+                # A concurrent finalizer flagged the delivery without
+                # items; we hold them, so keep them (never discard PINs).
+                _persist_delivered_items(
+                    locked_tx, result,
+                    partial=result.delivered_amount_ngn < amount,
+                    backfill=True,
+                )
+                if "delivered_items" in (locked_tx.meta or {}):
+                    self._db.commit()
             placeholder = (
                 result
                 if result is not None
@@ -900,6 +910,13 @@ class BillService:
         terminal state — calling this on an already-final tx raises
         InvalidStateTransition via TransactionService.transition."""
         if result.status == BillDeliveryStatus.delivered:
+            # Persist PINs / vouchers first, under the caller's row lock:
+            # the partial path's refund credit commits (releasing the
+            # lock), so a later meta write would race other writers. The
+            # items ride that commit or the success transition's.
+            _persist_delivered_items(
+                tx, result, partial=result.delivered_amount_ngn < amount,
+            )
             if result.delivered_amount_ngn < amount:
                 # Partial — refund the difference and annotate the tx.
                 shortfall = amount - result.delivered_amount_ngn
@@ -931,9 +948,6 @@ class BillService:
                     **(tx.meta or {}),
                     "vtpass_transaction_id": result.transaction_id,
                 }
-            # Persist PINs / vouchers before the transition (which
-            # commits) and before the notify call reads them.
-            _persist_delivered_items(tx, result)
             self._tx.transition(
                 tx, to_status=TransactionStatus.success,
                 reason="provider_delivered",
@@ -988,7 +1002,13 @@ class BillService:
             self._wallet.credit(user_id=tx.user_id, amount=refund.amount)
 
 
-def _persist_delivered_items(tx: Transaction, result: BillPurchaseResponse) -> None:
+def _persist_delivered_items(
+    tx: Transaction,
+    result: BillPurchaseResponse,
+    *,
+    partial: bool = False,
+    backfill: bool = False,
+) -> None:
     """Store the provider's PINs / tokens / vouchers on ``tx.meta``.
 
     First write wins: a requery or webhook that lands later carries the
@@ -996,10 +1016,25 @@ def _persist_delivered_items(tx: Transaction, result: BillPurchaseResponse) -> N
     under the caller's tx row lock (webhook, reconcile and sync purchase
     all lock the row before ``apply_provider_result``). Reassigns
     ``tx.meta`` as a new dict, like the surrounding meta writes. Logs the
-    reference only, never an item value."""
+    reference only, never an item value.
+
+    ``partial``: the user was already refunded for the shortfall, so
+    ``items_short`` is not flagged. ``backfill``: sync path found the tx
+    finalized with ``delivery_issue`` set and no items; store the items
+    we hold and clear the issue. Nothing changes if we hold none."""
     meta = tx.meta or {}
     service_id = str(meta.get("service_id", ""))
     if service_id not in DELIVERABLE_SERVICES or "delivered_items" in meta:
+        return
+    if backfill:
+        if tx.status is not TransactionStatus.success or "delivery_issue" not in meta:
+            return
+        items = extract_delivered_items(service_id, result.raw or {})
+        if items:
+            tx.meta = {
+                **{k: v for k, v in meta.items() if k != "delivery_issue"},
+                "delivered_items": items,
+            }
         return
     if tx.status in _TX_FINAL_STATES:
         # Callers skip final txs; if one slips through a race, the
@@ -1015,7 +1050,7 @@ def _persist_delivered_items(tx: Transaction, result: BillPurchaseResponse) -> N
         update["delivered_items"] = items
     if not items:
         update["delivery_issue"] = "items_missing"
-    elif len(items) < quantity:
+    elif len(items) < quantity and not partial:
         update["delivery_issue"] = "items_short"
     if "delivery_issue" in update:
         log.error(

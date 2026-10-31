@@ -11,9 +11,12 @@ from pathlib import Path
 
 import pytest
 from fakeredis.aioredis import FakeRedis
+from sqlalchemy import update
+from sqlalchemy.orm import Session
 
 from loguru import logger
 from app.db.models._enums import TransactionStatus, TransactionType
+from app.db.models.transaction import Transaction
 from app.db.models.user import User
 from app.db.models.wallet import Wallet
 from app.integrations.vtpass.client import translate_response
@@ -164,7 +167,27 @@ def _result(raw: dict, *, amount="900.00", status=BillDeliveryStatus.delivered):
     )
 
 
-def test_later_result_does_not_overwrite_items(db_session):
+def test_existing_items_are_not_overwritten_on_non_final_tx(db_session):
+    """Non-final tx that already holds items (e.g. a sibling writer got
+    there first): the ``delivered_items in meta`` check must keep them."""
+    user = _seed_user(db_session)
+    tx = _tx(db_session, user, service_id="showmax")
+    first = [{"kind": "voucher", "value": "FIRST", "serial": None}]
+    tx.meta = {**tx.meta, "delivered_items": first}
+    db_session.commit()
+    assert tx.status == TransactionStatus.processing
+
+    _svc(db_session).apply_provider_result(
+        tx=tx,
+        amount=tx.amount,
+        result=_result({"Voucher": ["SECOND"]}),
+    )
+    db_session.expire_all()
+    assert tx.status == TransactionStatus.success
+    assert tx.meta["delivered_items"] == first
+
+
+def test_second_apply_on_final_tx_keeps_first_items(db_session):
     user = _seed_user(db_session)
     svc = _svc(db_session)
     tx = _tx(db_session, user, service_id="showmax")
@@ -173,19 +196,46 @@ def test_later_result_does_not_overwrite_items(db_session):
         amount=tx.amount,
         result=_result({"Voucher": ["FIRST"]}),
     )
-    first = list(tx.meta["delivered_items"])
-
-    # What can actually occur: webhook / reconcile skip final txs, and a
-    # same-status apply is a no-op transition. Either way a second result
-    # carrying different codes must not replace the first.
     svc.apply_provider_result(
         tx=tx,
         amount=tx.amount,
         result=_result({"Voucher": ["SECOND"]}),
     )
     db_session.expire_all()
-    assert tx.meta["delivered_items"] == first
-    assert first[0]["value"] == "FIRST"
+    assert tx.meta["delivered_items"][0]["value"] == "FIRST"
+
+
+def test_partial_delivery_persists_items_before_refund_and_skips_short(db_session):
+    user = _seed_user(db_session)
+    tx = _tx(db_session, user, service_id="waec", quantity=2, amount="1800.00")
+    svc = _svc(db_session)
+    seen: dict = {}
+    original = svc._refund_and_credit
+
+    def spy(tx_, **kw):
+        seen["items_before_refund"] = "delivered_items" in (tx_.meta or {})
+        return original(tx_, **kw)
+
+    svc._refund_and_credit = spy
+    raw = {"cards": [{"Serial": "S1", "Pin": "P1"}]}
+    result = BillPurchaseResponse(
+        request_id="REQ",
+        transaction_id="VT1",
+        status=BillDeliveryStatus.delivered,
+        code="000",
+        requested_amount_ngn=Decimal("1800.00"),
+        delivered_amount_ngn=Decimal("900.00"),
+        description="PARTIAL",
+        raw=raw,
+    )
+    svc.apply_provider_result(tx=tx, amount=tx.amount, result=result)
+    db_session.expire_all()
+    assert seen["items_before_refund"] is True
+    assert tx.status == TransactionStatus.success
+    assert tx.meta["partial_delivery"] is True
+    assert len(tx.meta["delivered_items"]) == 1
+    # User was refunded for the missing unit: not an items_short issue.
+    assert "delivery_issue" not in tx.meta
 
 
 def test_apply_on_failed_tx_does_not_persist_items(db_session):
@@ -299,3 +349,126 @@ def test_non_deliverable_service_gets_no_flag(db_session):
     assert tx.status == TransactionStatus.success
     assert "delivery_issue" not in tx.meta
     assert "delivered_items" not in tx.meta
+
+
+# ── sync path backfill + reconcile stale read ───────────────────────────
+
+
+class _RacingProvider(FakeVTPassClient):
+    """Simulates a concurrent finalizer committing while the sync path
+    awaits the provider: a Core UPDATE (bypasses the identity map)."""
+
+    def __init__(self, db, meta: dict, raw: dict) -> None:
+        super().__init__()
+        self._db, self._meta, self._raw = db, meta, raw
+
+    async def purchase_airtime(self, *, request_id, service_id, phone, amount_ngn):
+        self._db.execute(
+            update(Transaction.__table__)
+            .where(Transaction.reference == request_id)
+            .values(status=TransactionStatus.success, meta=self._meta)
+        )
+        self._db.commit()
+        return BillPurchaseResponse(
+            request_id=request_id,
+            transaction_id="VT1",
+            status=BillDeliveryStatus.delivered,
+            code="000",
+            requested_amount_ngn=amount_ngn,
+            delivered_amount_ngn=amount_ngn,
+            description="TRANSACTION SUCCESSFUL",
+            raw=self._raw,
+        )
+
+
+async def _sync_buy(db_session, provider):
+    user = _seed_user(db_session)
+    svc = BillService(
+        db=db_session,
+        tx_svc=TransactionService(db=db_session),
+        wallet_svc=WalletService(db=db_session),
+        provider=provider,
+        redis=FakeRedis(decode_responses=True),
+    )
+    return await svc.purchase_airtime(
+        user_id=user.id,
+        network="MTN",
+        phone="08012345678",
+        amount_ngn=Decimal("500.00"),
+    )
+
+
+@pytest.mark.asyncio
+async def test_sync_final_branch_backfills_items_and_clears_issue(db_session):
+    provider = _RacingProvider(
+        db_session,
+        meta={"service_id": "showmax", "delivery_issue": "items_missing"},
+        raw={"Voucher": ["HELD"]},
+    )
+    res = await _sync_buy(db_session, provider)
+    db_session.expire_all()
+    tx = db_session.get(Transaction, res.tx.id)
+    assert tx.meta["delivered_items"] == [{"kind": "voucher", "value": "HELD", "serial": None}]
+    assert "delivery_issue" not in tx.meta
+
+
+@pytest.mark.asyncio
+async def test_sync_final_branch_without_items_changes_nothing(db_session):
+    meta = {"service_id": "showmax", "delivery_issue": "items_missing"}
+    provider = _RacingProvider(db_session, meta=meta, raw={})
+    res = await _sync_buy(db_session, provider)
+    db_session.expire_all()
+    tx = db_session.get(Transaction, res.tx.id)
+    assert tx.meta == meta
+
+
+@pytest.mark.asyncio
+async def test_sync_final_branch_keeps_existing_items(db_session):
+    meta = {
+        "service_id": "showmax",
+        "delivered_items": [{"kind": "voucher", "value": "FIRST", "serial": None}],
+    }
+    provider = _RacingProvider(db_session, meta=meta, raw={"Voucher": ["LATE"]})
+    res = await _sync_buy(db_session, provider)
+    db_session.expire_all()
+    assert db_session.get(Transaction, res.tx.id).meta == meta
+
+
+def test_reconcile_sees_webhook_commit_made_during_requery(db_session):
+    """The webhook commits during ``await provider.requery``; reconcile's
+    lock query must read fresh state (expire + populate_existing), skip
+    the final tx and leave the webhook's items alone."""
+    from tests.workers.test_reconcile_bills import (
+        _FakeRequeryProvider,
+        _run_reconcile_bills,
+        _seed_bill,
+    )
+
+    tx = _seed_bill(
+        db_session,
+        amount=Decimal("8400.00"),
+        meta={"service_id": "showmax", "phone": "08011111111"},
+    )
+    first = [{"kind": "voucher", "value": "FIRST", "serial": None}]
+
+    class _Provider(_FakeRequeryProvider):
+        async def requery(self, *, request_id):
+            # A second Session, like the webhook's: its commit must not
+            # expire the reconcile session's identity map.
+            with Session(db_session.get_bind()) as other:
+                other.execute(
+                    update(Transaction.__table__)
+                    .where(Transaction.id == tx.id)
+                    .values(
+                        status=TransactionStatus.success,
+                        meta={"service_id": "showmax", "delivered_items": first},
+                    )
+                )
+                other.commit()
+            return _result({"Voucher": ["SECOND"]}, amount="8400.00")
+
+    out = _run_reconcile_bills(db_session, _Provider())
+    assert out["skipped"] == 1 and out["settled"] == 0
+    db_session.expire_all()
+    fresh = db_session.get(Transaction, tx.id)
+    assert fresh.meta["delivered_items"] == first

@@ -15,7 +15,7 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 
 import httpx
-from sqlalchemy import ColumnElement, cast, func
+from sqlalchemy import ColumnElement, cast, func, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
@@ -348,12 +348,15 @@ async def _reconcile_bills() -> dict:
 
             # 2. Lock the tx row. If the vtpass webhook already landed,
             #    the tx will be in a terminal state here — skip.
-            locked = (
-                db.query(Transaction)
-                .filter(Transaction.id == tx.id)
+            #    expire + populate_existing: the webhook may have committed
+            #    during the requery await; the identity map would hide it.
+            db.expire(tx)
+            locked = db.execute(
+                select(Transaction)
+                .where(Transaction.id == tx.id)
                 .with_for_update()
-                .one()
-            )
+                .execution_options(populate_existing=True)
+            ).scalar_one()
             if locked.status in _TX_FINAL_STATES:
                 skipped += 1
                 continue
