@@ -207,3 +207,7 @@ class DiscoView(BaseModel):
 
 class DiscoListResponse(BaseModel):
     discos: list[DiscoView]
+
+
+class ServiceAvailabilityResponse(BaseModel):
+    enabled: list[str]

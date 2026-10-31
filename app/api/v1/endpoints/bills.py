@@ -7,6 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.api.deps import (
+    enabled_services,
     get_bill_service,
     get_idempotency_service,
     get_wallet_service,
@@ -43,6 +44,7 @@ from app.schemas.bills import (
     MeterValidationResponse,
     NetworkListResponse,
     NetworkView,
+    ServiceAvailabilityResponse,
     SmartcardValidationRequest,
     SmartcardValidationResponse,
 )
@@ -125,6 +127,19 @@ def _cap_for(service_id: str) -> Decimal:
 # transact (streaming-only providers like ShowMax don't fit the
 # validate-smartcard + variation-code flow yet).
 _CABLE_SUPPORTED_IDS = {"dstv", "gotv", "startimes"}
+
+
+@router.get("/services", response_model=None)
+async def list_enabled_services(
+    request: Request,
+    user: User = Depends(require_full_auth_gates),
+):
+    """Which of the newer VTPass services the server currently allows."""
+    body = ServiceAvailabilityResponse(enabled=enabled_services())
+    return success(
+        body.model_dump(mode="json"),
+        request_id=getattr(request.state, "request_id", None),
+    )
 
 
 # ── Networks ─────────────────────────────────────────────────────────────

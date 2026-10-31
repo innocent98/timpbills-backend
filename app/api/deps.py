@@ -535,3 +535,39 @@ def get_biometric_service(
     redis: Redis = Depends(get_redis),
 ) -> BiometricService:
     return BiometricService(db=db, redis=redis, pin_service=PinService(db=db, redis=redis))
+
+
+# --- New VTPass services: server-controlled availability ---
+# Service id -> settings flag. Order is the order GET /bills/services returns.
+SERVICE_FLAGS: dict[str, str] = {
+    "showmax": "BILL_SHOWMAX_ENABLED",
+    "waec": "BILL_WAEC_ENABLED",
+    "jamb": "BILL_JAMB_ENABLED",
+    "international_airtime": "BILL_INTL_AIRTIME_ENABLED",
+}
+
+
+def enabled_services() -> list[str]:
+    return [sid for sid, flag in SERVICE_FLAGS.items() if getattr(settings, flag)]
+
+
+def require_service_enabled(service: str):
+    """Dependency factory: 503 SERVICE_UNAVAILABLE while ``service`` is off.
+
+    Gated by ``require_full_auth_gates`` so it also authenticates. Attach it
+    ahead of any idempotency or debit work so a disabled service never
+    touches the wallet."""
+    flag = SERVICE_FLAGS[service]
+
+    def _dep(user: User = Depends(require_full_auth_gates)) -> User:
+        if not getattr(settings, flag):
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "code": "SERVICE_UNAVAILABLE",
+                    "message": "This service is not available right now",
+                },
+            )
+        return user
+
+    return _dep

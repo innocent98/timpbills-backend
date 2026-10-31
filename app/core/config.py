@@ -126,6 +126,14 @@ class Settings(BaseSettings):
     # checkout session well within a day, so 24h is a safe terminal horizon.
     PAYMENT_ABANDON_AFTER_HOURS: int = 24
 
+    # Server-controlled availability for the newer VTPass services. Off by
+    # default; the app reads GET /bills/services and the purchase and catalog
+    # routes return 503 SERVICE_UNAVAILABLE while a flag is off.
+    BILL_SHOWMAX_ENABLED: bool = False
+    BILL_WAEC_ENABLED: bool = False
+    BILL_JAMB_ENABLED: bool = False
+    BILL_INTL_AIRTIME_ENABLED: bool = False
+
     # Resend Email
     RESEND_API_KEY: str | None = None
     EMAIL_FROM_ADDRESS: str = "noreply@timpbills.com"
