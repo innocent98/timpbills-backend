@@ -16,24 +16,35 @@ GitHub task lists so progress is visible at a glance. Complements the SOPs
   the admin surface and grows as areas are worked. Treat unlisted modules as
   "not yet mapped here", not "not built".
 
-## ⬜ New VTPass services (spec approved), 2026-10-31
+## 🟨 New VTPass services (backend built 2026-10-31, unpushed), flags off
 
 Spec: `docs/superpowers/specs/2026-10-31-new-vtpass-services-design.md` in `timpbills-backend`.
+SOP: `docs/sop/2026-10-31-new-vtpass-services-backend.md`. FE guide: `docs/fe-integration-guide-new-services.md`.
 NECO and all insurance are out of scope (Adebayo, 2026-10-31).
+Branch `feature/new-vtpass-services`, not pushed, no PR yet. Mobile and admin tasks tracked in the plan.
 
-- [ ] Prove quantity amount behaviour against sandbox (`translate_response`)
-- [ ] `tx_type_enum`: add `education`, `international_airtime`
-- [ ] `delivered_items` extraction, persisted in `apply_provider_result`
-- [ ] `delivery_issue` flag and ops alert
-- [ ] Mask delivered items in admin APIs, logs and `webhook_events`
-- [ ] `GET /bills/services` with env flags
-- [ ] Showmax: plans, purchase, voucher email
-- [ ] Education: products, JAMB validate, purchase, PIN email
-- [ ] International airtime: countries, operators
+- [x] Prove quantity amount behaviour against sandbox (`translate_response`) (waec quantity 2; registration capped at 1)
+- [x] `tx_type_enum`: add `education`, `international_airtime`
+- [x] `delivered_items` extraction, persisted in `apply_provider_result` (with `purchased_code` fallback)
+- [x] `delivery_issue` flag (logged at ERROR; whether it alerts ops is unconfirmed)
+- [x] Mask delivered items in admin APIs, logs, Sentry and `webhook_events`
+- [x] `GET /bills/services` with env flags (all off by default)
+- [x] Showmax: plans, purchase, voucher email (backend)
+- [x] Education: products, JAMB validate, purchase, PIN email (backend)
+- [x] International airtime: countries, operators
 - [ ] International airtime: variations and purchase (blocked on VTPass pricing)
+- [x] Money-path fixes from the whole-backend review: nested status on `000/044`, webhook with no items stays processing, permanent plan lookup failure maps to 503, `TX_IN_FLIGHT` carries `details.reference`, Showmax phone normalised, generic failure email copy
+- [x] SOP written
+- [~] FE integration guide: VTPass bodies captured live; app-level shapes still "from tests" until Task 18
+- [ ] Task 18: capture every endpoint against the running app and update the FE guide
 - [ ] Admin console: new types, masked items (`timpbills-marketing`)
-- [ ] SOP and FE integration guide from live sandbox captures
-- [ ] Confirm live availability with VTPass, enable flags
+- [ ] Mobile screens (Tasks 10 to 17)
+- [ ] Showmax pricing decision (fee costs about 16 naira per sale), then confirm live availability with VTPass and enable flags
+
+Deferred follow-ups
+- [ ] Pre-existing: `KycCapExceeded` on the refund credit rolls the refund back after the tx is already failed (user loses money; needs own fix)
+- [ ] Showmax webhook / `purchased_code` voucher shape unverified
+- [ ] Rolling deploy: old images raise `LookupError` on `education` rows once any exist; enum downgrade is a no-op
 
 ## Wallet funding (`/api/v1/wallet`) - in progress
 
