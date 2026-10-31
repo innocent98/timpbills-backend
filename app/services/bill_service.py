@@ -77,6 +77,7 @@ from app.integrations.vtpass.schemas import (
     ServiceCatalog,
     SmartcardValidation,
 )
+from app.services.delivered_items import DELIVERABLE_SERVICES, extract_delivered_items
 from app.services.notification_service import (
     NotificationEvent,
     build_bill_context,
@@ -930,6 +931,9 @@ class BillService:
                     **(tx.meta or {}),
                     "vtpass_transaction_id": result.transaction_id,
                 }
+            # Persist PINs / vouchers before the transition (which
+            # commits) and before the notify call reads them.
+            _persist_delivered_items(tx, result)
             self._tx.transition(
                 tx, to_status=TransactionStatus.success,
                 reason="provider_delivered",
@@ -982,6 +986,43 @@ class BillService:
         )
         if was_created:
             self._wallet.credit(user_id=tx.user_id, amount=refund.amount)
+
+
+def _persist_delivered_items(tx: Transaction, result: BillPurchaseResponse) -> None:
+    """Store the provider's PINs / tokens / vouchers on ``tx.meta``.
+
+    First write wins: a requery or webhook that lands later carries the
+    same codes and must never replace what the user already saw. Runs
+    under the caller's tx row lock (webhook, reconcile and sync purchase
+    all lock the row before ``apply_provider_result``). Reassigns
+    ``tx.meta`` as a new dict, like the surrounding meta writes. Logs the
+    reference only, never an item value."""
+    meta = tx.meta or {}
+    service_id = str(meta.get("service_id", ""))
+    if service_id not in DELIVERABLE_SERVICES or "delivered_items" in meta:
+        return
+    if tx.status in _TX_FINAL_STATES:
+        # Callers skip final txs; if one slips through a race, the
+        # transition below decides the outcome, so don't write items.
+        return
+    items = extract_delivered_items(service_id, result.raw or {})
+    try:
+        quantity = int(meta.get("quantity", 1))
+    except (TypeError, ValueError):
+        quantity = 1
+    update: dict = {}
+    if items:
+        update["delivered_items"] = items
+    if not items:
+        update["delivery_issue"] = "items_missing"
+    elif len(items) < quantity:
+        update["delivery_issue"] = "items_short"
+    if "delivery_issue" in update:
+        log.error(
+            "delivered items %s tx=%s", update["delivery_issue"], tx.reference,
+        )
+    if update:
+        tx.meta = {**meta, **update}
 
 
 # ── Referral hook (Sprint 5b/B3) ────────────────────────────────────────
