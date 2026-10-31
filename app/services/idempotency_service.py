@@ -12,6 +12,10 @@ Two record shapes share the slot:
     worker owns the transaction.
   * Final cache entry — {"request_hash": "...", "status": 200, "body": {...}},
     TTL 24h. Written by store(); overwrites the sentinel atomically.
+
+The sentinel may also carry {"reference": "..."} once the transaction row
+exists (set_reference), so a retry that hits it can be pointed at the
+transaction to poll. It stays an in-flight sentinel in every other respect.
 """
 import hashlib
 import json
@@ -108,6 +112,39 @@ class IdempotencyService:
         if cached.get("in_flight"):
             return ("in_flight", None)
         return ("hit", (cached["status"], cached["body"]))
+
+    async def set_reference(self, *, user_id: str, key: str, reference: str) -> None:
+        """Attach the transaction reference to a still-held in-flight sentinel.
+
+        Only ever rewrites a live sentinel, keeping its TTL: a missing slot
+        (expired or released) or a final cache entry is left alone. Called by
+        the request that owns the sentinel, before it can call store()."""
+        redis_key = self._key(user_id, key)
+        raw = await self._redis.get(redis_key)
+        if raw is None:
+            return
+        try:
+            cached = json.loads(raw)
+        except (TypeError, ValueError):
+            return
+        if not cached.get("in_flight"):
+            return
+        cached["reference"] = reference
+        await self._redis.set(redis_key, json.dumps(cached), xx=True, keepttl=True)
+
+    async def in_flight_reference(self, *, user_id: str, key: str) -> str | None:
+        """The transaction reference stored on an in-flight sentinel, if any."""
+        raw = await self._redis.get(self._key(user_id, key))
+        if raw is None:
+            return None
+        try:
+            cached = json.loads(raw)
+        except (TypeError, ValueError):
+            return None
+        if not cached.get("in_flight"):
+            return None
+        ref = cached.get("reference")
+        return str(ref) if ref else None
 
     async def release_in_flight(self, *, user_id: str, key: str) -> None:
         """Best-effort sentinel cleanup for the failure path. Removes the

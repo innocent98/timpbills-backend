@@ -6,6 +6,7 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from redis.exceptions import RedisError
 
 from app.api.deps import (
     enabled_services,
@@ -84,6 +85,41 @@ from app.services.wallet_service import (
 from app.utils.responses import success
 
 router = APIRouter(prefix="/bills", tags=["bills"])
+
+
+async def _tx_in_flight(
+    idem: IdempotencyService, user: User, idem_key: str,
+) -> HTTPException:
+    """409 TX_IN_FLIGHT, with the transaction reference when the sentinel
+    already knows it (the client then polls that reference)."""
+    detail: dict = {
+        "code": "TX_IN_FLIGHT",
+        "message": "Transaction is still being processed; retry shortly",
+    }
+    try:
+        reference = await idem.in_flight_reference(user_id=str(user.id), key=idem_key)
+    except RedisError as exc:
+        log.warning("tx_in_flight: reference read failed: %s", exc)
+        reference = None
+    if reference:
+        detail["details"] = {"reference": reference}
+    return HTTPException(status_code=409, detail=detail)
+
+
+def _track_reference(
+    bill_svc: BillService, idem: IdempotencyService, user: User, idem_key: str,
+) -> None:
+    """Stamp tx.reference on the idempotency sentinel once the tx exists."""
+
+    async def _hook(reference: str) -> None:
+        try:
+            await idem.set_reference(
+                user_id=str(user.id), key=idem_key, reference=reference,
+            )
+        except RedisError as exc:
+            log.warning("idempotency set_reference failed: %s", exc)
+
+    bill_svc.on_tx_created = _hook
 
 
 # Sprint 4 B28 (B-I1 follow-up): VTPass's ProviderPermanentFailure /
@@ -291,11 +327,8 @@ async def purchase_airtime(
         assert cached is not None
         return cached[1]
     if state == "in_flight":
-        raise HTTPException(
-            status_code=409,
-            detail={"code": "TX_IN_FLIGHT",
-                    "message": "Transaction is still being processed; retry shortly"},
-        )
+        raise await _tx_in_flight(idem, user, idem_key)
+    _track_reference(bill_svc, idem, user, idem_key)
 
     try:
         try:
@@ -356,7 +389,7 @@ async def purchase_airtime(
     except Exception:
         # Unexpected failure: a debit may already be held, so keep the
         # in-flight key. A same-key retry then gets 409 TX_IN_FLIGHT until
-        # the 60s sentinel TTL lapses, instead of creating a second tx.
+        # the sentinel TTL (24h) lapses, instead of creating a second tx.
         raise
 
 
@@ -494,11 +527,8 @@ async def purchase_electricity(
         assert cached is not None
         return cached[1]
     if state == "in_flight":
-        raise HTTPException(
-            status_code=409,
-            detail={"code": "TX_IN_FLIGHT",
-                    "message": "Transaction is still being processed; retry shortly"},
-        )
+        raise await _tx_in_flight(idem, user, idem_key)
+    _track_reference(bill_svc, idem, user, idem_key)
 
     try:
         try:
@@ -558,7 +588,7 @@ async def purchase_electricity(
     except Exception:
         # Unexpected failure: a debit may already be held, so keep the
         # in-flight key. A same-key retry then gets 409 TX_IN_FLIGHT until
-        # the 60s sentinel TTL lapses, instead of creating a second tx.
+        # the sentinel TTL (24h) lapses, instead of creating a second tx.
         raise
 
 
@@ -770,11 +800,8 @@ async def purchase_cable(
         assert cached is not None
         return cached[1]
     if state == "in_flight":
-        raise HTTPException(
-            status_code=409,
-            detail={"code": "TX_IN_FLIGHT",
-                    "message": "Transaction is still being processed; retry shortly"},
-        )
+        raise await _tx_in_flight(idem, user, idem_key)
+    _track_reference(bill_svc, idem, user, idem_key)
 
     try:
         try:
@@ -791,7 +818,7 @@ async def purchase_cable(
                 status_code=409,
                 detail={"code": "CABLE_RENEWAL_UNAVAILABLE", "message": str(exc)},
             )
-        except ProviderTemporaryFailure as exc:
+        except (ProviderPermanentFailure, ProviderTemporaryFailure) as exc:
             # Change-mode plan lookup only: no tx exists yet.
             log.warning("purchase_cable plan lookup failure: %s", _scrub_vtpass_error(exc))
             raise HTTPException(
@@ -852,7 +879,7 @@ async def purchase_cable(
     except Exception:
         # Unexpected failure: a debit may already be held, so keep the
         # in-flight key. A same-key retry then gets 409 TX_IN_FLIGHT until
-        # the 60s sentinel TTL lapses, instead of creating a second tx.
+        # the sentinel TTL (24h) lapses, instead of creating a second tx.
         raise
 
 
@@ -928,11 +955,8 @@ async def purchase_showmax(
         assert cached is not None
         return cached[1]
     if state == "in_flight":
-        raise HTTPException(
-            status_code=409,
-            detail={"code": "TX_IN_FLIGHT",
-                    "message": "Transaction is still being processed; retry shortly"},
-        )
+        raise await _tx_in_flight(idem, user, idem_key)
+    _track_reference(bill_svc, idem, user, idem_key)
 
     try:
         try:
@@ -1008,7 +1032,7 @@ async def purchase_showmax(
     except Exception:
         # Unexpected failure: a debit may already be held, so keep the
         # in-flight key. A same-key retry then gets 409 TX_IN_FLIGHT until
-        # the 60s sentinel TTL lapses, instead of creating a second tx.
+        # the sentinel TTL (24h) lapses, instead of creating a second tx.
         raise
 
 
@@ -1158,11 +1182,8 @@ async def purchase_education(
         assert cached is not None
         return cached[1]
     if state == "in_flight":
-        raise HTTPException(
-            status_code=409,
-            detail={"code": "TX_IN_FLIGHT",
-                    "message": "Transaction is still being processed; retry shortly"},
-        )
+        raise await _tx_in_flight(idem, user, idem_key)
+    _track_reference(bill_svc, idem, user, idem_key)
 
     try:
         try:
@@ -1254,7 +1275,7 @@ async def purchase_education(
     except Exception:
         # Unexpected failure: a debit may already be held, so keep the
         # in-flight key. A same-key retry then gets 409 TX_IN_FLIGHT until
-        # the sentinel TTL lapses, instead of creating a second tx.
+        # the sentinel TTL (24h) lapses, instead of creating a second tx.
         raise
 
 
@@ -1318,11 +1339,8 @@ async def purchase_data(
         assert cached is not None
         return cached[1]
     if state == "in_flight":
-        raise HTTPException(
-            status_code=409,
-            detail={"code": "TX_IN_FLIGHT",
-                    "message": "Transaction is still being processed; retry shortly"},
-        )
+        raise await _tx_in_flight(idem, user, idem_key)
+    _track_reference(bill_svc, idem, user, idem_key)
 
     try:
         try:
@@ -1332,7 +1350,7 @@ async def purchase_data(
                 phone=body.phone,
                 variation_code=body.variation_code,
             )
-        except ProviderTemporaryFailure as exc:
+        except (ProviderPermanentFailure, ProviderTemporaryFailure) as exc:
             # Plan lookup only: no tx exists yet. Purchase-time temporary
             # failures are handled inside BillService.
             log.warning("purchase_data plan lookup failure: %s", _scrub_vtpass_error(exc))
@@ -1389,5 +1407,5 @@ async def purchase_data(
     except Exception:
         # Unexpected failure: a debit may already be held, so keep the
         # in-flight key. A same-key retry then gets 409 TX_IN_FLIGHT until
-        # the 60s sentinel TTL lapses, instead of creating a second tx.
+        # the sentinel TTL (24h) lapses, instead of creating a second tx.
         raise

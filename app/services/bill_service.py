@@ -233,6 +233,11 @@ class BillService:
         self._wallet = wallet_svc
         self._provider = provider
         self._redis = redis
+        # Optional per-request hook called with tx.reference right after the
+        # tx row exists. The bills endpoints use it to stamp the reference on
+        # the idempotency sentinel, so a crash after the debit still leaves a
+        # reference for the 409 TX_IN_FLIGHT retry. Best effort: never raises.
+        self.on_tx_created: Callable[[str], Awaitable[None]] | None = None
 
     # ── Public API ──────────────────────────────────────────────────────
 
@@ -1105,6 +1110,11 @@ class BillService:
         tx = self._tx.create(
             user_id=user_id, type=tx_type, amount=amount, meta=meta
         )
+        if self.on_tx_created is not None:
+            try:
+                await self.on_tx_created(tx.reference)
+            except Exception as exc:  # noqa: BLE001 - never block a purchase
+                log.warning("on_tx_created hook failed tx=%s err=%s", tx.reference, exc)
 
         # Spend-lock gate: over-cap landed money never blocks inbound credit,
         # but every outbound move is refused until the next KYC upgrade clears

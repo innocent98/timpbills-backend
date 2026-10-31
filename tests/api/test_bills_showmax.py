@@ -33,7 +33,7 @@ from app.db.models.user import User
 from app.db.models.wallet import Wallet
 from app.integrations.email.fake import FakeEmailClient
 from app.integrations.vtpass import factory as _vtpass_factory
-from app.integrations.vtpass.base import ProviderTemporaryFailure
+from app.integrations.vtpass.base import ProviderPermanentFailure, ProviderTemporaryFailure
 from app.main import app
 from app.services.bill_service import BillService
 from app.integrations.vtpass.client import translate_response
@@ -677,3 +677,81 @@ async def test_raising_failure_notification_does_not_escape_after_refund(
     assert _balance(db_session) == Decimal("20000.00")  # refunded
     refunds = db_session.query(Transaction).filter_by(type=TransactionType.refund).count()
     assert refunds == 1
+
+
+@pytest.mark.asyncio
+async def test_cable_change_permanent_plan_lookup_failure_is_503_and_key_released(
+    client, db_session,
+):
+    _, headers = await _seed_logged_in_user(client)
+    _fund(db_session, amount=Decimal("150000.00"))
+    pin = await _pin_token(client, headers)
+    fake = _vtpass_factory.get_fake_singleton()
+    real = fake.list_cable_plans
+
+    async def _bad(**kw):
+        raise ProviderPermanentFailure("vtpass service-variations: code=012 no product")
+
+    fake.list_cable_plans = _bad
+    body = {
+        "service_id": "dstv",
+        "smartcard_number": "1234567890",
+        "mode": "change",
+        "variation_code": "dstv-premium",
+    }
+    key = str(uuid4())
+    before = db_session.query(Transaction).count()
+    r = await client.post("/api/v1/bills/cable", json=body, headers=_hdrs(headers, pin, key))
+    assert r.status_code == 503, r.text
+    assert r.json()["error"]["code"] == "VTPASS_UNAVAILABLE"
+    assert db_session.query(Transaction).count() == before
+    fake.list_cable_plans = real
+    r2 = await client.post("/api/v1/bills/cable", json=body, headers=_hdrs(headers, pin, key))
+    assert r2.status_code == 200, r2.text
+
+
+@pytest.mark.asyncio
+async def test_data_permanent_plan_lookup_failure_is_503_and_key_released(client, db_session):
+    _, headers = await _seed_logged_in_user(client)
+    _fund(db_session)
+    pin = await _pin_token(client, headers)
+    fake = _vtpass_factory.get_fake_singleton()
+    real = fake.list_data_plans
+
+    async def _bad(**kw):
+        raise ProviderPermanentFailure("vtpass service-variations: code=012 no product")
+
+    fake.list_data_plans = _bad
+    body = {"network": "MTN", "phone": "08011111111", "variation_code": "mtn-1gb-monthly"}
+    key = str(uuid4())
+    r = await client.post("/api/v1/bills/data", json=body, headers=_hdrs(headers, pin, key))
+    assert r.status_code == 503, r.text
+    assert r.json()["error"]["code"] == "VTPASS_UNAVAILABLE"
+    fake.list_data_plans = real
+    r2 = await client.post("/api/v1/bills/data", json=body, headers=_hdrs(headers, pin, key))
+    assert r2.status_code == 200, r2.text
+
+
+@pytest.mark.asyncio
+async def test_in_flight_409_carries_the_transaction_reference(client, db_session):
+    _, headers = await _seed_logged_in_user(client)
+    _fund(db_session)
+    pin = await _pin_token(client, headers)
+    fake = _vtpass_factory.get_fake_singleton()
+
+    async def _boom(**kw):
+        raise RuntimeError("unexpected")
+
+    fake.purchase_showmax = _boom
+    key = str(uuid4())
+    with pytest.raises(RuntimeError):
+        await client.post("/api/v1/bills/showmax", json=_body(), headers=_hdrs(headers, pin, key))
+    tx = db_session.query(Transaction).one()
+    r2 = await client.post("/api/v1/bills/showmax", json=_body(), headers=_hdrs(headers, pin, key))
+    assert r2.status_code == 409
+    err = r2.json()["error"]
+    assert err["code"] == "TX_IN_FLIGHT"
+    assert err["details"] == {"reference": tx.reference}
+    # TTL untouched by the reference write.
+    user = db_session.query(User).filter(User.email == "e@e.co").one()
+    assert await client.fake_redis.ttl(f"idempotency:{user.id}:{key}") > 23 * 60 * 60
