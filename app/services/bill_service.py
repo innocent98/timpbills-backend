@@ -140,6 +140,8 @@ REFUNDABLE_ON_FAILURE = {
     TransactionType.electricity,
     TransactionType.cable,
     TransactionType.flight,
+    TransactionType.education,
+    TransactionType.international_airtime,
 }
 
 

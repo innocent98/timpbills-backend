@@ -744,6 +744,8 @@ _TX_TYPE_LABELS = {
     "electricity": "electricity token",
     "cable":       "cable TV",
     "flight":      "flight",
+    "education":   "exam PIN",
+    "international_airtime": "international airtime",
 }
 
 

@@ -372,3 +372,9 @@ async def test_sync_path_skips_apply_when_tx_already_finalized(db_session):
 def test_resolve_network_slug(input_name, expected_slug):
     from app.services.bill_service import _resolve_network_slug
     assert _resolve_network_slug(input_name) == expected_slug
+
+
+def test_new_types_are_refundable():
+    from app.services.bill_service import REFUNDABLE_ON_FAILURE
+    assert TransactionType.education in REFUNDABLE_ON_FAILURE
+    assert TransactionType.international_airtime in REFUNDABLE_ON_FAILURE
