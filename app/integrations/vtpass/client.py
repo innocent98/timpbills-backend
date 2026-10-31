@@ -124,9 +124,9 @@ def translate_response(
     /webhooks/vtpass endpoint.
 
     Handles the four branches:
-      code in {000,044}  → delivered (potentially partial if amount differs)
-      code == 001        → requery result — read content.transactions.status
-                           to determine delivered/failed/pending
+      code in {000,044,001} → read content.transactions.status:
+                           delivered/failed/reversed/pending (000/044 with no
+                           status stays delivered; delivered may be partial)
       code in {099,089}  → pending (reconcile worker will requery)
       otherwise          → failed (see _KNOWN_FAILURE_CODES comment above)
     """
@@ -136,27 +136,16 @@ def translate_response(
     tx = (content.get("transactions") or {}) if isinstance(content, dict) else {}
     tx_id = str(tx.get("transactionId") or tx.get("transaction_id") or "")
 
-    if code in _SUCCESS_CODES:
-        delivered_amt = _safe_decimal(
-            tx.get("amount")
-            or body.get("amount")
-            or requested
-        )
-        return BillPurchaseResponse(
-            request_id=request_id, transaction_id=tx_id,
-            status=BillDeliveryStatus.delivered, code=code,
-            requested_amount_ngn=requested,
-            delivered_amount_ngn=delivered_amt,
-            description=description,
-            raw=body,
-        )
-
-    # Code 001 is the requery-success envelope: the outer code only means
-    # "requery was processed"; the actual delivery outcome lives in
-    # content.transactions.status. Route through the same delivered/failed/
-    # pending paths so callers don't need to special-case it.
-    if code == _REQUERY_RESULT_CODE:
-        nested_status = str(tx.get("status", "")).lower()
+    # 000/044 and the 001 requery envelope all carry the real outcome in
+    # content.transactions.status. The sandbox answers 000 with status
+    # "pending" for simulated-pending numbers (docs/captures/vtpass-education
+    # showmax_pending_*, waec_pending_*), so the outer code alone must never
+    # mark a purchase delivered. For 000/044 an absent status stays delivered
+    # (older responses omit it); for 001 an absent status is pending.
+    if code in _SUCCESS_CODES or code == _REQUERY_RESULT_CODE:
+        nested_status = str(tx.get("status") or "").lower()
+        if code in _SUCCESS_CODES and not nested_status:
+            nested_status = "delivered"
         if nested_status == "delivered":
             delivered_amt = _safe_decimal(
                 tx.get("amount")
@@ -171,10 +160,10 @@ def translate_response(
                 description=description or "Requery: delivered",
                 raw=body,
             )
-        if nested_status == "failed":
+        if nested_status in {"failed", "reversed"}:
             log.warning(
-                "vtpass: requery code 001 nested status=failed request_id=%s",
-                request_id,
+                "vtpass: code %s nested status=%s request_id=%s",
+                code, nested_status, request_id,
             )
             return BillPurchaseResponse(
                 request_id=request_id, transaction_id=tx_id,
@@ -184,8 +173,8 @@ def translate_response(
                 description=description or "Requery: failed",
                 raw=body,
             )
-        # Any other nested status (e.g. "initiated", "processing", empty) →
-        # still pending; reconcile worker will requery again.
+        # Any other nested status (pending, initiated, processing) stays
+        # pending; the reconcile worker will requery again.
         return BillPurchaseResponse(
             request_id=request_id, transaction_id=tx_id,
             status=BillDeliveryStatus.pending, code=code,

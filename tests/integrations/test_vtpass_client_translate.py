@@ -171,3 +171,53 @@ def test_quantity_two_requery_delivered_amount_is_full_total():
     r = translate_response(body, request_id="T", requested=Decimal("1800.00"))
     assert r.status == BillDeliveryStatus.delivered
     assert r.delivered_amount_ngn == Decimal("1800.00")
+
+
+# ── 000/044 must read content.transactions.status (sandbox pending capture) ──
+
+import pytest  # noqa: E402
+
+
+@pytest.mark.parametrize("code", ["000", "044"])
+@pytest.mark.parametrize(
+    "nested,expected",
+    [
+        ("pending", BillDeliveryStatus.pending),
+        ("processing", BillDeliveryStatus.pending),
+        ("initiated", BillDeliveryStatus.pending),
+        ("failed", BillDeliveryStatus.failed),
+        ("reversed", BillDeliveryStatus.failed),
+        ("delivered", BillDeliveryStatus.delivered),
+        ("", BillDeliveryStatus.delivered),
+        (None, BillDeliveryStatus.delivered),
+    ],
+)
+def test_success_codes_read_nested_status(code, nested, expected):
+    tx = {"transactionId": "vt_1", "amount": "500"}
+    if nested is not None:
+        tx["status"] = nested
+    r = _trans({"code": code, "response_description": "X", "content": {"transactions": tx}})
+    assert r.status == expected
+    if expected != BillDeliveryStatus.delivered:
+        assert r.delivered_amount_ngn == Decimal("0.00")
+
+
+@pytest.mark.parametrize("name", ["showmax_pending_pay", "showmax_pending_requery",
+                                  "waec_pending_pay", "waec_pending_requery"])
+def test_captured_sandbox_pending_is_pending_despite_code_000(name):
+    body = load_capture(name)
+    assert body["code"] == "000"
+    r = translate_response(body, request_id="T", requested=Decimal("8400.00"))
+    assert r.status == BillDeliveryStatus.pending
+
+
+@pytest.mark.parametrize("name", ["jamb_pay", "jamb_requery", "waec_registration_pay",
+                                  "waec_registration_requery"])
+def test_captured_delivered_stays_delivered(name):
+    r = translate_response(load_capture(name), request_id="T", requested=Decimal("7700.00"))
+    assert r.status == BillDeliveryStatus.delivered
+
+
+def test_code_001_reversed_is_failed():
+    r = _trans({"code": "001", "content": {"transactions": {"status": "reversed"}}})
+    assert r.status == BillDeliveryStatus.failed
