@@ -3,10 +3,21 @@ normalized-schema mapper shared by VTPassClient and /webhooks/vtpass.
 The real HTTP calls are exercised against the VTPass sandbox during
 sprint closure (V2); here we only verify that whatever JSON VTPass
 produces is interpreted correctly."""
+
+import json
 from decimal import Decimal
+from pathlib import Path
 
 from app.integrations.vtpass.client import _safe_decimal, translate_response
 from app.integrations.vtpass.schemas import BillDeliveryStatus
+
+
+_CAPTURES = Path(__file__).resolve().parents[2] / "docs" / "captures" / "vtpass-education"
+
+
+def load_capture(name: str) -> dict:
+    """Real VTPass sandbox bodies, PINs/serials replaced by placeholders."""
+    return json.loads((_CAPTURES / f"{name}.json").read_text())
 
 
 def _trans(body: dict, request_id="TMP-X", requested=Decimal("500.00")):
@@ -144,3 +155,19 @@ def test_translate_response_code_016_is_failed():
     }
     out = _trans(body)
     assert out.status == BillDeliveryStatus.failed
+
+
+def test_quantity_two_delivered_amount_is_full_total():
+    # Sandbox capture: waec quantity=2 -> amount 1800 (== unit_price 900 x 2),
+    # so VTPass already reports the full total in `amount`.
+    body = load_capture("waec_quantity_2_pay")
+    r = translate_response(body, request_id="T", requested=Decimal("1800.00"))
+    assert r.status == BillDeliveryStatus.delivered
+    assert r.delivered_amount_ngn == Decimal("1800.00")
+
+
+def test_quantity_two_requery_delivered_amount_is_full_total():
+    body = load_capture("waec_quantity_2_requery")
+    r = translate_response(body, request_id="T", requested=Decimal("1800.00"))
+    assert r.status == BillDeliveryStatus.delivered
+    assert r.delivered_amount_ngn == Decimal("1800.00")

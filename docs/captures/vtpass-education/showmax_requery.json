@@ -1,0 +1,42 @@
+{
+  "response_description": "TRANSACTION SUCCESSFUL",
+  "code": "000",
+  "content": {
+    "transactions": {
+      "status": "delivered",
+      "product_name": "ShowMax",
+      "unique_element": "08011111111",
+      "unit_price": 8400,
+      "quantity": 1,
+      "service_verification": null,
+      "channel": "api",
+      "commission": 84,
+      "total_amount": 8416,
+      "discount": null,
+      "type": "TV Subscription",
+      "email": "merchant@example.invalid",
+      "phone": "08000000000",
+      "name": null,
+      "extras": "PLACEHOLDER-EXTRAS",
+      "convinience_fee": 100,
+      "amount": 8400,
+      "platform": "api",
+      "method": "wallet",
+      "transactionId": "17934442232307265208390892",
+      "product_id": 616,
+      "commission_details": {
+        "amount": 84,
+        "rate": "1.00",
+        "rate_type": "percent",
+        "computation_type": "default"
+      }
+    }
+  },
+  "requestId": "202610311157TMP000000YD4B4QY831",
+  "amount": 8400,
+  "transaction_date": "2026-10-31T10:57:03.000000Z",
+  "purchased_code": "PLACEHOLDER-PURCHASED_CODE",
+  "Voucher": [
+    "PLACEHOLDER-VOUCHER"
+  ]
+}
