@@ -540,7 +540,8 @@ _DEFAULT_CABLE_PLANS: dict[str, list[CablePlanVariation]] = {
                            validity="1 month"),
     ],
     "showmax": [
-        # Real VTPass variation codes. Prices match the sandbox.
+        # Real VTPass variation codes. full_3 matches the sandbox capture (8400);
+        # sports-only-1 (3200) is from the VTPass docs, not a sandbox capture.
         CablePlanVariation(variation_code="full_3",
                            name="Full 3 Months",
                            price_ngn=Decimal("8400.00"),

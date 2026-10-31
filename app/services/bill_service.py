@@ -981,7 +981,7 @@ class BillService:
                 locked_tx, amount=amount,
                 reason=f"provider_permanent_failure: {permanent_err}",
             )
-            _notify_bill_failure_refund(
+            _safe_notify_failure_refund(
                 db=self._db, tx=locked_tx, amount=amount, reason=str(permanent_err),
             )
             return BillResult(
@@ -1084,7 +1084,7 @@ class BillService:
             reason=f"provider_failed_code_{result.code}",
             context={"description": result.description},
         )
-        _notify_bill_failure_refund(
+        _safe_notify_failure_refund(
             db=self._db, tx=tx, amount=amount, reason=result.description,
         )
         return BillResult(tx=tx, response=result)
@@ -1416,6 +1416,21 @@ def _notify_bill_success(
         user_id=str(tx.user_id), user_email=user.email,
         event=NotificationEvent.bill_success, context=ctx,
     )
+
+
+def _safe_notify_failure_refund(
+    *, db: Session, tx: Transaction, amount: Decimal, reason: str = ""
+) -> None:
+    """Refund already committed: a notification fault must never escape
+    (the reconcile batch and the client would treat it as a failed
+    purchase). Logs reference and exception type only."""
+    try:
+        _notify_bill_failure_refund(db=db, tx=tx, amount=amount, reason=reason)
+    except Exception as exc:  # noqa: BLE001
+        log.error(
+            "notify: failure-refund dispatch failed tx=%s err=%s",
+            tx.reference, type(exc).__name__,
+        )
 
 
 def _notify_bill_failure_refund(

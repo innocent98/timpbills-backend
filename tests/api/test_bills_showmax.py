@@ -403,6 +403,10 @@ async def test_unexpected_error_keeps_key_held_so_retry_is_409_in_flight(client,
     key = str(uuid4())
     with pytest.raises(RuntimeError):
         await client.post("/api/v1/bills/showmax", json=_body(), headers=_hdrs(headers, pin, key))
+    # The sentinel outlives the old 60s window: inspect the real TTL.
+    user = db_session.query(User).filter(User.email == "e@e.co").one()
+    ttl = await client.fake_redis.ttl(f"idempotency:{user.id}:{key}")
+    assert ttl > 23 * 60 * 60
     r2 = await client.post("/api/v1/bills/showmax", json=_body(), headers=_hdrs(headers, pin, key))
     assert r2.status_code == 409
     assert r2.json()["error"]["code"] == "TX_IN_FLIGHT"
@@ -569,3 +573,87 @@ async def test_reconcile_delivered_showmax_sends_voucher_email(client, db_sessio
     assert [p.data.get("event") for p in _fake_push_singleton.sent[pushes_before:]] == [
         "showmax_voucher_delivered"
     ]
+
+
+@pytest.mark.asyncio
+async def test_data_plan_lookup_failure_is_503_and_key_released(client, db_session):
+    _, headers = await _seed_logged_in_user(client)
+    _fund(db_session)
+    pin = await _pin_token(client, headers)
+    fake = _vtpass_factory.get_fake_singleton()
+    real = fake.list_data_plans
+
+    async def _down(**kw):
+        raise ProviderTemporaryFailure("vtpass network error: ConnectTimeout")
+
+    fake.list_data_plans = _down
+    body = {"network": "MTN", "phone": "08011111111", "variation_code": "mtn-1gb-monthly"}
+    key = str(uuid4())
+    before = db_session.query(Transaction).count()
+    r = await client.post("/api/v1/bills/data", json=body, headers=_hdrs(headers, pin, key))
+    assert r.status_code == 503, r.text
+    assert r.json()["error"]["code"] == "VTPASS_UNAVAILABLE"
+    assert db_session.query(Transaction).count() == before
+    assert _balance(db_session) == Decimal("20000.00")
+    fake.list_data_plans = real
+    r2 = await client.post("/api/v1/bills/data", json=body, headers=_hdrs(headers, pin, key))
+    assert r2.status_code == 200, r2.text
+
+
+@pytest.mark.asyncio
+async def test_cable_change_plan_lookup_failure_is_503_and_key_released(client, db_session):
+    _, headers = await _seed_logged_in_user(client)
+    _fund(db_session, amount=Decimal("150000.00"))
+    pin = await _pin_token(client, headers)
+    fake = _vtpass_factory.get_fake_singleton()
+    real = fake.list_cable_plans
+
+    async def _down(**kw):
+        raise ProviderTemporaryFailure("vtpass network error: ConnectTimeout")
+
+    fake.list_cable_plans = _down
+    body = {
+        "service_id": "dstv",
+        "smartcard_number": "1234567890",
+        "mode": "change",
+        "variation_code": "dstv-premium",
+    }
+    key = str(uuid4())
+    before = db_session.query(Transaction).count()
+    r = await client.post("/api/v1/bills/cable", json=body, headers=_hdrs(headers, pin, key))
+    assert r.status_code == 503, r.text
+    assert r.json()["error"]["code"] == "VTPASS_UNAVAILABLE"
+    assert db_session.query(Transaction).count() == before
+    assert _balance(db_session) == Decimal("150000.00")
+    fake.list_cable_plans = real
+    r2 = await client.post("/api/v1/bills/cable", json=body, headers=_hdrs(headers, pin, key))
+    assert r2.status_code == 200, r2.text
+
+
+@pytest.mark.asyncio
+async def test_raising_failure_notification_does_not_escape_after_refund(
+    client,
+    db_session,
+    monkeypatch,
+):
+    from app.integrations.vtpass.base import ProviderPermanentFailure
+
+    _, headers = await _seed_logged_in_user(client)
+    _fund(db_session)
+    pin = await _pin_token(client, headers)
+    fake = _vtpass_factory.get_fake_singleton()
+
+    async def _reject(**kw):
+        raise ProviderPermanentFailure("rejected")
+
+    def _boom(**kw):
+        raise RuntimeError("template fault")
+
+    fake.purchase_showmax = _reject
+    monkeypatch.setattr("app.services.bill_service._notify_bill_failure_refund", _boom)
+    r = await client.post("/api/v1/bills/showmax", json=_body(), headers=_hdrs(headers, pin))
+    assert r.status_code == 200, r.text
+    assert r.json()["data"]["status"] == "failed"
+    assert _balance(db_session) == Decimal("20000.00")  # refunded
+    refunds = db_session.query(Transaction).filter_by(type=TransactionType.refund).count()
+    assert refunds == 1

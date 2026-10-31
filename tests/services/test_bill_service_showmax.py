@@ -308,3 +308,42 @@ async def test_raising_dispatch_does_not_fail_a_delivered_purchase(
     )
     assert result.tx.status is TransactionStatus.success
     assert result.tx.meta["delivered_items"]
+
+
+@pytest.mark.asyncio
+async def test_failed_result_with_raising_notification_still_refunds(
+    db_session,
+    monkeypatch,
+):
+    """Provider-failed result via apply_provider_result (webhook/reconcile
+    path): a raising notification must not escape after the refund."""
+    from app.integrations.vtpass.schemas import BillPurchaseResponse
+
+    def _boom(**kw):
+        raise RuntimeError("template fault")
+
+    monkeypatch.setattr("app.services.bill_service._notify_bill_failure_refund", _boom)
+    user = _user(db_session)
+    tsvc = TransactionService(db=db_session)
+    WalletService(db=db_session).debit(user_id=user.id, amount=Decimal("8400.00"))
+    tx = tsvc.create(
+        user_id=user.id,
+        type=TransactionType.cable,
+        amount=Decimal("8400.00"),
+        meta={"service_id": "showmax", "quantity": 1},
+    )
+    tsvc.transition(tx, to_status=TransactionStatus.processing, reason="wallet_debit")
+    svc = _svc(db_session, FakeVTPassClient(), FakeRedis(decode_responses=True))
+    failed = BillPurchaseResponse(
+        request_id=tx.reference,
+        transaction_id="",
+        status=BillDeliveryStatus.failed,
+        code="016",
+        requested_amount_ngn=tx.amount,
+        delivered_amount_ngn=Decimal("0.00"),
+        description="FAILED",
+        raw={},
+    )
+    svc.apply_provider_result(tx=tx, amount=tx.amount, result=failed)
+    assert tx.status is TransactionStatus.failed
+    assert _balance(db_session, user.id) == Decimal("20000.00")

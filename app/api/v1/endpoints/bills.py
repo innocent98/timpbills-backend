@@ -713,6 +713,16 @@ async def purchase_cable(
                 status_code=409,
                 detail={"code": "CABLE_RENEWAL_UNAVAILABLE", "message": str(exc)},
             )
+        except ProviderTemporaryFailure as exc:
+            # Change-mode plan lookup only: no tx exists yet.
+            log.warning("purchase_cable plan lookup failure: %s", _scrub_vtpass_error(exc))
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "code": "VTPASS_UNAVAILABLE",
+                    "message": "Cable plans are temporarily unavailable. Please try again shortly.",
+                },
+            )
         except CablePlanNotFound as exc:
             raise HTTPException(
                 status_code=400,
@@ -997,6 +1007,17 @@ async def purchase_data(
                 network=body.network,
                 phone=body.phone,
                 variation_code=body.variation_code,
+            )
+        except ProviderTemporaryFailure as exc:
+            # Plan lookup only: no tx exists yet. Purchase-time temporary
+            # failures are handled inside BillService.
+            log.warning("purchase_data plan lookup failure: %s", _scrub_vtpass_error(exc))
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "code": "VTPASS_UNAVAILABLE",
+                    "message": "Data plans are temporarily unavailable. Please try again shortly.",
+                },
             )
         except DataPlanNotFound as exc:
             raise HTTPException(

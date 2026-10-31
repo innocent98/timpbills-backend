@@ -43,7 +43,7 @@ import pytest
 @pytest.mark.asyncio
 async def test_sentinel_dropped_mid_flight_next_request_acquires(fake_redis):
     """A worker that crashes after acquiring the in-flight sentinel
-    leaves the slot held until the 60s TTL expires. The next request
+    leaves the slot held until the sentinel TTL expires. The next request
     must then acquire successfully — not be permanently blocked by a
     ghost sentinel."""
     from app.services.idempotency_service import IdempotencyService

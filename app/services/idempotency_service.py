@@ -3,9 +3,13 @@
 Stored under key: idempotency:{user_id}:{client_key}.
 
 Two record shapes share the slot:
-  * In-flight sentinel — {"request_hash": "...", "in_flight": true}, TTL 60s.
-    Written by lookup_or_acquire on cache miss; blocks concurrent retries
-    of the same Idempotency-Key from racing through to VTPass.
+  * In-flight sentinel — {"request_hash": "...", "in_flight": true}, TTL 24h
+    (same as the final entry). Written by lookup_or_acquire on cache miss;
+    blocks retries of the same Idempotency-Key from racing through to
+    VTPass. Known pre-debit errors release it (release_in_flight) and a
+    finished purchase overwrites it (store), so only a crash after the
+    debit holds it: that retry must not debit twice, and the reconcile
+    worker owns the transaction.
   * Final cache entry — {"request_hash": "...", "status": 200, "body": {...}},
     TTL 24h. Written by store(); overwrites the sentinel atomically.
 """
@@ -16,7 +20,7 @@ from typing import Any, Literal
 from redis.asyncio import Redis
 
 TTL_SECONDS = 24 * 60 * 60
-IN_FLIGHT_TTL_SECONDS = 60
+IN_FLIGHT_TTL_SECONDS = TTL_SECONDS
 
 
 class IdempotencyConflict(Exception):
@@ -72,7 +76,8 @@ class IdempotencyService:
             is still processing; caller should respond with 409 TX_IN_FLIGHT.
           * ("acquired", None)           — caller may proceed with the
             money-moving work; must call store() (which atomically replaces
-            the sentinel) on success, or release_in_flight() on failure.
+            the sentinel) on success, or release_in_flight() on a known
+            pre-debit failure. After an unexpected error the sentinel stays.
 
         Raises IdempotencyConflict if a record exists with a different
         request_hash (key reused for a different request).
