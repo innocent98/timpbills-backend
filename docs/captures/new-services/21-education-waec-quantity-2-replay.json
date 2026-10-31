@@ -1,0 +1,33 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE VTPass provider) by scripts/capture_new_services.py. Not a sandbox or live capture. Tokens, PINs, vouchers and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/bills/education",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN",
+      "X-Pin-Token": "PLACEHOLDER-PIN-TOKEN",
+      "Idempotency-Key": "capture-waec-0001",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "service_id": "waec",
+      "variation_code": "waecdirect",
+      "quantity": 2,
+      "expected_amount": "1800.00"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "202610311632TMP292e1bPTFZV5Q4Q2",
+        "status": "success",
+        "amount": "1800.00",
+        "quantity": 2
+      },
+      "error": null,
+      "request_id": "d9621f5156994f449b3bdc1e6c8c43c3"
+    }
+  }
+}

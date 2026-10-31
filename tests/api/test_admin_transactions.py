@@ -243,3 +243,25 @@ async def test_transaction_detail_no_linked_refund_is_null(admin_ctx, login_admi
     r = await client.get(f"/api/v1/admin/transactions/{tx.reference}")
     assert r.status_code == 200
     assert r.json()["data"]["refund"] is None
+
+
+@pytest.mark.asyncio
+async def test_transaction_detail_masks_delivered_items(admin_ctx, login_admin):
+    client, db, _redis = admin_ctx
+    await login_admin()
+    u = _seed_user(db)
+    tx = _seed_tx(db, u.id, type_=TransactionType.airtime, status=TransactionStatus.success, amount="900")
+    tx.meta = {
+        "service_id": "jamb",
+        "delivery_issue": "items_short",
+        "delivered_items": [{"kind": "pin", "value": "3678251321392432", "serial": None}],
+    }
+    db.commit()
+    r = await client.get(f"/api/v1/admin/transactions/{tx.reference}")
+    assert r.status_code == 200
+    meta = r.json()["data"]["meta"]
+    assert meta["delivered_items"][0]["value"] == "****2432"
+    assert meta["delivery_issue"] == "items_short"
+    assert "3678251321392432" not in r.text
+    db.expire_all()
+    assert db.get(Transaction, tx.id).meta["delivered_items"][0]["value"] == "3678251321392432"

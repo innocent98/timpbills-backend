@@ -16,6 +16,42 @@ GitHub task lists so progress is visible at a glance. Complements the SOPs
   the admin surface and grows as areas are worked. Treat unlisted modules as
   "not yet mapped here", not "not built".
 
+## 🟨 New VTPass services (backend Tasks 1 to 8 done 2026-10-31, Task 9 blocked), flags off
+
+Spec: `docs/superpowers/specs/2026-10-31-new-vtpass-services-design.md` in `timpbills-backend`.
+SOP: `docs/sop/2026-10-31-new-vtpass-services-backend.md`. FE guide: `docs/fe-integration-guide-new-services.md`.
+NECO and all insurance are out of scope (Adebayo, 2026-10-31).
+Branch `feature/new-vtpass-services`, not pushed, no PR yet (the lead pushes). Backend Tasks 1 to 8 and 18 done; Task 9 blocked. Mobile and admin tasks tracked in the plan; mobile outcome/idempotency behaviour: `timpbills` `docs/sop/2026-10-31-payment-outcome-idempotency.md`.
+
+- [x] Prove quantity amount behaviour against sandbox (`translate_response`) (waec quantity 2; registration capped at 1)
+- [x] `tx_type_enum`: add `education`, `international_airtime`
+- [x] `delivered_items` extraction, persisted in `apply_provider_result` (with `purchased_code` fallback)
+- [x] `delivery_issue` flag (logged at ERROR; whether it alerts ops is unconfirmed)
+- [x] Mask delivered items in admin APIs, logs, Sentry and `webhook_events`
+- [x] `GET /bills/services` with env flags (all off by default)
+- [x] Showmax: plans, purchase, voucher email (backend)
+- [x] Education: products, JAMB validate, purchase, PIN email (backend)
+- [x] International airtime: countries, operators
+- [ ] International airtime: variations and purchase (Task 9, blocked on one approved real purchase)
+- [x] Money-path fixes from the whole-backend review: nested status on `000/044`, webhook with no items stays processing, permanent plan lookup failure maps to 503, `TX_IN_FLIGHT` carries `details.reference`, Showmax phone normalised, generic failure email copy
+- [x] SOP written
+- [x] FE integration guide: sandbox VTPass bodies plus app-level shapes captured from the running app with the FAKE provider (39 captures, `docs/captures/new-services/`, 2026-10-31). Still not captured: pending path, real crash after debit, non-empty `unavailable_services`, email/push delivery, Showmax voucher
+- [x] Task 18: run the app and capture the endpoints, update the FE guide (fake provider, not sandbox)
+- [ ] Admin console: new types, masked items (`timpbills-marketing`)
+- [ ] Mobile screens (Tasks 10 to 17)
+- [x] Showmax pricing decided: fee dropped for launch, priced at plan price, VTPass fee absorbed (`fee` `0.00`)
+- [ ] Production: VTPass answers "Service is Not Valid" for `showmax`, `jamb`, `waec-registration`; confirm live availability with VTPass before enabling those flags (`waec` result checker is not affected)
+
+Deferred follow-ups
+- [ ] Pre-existing: `KycCapExceeded` on the refund credit rolls the refund back after the tx is already failed (user loses money; needs own fix)
+- [ ] Showmax webhook / `purchased_code` voucher shape unverified
+- [ ] Mask `serial` in `app/utils/masking.py` (admin detail returns it in clear)
+- [ ] Reconcile the electricity token (`meta.token` is only written in the sync path)
+- [ ] No age cap or alert on an unknown nested VTPass status (requeries forever)
+- [ ] PINs and vouchers travel as Celery args; pass the reference instead
+- [ ] Redis sentinel key loss at `app/services/idempotency_service.py:108` can allow a second debit
+- [ ] Rolling deploy: old images raise `LookupError` on `education` rows once any exist; enum downgrade is a no-op
+
 ## Wallet funding (`/api/v1/wallet`) - in progress
 
 Auth: bearer access token; money ops also require `X-Pin-Token` +

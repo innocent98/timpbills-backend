@@ -15,7 +15,7 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 
 import httpx
-from sqlalchemy import ColumnElement, cast, func
+from sqlalchemy import ColumnElement, cast, func, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
@@ -289,6 +289,11 @@ async def _reconcile_bills() -> dict:
         escalated = 0
 
         for tx in pending_bills:
+            # Release the previous row's lock before this row's await: a
+            # row lock must never be held across a provider call, or a
+            # webhook blocked on it stalls the event loop. Runs on every
+            # path out of the previous iteration (all `continue`s).
+            db.commit()
             # 1. Ask VTPass what happened to this request_id.
             try:
                 result = await provider.requery(request_id=tx.reference)
@@ -307,6 +312,21 @@ async def _reconcile_bills() -> dict:
                 # failed with reason=needs_ops_review so ops sees a
                 # concrete handle in the tx list instead of having to
                 # grep logs. See S3C-P3.
+                #
+                # Lock + refresh before touching tx.meta: a webhook may have
+                # committed (status, delivered_items) during the requery
+                # await, and writing a copy of the stale identity-map meta
+                # would erase it. Same expire + populate_existing as below.
+                db.expire(tx)
+                tx = db.execute(
+                    select(Transaction)
+                    .where(Transaction.id == tx.id)
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                ).scalar_one()
+                if tx.status in _TX_FINAL_STATES:
+                    skipped += 1
+                    continue
                 attempts = int((tx.meta or {}).get("requery_permanent_attempts", 0)) + 1
                 tx.meta = {**(tx.meta or {}), "requery_permanent_attempts": attempts}
                 db.flush()
@@ -320,23 +340,17 @@ async def _reconcile_bills() -> dict:
                     # reason so the tx drops out of the pending/processing
                     # sweep. We do NOT refund — the bill may have
                     # actually delivered upstream; ops decides.
-                    locked = (
-                        db.query(Transaction)
-                        .filter(Transaction.id == tx.id)
-                        .with_for_update()
-                        .one()
+                    # tx is already locked and fresh (above).
+                    tx_svc.transition(
+                        tx,
+                        to_status=TransactionStatus.failed,
+                        reason="needs_ops_review",
+                        context={
+                            "last_requery_error": str(exc),
+                            "attempts": attempts,
+                        },
                     )
-                    if locked.status not in _TX_FINAL_STATES:
-                        tx_svc.transition(
-                            locked,
-                            to_status=TransactionStatus.failed,
-                            reason="needs_ops_review",
-                            context={
-                                "last_requery_error": str(exc),
-                                "attempts": attempts,
-                            },
-                        )
-                        escalated += 1
+                    escalated += 1
                 continue
             except Exception as exc:
                 # Never let a single bad row kill the batch.
@@ -348,12 +362,15 @@ async def _reconcile_bills() -> dict:
 
             # 2. Lock the tx row. If the vtpass webhook already landed,
             #    the tx will be in a terminal state here — skip.
-            locked = (
-                db.query(Transaction)
-                .filter(Transaction.id == tx.id)
+            #    expire + populate_existing: the webhook may have committed
+            #    during the requery await; the identity map would hide it.
+            db.expire(tx)
+            locked = db.execute(
+                select(Transaction)
+                .where(Transaction.id == tx.id)
                 .with_for_update()
-                .one()
-            )
+                .execution_options(populate_existing=True)
+            ).scalar_one()
             if locked.status in _TX_FINAL_STATES:
                 skipped += 1
                 continue

@@ -1,0 +1,39 @@
+{
+  "response_description": "TRANSACTION PROCESSING - PENDING",
+  "code": "000",
+  "content": {
+    "transactions": {
+      "status": "pending",
+      "product_name": "ShowMax",
+      "unique_element": "201000000000",
+      "unit_price": 8400,
+      "quantity": 1,
+      "service_verification": null,
+      "channel": "api",
+      "commission": 84,
+      "total_amount": 8416,
+      "discount": null,
+      "type": "TV Subscription",
+      "email": "merchant@example.invalid",
+      "phone": "08000000000",
+      "name": null,
+      "extras": null,
+      "convinience_fee": 100,
+      "amount": 8400,
+      "platform": "api",
+      "method": "api",
+      "transactionId": "17934503977602346318404131",
+      "product_id": 616,
+      "commission_details": {
+        "amount": 84,
+        "rate": "1.00",
+        "rate_type": "percent",
+        "computation_type": "default"
+      }
+    }
+  },
+  "requestId": "202610311339TMP000000Y1YH3V5Y44",
+  "amount": 8400,
+  "transaction_date": "2026-10-31T12:39:57.000000Z",
+  "purchased_code": ""
+}

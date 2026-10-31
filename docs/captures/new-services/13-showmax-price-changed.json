@@ -1,0 +1,33 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE VTPass provider) by scripts/capture_new_services.py. Not a sandbox or live capture. Tokens, PINs, vouchers and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/bills/showmax",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN",
+      "X-Pin-Token": "PLACEHOLDER-PIN-TOKEN",
+      "Idempotency-Key": "capture-showmax-0002",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "phone": "08011111111",
+      "variation_code": "full_3",
+      "expected_amount": "7000.00"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "PRICE_CHANGED",
+        "message": "The plan price has changed. Please review the new price.",
+        "details": {
+          "current_amount": "8400.00"
+        }
+      },
+      "request_id": "ba0d2fa380c64371a3c921cda6b4be01"
+    }
+  }
+}

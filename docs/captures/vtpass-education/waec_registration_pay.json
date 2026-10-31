@@ -1,0 +1,40 @@
+{
+  "code": "000",
+  "content": {
+    "transactions": {
+      "status": "delivered",
+      "product_name": "WAEC Registration PIN",
+      "unique_element": "08011111111",
+      "unit_price": "14450.00",
+      "quantity": 1,
+      "service_verification": null,
+      "channel": "api",
+      "commission": "150.00",
+      "total_amount": 14300,
+      "discount": null,
+      "type": "Education",
+      "email": "merchant@example.invalid",
+      "phone": "08000000000",
+      "name": null,
+      "convinience_fee": 0,
+      "amount": 14450,
+      "platform": "api",
+      "method": "api",
+      "transactionId": "17934503770627738346989979",
+      "commission_details": {
+        "amount": "150.00",
+        "rate": "150.00",
+        "rate_type": "flat",
+        "computation_type": "default"
+      }
+    }
+  },
+  "response_description": "TRANSACTION SUCCESSFUL",
+  "requestId": "202610311339TMP0000008G2AMTZF0H",
+  "amount": 14450,
+  "transaction_date": "2026-10-31T12:39:37.000000Z",
+  "purchased_code": "PLACEHOLDER-PURCHASED_CODE",
+  "tokens": [
+    "PLACEHOLDER-TOKENS"
+  ]
+}

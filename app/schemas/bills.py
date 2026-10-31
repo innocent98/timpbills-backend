@@ -1,8 +1,9 @@
 """Request/response schemas for /bills/*."""
+import re
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 # Canonical NG network identifiers. Accepted both upper and lower cased;
 # BillService normalizes via `.lower()` for VTPass service IDs.
@@ -173,6 +174,104 @@ class CablePurchaseResponse(BaseModel):
     amount: Decimal
 
 
+# ── Showmax ─────────────────────────────────────────────────────────────
+
+
+class ShowmaxPurchaseRequest(BaseModel):
+    phone: str = Field(min_length=11, max_length=14)
+    variation_code: str = Field(min_length=1)
+    # The plan price the user saw. A mismatch with the server price is a
+    # 409 PRICE_CHANGED before any debit.
+    expected_amount: Decimal = Field(gt=Decimal("0"))
+
+    @field_validator("phone")
+    @classmethod
+    def _normalise_phone(cls, v: str) -> str:
+        """VTPass takes the local 0XXXXXXXXXX form. Accept +234 / 234 input
+        and reject anything that is not a Nigerian mobile shape."""
+        p = v.strip()
+        if p.startswith("+234"):
+            p = "0" + p[4:]
+        elif p.startswith("234") and len(p) == 13:
+            p = "0" + p[3:]
+        if not re.fullmatch(r"0\d{10}", p):
+            raise ValueError("phone must be a Nigerian number like 08012345678")
+        return p
+
+
+class ShowmaxPurchaseResponse(BaseModel):
+    """No voucher here: clients read it from GET /transactions/{ref}, and
+    this body is stored in the idempotency cache."""
+    reference: str
+    status: str
+    plan_name: str
+    amount: Decimal
+
+
+# ── Education (WAEC, JAMB) ──────────────────────────────────────────────
+
+
+class EducationProductView(BaseModel):
+    service_id: str                  # "waec" | "waec-registration" | "jamb"
+    variation_code: str
+    name: str
+    price: Decimal                   # unit price
+    validity: str | None = None
+    max_quantity: int                # server cap for this service
+
+
+class EducationProductListResponse(BaseModel):
+    exam: str
+    products: list[EducationProductView]
+    # Services of this exam whose catalogue failed (e.g. "waec-registration").
+    unavailable_services: list[str] = []
+
+
+class JambValidationRequest(BaseModel):
+    # JAMB profile codes are exactly 10 digits; the pattern keeps odd input
+    # out of the cache key and the VTPass call.
+    profile_id: str = Field(pattern=r"^\d{10}$")
+    variation_code: str = Field(min_length=1, max_length=64)
+
+
+class JambValidationResponse(BaseModel):
+    profile_id: str
+    variation_code: str
+    customer_name: str
+
+
+class EducationPurchaseRequest(BaseModel):
+    # A plain str, not a Literal: an unknown id is a 400 from the route
+    # (it picks the availability flag from this value), not a 422.
+    service_id: str = Field(min_length=1, max_length=40)
+    variation_code: str = Field(min_length=1, max_length=64)
+    # Overall 1 to 5; the per-service cap (waec 5, waec-registration 1,
+    # jamb 1) is enforced below and again in BillService.
+    quantity: int = Field(ge=1, le=5)
+    profile_id: str | None = Field(default=None, pattern=r"^\d{10}$")
+    # The TOTAL the user saw (unit price x quantity). A mismatch with the
+    # server total is a 409 PRICE_CHANGED before any debit.
+    expected_amount: Decimal = Field(gt=Decimal("0"))
+
+    @model_validator(mode="after")
+    def _jamb_rules(self) -> "EducationPurchaseRequest":
+        if self.service_id in ("jamb", "waec-registration") and self.quantity != 1:
+            raise ValueError("This service is one PIN per purchase")
+        if self.service_id == "jamb":
+            if not self.profile_id:
+                raise ValueError("profile_id is required for JAMB")
+        return self
+
+
+class EducationPurchaseResponse(BaseModel):
+    """No PINs here: clients read them from GET /transactions/{ref}, and
+    this body is stored in the idempotency cache."""
+    reference: str
+    status: str
+    amount: Decimal
+    quantity: int
+
+
 # ── Networks catalog (for GET /bills/airtime/networks) ─────────────────
 
 
@@ -207,3 +306,33 @@ class DiscoView(BaseModel):
 
 class DiscoListResponse(BaseModel):
     discos: list[DiscoView]
+
+
+class ServiceAvailabilityResponse(BaseModel):
+    enabled: list[str]
+
+
+# ── International airtime catalog ───────────────────────────────────────
+
+
+class IntlCountryView(BaseModel):
+    code: str
+    name: str
+    currency: str
+    dial_prefix: str
+    flag_url: str
+
+
+class IntlCountryListResponse(BaseModel):
+    countries: list[IntlCountryView]
+
+
+class IntlOperatorView(BaseModel):
+    operator_id: str
+    name: str
+    image_url: str
+
+
+class IntlOperatorListResponse(BaseModel):
+    country_code: str
+    operators: list[IntlOperatorView]

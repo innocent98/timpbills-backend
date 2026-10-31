@@ -1,0 +1,77 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE VTPass provider) by scripts/capture_new_services.py. Not a sandbox or live capture. Tokens, PINs, vouchers and seeded identity data are replaced by placeholders. Admin session cookie (not shown) was sent; value stripped.",
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions/202610311632TMP292e1b18YQTPW8GF",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "202610311632TMP292e1b18YQTPW8GF",
+        "type": "cable",
+        "status": "success",
+        "amount": "8400.00",
+        "fee": "0.00",
+        "meta": {
+          "phone": "08011111111",
+          "provider": "Showmax",
+          "quantity": 1,
+          "plan_code": "full_3",
+          "plan_name": "Full 3 Months",
+          "service_id": "showmax",
+          "delivered_items": [
+            {
+              "kind": "voucher",
+              "value": "****W8GF",
+              "serial": null
+            }
+          ],
+          "vtpass_transaction_id": "vtp_202610311632"
+        },
+        "created_at": "2026-10-31T15:32:12.386250+00:00",
+        "user": {
+          "id": "00000000-0000-0000-0000-000000000000",
+          "full_name": "Test User",
+          "email": "user@example.com",
+          "phone": "+2340000000000",
+          "kyc_tier": 3,
+          "wallet_balance": "64450.00",
+          "created_at": "2026-10-31T15:32:04.614121+00:00"
+        },
+        "payment": {
+          "provider": "wallet",
+          "provider_reference": "202610311632TMP292e1b18YQTPW8GF",
+          "status": "success",
+          "method": null,
+          "last4": null,
+          "bank_name": null
+        },
+        "refund": null,
+        "events": [
+          {
+            "from_status": "pending",
+            "to_status": "processing",
+            "reason": "wallet_debit",
+            "context": {},
+            "created_at": "2026-10-31T15:32:12.406397+00:00"
+          },
+          {
+            "from_status": "processing",
+            "to_status": "success",
+            "reason": "provider_delivered",
+            "context": {
+              "code": "000"
+            },
+            "created_at": "2026-10-31T15:32:12.412230+00:00"
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "5bc266edd27948cba8cb9533f36d9954"
+    }
+  }
+}

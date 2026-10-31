@@ -53,6 +53,7 @@ def _resolve_network_slug(network: str) -> str:
     n = network.strip()
     return _NETWORK_ALIASES.get(n, n).lower()
 
+from pydantic import TypeAdapter
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from sqlalchemy import select
@@ -72,11 +73,16 @@ from app.integrations.vtpass.schemas import (
     BillDeliveryStatus,
     BillPurchaseResponse,
     CablePlanList,
+    CablePlanVariation,
     DataPlanList,
+    IntlCountry,
+    IntlOperator,
+    JambValidation,
     MeterValidation,
     ServiceCatalog,
     SmartcardValidation,
 )
+from app.services.delivered_items import DELIVERABLE_SERVICES, extract_delivered_items
 from app.services.notification_service import (
     NotificationEvent,
     build_bill_context,
@@ -88,6 +94,9 @@ from app.services.wallet_service import (
     WalletSpendLocked,
 )
 from app.utils.references import new_transaction_reference
+
+_INTL_COUNTRIES = TypeAdapter(list[IntlCountry])
+_INTL_OPERATORS = TypeAdapter(list[IntlOperator])
 
 # ── Result payload returned to the endpoint layer ────────────────────────
 
@@ -108,6 +117,29 @@ class DataPlanNotFound(Exception):
 
 class CablePlanNotFound(Exception):
     """Client asked for a variation_code that isn't in the provider's catalog."""
+
+
+class PriceChanged(Exception):
+    """The price the user saw no longer matches the server's price. Raised
+    before any transaction row or debit exists."""
+
+    def __init__(self, *, current_amount: Decimal) -> None:
+        super().__init__("Plan price changed")
+        self.current_amount = current_amount
+
+
+class EducationProductNotFound(Exception):
+    """The variation_code is not in the live catalogue for this exam service."""
+
+
+class InvalidEducationRequest(Exception):
+    """Unknown education service, quantity out of range, or a JAMB purchase
+    without a profile id. Raised before any transaction row exists."""
+
+
+class JambValidationRequired(Exception):
+    """No fresh JAMB profile validation for this user, profile and variation
+    (never validated, expired after 5 minutes, or a different profile)."""
 
 
 class CableRenewalUnavailable(Exception):
@@ -140,6 +172,33 @@ REFUNDABLE_ON_FAILURE = {
     TransactionType.electricity,
     TransactionType.cable,
     TransactionType.flight,
+    TransactionType.education,
+    TransactionType.international_airtime,
+}
+
+
+# Education: exam -> the VTPass service ids it covers. The exam name is also
+# the availability flag (SERVICE_FLAGS key). Quantity 1 to 5 was proven for
+# `waec` against the sandbox (docs/captures/vtpass-education).
+# `waec-registration` stays at 1 until a quantity 2 capture exists (spec
+# section 8); JAMB is always 1.
+EDUCATION_EXAM_SERVICES: dict[str, tuple[str, ...]] = {
+    "waec": ("waec", "waec-registration"),
+    "jamb": ("jamb",),
+}
+EDUCATION_SERVICE_EXAM: dict[str, str] = {
+    sid: exam for exam, sids in EDUCATION_EXAM_SERVICES.items() for sid in sids
+}
+EDUCATION_PROVIDER_LABELS = {
+    "waec": "WAEC",
+    "waec-registration": "WAEC",
+    "jamb": "JAMB",
+}
+MAX_QUANTITY_WAEC = 5
+EDUCATION_MAX_QUANTITY: dict[str, int] = {
+    "waec": MAX_QUANTITY_WAEC,
+    "waec-registration": 1,
+    "jamb": 1,
 }
 
 
@@ -154,6 +213,11 @@ _CABLE_PROVIDER_LABELS = {
     "startimes": "StarTimes",
     "showmax":   "Showmax",
 }
+
+
+# Customer-facing copy for the failure email. Provider text (VTPass
+# descriptions, exception messages) never reaches the customer.
+_CUSTOMER_FAILURE_REASON = "The provider could not complete this purchase"
 
 
 # ── Service ──────────────────────────────────────────────────────────────
@@ -174,6 +238,11 @@ class BillService:
         self._wallet = wallet_svc
         self._provider = provider
         self._redis = redis
+        # Optional per-request hook called with tx.reference right after the
+        # tx row exists. The bills endpoints use it to stamp the reference on
+        # the idempotency sentinel, so a crash after the debit still leaves a
+        # reference for the 409 TX_IN_FLIGHT retry. Best effort: never raises.
+        self.on_tx_created: Callable[[str], Awaitable[None]] | None = None
 
     # ── Public API ──────────────────────────────────────────────────────
 
@@ -303,6 +372,55 @@ class BillService:
                 "list_service_catalog: cache write failed: %s", exc,
             )
         return catalog
+
+    async def list_intl_countries(self) -> list[IntlCountry]:
+        """International airtime destinations, NG excluded (domestic airtime
+        has its own flow), sorted by name, cached 24h."""
+        cache_key = "vtpass:intl:countries"
+        try:
+            cached = await self._redis.get(cache_key)
+        except RedisError as exc:
+            log.warning("list_intl_countries: cache read failed: %s", exc)
+            cached = None
+        if cached is not None:
+            return _INTL_COUNTRIES.validate_json(cached)
+
+        raw = await self._provider.list_intl_countries()
+        countries = sorted(
+            (c for c in raw if c.code != "NG"), key=lambda c: c.name.lower()
+        )
+        if not countries:
+            # A 200 with no destinations is a provider fault. Never cache it:
+            # it would blank the catalog for everyone for 24h.
+            raise ProviderTemporaryFailure("empty international airtime country list")
+        try:
+            await self._redis.set(
+                cache_key, _INTL_COUNTRIES.dump_json(countries).decode(), ex=86400,
+            )
+        except RedisError as exc:
+            log.warning("list_intl_countries: cache write failed: %s", exc)
+        return countries
+
+    async def list_intl_operators(self, *, country_code: str) -> list[IntlOperator]:
+        """Top-up operators for one country, cached 24h. An empty list is a
+        real answer (the country has no top-up) and is cached like any other."""
+        cache_key = f"vtpass:intl:operators:{country_code}"
+        try:
+            cached = await self._redis.get(cache_key)
+        except RedisError as exc:
+            log.warning("list_intl_operators: cache read failed: %s", exc)
+            cached = None
+        if cached is not None:
+            return _INTL_OPERATORS.validate_json(cached)
+
+        operators = await self._provider.list_intl_operators(country_code=country_code)
+        try:
+            await self._redis.set(
+                cache_key, _INTL_OPERATORS.dump_json(operators).decode(), ex=86400,
+            )
+        except RedisError as exc:
+            log.warning("list_intl_operators: cache write failed: %s", exc)
+        return operators
 
     async def purchase_electricity(
         self,
@@ -739,6 +857,249 @@ class BillService:
             ),
         )
 
+    # ── Showmax: plan catalog + purchase ────────────────────────────────
+
+    async def list_service_plans(self, service_id: str) -> CablePlanList:
+        """Plan catalogue for a non-cable service (Showmax), cached 30
+        minutes for browsing. Variations are de-duplicated by code, since
+        VTPass can repeat them."""
+        cache_key = f"vtpass:plans:{service_id}"
+        try:
+            cached = await self._redis.get(cache_key)
+        except RedisError as exc:
+            log.warning("list_service_plans: cache read failed: %s", exc)
+            cached = None
+        if cached is not None:
+            return CablePlanList.model_validate_json(cached)
+        return await self._fetch_service_plans(service_id)
+
+    async def _fetch_service_plans(self, service_id: str) -> CablePlanList:
+        """Live fetch, de-duplicated, written back to the browse cache."""
+        raw = await self._provider.list_service_plans(service_id=service_id)
+        if not raw.variations:
+            # A 200 with no plans is a provider fault, not a catalogue.
+            # Never cache it: it would blank plans for everyone.
+            raise ProviderTemporaryFailure(
+                f"empty {service_id} plan catalogue from provider"
+            )
+        seen: set[str] = set()
+        unique = []
+        for v in raw.variations:
+            if v.variation_code in seen:
+                continue
+            seen.add(v.variation_code)
+            unique.append(v)
+        plans = CablePlanList(service_id=raw.service_id, variations=unique)
+        try:
+            await self._redis.set(
+                f"vtpass:plans:{service_id}", plans.model_dump_json(), ex=1800,
+            )
+        except RedisError as exc:
+            log.warning("list_service_plans: cache write failed: %s", exc)
+        return plans
+
+    async def purchase_showmax(
+        self,
+        *,
+        user_id: UUID,
+        phone: str,
+        variation_code: str,
+        expected_amount: Decimal,
+    ) -> BillResult:
+        """Buy a Showmax plan. The user pays the plan price; any VTPass fee
+        is ours. The price is resolved from a live catalogue fetch (never
+        the browse cache) and compared with ``expected_amount`` BEFORE a
+        transaction row exists, so a stale price debits nothing."""
+        plans = await self._fetch_service_plans("showmax")
+        match = next(
+            (v for v in plans.variations if v.variation_code == variation_code),
+            None,
+        )
+        if match is None:
+            raise CablePlanNotFound(f"Unknown Showmax plan {variation_code!r}")
+        price = match.price_ngn
+        if price != expected_amount:
+            raise PriceChanged(current_amount=price)
+
+        meta = {
+            "service_id": "showmax",
+            "provider":   "Showmax",
+            "phone":      phone,
+            "plan_code":  variation_code,
+            "plan_name":  match.name,
+            "quantity":   1,
+        }
+        return await self._execute_bill(
+            user_id=user_id,
+            tx_type=TransactionType.cable,
+            amount=price,
+            meta=meta,
+            provider_fn=lambda req_id: self._provider.purchase_showmax(
+                request_id=req_id,
+                phone=phone,
+                variation_code=variation_code,
+                amount_ngn=price,
+            ),
+        )
+
+    # ── Education: products, JAMB validation, purchase ──────────────────
+
+    async def list_education_products(
+        self, exam: str
+    ) -> tuple[list[tuple[str, CablePlanVariation]], list[str]]:
+        """Products for an exam as ``(service_id, variation)`` pairs plus the
+        service ids whose catalogue failed, from the 30-minute plan cache.
+        If one service of the exam is down the others are still returned;
+        only when all fail does the error propagate (nothing to show)."""
+        out: list[tuple[str, CablePlanVariation]] = []
+        unavailable: list[str] = []
+        last_exc: Exception | None = None
+        for service_id in EDUCATION_EXAM_SERVICES[exam]:
+            try:
+                plans = await self.list_service_plans(service_id)
+            except (ProviderPermanentFailure, ProviderTemporaryFailure) as exc:
+                log.warning(
+                    "list_education_products: %s unavailable: %s",
+                    service_id, type(exc).__name__,
+                )
+                last_exc = exc
+                unavailable.append(service_id)
+                continue
+            out.extend((service_id, v) for v in plans.variations)
+        if not out and last_exc is not None:
+            raise last_exc
+        return out, unavailable
+
+    @staticmethod
+    def _jamb_key(user_id: UUID, profile_id: str, variation_code: str) -> str:
+        return f"bill_validate:jamb:{user_id}:{profile_id}:{variation_code}"
+
+    async def validate_jamb_profile(
+        self,
+        *,
+        user_id: UUID,
+        profile_id: str,
+        variation_code: str,
+    ) -> JambValidation:
+        """Look up a JAMB profile, cached 5 minutes per user, profile and
+        variation. No Transaction row, no debit. A successful validation is
+        the precondition for ``purchase_education`` on JAMB, so only
+        successes are cached; failures re-raise unwrapped."""
+        key = self._jamb_key(user_id, profile_id, variation_code)
+        try:
+            cached = await self._redis.get(key)
+        except RedisError as exc:
+            log.warning("validate_jamb_profile: cache read failed: %s", exc)
+            cached = None
+        if cached is not None:
+            return JambValidation.model_validate_json(cached)
+
+        request_id = new_transaction_reference(user_id=str(user_id), prefix="TMPMV")
+        validation = await self._provider.validate_jamb_profile(
+            request_id=request_id,
+            profile_id=profile_id,
+            variation_code=variation_code,
+        )
+        try:
+            await self._redis.set(key, validation.model_dump_json(), ex=300)
+        except RedisError as exc:
+            log.warning("validate_jamb_profile: cache write failed: %s", exc)
+        return validation
+
+    async def _cached_jamb_validation(
+        self, *, user_id: UUID, profile_id: str, variation_code: str
+    ) -> JambValidation | None:
+        try:
+            cached = await self._redis.get(
+                self._jamb_key(user_id, profile_id, variation_code)
+            )
+            if cached is None:
+                return None
+            return JambValidation.model_validate_json(cached)
+        except (RedisError, ValueError) as exc:
+            # Fail closed: without proof of validation, no JAMB debit.
+            log.warning("purchase_education: jamb validation read failed: %s", exc)
+            return None
+
+    async def purchase_education(
+        self,
+        *,
+        user_id: UUID,
+        service_id: str,
+        variation_code: str,
+        quantity: int,
+        expected_amount: Decimal,
+        phone: str,
+        profile_id: str | None = None,
+    ) -> BillResult:
+        """Buy WAEC checker / registration PINs or a JAMB PIN. The user pays
+        unit price x quantity, resolved from a live catalogue fetch (never
+        the browse cache) and compared with ``expected_amount`` (the total)
+        BEFORE a transaction row exists. JAMB additionally needs a fresh
+        profile validation for exactly this profile and variation."""
+        exam = EDUCATION_SERVICE_EXAM.get(service_id)
+        if exam is None:
+            raise InvalidEducationRequest(f"Unknown education service {service_id!r}")
+        max_qty = EDUCATION_MAX_QUANTITY[service_id]
+        if not 1 <= quantity <= max_qty:
+            raise InvalidEducationRequest(
+                f"Quantity must be between 1 and {max_qty} for {service_id}"
+            )
+        if exam == "jamb" and not profile_id:
+            raise InvalidEducationRequest("JAMB needs a profile id")
+
+        validation: JambValidation | None = None
+        if exam == "jamb":
+            assert profile_id is not None
+            validation = await self._cached_jamb_validation(
+                user_id=user_id, profile_id=profile_id, variation_code=variation_code,
+            )
+            if validation is None:
+                raise JambValidationRequired(
+                    "Verify the JAMB profile before buying"
+                )
+
+        plans = await self._fetch_service_plans(service_id)
+        match = next(
+            (v for v in plans.variations if v.variation_code == variation_code),
+            None,
+        )
+        if match is None:
+            raise EducationProductNotFound(
+                f"Unknown {service_id} product {variation_code!r}"
+            )
+        total = match.price_ngn * quantity
+        if total != expected_amount:
+            raise PriceChanged(current_amount=total)
+
+        meta: dict = {
+            "service_id": service_id,
+            "exam":       exam,
+            "provider":   EDUCATION_PROVIDER_LABELS[service_id],
+            "phone":      phone,
+            "plan_code":  variation_code,
+            "plan_name":  match.name,
+            "quantity":   quantity,
+        }
+        if validation is not None:
+            meta["profile_id"] = validation.profile_id
+            meta["customer_name"] = validation.customer_name
+        return await self._execute_bill(
+            user_id=user_id,
+            tx_type=TransactionType.education,
+            amount=total,
+            meta=meta,
+            provider_fn=lambda req_id: self._provider.purchase_education(
+                request_id=req_id,
+                service_id=service_id,
+                variation_code=variation_code,
+                quantity=quantity,
+                phone=phone,
+                amount_ngn=total,
+                profile_id=profile_id,
+            ),
+        )
+
     # ── Orchestration internals ─────────────────────────────────────────
 
     async def _execute_bill(
@@ -754,6 +1115,11 @@ class BillService:
         tx = self._tx.create(
             user_id=user_id, type=tx_type, amount=amount, meta=meta
         )
+        if self.on_tx_created is not None:
+            try:
+                await self.on_tx_created(tx.reference)
+            except Exception as exc:  # noqa: BLE001 - never block a purchase
+                log.warning("on_tx_created hook failed tx=%s err=%s", tx.reference, exc)
 
         # Spend-lock gate: over-cap landed money never blocks inbound credit,
         # but every outbound move is refused until the next KYC upgrade clears
@@ -853,6 +1219,16 @@ class BillService:
                 "skipping apply",
                 locked_tx.reference, locked_tx.status.value,
             )
+            if result is not None and result.status == BillDeliveryStatus.delivered:
+                # A concurrent finalizer flagged the delivery without
+                # items; we hold them, so keep them (never discard PINs).
+                _persist_delivered_items(
+                    locked_tx, result,
+                    partial=result.delivered_amount_ngn < amount,
+                    backfill=True,
+                )
+                if "delivered_items" in (locked_tx.meta or {}):
+                    self._db.commit()
             placeholder = (
                 result
                 if result is not None
@@ -874,8 +1250,8 @@ class BillService:
                 locked_tx, amount=amount,
                 reason=f"provider_permanent_failure: {permanent_err}",
             )
-            _notify_bill_failure_refund(
-                db=self._db, tx=locked_tx, amount=amount, reason=str(permanent_err),
+            _safe_notify_failure_refund(
+                db=self._db, tx=locked_tx, amount=amount, reason=_CUSTOMER_FAILURE_REASON,
             )
             return BillResult(
                 tx=locked_tx,
@@ -897,6 +1273,13 @@ class BillService:
         terminal state — calling this on an already-final tx raises
         InvalidStateTransition via TransactionService.transition."""
         if result.status == BillDeliveryStatus.delivered:
+            # Persist PINs / vouchers first, under the caller's row lock:
+            # the partial path's refund credit commits (releasing the
+            # lock), so a later meta write would race other writers. The
+            # items ride that commit or the success transition's.
+            _persist_delivered_items(
+                tx, result, partial=result.delivered_amount_ngn < amount,
+            )
             if result.delivered_amount_ngn < amount:
                 # Partial — refund the difference and annotate the tx.
                 shortfall = amount - result.delivered_amount_ngn
@@ -933,7 +1316,19 @@ class BillService:
                 reason="provider_delivered",
                 context={"code": result.code},
             )
-            _notify_bill_success(db=self._db, tx=tx, amount=amount, result=result)
+            try:
+                _notify_bill_success(
+                    db=self._db, tx=tx, amount=amount, result=result,
+                )
+            except Exception as exc:  # noqa: BLE001
+                # The purchase is delivered and committed; a broker or
+                # template fault must not turn it into a 500 (the client
+                # would retry a paid purchase). Reference only: the
+                # context can hold a voucher.
+                log.error(
+                    "notify: success dispatch failed tx=%s err=%s",
+                    tx.reference, type(exc).__name__,
+                )
             # Sprint 5b: fire the referral credit pipeline for this user's
             # first qualifying paid tx (≥ REFERRAL_MIN_TX_AMOUNT_NAIRA).
             # The threshold guard lives at the call site so a sub-threshold
@@ -958,8 +1353,8 @@ class BillService:
             reason=f"provider_failed_code_{result.code}",
             context={"description": result.description},
         )
-        _notify_bill_failure_refund(
-            db=self._db, tx=tx, amount=amount, reason=result.description,
+        _safe_notify_failure_refund(
+            db=self._db, tx=tx, amount=amount, reason=_CUSTOMER_FAILURE_REASON,
         )
         return BillResult(tx=tx, response=result)
 
@@ -980,6 +1375,64 @@ class BillService:
         )
         if was_created:
             self._wallet.credit(user_id=tx.user_id, amount=refund.amount)
+
+
+def _persist_delivered_items(
+    tx: Transaction,
+    result: BillPurchaseResponse,
+    *,
+    partial: bool = False,
+    backfill: bool = False,
+) -> None:
+    """Store the provider's PINs / tokens / vouchers on ``tx.meta``.
+
+    First write wins: a requery or webhook that lands later carries the
+    same codes and must never replace what the user already saw. Runs
+    under the caller's tx row lock (webhook, reconcile and sync purchase
+    all lock the row before ``apply_provider_result``). Reassigns
+    ``tx.meta`` as a new dict, like the surrounding meta writes. Logs the
+    reference only, never an item value.
+
+    ``partial``: the user was already refunded for the shortfall, so
+    ``items_short`` is not flagged. ``backfill``: sync path found the tx
+    finalized with ``delivery_issue`` set and no items; store the items
+    we hold and clear the issue. Nothing changes if we hold none."""
+    meta = tx.meta or {}
+    service_id = str(meta.get("service_id", ""))
+    if service_id not in DELIVERABLE_SERVICES or "delivered_items" in meta:
+        return
+    if backfill:
+        if tx.status is not TransactionStatus.success or "delivery_issue" not in meta:
+            return
+        items = extract_delivered_items(service_id, result.raw or {})
+        if items:
+            tx.meta = {
+                **{k: v for k, v in meta.items() if k != "delivery_issue"},
+                "delivered_items": items,
+            }
+        return
+    if tx.status in _TX_FINAL_STATES:
+        # Callers skip final txs; if one slips through a race, the
+        # transition below decides the outcome, so don't write items.
+        return
+    items = extract_delivered_items(service_id, result.raw or {})
+    try:
+        quantity = int(meta.get("quantity", 1))
+    except (TypeError, ValueError):
+        quantity = 1
+    update: dict = {}
+    if items:
+        update["delivered_items"] = items
+    if not items:
+        update["delivery_issue"] = "items_missing"
+    elif len(items) < quantity and not partial:
+        update["delivery_issue"] = "items_short"
+    if "delivery_issue" in update:
+        log.error(
+            "delivered items %s tx=%s", update["delivery_issue"], tx.reference,
+        )
+    if update:
+        tx.meta = {**meta, **update}
 
 
 # ── Referral hook (Sprint 5b/B3) ────────────────────────────────────────
@@ -1085,6 +1538,14 @@ def _build_push_adapter(db: Session):
 
 # ── Placeholder response builders for transient / permanent failure paths
 
+def _label_key(tx: Transaction) -> str:
+    """Key into the notification type labels: Showmax is stored as cable
+    but must not read as "cable TV" in copy."""
+    if (tx.meta or {}).get("service_id") == "showmax":
+        return "showmax"
+    return tx.type.value
+
+
 def _notify_bill_success(
     *, db: Session, tx: Transaction, amount: Decimal, result: BillPurchaseResponse
 ) -> None:
@@ -1151,7 +1612,72 @@ def _notify_bill_success(
             tx.reference,
         )
 
-    if tx.type is TransactionType.cable:
+    if tx.type is TransactionType.cable and meta.get("service_id") == "showmax":
+        from app.services.notification_service import (
+            build_showmax_voucher_context,
+        )
+        # The voucher comes from tx.meta["delivered_items"] (persisted by
+        # apply_provider_result just before this runs). The email is the
+        # only place it travels; notification_logs keeps event/channel only.
+        voucher = next(
+            (
+                i["value"]
+                for i in (meta.get("delivered_items") or [])
+                if i.get("kind") == "voucher"
+            ),
+            None,
+        )
+        if voucher:
+            ctx = build_showmax_voucher_context(
+                voucher=voucher,
+                plan_name=str(meta.get("plan_name", "")),
+                amount=amount,
+                reference=tx.reference,
+                when=when,
+            )
+            dispatch_delay(
+                user_id=str(tx.user_id),
+                user_email=user.email if user.email_verified else "",
+                event=NotificationEvent.showmax_voucher_delivered,
+                context=ctx,
+            )
+            return
+        log.warning(
+            "notify: showmax tx %s delivered without voucher; "
+            "falling back to generic bill_success",
+            tx.reference,
+        )
+    elif tx.type is TransactionType.education:
+        from app.services.notification_service import (
+            build_education_pins_context,
+        )
+        # PINs come from tx.meta["delivered_items"]. They travel in the
+        # email only, and only to a verified address: an empty address makes
+        # the dispatcher skip the email, while the push (which never holds
+        # the PINs) still says to open the app. No items: generic notice.
+        items = meta.get("delivered_items") or []
+        if items:
+            ctx = build_education_pins_context(
+                items=items,
+                plan_name=str(meta.get("plan_name", "")),
+                quantity=int(meta.get("quantity", 1) or 1),
+                amount=amount,
+                reference=tx.reference,
+                when=when,
+            )
+            dispatch_delay(
+                user_id=str(tx.user_id),
+                user_email=user.email if user.email_verified else "",
+                event=NotificationEvent.education_pins_delivered,
+                context=ctx,
+            )
+            return
+        log.warning(
+            "notify: education tx %s delivered without items; "
+            "falling back to generic bill_success",
+            tx.reference,
+        )
+    elif tx.type is TransactionType.cable:
         from app.services.notification_service import (
             build_cable_activated_context,
         )
@@ -1177,7 +1703,7 @@ def _notify_bill_success(
 
     partial = result.delivered_amount_ngn < amount
     ctx = build_bill_context(
-        tx_type=tx.type.value,
+        tx_type=_label_key(tx),
         amount=amount,
         destination=str(meta.get("phone") or meta.get("destination") or ""),
         reference=tx.reference,
@@ -1190,6 +1716,21 @@ def _notify_bill_success(
         user_id=str(tx.user_id), user_email=user.email,
         event=NotificationEvent.bill_success, context=ctx,
     )
+
+
+def _safe_notify_failure_refund(
+    *, db: Session, tx: Transaction, amount: Decimal, reason: str = ""
+) -> None:
+    """Refund already committed: a notification fault must never escape
+    (the reconcile batch and the client would treat it as a failed
+    purchase). Logs reference and exception type only."""
+    try:
+        _notify_bill_failure_refund(db=db, tx=tx, amount=amount, reason=reason)
+    except Exception as exc:  # noqa: BLE001
+        log.error(
+            "notify: failure-refund dispatch failed tx=%s err=%s",
+            tx.reference, type(exc).__name__,
+        )
 
 
 def _notify_bill_failure_refund(
@@ -1208,7 +1749,7 @@ def _notify_bill_failure_refund(
 
     meta = tx.meta or {}
     ctx = build_bill_context(
-        tx_type=tx.type.value,
+        tx_type=_label_key(tx),
         amount=amount,
         destination=str(meta.get("phone") or meta.get("destination") or ""),
         reference=tx.reference,

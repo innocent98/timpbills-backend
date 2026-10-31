@@ -1,0 +1,51 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE VTPass provider) by scripts/capture_new_services.py. Not a sandbox or live capture. Tokens, PINs, vouchers and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/bills/airtime/international/countries",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "countries": [
+          {
+            "code": "GH",
+            "name": "Ghana",
+            "currency": "GHS",
+            "dial_prefix": "+233",
+            "flag_url": "https://sandbox.vtpass.com/resources/flags/gh.png"
+          },
+          {
+            "code": "KE",
+            "name": "Kenya",
+            "currency": "KES",
+            "dial_prefix": "+254",
+            "flag_url": "https://sandbox.vtpass.com/resources/flags/ke.png"
+          },
+          {
+            "code": "GB",
+            "name": "United Kingdom",
+            "currency": "GBP",
+            "dial_prefix": "+44",
+            "flag_url": "https://sandbox.vtpass.com/resources/flags/gb.png"
+          },
+          {
+            "code": "US",
+            "name": "United States",
+            "currency": "USD",
+            "dial_prefix": "+1",
+            "flag_url": "https://sandbox.vtpass.com/resources/flags/us.png"
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "6755ff830da149ffbbc3d0f5c4312e63"
+    }
+  }
+}

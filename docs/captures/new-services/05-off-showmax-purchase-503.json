@@ -1,0 +1,31 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE VTPass provider) by scripts/capture_new_services.py. Not a sandbox or live capture. Tokens, PINs, vouchers and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/bills/showmax",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN",
+      "X-Pin-Token": "PLACEHOLDER-PIN-TOKEN",
+      "Idempotency-Key": "capture-off-showmax-0001",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "phone": "08011111111",
+      "variation_code": "full_3",
+      "expected_amount": "8400.00"
+    }
+  },
+  "response": {
+    "status": 503,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "SERVICE_UNAVAILABLE",
+        "message": "This service is not available right now",
+        "details": null
+      },
+      "request_id": "107d6213b91c43f5bc2e3883a6eea77c"
+    }
+  }
+}

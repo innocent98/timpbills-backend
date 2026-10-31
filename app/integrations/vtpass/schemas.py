@@ -105,6 +105,16 @@ class MeterValidation(BaseModel):
     meter_type: str       # "prepaid" or "postpaid"
 
 
+class JambValidation(BaseModel):
+    """Result of a JAMB profile lookup. VTPass returns the candidate name
+    only; an empty name is a failed validation, never a success."""
+    model_config = ConfigDict(frozen=True)
+
+    profile_id: str
+    variation_code: str
+    customer_name: str
+
+
 class SmartcardValidation(BaseModel):
     """Result of a cable-smartcard lookup (DStv / GOtv / Startimes).
 
@@ -177,3 +187,24 @@ class ServiceCatalog(BaseModel):
 
     identifier: str             # the category key we queried with
     services: list[ServiceCatalogEntry]
+
+
+class IntlCountry(BaseModel):
+    """One destination in the international airtime catalog."""
+    model_config = ConfigDict(frozen=True)
+
+    code: str           # ISO 3166 alpha-2, e.g. "GH"
+    name: str
+    currency: str       # destination currency, e.g. "GHS"
+    dial_prefix: str    # e.g. "+233"
+    flag_url: str
+
+
+class IntlOperator(BaseModel):
+    """A mobile operator in a destination country. ``operator_id`` stays a
+    string so a later purchase can echo it back exactly as VTPass sent it."""
+    model_config = ConfigDict(frozen=True)
+
+    operator_id: str
+    name: str
+    image_url: str

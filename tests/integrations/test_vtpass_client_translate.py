@@ -3,10 +3,35 @@ normalized-schema mapper shared by VTPassClient and /webhooks/vtpass.
 The real HTTP calls are exercised against the VTPass sandbox during
 sprint closure (V2); here we only verify that whatever JSON VTPass
 produces is interpreted correctly."""
+
+import json
 from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from loguru import logger
 
 from app.integrations.vtpass.client import _safe_decimal, translate_response
 from app.integrations.vtpass.schemas import BillDeliveryStatus
+
+
+@pytest.fixture
+def caplog_loguru():
+    records: list[tuple[str, str]] = []
+    sink_id = logger.add(
+        lambda m: records.append((m.record["level"].name, m.record["message"])),
+        level="DEBUG",
+    )
+    yield records
+    logger.remove(sink_id)
+
+
+_CAPTURES = Path(__file__).resolve().parents[2] / "docs" / "captures" / "vtpass-education"
+
+
+def load_capture(name: str) -> dict:
+    """Real VTPass sandbox bodies, PINs/serials replaced by placeholders."""
+    return json.loads((_CAPTURES / f"{name}.json").read_text())
 
 
 def _trans(body: dict, request_id="TMP-X", requested=Decimal("500.00")):
@@ -123,6 +148,25 @@ def test_translate_response_code_001_nested_pending():
     assert out.status == BillDeliveryStatus.pending
 
 
+def test_unknown_nested_status_logs_warning_without_body(caplog_loguru):
+    body = {
+        "code": "001",
+        "content": {"transactions": {"status": "weirdword", "unique_element": "SECRET9"}},
+        "response_description": "TRANSACTION QUERY",
+    }
+    out = translate_response(body, request_id="req-1", requested=Decimal("100"))
+    assert out.status == BillDeliveryStatus.pending
+    warns = [m for lvl, m in caplog_loguru if lvl == "WARNING"]
+    assert any("weirdword" in m and "req-1" in m for m in warns)
+    assert not any("SECRET9" in m for m in warns)
+
+
+def test_known_nested_pending_does_not_warn(caplog_loguru):
+    body = {"code": "001", "content": {"transactions": {"status": "initiated"}}}
+    translate_response(body, request_id="req-2", requested=Decimal("100"))
+    assert not [m for lvl, m in caplog_loguru if lvl == "WARNING"]
+
+
 def test_translate_response_code_089_is_pending():
     """Code 089 must still be treated as pending after the code 001
     reclassification (regression guard)."""
@@ -144,3 +188,69 @@ def test_translate_response_code_016_is_failed():
     }
     out = _trans(body)
     assert out.status == BillDeliveryStatus.failed
+
+
+def test_quantity_two_delivered_amount_is_full_total():
+    # Sandbox capture: waec quantity=2 -> amount 1800 (== unit_price 900 x 2),
+    # so VTPass already reports the full total in `amount`.
+    body = load_capture("waec_quantity_2_pay")
+    r = translate_response(body, request_id="T", requested=Decimal("1800.00"))
+    assert r.status == BillDeliveryStatus.delivered
+    assert r.delivered_amount_ngn == Decimal("1800.00")
+
+
+def test_quantity_two_requery_delivered_amount_is_full_total():
+    body = load_capture("waec_quantity_2_requery")
+    r = translate_response(body, request_id="T", requested=Decimal("1800.00"))
+    assert r.status == BillDeliveryStatus.delivered
+    assert r.delivered_amount_ngn == Decimal("1800.00")
+
+
+# ── 000/044 must read content.transactions.status (sandbox pending capture) ──
+
+import pytest  # noqa: E402
+
+
+@pytest.mark.parametrize("code", ["000", "044"])
+@pytest.mark.parametrize(
+    "nested,expected",
+    [
+        ("pending", BillDeliveryStatus.pending),
+        ("processing", BillDeliveryStatus.pending),
+        ("initiated", BillDeliveryStatus.pending),
+        ("failed", BillDeliveryStatus.failed),
+        ("reversed", BillDeliveryStatus.failed),
+        ("delivered", BillDeliveryStatus.delivered),
+        ("", BillDeliveryStatus.delivered),
+        (None, BillDeliveryStatus.delivered),
+    ],
+)
+def test_success_codes_read_nested_status(code, nested, expected):
+    tx = {"transactionId": "vt_1", "amount": "500"}
+    if nested is not None:
+        tx["status"] = nested
+    r = _trans({"code": code, "response_description": "X", "content": {"transactions": tx}})
+    assert r.status == expected
+    if expected != BillDeliveryStatus.delivered:
+        assert r.delivered_amount_ngn == Decimal("0.00")
+
+
+@pytest.mark.parametrize("name", ["showmax_pending_pay", "showmax_pending_requery",
+                                  "waec_pending_pay", "waec_pending_requery"])
+def test_captured_sandbox_pending_is_pending_despite_code_000(name):
+    body = load_capture(name)
+    assert body["code"] == "000"
+    r = translate_response(body, request_id="T", requested=Decimal("8400.00"))
+    assert r.status == BillDeliveryStatus.pending
+
+
+@pytest.mark.parametrize("name", ["jamb_pay", "jamb_requery", "waec_registration_pay",
+                                  "waec_registration_requery"])
+def test_captured_delivered_stays_delivered(name):
+    r = translate_response(load_capture(name), request_id="T", requested=Decimal("7700.00"))
+    assert r.status == BillDeliveryStatus.delivered
+
+
+def test_code_001_reversed_is_failed():
+    r = _trans({"code": "001", "content": {"transactions": {"status": "reversed"}}})
+    assert r.status == BillDeliveryStatus.failed

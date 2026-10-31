@@ -1,0 +1,90 @@
+"""Masking and scrubbing for delivered secrets (PINs, tokens, vouchers).
+
+``mask_tx_meta`` is for views (admin APIs). ``scrub_vtpass_payload`` is for
+storage (``webhook_events.raw``). Neither mutates its input: callers keep
+translating from the original payload and the transaction row keeps the
+real values the user must be able to read back.
+"""
+
+from __future__ import annotations
+
+import copy
+from typing import Any
+
+_MASK = "****"
+_REDACTED = "[REDACTED]"
+
+# Secret-bearing keys VTPass sends, at the top level, under ``content`` and
+# under ``content.transactions`` (``extras`` arrives there). Compared
+# case-insensitively because the casing differs per service (Pin / pin).
+_SECRET_KEYS = frozenset(
+    {
+        "purchased_code",
+        "cards",
+        "tokens",
+        "pin",
+        "voucher",
+        "extras",
+        "unique_element",
+        "token",
+        "maintoken",
+    }
+)
+
+# VTPass echoes our merchant account's contact details on every transaction.
+_ECHOED_PII_KEYS = frozenset({"email", "phone"})
+
+
+def _mask_value(value: Any) -> Any:
+    # Fail closed: anything that is not a string is hidden, not passed on.
+    if not isinstance(value, str):
+        return _MASK
+    # A value of four characters or fewer would be shown in full by "last4".
+    return _MASK + value[-4:] if len(value) > 4 else _MASK
+
+
+def mask_tx_meta(meta: dict | None) -> dict:
+    """Copy of ``meta`` with each delivered item's ``value`` masked to
+    ``****`` plus its last four characters. ``serial`` and every other key
+    (``delivery_issue``, electricity ``token``) are left as they are."""
+    out = copy.deepcopy(meta) if meta else {}
+    if "delivered_items" in out:
+        items = out["delivered_items"]
+        if isinstance(items, list):
+            out["delivered_items"] = [
+                {**item, "value": _mask_value(item.get("value"))}
+                if isinstance(item, dict)
+                else _MASK
+                for item in items
+            ]
+        elif items is not None:
+            out["delivered_items"] = _MASK
+    return out
+
+
+def without_delivered_items(meta: dict | None) -> dict:
+    """Copy of ``meta`` with only the ``delivered_items`` key removed (list
+    views never carry the secrets; the detail view does)."""
+    return {k: v for k, v in (meta or {}).items() if k != "delivered_items"}
+
+
+def _strip(node: Any) -> Any:
+    if isinstance(node, dict):
+        return {k: _strip(v) for k, v in node.items() if str(k).lower() not in _SECRET_KEYS}
+    if isinstance(node, list):
+        return [_strip(v) for v in node]
+    return node
+
+
+def scrub_vtpass_payload(payload: dict) -> dict:
+    """Copy of a VTPass body that is safe to persist: secret keys removed
+    wherever they appear, echoed ``email``/``phone`` under
+    ``content.transactions`` replaced."""
+    out = _strip(payload)
+    content = out.get("content") if isinstance(out, dict) else None
+    txs = content.get("transactions") if isinstance(content, dict) else None
+    if isinstance(txs, dict):
+        for key in list(txs):
+            if key.lower() in _ECHOED_PII_KEYS:
+                txs[key] = _REDACTED
+    return out
