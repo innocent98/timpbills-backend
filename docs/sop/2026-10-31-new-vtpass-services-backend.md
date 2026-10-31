@@ -18,6 +18,9 @@ Adebayo wants Showmax, exam PINs and international airtime on sale. These produc
 | All services behind env flags `BILL_SHOWMAX_ENABLED`, `BILL_WAEC_ENABLED`, `BILL_JAMB_ENABLED`, `BILL_INTL_AIRTIME_ENABLED`, **all off by default** | Ship dark; enable per service after VTPass confirms live availability. Off means 503 `SERVICE_UNAVAILABLE` before any idempotency or debit work. |
 | Server resolves price; client sends `expected_amount`; mismatch is 409 `PRICE_CHANGED` with `details.current_amount` | Never trust a client price. |
 | `translate_response` reads `content.transactions.status` for `000`, `044` and `001`: `delivered` or empty is delivered, `failed` or `reversed` is failed, anything else is pending | Sandbox answers `000` with status `pending` for simulated-pending numbers (captures `showmax_pending_*`, `waec_pending_*`). Before this fix those were finalised as delivered with no item. |
+| Code `001` with an empty nested status is pending (only `000`/`044` treat empty as delivered) | A requery envelope with no status has not confirmed anything. |
+| VTPass webhook dedupe keys on `transactionId`; a later callback for the same transaction is dropped, so reconcile (requery) is the route to the items after an `awaiting_items` webhook. Reconcile finalises on the next delivered requery, as `items_missing` if there are still none, and that is terminal | Dedupe stops replays, but it also hides a late callback that carries the items. |
+| `purchased_code` fallback for `jamb` and `waec-registration` needs the `:` separator; no colon yields no item | A bare value is not the documented format and must not be stored as a PIN. |
 | Webhook: a delivered payload for a PIN service with no extractable items leaves the tx `processing` (event marked processed); reconcile requeries | Finalising would strand the buyer with a paid tx and no code. `purchased_code` parsing added as a fallback for the real captured formats (`Pin : ..`, `Token: ..`, `Serial No:.., Pin: ..` joined by `\|\|`). Showmax has no `purchased_code` fallback (format not observed). |
 | Delivered items persisted once, under the tx row lock, first write wins | Replays and late webhooks must never replace what the user saw. `delivery_issue` (`items_missing` / `items_short`) flags gaps and logs at ERROR. |
 | In-flight idempotency sentinel TTL is **24h**, kept on unexpected errors, released only on known pre-debit errors | A crash after the debit must not allow a second debit with the same key. Cost: that purchase cannot be retried with the same key for 24h; the reconcile worker owns the tx. Rejected: the old 60s window (double debit). |
@@ -53,6 +56,8 @@ Adebayo wants Showmax, exam PINs and international airtime on sale. These produc
 * International airtime purchase (Task 9), blocked on VTPass pricing.
 * Showmax `purchased_code` / webhook voucher shape unverified; Showmax pricing decision.
 * Live app captures for the FE guide (Task 18); mobile and admin consoles (Tasks 10 to 17).
+* A stuck unknown nested status (logged as a warning with request_id and the status word) has no age cap and no alert; it requeries indefinitely.
+* `meta.token` is written only in the sync purchase path, so an electricity tx finalised by reconcile may lack a stored token.
 * Confirm whether `log.error` for `delivery_issue` alerts ops.
 * Parked: Sentry free-text redaction does not catch escaped JSON, `pin.code=` or `pin -> x`; structured event fields are redacted by key.
 * A nested status other than delivered/failed/reversed (for example a new VTPass word for success) is treated as pending; reconcile will keep requerying. Watch for stuck `processing` rows after enabling.

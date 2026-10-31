@@ -77,6 +77,13 @@ def _capture(name: str) -> dict:
             {"Voucher": ["SHMV1"]},
             [{"kind": "voucher", "value": "SHMV1", "serial": None}],
         ),
+        ("jamb", {"purchased_code": "9999999999"}, []),
+        ("waec-registration", {"purchased_code": "9999999999"}, []),
+        (
+            "jamb",
+            {"purchased_code": "Pin : 9999"},
+            [{"kind": "pin", "value": "9999", "serial": None}],
+        ),
         ("showmax", {}, []),
         ("airtime", {"Pin": "x"}, []),
     ],

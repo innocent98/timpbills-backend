@@ -567,7 +567,8 @@ async def vtpass_webhook(
     # 6b. A PIN / token / voucher product reported delivered with nothing we
     #     can extract: finalising now would strand the buyer with a paid tx and
     #     no code. Record the event and leave the tx processing; the reconcile
-    #     worker requeries and finalises once the items are in the response.
+    #     worker finalises on the next requery that reports delivered, as
+    #     items_missing if that response still has no items, and that is terminal.
     meta_service_id = str((tx.meta or {}).get("service_id", ""))
     if (
         result.status == BillDeliveryStatus.delivered

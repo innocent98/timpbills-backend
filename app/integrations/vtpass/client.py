@@ -175,6 +175,11 @@ def translate_response(
             )
         # Any other nested status (pending, initiated, processing) stays
         # pending; the reconcile worker will requery again.
+        if nested_status not in {"", "pending", "initiated", "processing"}:
+            log.warning(
+                "vtpass: code %s unknown nested status=%s treated as pending request_id=%s",
+                code, nested_status, request_id,
+            )
         return BillPurchaseResponse(
             request_id=request_id, transaction_id=tx_id,
             status=BillDeliveryStatus.pending, code=code,

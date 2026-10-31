@@ -55,10 +55,11 @@ def _from_purchased_code(service_id: str, raw: dict) -> list[dict | None]:
     if text is None:
         return []
     found: list[dict | None] = []
-    if service_id == "jamb":
-        found.append(_item("pin", text.split(":", 1)[-1]))
-    elif service_id == "waec-registration":
-        found.append(_item("token", text.split(":", 1)[-1]))
+    if service_id in {"jamb", "waec-registration"}:
+        # A value with no separator is not the documented format: no item.
+        _, sep, val = text.partition(":")
+        if sep:
+            found.append(_item("pin" if service_id == "jamb" else "token", val))
     elif service_id == "waec":
         for chunk in text.split("||"):
             serial = pin = None

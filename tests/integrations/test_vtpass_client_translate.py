@@ -8,8 +8,22 @@ import json
 from decimal import Decimal
 from pathlib import Path
 
+import pytest
+from loguru import logger
+
 from app.integrations.vtpass.client import _safe_decimal, translate_response
 from app.integrations.vtpass.schemas import BillDeliveryStatus
+
+
+@pytest.fixture
+def caplog_loguru():
+    records: list[tuple[str, str]] = []
+    sink_id = logger.add(
+        lambda m: records.append((m.record["level"].name, m.record["message"])),
+        level="DEBUG",
+    )
+    yield records
+    logger.remove(sink_id)
 
 
 _CAPTURES = Path(__file__).resolve().parents[2] / "docs" / "captures" / "vtpass-education"
@@ -132,6 +146,25 @@ def test_translate_response_code_001_nested_pending():
     }
     out = _trans(body)
     assert out.status == BillDeliveryStatus.pending
+
+
+def test_unknown_nested_status_logs_warning_without_body(caplog_loguru):
+    body = {
+        "code": "001",
+        "content": {"transactions": {"status": "weirdword", "unique_element": "SECRET9"}},
+        "response_description": "TRANSACTION QUERY",
+    }
+    out = translate_response(body, request_id="req-1", requested=Decimal("100"))
+    assert out.status == BillDeliveryStatus.pending
+    warns = [m for lvl, m in caplog_loguru if lvl == "WARNING"]
+    assert any("weirdword" in m and "req-1" in m for m in warns)
+    assert not any("SECRET9" in m for m in warns)
+
+
+def test_known_nested_pending_does_not_warn(caplog_loguru):
+    body = {"code": "001", "content": {"transactions": {"status": "initiated"}}}
+    translate_response(body, request_id="req-2", requested=Decimal("100"))
+    assert not [m for lvl, m in caplog_loguru if lvl == "WARNING"]
 
 
 def test_translate_response_code_089_is_pending():
