@@ -36,6 +36,8 @@ from app.integrations.vtpass.schemas import (
     CablePlanVariation,
     DataPlanList,
     DataPlanVariation,
+    IntlCountry,
+    IntlOperator,
     JambValidation,
     MeterValidation,
     ServiceCatalog,
@@ -666,6 +668,50 @@ class VTPassClient(BillProvider):
             ServiceCatalogEntry.model_validate(row) for row in content
         ]
         return ServiceCatalog(identifier=identifier, services=services)
+
+    # ── International airtime catalog ───────────────────────────────────
+
+    async def list_intl_countries(self) -> list[IntlCountry]:
+        body = await self._get("/api/get-international-airtime-countries", {})
+        content = body.get("content") or {}
+        out: list[IntlCountry] = []
+        for row in content.get("countries") or []:
+            code = str(row.get("code") or "").strip()
+            if not code:
+                continue
+            out.append(IntlCountry(
+                code=code,
+                name=str(row.get("name") or ""),
+                currency=str(row.get("currency") or ""),
+                dial_prefix=str(row.get("prefix") or ""),
+                flag_url=str(row.get("flag") or ""),
+            ))
+        return out
+
+    async def list_intl_operators(self, *, country_code: str) -> list[IntlOperator]:
+        # Top-up is product type 1. Some countries only offer data bundles,
+        # and asking for their operators would return the wrong thing.
+        types = await self._get(
+            "/api/get-international-airtime-product-types", {"code": country_code}
+        )
+        has_topup = any(
+            str(t.get("product_type_id")) == "1" for t in types.get("content") or []
+        )
+        if not has_topup:
+            return []
+        body = await self._get(
+            "/api/get-international-airtime-operators",
+            {"code": country_code, "product_type_id": 1},
+        )
+        return [
+            IntlOperator(
+                operator_id=str(row["operator_id"]),
+                name=str(row.get("name") or ""),
+                image_url=str(row.get("operator_image") or ""),
+            )
+            for row in body.get("content") or []
+            if row.get("operator_id") is not None
+        ]
 
     async def requery(self, *, request_id: str) -> BillPurchaseResponse:
         body = await self._post(

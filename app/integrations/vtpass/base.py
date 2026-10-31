@@ -10,6 +10,8 @@ from app.integrations.vtpass.schemas import (
     BillPurchaseResponse,
     CablePlanList,
     DataPlanList,
+    IntlCountry,
+    IntlOperator,
     JambValidation,
     MeterValidation,
     ServiceCatalog,
@@ -161,6 +163,18 @@ class BillProvider(Protocol):
     ) -> BillPurchaseResponse:
         """Buy exam PINs. They arrive in the response (``cards``, ``tokens``
         or ``Pin``) and are persisted by ``BillService.apply_provider_result``."""
+        ...
+
+    # ── International airtime catalog ───────────────────────────────────
+
+    async def list_intl_countries(self) -> list[IntlCountry]:
+        """Every destination VTPass can top up abroad (includes NG)."""
+        ...
+
+    async def list_intl_operators(self, *, country_code: str) -> list[IntlOperator]:
+        """Operators for mobile top-up (``product_type_id=1``) in a country.
+        Product types are checked first; a country without top-up returns an
+        empty list rather than an error."""
         ...
 
     # ── Status requery (used by the reconcile worker) ───────────────────

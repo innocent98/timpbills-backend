@@ -53,6 +53,7 @@ def _resolve_network_slug(network: str) -> str:
     n = network.strip()
     return _NETWORK_ALIASES.get(n, n).lower()
 
+from pydantic import TypeAdapter
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from sqlalchemy import select
@@ -74,6 +75,8 @@ from app.integrations.vtpass.schemas import (
     CablePlanList,
     CablePlanVariation,
     DataPlanList,
+    IntlCountry,
+    IntlOperator,
     JambValidation,
     MeterValidation,
     ServiceCatalog,
@@ -91,6 +94,9 @@ from app.services.wallet_service import (
     WalletSpendLocked,
 )
 from app.utils.references import new_transaction_reference
+
+_INTL_COUNTRIES = TypeAdapter(list[IntlCountry])
+_INTL_OPERATORS = TypeAdapter(list[IntlOperator])
 
 # ── Result payload returned to the endpoint layer ────────────────────────
 
@@ -356,6 +362,55 @@ class BillService:
                 "list_service_catalog: cache write failed: %s", exc,
             )
         return catalog
+
+    async def list_intl_countries(self) -> list[IntlCountry]:
+        """International airtime destinations, NG excluded (domestic airtime
+        has its own flow), sorted by name, cached 24h."""
+        cache_key = "vtpass:intl:countries"
+        try:
+            cached = await self._redis.get(cache_key)
+        except RedisError as exc:
+            log.warning("list_intl_countries: cache read failed: %s", exc)
+            cached = None
+        if cached is not None:
+            return _INTL_COUNTRIES.validate_json(cached)
+
+        raw = await self._provider.list_intl_countries()
+        countries = sorted(
+            (c for c in raw if c.code != "NG"), key=lambda c: c.name.lower()
+        )
+        if not countries:
+            # A 200 with no destinations is a provider fault. Never cache it:
+            # it would blank the catalog for everyone for 24h.
+            raise ProviderTemporaryFailure("empty international airtime country list")
+        try:
+            await self._redis.set(
+                cache_key, _INTL_COUNTRIES.dump_json(countries).decode(), ex=86400,
+            )
+        except RedisError as exc:
+            log.warning("list_intl_countries: cache write failed: %s", exc)
+        return countries
+
+    async def list_intl_operators(self, *, country_code: str) -> list[IntlOperator]:
+        """Top-up operators for one country, cached 24h. An empty list is a
+        real answer (the country has no top-up) and is cached like any other."""
+        cache_key = f"vtpass:intl:operators:{country_code}"
+        try:
+            cached = await self._redis.get(cache_key)
+        except RedisError as exc:
+            log.warning("list_intl_operators: cache read failed: %s", exc)
+            cached = None
+        if cached is not None:
+            return _INTL_OPERATORS.validate_json(cached)
+
+        operators = await self._provider.list_intl_operators(country_code=country_code)
+        try:
+            await self._redis.set(
+                cache_key, _INTL_OPERATORS.dump_json(operators).decode(), ex=86400,
+            )
+        except RedisError as exc:
+            log.warning("list_intl_operators: cache write failed: %s", exc)
+        return operators
 
     async def purchase_electricity(
         self,

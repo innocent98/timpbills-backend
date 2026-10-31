@@ -295,3 +295,29 @@ class DiscoListResponse(BaseModel):
 
 class ServiceAvailabilityResponse(BaseModel):
     enabled: list[str]
+
+
+# ── International airtime catalog ───────────────────────────────────────
+
+
+class IntlCountryView(BaseModel):
+    code: str
+    name: str
+    currency: str
+    dial_prefix: str
+    flag_url: str
+
+
+class IntlCountryListResponse(BaseModel):
+    countries: list[IntlCountryView]
+
+
+class IntlOperatorView(BaseModel):
+    operator_id: str
+    name: str
+    image_url: str
+
+
+class IntlOperatorListResponse(BaseModel):
+    country_code: str
+    operators: list[IntlOperatorView]

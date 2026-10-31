@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from app.api.deps import (
     enabled_services,
@@ -47,6 +47,10 @@ from app.schemas.bills import (
     EducationPurchaseResponse,
     ElectricityPurchaseRequest,
     ElectricityPurchaseResponse,
+    IntlCountryListResponse,
+    IntlCountryView,
+    IntlOperatorListResponse,
+    IntlOperatorView,
     JambValidationRequest,
     JambValidationResponse,
     MeterValidationRequest,
@@ -194,6 +198,67 @@ async def list_airtime_networks(
 
 
 # ── Airtime ──────────────────────────────────────────────────────────────
+
+
+# ── International airtime catalog ───────────────────────────────────────
+# Static `/airtime/international/...` paths, no path parameters on /airtime,
+# so nothing can shadow them.
+
+def _intl_unavailable() -> HTTPException:
+    return HTTPException(
+        status_code=503,
+        detail={
+            "code": "VTPASS_UNAVAILABLE",
+            "message": "International airtime is temporarily unavailable. Please try again shortly.",
+        },
+    )
+
+
+@router.get("/airtime/international/countries", response_model=None)
+@limiter.limit("60/minute", key_func=per_user_or_ip)
+async def list_intl_airtime_countries(
+    request: Request,
+    user: User = Depends(require_service_enabled("international_airtime")),
+    bill_svc: BillService = Depends(get_bill_service),
+):
+    """Destinations for international airtime (NG excluded), by name. Cached 24h."""
+    try:
+        countries = await bill_svc.list_intl_countries()
+    except (ProviderPermanentFailure, ProviderTemporaryFailure) as exc:
+        log.warning("list_intl_airtime_countries failure: %s", _scrub_vtpass_error(exc))
+        raise _intl_unavailable()
+    body_out = IntlCountryListResponse(
+        countries=[IntlCountryView(**c.model_dump()) for c in countries],
+    )
+    return success(
+        body_out.model_dump(mode="json"),
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.get("/airtime/international/operators", response_model=None)
+@limiter.limit("60/minute", key_func=per_user_or_ip)
+async def list_intl_airtime_operators(
+    request: Request,
+    code: str = Query(pattern=r"^[A-Z]{2}$"),
+    user: User = Depends(require_service_enabled("international_airtime")),
+    bill_svc: BillService = Depends(get_bill_service),
+):
+    """Top-up operators for one country. A country without top-up is a 200
+    with an empty list. Cached 24h."""
+    try:
+        operators = await bill_svc.list_intl_operators(country_code=code)
+    except (ProviderPermanentFailure, ProviderTemporaryFailure) as exc:
+        log.warning("list_intl_airtime_operators failure: %s", _scrub_vtpass_error(exc))
+        raise _intl_unavailable()
+    body_out = IntlOperatorListResponse(
+        country_code=code,
+        operators=[IntlOperatorView(**o.model_dump()) for o in operators],
+    )
+    return success(
+        body_out.model_dump(mode="json"),
+        request_id=getattr(request.state, "request_id", None),
+    )
 
 
 @router.post("/airtime", response_model=None, status_code=200)

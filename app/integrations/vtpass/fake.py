@@ -26,6 +26,8 @@ from app.integrations.vtpass.schemas import (
     CablePlanVariation,
     DataPlanList,
     DataPlanVariation,
+    IntlCountry,
+    IntlOperator,
     JambValidation,
     MeterValidation,
     ServiceCatalog,
@@ -34,6 +36,34 @@ from app.integrations.vtpass.schemas import (
 )
 
 _Outcome = Literal["success", "failed", "pending", "partial"]
+
+
+def _flag(code: str) -> str:
+    return f"https://sandbox.vtpass.com/resources/flags/{code.lower()}.png"
+
+
+_FAKE_INTL_COUNTRIES: list[IntlCountry] = [
+    IntlCountry(code=c, name=n, currency=cur, dial_prefix=p, flag_url=_flag(c))
+    for c, n, cur, p in [
+        ("NG", "Nigeria", "NGN", "+234"),
+        ("GH", "Ghana", "GHS", "+233"),
+        ("GB", "United Kingdom", "GBP", "+44"),
+        ("KE", "Kenya", "KES", "+254"),
+        ("US", "United States", "USD", "+1"),
+    ]
+]
+
+# GB is deliberately absent: a country VTPass lists but offers no top-up for.
+_FAKE_INTL_OPERATORS: dict[str, list[IntlOperator]] = {
+    "GH": [
+        IntlOperator(operator_id="5", name="Ghana MTN",
+                     image_url="https://sandbox.vtpass.com/resources/operators/5.png"),
+        IntlOperator(operator_id="537", name="Ghana AirtelTigo",
+                     image_url="https://sandbox.vtpass.com/resources/operators/537.png"),
+        IntlOperator(operator_id="278", name="Ghana Telecel (Vodafone)",
+                     image_url="https://sandbox.vtpass.com/resources/operators/278.png"),
+    ],
+}
 
 
 @dataclass
@@ -385,6 +415,15 @@ class FakeVTPassClient(BillProvider):
             identifier=identifier,
             services=_FAKE_CATALOGS.get(identifier, []),
         )
+
+    # ── International airtime catalog ──────────────────────────────────
+
+    async def list_intl_countries(self) -> list[IntlCountry]:
+        # Includes NG on purpose: the real feed does, and BillService filters it.
+        return list(_FAKE_INTL_COUNTRIES)
+
+    async def list_intl_operators(self, *, country_code: str) -> list[IntlOperator]:
+        return list(_FAKE_INTL_OPERATORS.get(country_code, []))
 
     # ── Status requery ─────────────────────────────────────────────────
 

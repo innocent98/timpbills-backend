@@ -187,3 +187,24 @@ class ServiceCatalog(BaseModel):
 
     identifier: str             # the category key we queried with
     services: list[ServiceCatalogEntry]
+
+
+class IntlCountry(BaseModel):
+    """One destination in the international airtime catalog."""
+    model_config = ConfigDict(frozen=True)
+
+    code: str           # ISO 3166 alpha-2, e.g. "GH"
+    name: str
+    currency: str       # destination currency, e.g. "GHS"
+    dial_prefix: str    # e.g. "+233"
+    flag_url: str
+
+
+class IntlOperator(BaseModel):
+    """A mobile operator in a destination country. ``operator_id`` stays a
+    string so a later purchase can echo it back exactly as VTPass sent it."""
+    model_config = ConfigDict(frozen=True)
+
+    operator_id: str
+    name: str
+    image_url: str
