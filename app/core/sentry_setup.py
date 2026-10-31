@@ -31,6 +31,9 @@ _REDACT_SUBSTRINGS = (
     "token",          # matches auth bearer, refresh, etc.
     "authorization",
     "otp",
+    "delivered_items",  # PINs / vouchers; a bare `value` key is too common to match
+    "voucher",
+    "purchased_code",
 )
 
 

@@ -513,3 +513,39 @@ async def test_vtpass_webhook_returns_422_on_refund_kyc_cap(client, db_session):
         .count()
     )
     assert refunds == 0
+
+
+# ── Stored payload is scrubbed; translation reads the raw one ───────────
+
+
+@pytest.mark.asyncio
+async def test_vtpass_webhook_scrubs_stored_raw_but_translates_unscrubbed(client, db_session):
+    await _seed_logged_in_user(client)
+    _, tx = _seed_bill_tx(db_session, amount=Decimal("900.00"))
+    tx.meta = {**tx.meta, "service_id": "jamb"}
+    db_session.commit()
+    body = _vtpass_body(reference=tx.reference, code="000", delivered=Decimal("900.00"))
+    body["Pin"] = "Pin : 3678251321392432"
+    body["purchased_code"] = "Pin : 3678251321392432"
+    body["content"]["transactions"]["email"] = "merchant@example.invalid"
+    body["content"]["transactions"]["phone"] = "08000000000"
+
+    r = await client.post(
+        "/api/v1/webhooks/vtpass",
+        content=json.dumps(body).encode(),
+        headers={"X-VTPass-Secret": _SECRET},
+    )
+    assert r.status_code == 200, r.text
+
+    db_session.expire_all()
+    ev = db_session.query(WebhookEvent).filter(WebhookEvent.provider == "vtpass").one()
+    stored = json.dumps(ev.raw)
+    assert "3678251321392432" not in stored
+    assert "merchant@example.invalid" not in stored and "08000000000" not in stored
+    assert ev.raw["requestId"] == tx.reference
+    # Translation used the unscrubbed payload: the tx got its item.
+    tx2 = db_session.query(Transaction).filter(Transaction.id == tx.id).one()
+    assert tx2.status == TransactionStatus.success
+    assert tx2.meta["delivered_items"] == [
+        {"kind": "pin", "value": "3678251321392432", "serial": None}
+    ]

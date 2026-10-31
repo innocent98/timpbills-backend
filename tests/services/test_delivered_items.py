@@ -472,3 +472,43 @@ def test_reconcile_sees_webhook_commit_made_during_requery(db_session):
     db_session.expire_all()
     fresh = db_session.get(Transaction, tx.id)
     assert fresh.meta["delivered_items"] == first
+
+
+def test_reconcile_permanent_requery_keeps_items_committed_during_await(db_session):
+    """Permanent-requery path writes tx.meta; it must re-read under the
+    row lock. A webhook committing items (second Session) during the
+    requery await must not be overwritten by a stale identity-map copy."""
+    from app.integrations.vtpass.base import ProviderPermanentFailure
+    from tests.workers.test_reconcile_bills import (
+        _FakeRequeryProvider,
+        _run_reconcile_bills,
+        _seed_bill,
+    )
+
+    tx = _seed_bill(
+        db_session,
+        amount=Decimal("8400.00"),
+        meta={"service_id": "showmax", "phone": "08011111111"},
+    )
+    first = [{"kind": "voucher", "value": "FIRST", "serial": None}]
+
+    class _Provider(_FakeRequeryProvider):
+        async def requery(self, *, request_id):
+            with Session(db_session.get_bind()) as other:
+                other.execute(
+                    update(Transaction.__table__)
+                    .where(Transaction.id == tx.id)
+                    .values(
+                        status=TransactionStatus.success,
+                        meta={"service_id": "showmax", "delivered_items": first},
+                    )
+                )
+                other.commit()
+            raise ProviderPermanentFailure("vtpass 400")
+
+    _run_reconcile_bills(db_session, _Provider())
+    db_session.expire_all()
+    fresh = db_session.get(Transaction, tx.id)
+    assert fresh.status == TransactionStatus.success
+    assert fresh.meta["delivered_items"] == first
+    assert "requery_permanent_attempts" not in fresh.meta

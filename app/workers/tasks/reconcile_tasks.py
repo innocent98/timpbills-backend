@@ -307,6 +307,21 @@ async def _reconcile_bills() -> dict:
                 # failed with reason=needs_ops_review so ops sees a
                 # concrete handle in the tx list instead of having to
                 # grep logs. See S3C-P3.
+                #
+                # Lock + refresh before touching tx.meta: a webhook may have
+                # committed (status, delivered_items) during the requery
+                # await, and writing a copy of the stale identity-map meta
+                # would erase it. Same expire + populate_existing as below.
+                db.expire(tx)
+                tx = db.execute(
+                    select(Transaction)
+                    .where(Transaction.id == tx.id)
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                ).scalar_one()
+                if tx.status in _TX_FINAL_STATES:
+                    skipped += 1
+                    continue
                 attempts = int((tx.meta or {}).get("requery_permanent_attempts", 0)) + 1
                 tx.meta = {**(tx.meta or {}), "requery_permanent_attempts": attempts}
                 db.flush()

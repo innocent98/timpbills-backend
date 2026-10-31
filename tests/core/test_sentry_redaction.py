@@ -54,3 +54,26 @@ def test_handles_lists():
     assert out["items"][0]["pin"] == "[REDACTED]"
     assert out["items"][0]["ref"] == "r1"
     assert out["items"][1]["pin"] == "[REDACTED]"
+
+
+def test_redacts_delivered_items_voucher_and_purchased_code():
+    event = {
+        "extra": {
+            "delivered_items": [{"kind": "pin", "value": "3678251321392432", "serial": "S1"}],
+            "Voucher": ["SHMV1"],
+            "purchased_code": "c",
+            "amount": "900",
+        }
+    }
+    out = _before_send(event, {})
+    assert out["extra"]["delivered_items"] == "[REDACTED]"
+    assert out["extra"]["Voucher"] == "[REDACTED]"
+    assert out["extra"]["purchased_code"] == "[REDACTED]"
+    assert out["extra"]["amount"] == "900"
+
+
+def test_value_key_is_not_redacted_in_general():
+    """Redaction is by key substring; a bare ``value`` key is too common
+    to blanket-redact, so only the ``delivered_items`` container is."""
+    out = _before_send({"extra": {"value": "x", "price_value": "y"}}, {})
+    assert out["extra"] == {"value": "x", "price_value": "y"}

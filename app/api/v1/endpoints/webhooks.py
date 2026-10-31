@@ -46,6 +46,7 @@ from app.services.notification_service import (
 )
 from app.services.transaction_service import InvalidStateTransition, TransactionService
 from app.services.wallet_service import KycCapExceeded, OverCapPolicy, WalletService
+from app.utils.masking import scrub_vtpass_payload
 from app.utils.responses import success
 from app.workers.tasks.notification_tasks import dispatch_delay
 
@@ -512,7 +513,7 @@ async def vtpass_webhook(
         provider="vtpass",
         provider_event_id=str(vtpass_event_id),
         event_type=str(event_type),
-        raw=payload,
+        raw=scrub_vtpass_payload(payload),
         processed=False,
     )
     db.add(we)

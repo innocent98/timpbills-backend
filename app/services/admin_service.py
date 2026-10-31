@@ -28,6 +28,7 @@ from app.db.models.user import KycLevel, User
 from app.db.models.wallet import Wallet
 from app.services.biometric_revocation import delete_biometric_key
 from app.utils.email import normalize_email
+from app.utils.masking import mask_tx_meta
 from app.utils.phone import InvalidPhoneFormat, normalize_to_e164
 
 _SUCCESS = TransactionStatus.success
@@ -416,7 +417,7 @@ class AdminService:
             "status": tx.status.value,
             "amount": f"{tx.amount:.2f}",
             "fee": f"{tx.fee:.2f}",
-            "meta": tx.meta,
+            "meta": mask_tx_meta(tx.meta),
             "created_at": tx.created_at.isoformat(),
             "user": None if user is None else {
                 "id": str(user.id), "full_name": user.full_name,
