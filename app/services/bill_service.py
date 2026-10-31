@@ -215,6 +215,11 @@ _CABLE_PROVIDER_LABELS = {
 }
 
 
+# Customer-facing copy for the failure email. Provider text (VTPass
+# descriptions, exception messages) never reaches the customer.
+_CUSTOMER_FAILURE_REASON = "The provider could not complete this purchase"
+
+
 # ── Service ──────────────────────────────────────────────────────────────
 
 
@@ -1246,7 +1251,7 @@ class BillService:
                 reason=f"provider_permanent_failure: {permanent_err}",
             )
             _safe_notify_failure_refund(
-                db=self._db, tx=locked_tx, amount=amount, reason=str(permanent_err),
+                db=self._db, tx=locked_tx, amount=amount, reason=_CUSTOMER_FAILURE_REASON,
             )
             return BillResult(
                 tx=locked_tx,
@@ -1349,7 +1354,7 @@ class BillService:
             context={"description": result.description},
         )
         _safe_notify_failure_refund(
-            db=self._db, tx=tx, amount=amount, reason=result.description,
+            db=self._db, tx=tx, amount=amount, reason=_CUSTOMER_FAILURE_REASON,
         )
         return BillResult(tx=tx, response=result)
 

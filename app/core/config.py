@@ -132,6 +132,9 @@ class Settings(BaseSettings):
     BILL_SHOWMAX_ENABLED: bool = False
     BILL_WAEC_ENABLED: bool = False
     BILL_JAMB_ENABLED: bool = False
+    # Keep BILL_INTL_AIRTIME_ENABLED off until international airtime
+    # purchase (plan Task 9) ships: only the catalog exists today, and
+    # turning it on would advertise a service nobody can buy.
     BILL_INTL_AIRTIME_ENABLED: bool = False
 
     # Resend Email

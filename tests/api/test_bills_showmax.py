@@ -755,3 +755,37 @@ async def test_in_flight_409_carries_the_transaction_reference(client, db_sessio
     # TTL untouched by the reference write.
     user = db_session.query(User).filter(User.email == "e@e.co").one()
     assert await client.fake_redis.ttl(f"idempotency:{user.id}:{key}") > 23 * 60 * 60
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("raw", ["+2348011111111", "2348011111111", "08011111111"])
+async def test_showmax_phone_is_normalised_to_local_form(client, db_session, raw):
+    _, headers = await _seed_logged_in_user(client)
+    _fund(db_session)
+    pin = await _pin_token(client, headers)
+    fake = _vtpass_factory.get_fake_singleton()
+    seen = {}
+    real = fake.purchase_showmax
+
+    async def _spy(**kw):
+        seen.update(kw)
+        return await real(**kw)
+
+    fake.purchase_showmax = _spy
+    r = await client.post(
+        "/api/v1/bills/showmax", json=_body(phone=raw), headers=_hdrs(headers, pin, str(uuid4()))
+    )
+    assert r.status_code == 200, r.text
+    assert seen["phone"] == "08011111111"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("raw", ["0801111111a", "0801111111 1", "12345678901", "+23480111111"])
+async def test_showmax_bad_phone_is_422(client, db_session, raw):
+    _, headers = await _seed_logged_in_user(client)
+    _fund(db_session)
+    pin = await _pin_token(client, headers)
+    r = await client.post(
+        "/api/v1/bills/showmax", json=_body(phone=raw), headers=_hdrs(headers, pin, str(uuid4()))
+    )
+    assert r.status_code == 422, r.text

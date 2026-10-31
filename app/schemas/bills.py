@@ -1,8 +1,9 @@
 """Request/response schemas for /bills/*."""
+import re
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 # Canonical NG network identifiers. Accepted both upper and lower cased;
 # BillService normalizes via `.lower()` for VTPass service IDs.
@@ -182,6 +183,20 @@ class ShowmaxPurchaseRequest(BaseModel):
     # The plan price the user saw. A mismatch with the server price is a
     # 409 PRICE_CHANGED before any debit.
     expected_amount: Decimal = Field(gt=Decimal("0"))
+
+    @field_validator("phone")
+    @classmethod
+    def _normalise_phone(cls, v: str) -> str:
+        """VTPass takes the local 0XXXXXXXXXX form. Accept +234 / 234 input
+        and reject anything that is not a Nigerian mobile shape."""
+        p = v.strip()
+        if p.startswith("+234"):
+            p = "0" + p[4:]
+        elif p.startswith("234") and len(p) == 13:
+            p = "0" + p[3:]
+        if not re.fullmatch(r"0\d{10}", p):
+            raise ValueError("phone must be a Nigerian number like 08012345678")
+        return p
 
 
 class ShowmaxPurchaseResponse(BaseModel):
