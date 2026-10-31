@@ -276,10 +276,9 @@ async def purchase_airtime(
         await idem.release_in_flight(user_id=str(user.id), key=idem_key)
         raise
     except Exception:
-        # Unexpected failure — release sentinel too. Sentinel TTL (60s)
-        # would catch it eventually, but explicit cleanup avoids a stuck
-        # 60-second window for the user.
-        await idem.release_in_flight(user_id=str(user.id), key=idem_key)
+        # Unexpected failure: a debit may already be held, so keep the
+        # in-flight key. A same-key retry then gets 409 TX_IN_FLIGHT until
+        # the 60s sentinel TTL lapses, instead of creating a second tx.
         raise
 
 
@@ -479,7 +478,9 @@ async def purchase_electricity(
         await idem.release_in_flight(user_id=str(user.id), key=idem_key)
         raise
     except Exception:
-        await idem.release_in_flight(user_id=str(user.id), key=idem_key)
+        # Unexpected failure: a debit may already be held, so keep the
+        # in-flight key. A same-key retry then gets 409 TX_IN_FLIGHT until
+        # the 60s sentinel TTL lapses, instead of creating a second tx.
         raise
 
 
@@ -761,7 +762,9 @@ async def purchase_cable(
         await idem.release_in_flight(user_id=str(user.id), key=idem_key)
         raise
     except Exception:
-        await idem.release_in_flight(user_id=str(user.id), key=idem_key)
+        # Unexpected failure: a debit may already be held, so keep the
+        # in-flight key. A same-key retry then gets 409 TX_IN_FLIGHT until
+        # the 60s sentinel TTL lapses, instead of creating a second tx.
         raise
 
 
@@ -915,7 +918,9 @@ async def purchase_showmax(
         await idem.release_in_flight(user_id=str(user.id), key=idem_key)
         raise
     except Exception:
-        await idem.release_in_flight(user_id=str(user.id), key=idem_key)
+        # Unexpected failure: a debit may already be held, so keep the
+        # in-flight key. A same-key retry then gets 409 TX_IN_FLIGHT until
+        # the 60s sentinel TTL lapses, instead of creating a second tx.
         raise
 
 
@@ -1037,5 +1042,7 @@ async def purchase_data(
         await idem.release_in_flight(user_id=str(user.id), key=idem_key)
         raise
     except Exception:
-        await idem.release_in_flight(user_id=str(user.id), key=idem_key)
+        # Unexpected failure: a debit may already be held, so keep the
+        # in-flight key. A same-key retry then gets 409 TX_IN_FLIGHT until
+        # the 60s sentinel TTL lapses, instead of creating a second tx.
         raise

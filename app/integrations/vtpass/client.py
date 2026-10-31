@@ -648,7 +648,7 @@ class VTPassClient(BillProvider):
                 headers=headers,
                 timeout=timeout,
             )
-        except (httpx.ConnectError, httpx.ReadTimeout, httpx.NetworkError) as exc:
+        except httpx.TransportError as exc:
             raise ProviderTemporaryFailure(f"vtpass network error: {exc}") from exc
         return self._handle_response(r)
 
@@ -670,7 +670,7 @@ class VTPassClient(BillProvider):
                 headers=headers,
                 timeout=timeout,
             )
-        except (httpx.ConnectError, httpx.ReadTimeout, httpx.NetworkError) as exc:
+        except httpx.TransportError as exc:
             raise ProviderTemporaryFailure(f"vtpass network error: {exc}") from exc
         return self._handle_response(r)
 
