@@ -142,3 +142,8 @@ def test_scrub_removes_unique_element_token_and_main_token():
         "Token": "u",
     }
     assert scrub_vtpass_payload(body) == {"content": {"transactions": {"transactionId": "T"}}}
+
+
+def test_mask_non_dict_items_are_hidden():
+    out = mask_tx_meta({"delivered_items": ["RAWPIN123456", ["NESTEDPIN9999"], {"value": "ABCDEFGH"}]})
+    assert out["delivered_items"] == ["****", "****", {"value": "****EFGH"}]

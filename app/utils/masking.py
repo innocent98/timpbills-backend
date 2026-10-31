@@ -51,9 +51,12 @@ def mask_tx_meta(meta: dict | None) -> dict:
     if "delivered_items" in out:
         items = out["delivered_items"]
         if isinstance(items, list):
-            for item in items:
-                if isinstance(item, dict):
-                    item["value"] = _mask_value(item.get("value"))
+            out["delivered_items"] = [
+                {**item, "value": _mask_value(item.get("value"))}
+                if isinstance(item, dict)
+                else _MASK
+                for item in items
+            ]
         elif items is not None:
             out["delivered_items"] = _MASK
     return out

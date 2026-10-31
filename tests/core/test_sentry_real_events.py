@@ -56,6 +56,11 @@ def _app() -> FastAPI:
     async def hook(body: dict):
         return {"ok": True}
 
+    @app.get("/health")
+    async def health():
+        sentry_sdk.capture_message("pin=MSG-PIN-2222")
+        return {"ok": True}
+
     @app.post("/boom")
     async def boom(body: dict):
         framevar = "FRAMEVAR-" + "PIN-5555"  # noqa: F841 (built at runtime: only a local var, not source text)
@@ -91,3 +96,42 @@ def test_transaction_and_error_events_are_scrubbed(captured):
     ]
     assert login_tx and login_tx[0]["request"]["data"]["pin"] == "[REDACTED]"
     assert login_tx[0]["request"]["data"]["amount"] == 5
+
+
+def test_query_string_exception_span_and_logentry_are_scrubbed_in_budget(captured):
+    import time
+
+    client = TestClient(_app(), raise_server_exceptions=False)
+    t0 = time.perf_counter()
+    client.get("/health?pin=QS-" + "PIN-6666&amount=5&" + "pin" * 3500)
+    elapsed = time.perf_counter() - t0
+    try:
+        raise RuntimeError("failed with pin=EXC-" + "PIN-3333")
+    except RuntimeError as exc:
+        sentry_sdk.capture_exception(exc)
+    sentry_sdk.capture_event(
+        {"logentry": {"message": "bad %s", "params": ["LOGPARAM-" + "PIN-4444"]}}
+    )
+    with sentry_sdk.start_transaction(name="job"):
+        with sentry_sdk.start_span(op="db", description="SELECT pin=SPAN-" + "PIN-5555"):
+            pass
+    sentry_sdk.flush()
+
+    blob = json.dumps(captured)
+    for secret in (
+        "QS-" + "PIN-6666",
+        "EXC-" + "PIN-3333",
+        "LOGPARAM-" + "PIN-4444",
+        "SPAN-" + "PIN-5555",
+    ):
+        assert secret not in blob, secret
+    assert elapsed < 1.5  # 10KB hostile query; the regex version added ~2s+
+    qs = [
+        p["request"]["query_string"] for p in captured if p.get("request", {}).get("query_string")
+    ]
+    assert qs and all("amount=5" in q for q in qs[:1])
+    assert all(
+        "params" not in p.get("logentry", {})
+        for p in captured
+        if isinstance(p.get("logentry"), dict)
+    )

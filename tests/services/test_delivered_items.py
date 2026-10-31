@@ -512,4 +512,3 @@ def test_reconcile_permanent_requery_keeps_items_committed_during_await(db_sessi
     assert fresh.status == TransactionStatus.success
     assert fresh.meta["delivered_items"] == first
     assert "requery_permanent_attempts" not in fresh.meta
-

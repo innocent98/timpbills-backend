@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import re
 from typing import Any
+from urllib.parse import parse_qsl, urlencode
 
 from app.core.config import settings
 
@@ -43,16 +44,57 @@ _REDACT_SUBSTRINGS = (
 # their request data never goes to Sentry.
 _NO_BODY_PATH_FRAGMENT = "/webhooks/"
 
-_SENSITIVE_ALT = "|".join(re.escape(s) for s in _REDACT_SUBSTRINGS)
-_SENSITIVE_KV = re.compile(
-    r"""(["']?[\w-]*(?:""" + _SENSITIVE_ALT + r""")[\w-]*["']?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;&}]+)""",
-    re.IGNORECASE,
-)
+# Free text is scrubbed by a linear tokenizer, never a regex: the input is
+# attacker-influenced (query strings, messages) and runs inside the event
+# loop. Anything past the cap is dropped, not scanned.
+_MAX_TEXT = 2048
+_MAX_BODY = 65536
+_SEPARATORS = re.compile(r"([&;,\s]+)")
 
 
 def _redact_text(text: str) -> str:
-    return _SENSITIVE_KV.sub(r"\1[REDACTED]", text)
+    """Redact the value of every ``key=value`` / ``key:value`` token whose
+    key contains a sensitive substring. Linear in the (capped) input."""
+    truncated = len(text) > _MAX_TEXT
+    parts = _SEPARATORS.split(text[:_MAX_TEXT])
+    out: list[str] = []
+    pending = False  # previous token ended in "key:" with the value to follow
+    prev = ""
+    for part in parts:
+        if not part or _SEPARATORS.fullmatch(part):
+            out.append(part)
+            continue
+        if pending:
+            out.append("[REDACTED]")
+            pending = False
+            prev = part
+            continue
+        if part in ("=", ":") and _is_sensitive(prev):
+            out.append(part)
+            pending = True
+            prev = part
+            continue
+        cut = min((i for i in (part.find("="), part.find(":")) if i >= 0), default=-1)
+        if cut >= 0 and _is_sensitive(part[:cut]):
+            if part[cut + 1 :].strip("\"'{}[] "):
+                out.append(part[: cut + 1] + "[REDACTED]")
+            else:
+                out.append(part)
+                pending = True
+        else:
+            out.append(part)
+        prev = part
+    result = "".join(out)
+    return result + "[TRUNCATED]" if truncated else result
 
+
+def _redact_query_string(qs: Any) -> Any:
+    if isinstance(qs, bytes):
+        qs = qs.decode("utf-8", "replace")
+    if isinstance(qs, str):
+        pairs = parse_qsl(qs[:_MAX_TEXT], keep_blank_values=True)
+        return urlencode([(k, "[REDACTED]" if _is_sensitive(k) else v) for k, v in pairs])
+    return _redact_mapping(qs)
 
 
 def _redact_mapping(obj: Any, text: bool = False) -> Any:
@@ -80,6 +122,8 @@ def _is_sensitive(key: Any) -> bool:
 def _redact_body(body: Any) -> Any:
     """Request bodies may arrive as a dict or as a raw JSON/form string."""
     if isinstance(body, str):
+        if len(body) > _MAX_BODY:
+            return "[REDACTED: body too large]"
         try:
             return _redact_mapping(json.loads(body))
         except ValueError:
@@ -98,11 +142,12 @@ def _scrub_event(event: dict, _hint: dict) -> dict | None:
             req.pop("json", None)
         for slot in ("headers", "cookies", "data", "json", "query_string"):
             if slot in req:
-                req[slot] = (
-                    _redact_body(req[slot])
-                    if slot in ("data", "json", "query_string")
-                    else _redact_mapping(req[slot])
-                )
+                if slot == "query_string":
+                    req[slot] = _redact_query_string(req[slot])
+                elif slot in ("data", "json"):
+                    req[slot] = _redact_body(req[slot])
+                else:
+                    req[slot] = _redact_mapping(req[slot])
     # Extra / contexts can also carry payloads.
     for top in ("extra", "contexts", "tags"):
         v = event.get(top)
@@ -119,6 +164,7 @@ def _scrub_event(event: dict, _hint: dict) -> dict | None:
         event["breadcrumbs"] = [_redact_mapping(c, True) for c in crumbs]
     logentry = event.get("logentry")
     if isinstance(logentry, dict):
+        logentry.pop("params", None)  # raw %-format args
         event["logentry"] = _redact_mapping(logentry, True)
     if isinstance(event.get("message"), str):
         event["message"] = _redact_text(event["message"])
@@ -126,12 +172,18 @@ def _scrub_event(event: dict, _hint: dict) -> dict | None:
     exc = event.get("exception")
     for value in (exc.get("values") or []) if isinstance(exc, dict) else []:
         if isinstance(value, dict):
+            if isinstance(value.get("value"), str):
+                value["value"] = _redact_text(value["value"])
             for frame in (value.get("stacktrace") or {}).get("frames") or []:
                 if isinstance(frame, dict) and "vars" in frame:
                     frame["vars"] = "[REDACTED]"
     for span in event.get("spans") or []:
-        if isinstance(span, dict) and isinstance(span.get("data"), dict):
-            span["data"] = _redact_mapping(span["data"])
+        if not isinstance(span, dict):
+            continue
+        if isinstance(span.get("data"), dict):
+            span["data"] = _redact_mapping(span["data"], True)
+        if isinstance(span.get("description"), str):
+            span["description"] = _redact_text(span["description"])
     return event
 
 
