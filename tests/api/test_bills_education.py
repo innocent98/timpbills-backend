@@ -172,7 +172,36 @@ async def test_products_waec_lists_both_services_with_codes_and_prices(client):
     assert set(by_service) == {"waec", "waec-registration"}
     checker = next(p for p in by_service["waec"] if p["variation_code"] == "waecdirect")
     assert checker["price"] == "900.00"
-    assert set(checker) == {"service_id", "variation_code", "name", "price", "validity"}
+    assert set(checker) == {
+        "service_id",
+        "variation_code",
+        "name",
+        "price",
+        "validity",
+        "max_quantity",
+    }
+    assert checker["max_quantity"] == 5
+    assert all(p["max_quantity"] == 1 for p in by_service["waec-registration"])
+    assert data["unavailable_services"] == []
+
+
+@pytest.mark.asyncio
+async def test_products_report_unavailable_registration(client):
+    _, headers = await _seed_logged_in_user(client)
+    fake = _vtpass_factory.get_fake_singleton()
+    real = fake.list_service_plans
+
+    async def _flaky(*, service_id):
+        if service_id == "waec-registration":
+            raise ProviderTemporaryFailure("vtpass 503")
+        return await real(service_id=service_id)
+
+    fake.list_service_plans = _flaky
+    r = await client.get("/api/v1/bills/education/products?exam=waec", headers=headers)
+    assert r.status_code == 200, r.text
+    data = r.json()["data"]
+    assert data["unavailable_services"] == ["waec-registration"]
+    assert {p["service_id"] for p in data["products"]} == {"waec"}
 
 
 @pytest.mark.asyncio
@@ -182,6 +211,7 @@ async def test_products_jamb(client):
     assert r.status_code == 200, r.text
     codes = [p["variation_code"] for p in r.json()["data"]["products"]]
     assert codes == ["utme-mock", "utme-no-mock"]
+    assert all(p["max_quantity"] == 1 for p in r.json()["data"]["products"])
 
 
 @pytest.mark.asyncio
@@ -229,6 +259,14 @@ async def test_validate_jamb_returns_candidate_name(client):
     assert data["variation_code"] == "utme-mock"
     assert data["customer_name"]
     assert set(data) == {"profile_id", "variation_code", "customer_name"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("profile", ["12345", "01234567ab", "01234567890", ""])
+async def test_validate_jamb_profile_must_be_ten_digits(client, profile):
+    _, headers = await _seed_logged_in_user(client)
+    r = await _validate_jamb(client, headers, profile=profile)
+    assert r.status_code == 422
 
 
 @pytest.mark.asyncio
@@ -337,14 +375,14 @@ async def test_waec_registration_purchase(client, db_session):
         json=_waec(
             service_id="waec-registration",
             variation_code=reg["variation_code"],
-            quantity=3,
-            expected_amount=str(unit * 3),
+            quantity=1,
+            expected_amount=str(unit),
         ),
         headers=_hdrs(headers, pin),
     )
     assert r.status_code == 200, r.text
-    assert Decimal(r.json()["data"]["amount"]) == unit * 3
-    assert _balance(db_session) == Decimal("50000.00") - unit * 3
+    assert Decimal(r.json()["data"]["amount"]) == unit
+    assert _balance(db_session) == Decimal("50000.00") - unit
 
 
 @pytest.mark.asyncio
@@ -355,8 +393,19 @@ async def test_waec_registration_purchase(client, db_session):
         _waec(quantity=0, expected_amount="0.01"),
         _jamb(quantity=2, expected_amount="15400.00"),
         {k: v for k, v in _jamb().items() if k != "profile_id"},
+        _waec(service_id="waec-registration", quantity=2, expected_amount="28900.00"),
+        _jamb(profile_id="12345"),
+        _jamb(profile_id="01234567ab"),
     ],
-    ids=["waec_6", "waec_0", "jamb_2", "jamb_no_profile"],
+    ids=[
+        "waec_6",
+        "waec_0",
+        "jamb_2",
+        "jamb_no_profile",
+        "registration_2",
+        "jamb_short_profile",
+        "jamb_non_digit_profile",
+    ],
 )
 async def test_invalid_quantity_or_profile_is_422_no_tx(client, db_session, body):
     _, headers = await _seed_logged_in_user(client)
@@ -424,7 +473,10 @@ async def test_flag_off_is_503_per_exam_before_any_debit(client, db_session, mon
     pin = await _pin_token(client, headers)
     monkeypatch.setattr(settings, "BILL_WAEC_ENABLED", False)
 
-    for body in (_waec(), _waec(service_id="waec-registration")):
+    for body in (
+        _waec(),
+        _waec(service_id="waec-registration", quantity=1, expected_amount="14450.00"),
+    ):
         r = await client.post("/api/v1/bills/education", json=body, headers=_hdrs(headers, pin))
         assert r.status_code == 503, r.text
         assert r.json()["error"]["code"] == "SERVICE_UNAVAILABLE"
@@ -654,12 +706,11 @@ async def test_pins_email_sent_and_push_has_no_pins(client, db_session):
     assert not any("on its way" in e.subject for e in emails)
 
 
-@pytest.mark.asyncio
-async def test_no_email_user_can_still_buy(client, db_session):
+async def test_unverified_email_user_buys_gets_push_not_email(client, db_session):
     _, headers = await _seed_logged_in_user(client)
     user = _fund(db_session)
     pin = await _pin_token(client, headers)
-    user.email = ""
+    user.email_verified = False  # a real address, but not verified
     db_session.commit()
     emails_before = len(_fake_email_singleton.sent)
     pushes_before = len(_fake_push_singleton.sent)
@@ -669,10 +720,50 @@ async def test_no_email_user_can_still_buy(client, db_session):
     assert r.json()["data"]["status"] == "success"
     assert _balance(db_session) == Decimal("48200.00")
     tx = db_session.query(Transaction).filter_by(reference=r.json()["data"]["reference"]).one()
-    assert len(tx.meta["delivered_items"]) == 2  # PINs wait in the transaction detail
+    values = [i["value"] for i in tx.meta["delivered_items"]]
+    assert len(values) == 2  # PINs wait in the transaction detail
     assert len(_fake_email_singleton.sent) == emails_before
-    events = [p.data.get("event") for p in _fake_push_singleton.sent[pushes_before:]]
-    assert events == ["bill_success"]
+    pushes = _fake_push_singleton.sent[pushes_before:]
+    assert [p.data.get("event") for p in pushes] == ["education_pins_delivered"]
+    for p in pushes:
+        assert "on its way" not in p.body
+        assert all(v not in p.body and v not in p.title for v in values)
+
+
+@pytest.mark.asyncio
+async def test_unverified_email_reconcile_delivery_sends_no_email(client, db_session):
+    _, headers = await _seed_logged_in_user(client)
+    user = _fund(db_session)
+    pin = await _pin_token(client, headers)
+    fake = _vtpass_factory.get_fake_singleton()
+
+    async def _timeout(**kw):
+        raise ProviderTemporaryFailure("vtpass network error: ReadTimeout")
+
+    fake.purchase_education = _timeout
+    r = await client.post("/api/v1/bills/education", json=_waec(), headers=_hdrs(headers, pin))
+    tx = db_session.query(Transaction).filter_by(reference=r.json()["data"]["reference"]).one()
+    user.email_verified = False
+    db_session.commit()
+
+    cap = json.loads((CAPTURES / "waec_quantity_2_requery.json").read_text())
+    result = translate_response(cap, request_id=tx.reference, requested=tx.amount)
+    emails_before = len(_fake_email_singleton.sent)
+    pushes_before = len(_fake_push_singleton.sent)
+    svc = BillService(
+        db=db_session,
+        tx_svc=TransactionService(db=db_session),
+        wallet_svc=WalletService(db=db_session),
+        provider=fake,
+        redis=client.fake_redis,
+    )
+    svc.apply_provider_result(tx=tx, amount=tx.amount, result=result)
+    assert len(_fake_email_singleton.sent) == emails_before
+    assert [p.data.get("event") for p in _fake_push_singleton.sent[pushes_before:]] == [
+        "education_pins_delivered"
+    ]
+    db_session.refresh(tx)
+    assert len(tx.meta["delivered_items"]) == 3
 
 
 @pytest.mark.asyncio

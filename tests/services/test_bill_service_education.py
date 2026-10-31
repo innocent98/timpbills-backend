@@ -131,7 +131,7 @@ async def test_quantity_two_debits_unit_times_two(db_session):
 
 
 @pytest.mark.asyncio
-async def test_waec_registration_buys_under_the_waec_exam(db_session):
+async def test_waec_registration_buys_one_under_the_waec_exam(db_session):
     user = _user(db_session)
     svc = _svc(db_session, FakeVTPassClient(), FakeRedis(decode_responses=True))
     plans = await svc.list_service_plans("waec-registration")
@@ -141,12 +141,30 @@ async def test_waec_registration_buys_under_the_waec_exam(db_session):
         user,
         service_id="waec-registration",
         variation_code=plan.variation_code,
-        quantity=2,
-        expected_amount=plan.price_ngn * 2,
+        quantity=1,
+        expected_amount=plan.price_ngn,
     )
     assert result.tx.meta["service_id"] == "waec-registration"
     assert result.tx.meta["exam"] == "waec"
-    assert [i["kind"] for i in result.tx.meta["delivered_items"]] == ["token", "token"]
+    assert [i["kind"] for i in result.tx.meta["delivered_items"]] == ["token"]
+
+
+@pytest.mark.asyncio
+async def test_waec_registration_quantity_two_rejected_before_any_tx(db_session):
+    user = _user(db_session)
+    svc = _svc(db_session, FakeVTPassClient(), FakeRedis(decode_responses=True))
+    plan = (await svc.list_service_plans("waec-registration")).variations[0]
+    with pytest.raises(InvalidEducationRequest):
+        await _buy(
+            svc,
+            user,
+            service_id="waec-registration",
+            variation_code=plan.variation_code,
+            quantity=2,
+            expected_amount=plan.price_ngn * 2,
+        )
+    assert _tx_count(db_session, user.id) == 0
+    assert _balance(db_session, user.id) == Decimal("50000.00")
 
 
 @pytest.mark.asyncio
@@ -337,15 +355,16 @@ async def test_real_capture_quantity_two_keeps_every_card_and_no_partial_refund(
 @pytest.mark.asyncio
 async def test_list_education_products_waec_covers_both_services(db_session):
     svc = _svc(db_session, FakeVTPassClient(), FakeRedis(decode_responses=True))
-    products = await svc.list_education_products("waec")
+    products, unavailable = await svc.list_education_products("waec")
     assert {sid for sid, _ in products} == {"waec", "waec-registration"}
+    assert unavailable == []
     assert ("waec", "waecdirect") in [(s, v.variation_code) for s, v in products]
 
 
 @pytest.mark.asyncio
 async def test_list_education_products_jamb(db_session):
     svc = _svc(db_session, FakeVTPassClient(), FakeRedis(decode_responses=True))
-    products = await svc.list_education_products("jamb")
+    products, unavailable = await svc.list_education_products("jamb")
     assert {sid for sid, _ in products} == {"jamb"}
     codes = [v.variation_code for _, v in products]
     assert "utme-mock" in codes and "utme-no-mock" in codes
@@ -363,8 +382,9 @@ async def test_list_education_products_survives_one_service_failing(db_session):
 
     fake.list_service_plans = _flaky
     svc = _svc(db_session, fake, FakeRedis(decode_responses=True))
-    products = await svc.list_education_products("waec")
+    products, unavailable = await svc.list_education_products("waec")
     assert {sid for sid, _ in products} == {"waec"}
+    assert unavailable == ["waec-registration"]
 
 
 @pytest.mark.asyncio

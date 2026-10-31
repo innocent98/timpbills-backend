@@ -302,6 +302,26 @@ async def test_purchase_sends_voucher_email_and_not_generic_or_cable(client, db_
 
 
 @pytest.mark.asyncio
+async def test_unverified_email_gets_push_but_no_voucher_email(client, db_session):
+    _, headers = await _seed_logged_in_user(client)
+    user = _fund(db_session)
+    pin = await _pin_token(client, headers)
+    user.email_verified = False
+    db_session.commit()
+    emails_before = len(_fake_email_singleton.sent)
+    pushes_before = len(_fake_push_singleton.sent)
+
+    r = await client.post("/api/v1/bills/showmax", json=_body(), headers=_hdrs(headers, pin))
+    assert r.status_code == 200, r.text
+    tx = db_session.query(Transaction).filter_by(reference=r.json()["data"]["reference"]).one()
+    voucher = tx.meta["delivered_items"][0]["value"]  # stays on the tx
+    assert len(_fake_email_singleton.sent) == emails_before
+    pushes = _fake_push_singleton.sent[pushes_before:]
+    assert [p.data.get("event") for p in pushes] == ["showmax_voucher_delivered"]
+    assert all(voucher not in p.body for p in pushes)
+
+
+@pytest.mark.asyncio
 async def test_no_voucher_falls_back_to_generic_bill_success(client, db_session, monkeypatch):
     _, headers = await _seed_logged_in_user(client)
     _fund(db_session)

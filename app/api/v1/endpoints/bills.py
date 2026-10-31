@@ -60,6 +60,7 @@ from app.schemas.bills import (
     SmartcardValidationResponse,
 )
 from app.services.bill_service import (
+    EDUCATION_MAX_QUANTITY,
     EDUCATION_SERVICE_EXAM,
     BillService,
     CablePlanNotFound,
@@ -972,7 +973,7 @@ async def list_education_products(
     registration PIN), cached 30 minutes. Unit prices."""
     ensure_service_enabled(exam)
     try:
-        products = await bill_svc.list_education_products(exam)
+        products, unavailable = await bill_svc.list_education_products(exam)
     except (ProviderPermanentFailure, ProviderTemporaryFailure) as exc:
         log.warning("list_education_products failure: %s", _scrub_vtpass_error(exc))
         raise HTTPException(
@@ -991,9 +992,11 @@ async def list_education_products(
                 name=v.name,
                 price=v.price_ngn,
                 validity=v.validity,
+                max_quantity=EDUCATION_MAX_QUANTITY[service_id],
             )
             for service_id, v in products
         ],
+        unavailable_services=unavailable,
     )
     return success(
         body_out.model_dump(mode="json"),

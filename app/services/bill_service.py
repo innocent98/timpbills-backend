@@ -173,8 +173,9 @@ REFUNDABLE_ON_FAILURE = {
 
 # Education: exam -> the VTPass service ids it covers. The exam name is also
 # the availability flag (SERVICE_FLAGS key). Quantity 1 to 5 was proven for
-# `waec` against the sandbox (docs/captures/vtpass-education); the same range
-# is applied to `waec-registration`, which the capture does not prove.
+# `waec` against the sandbox (docs/captures/vtpass-education).
+# `waec-registration` stays at 1 until a quantity 2 capture exists (spec
+# section 8); JAMB is always 1.
 EDUCATION_EXAM_SERVICES: dict[str, tuple[str, ...]] = {
     "waec": ("waec", "waec-registration"),
     "jamb": ("jamb",),
@@ -188,6 +189,11 @@ EDUCATION_PROVIDER_LABELS = {
     "jamb": "JAMB",
 }
 MAX_QUANTITY_WAEC = 5
+EDUCATION_MAX_QUANTITY: dict[str, int] = {
+    "waec": MAX_QUANTITY_WAEC,
+    "waec-registration": 1,
+    "jamb": 1,
+}
 
 
 # Display labels for cable providers — used only by the
@@ -875,12 +881,13 @@ class BillService:
 
     async def list_education_products(
         self, exam: str
-    ) -> list[tuple[str, CablePlanVariation]]:
-        """Products for an exam as ``(service_id, variation)`` pairs, from
-        the 30-minute plan cache. If one service of the exam is down the
-        others are still returned; only when all fail does the error
-        propagate (nothing to show)."""
+    ) -> tuple[list[tuple[str, CablePlanVariation]], list[str]]:
+        """Products for an exam as ``(service_id, variation)`` pairs plus the
+        service ids whose catalogue failed, from the 30-minute plan cache.
+        If one service of the exam is down the others are still returned;
+        only when all fail does the error propagate (nothing to show)."""
         out: list[tuple[str, CablePlanVariation]] = []
+        unavailable: list[str] = []
         last_exc: Exception | None = None
         for service_id in EDUCATION_EXAM_SERVICES[exam]:
             try:
@@ -891,11 +898,12 @@ class BillService:
                     service_id, type(exc).__name__,
                 )
                 last_exc = exc
+                unavailable.append(service_id)
                 continue
             out.extend((service_id, v) for v in plans.variations)
         if not out and last_exc is not None:
             raise last_exc
-        return out
+        return out, unavailable
 
     @staticmethod
     def _jamb_key(user_id: UUID, profile_id: str, variation_code: str) -> str:
@@ -967,15 +975,13 @@ class BillService:
         exam = EDUCATION_SERVICE_EXAM.get(service_id)
         if exam is None:
             raise InvalidEducationRequest(f"Unknown education service {service_id!r}")
-        if exam == "jamb":
-            if quantity != 1:
-                raise InvalidEducationRequest("JAMB is one PIN per purchase")
-            if not profile_id:
-                raise InvalidEducationRequest("JAMB needs a profile id")
-        elif not 1 <= quantity <= MAX_QUANTITY_WAEC:
+        max_qty = EDUCATION_MAX_QUANTITY[service_id]
+        if not 1 <= quantity <= max_qty:
             raise InvalidEducationRequest(
-                f"Quantity must be between 1 and {MAX_QUANTITY_WAEC}"
+                f"Quantity must be between 1 and {max_qty} for {service_id}"
             )
+        if exam == "jamb" and not profile_id:
+            raise InvalidEducationRequest("JAMB needs a profile id")
 
         validation: JambValidation | None = None
         if exam == "jamb":
@@ -1560,7 +1566,8 @@ def _notify_bill_success(
                 when=when,
             )
             dispatch_delay(
-                user_id=str(tx.user_id), user_email=user.email,
+                user_id=str(tx.user_id),
+                user_email=user.email if user.email_verified else "",
                 event=NotificationEvent.showmax_voucher_delivered,
                 context=ctx,
             )
@@ -1575,11 +1582,11 @@ def _notify_bill_success(
             build_education_pins_context,
         )
         # PINs come from tx.meta["delivered_items"]. They travel in the
-        # email only; the PIN event needs an address to go to, so a user
-        # with no email (or a delivery with no items) gets the generic
-        # notice and finds the PINs in the transaction detail.
+        # email only, and only to a verified address: an empty address makes
+        # the dispatcher skip the email, while the push (which never holds
+        # the PINs) still says to open the app. No items: generic notice.
         items = meta.get("delivered_items") or []
-        if items and user.email:
+        if items:
             ctx = build_education_pins_context(
                 items=items,
                 plan_name=str(meta.get("plan_name", "")),
@@ -1589,13 +1596,14 @@ def _notify_bill_success(
                 when=when,
             )
             dispatch_delay(
-                user_id=str(tx.user_id), user_email=user.email,
+                user_id=str(tx.user_id),
+                user_email=user.email if user.email_verified else "",
                 event=NotificationEvent.education_pins_delivered,
                 context=ctx,
             )
             return
         log.warning(
-            "notify: education tx %s has no email or no items; "
+            "notify: education tx %s delivered without items; "
             "falling back to generic bill_success",
             tx.reference,
         )

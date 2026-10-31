@@ -202,17 +202,20 @@ class EducationProductView(BaseModel):
     name: str
     price: Decimal                   # unit price
     validity: str | None = None
+    max_quantity: int                # server cap for this service
 
 
 class EducationProductListResponse(BaseModel):
     exam: str
     products: list[EducationProductView]
+    # Services of this exam whose catalogue failed (e.g. "waec-registration").
+    unavailable_services: list[str] = []
 
 
 class JambValidationRequest(BaseModel):
-    # JAMB profile codes are 10 digits; the bound keeps odd input out of
-    # the cache key and the VTPass call.
-    profile_id: str = Field(min_length=1, max_length=20)
+    # JAMB profile codes are exactly 10 digits; the pattern keeps odd input
+    # out of the cache key and the VTPass call.
+    profile_id: str = Field(pattern=r"^\d{10}$")
     variation_code: str = Field(min_length=1, max_length=64)
 
 
@@ -227,18 +230,19 @@ class EducationPurchaseRequest(BaseModel):
     # (it picks the availability flag from this value), not a 422.
     service_id: str = Field(min_length=1, max_length=40)
     variation_code: str = Field(min_length=1, max_length=64)
-    # 1 to 5 PINs (MAX_QUANTITY_WAEC); JAMB is always 1.
+    # Overall 1 to 5; the per-service cap (waec 5, waec-registration 1,
+    # jamb 1) is enforced below and again in BillService.
     quantity: int = Field(ge=1, le=5)
-    profile_id: str | None = Field(default=None, min_length=1, max_length=20)
+    profile_id: str | None = Field(default=None, pattern=r"^\d{10}$")
     # The TOTAL the user saw (unit price x quantity). A mismatch with the
     # server total is a 409 PRICE_CHANGED before any debit.
     expected_amount: Decimal = Field(gt=Decimal("0"))
 
     @model_validator(mode="after")
     def _jamb_rules(self) -> "EducationPurchaseRequest":
+        if self.service_id in ("jamb", "waec-registration") and self.quantity != 1:
+            raise ValueError("This service is one PIN per purchase")
         if self.service_id == "jamb":
-            if self.quantity != 1:
-                raise ValueError("JAMB is one PIN per purchase")
             if not self.profile_id:
                 raise ValueError("profile_id is required for JAMB")
         return self
