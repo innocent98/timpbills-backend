@@ -115,6 +115,25 @@ class BillProvider(Protocol):
         quantity: int = 1,               # months/units — VTPass defaults to 1
     ) -> BillPurchaseResponse: ...
 
+    # ── Showmax (streaming voucher, no smartcard) ───────────────────────
+
+    async def list_service_plans(self, *, service_id: str) -> CablePlanList:
+        """Plan catalogue for a non-cable service (Showmax). Same shape as
+        the cable catalogue; variations are de-duplicated by code."""
+        ...
+
+    async def purchase_showmax(
+        self,
+        *,
+        request_id: str,
+        phone: str,
+        variation_code: str,
+        amount_ngn: Decimal,
+    ) -> BillPurchaseResponse:
+        """Buy a Showmax plan. The voucher arrives in the response under
+        ``Voucher`` and is persisted by ``BillService.apply_provider_result``."""
+        ...
+
     # ── Status requery (used by the reconcile worker) ───────────────────
 
     async def requery(self, *, request_id: str) -> BillPurchaseResponse: ...

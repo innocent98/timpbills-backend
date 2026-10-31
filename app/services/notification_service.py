@@ -61,6 +61,10 @@ class NotificationEvent(str, Enum):
     # bouquet (renew or change) and when it runs through. The generic
     # bill_success template has no slot for a plan name / validity.
     cable_activated                 = "cable_activated"
+    # Showmax purchase delivered. The email carries the voucher code; the
+    # push never does. No smartcard or bouquet fields, so it cannot reuse
+    # cable_activated.
+    showmax_voucher_delivered       = "showmax_voucher_delivered"
     # Reserved for a future flow (e.g. ops-initiated refunds, reconcile
     # worker refunds where we want a distinct user-visible message).
     refund_complete                 = "refund_complete"
@@ -125,6 +129,7 @@ EVENT_CATEGORY: dict[NotificationEvent, NotificationCategory] = {
     NotificationEvent.wallet_funded:               NotificationCategory.transaction_alerts,
     NotificationEvent.electricity_token_delivered: NotificationCategory.transaction_alerts,
     NotificationEvent.cable_activated:             NotificationCategory.transaction_alerts,
+    NotificationEvent.showmax_voucher_delivered:   NotificationCategory.transaction_alerts,
     NotificationEvent.refund_complete:             NotificationCategory.transaction_alerts,
     NotificationEvent.referrer_signup_notified:    NotificationCategory.referral_updates,
     NotificationEvent.referral_credited:           NotificationCategory.referral_updates,
@@ -222,6 +227,7 @@ _EMAIL_TEMPLATES: dict[NotificationEvent, str | None] = {
     NotificationEvent.wallet_funded:               "wallet_funded",
     NotificationEvent.electricity_token_delivered: "electricity_token_delivered",
     NotificationEvent.cable_activated:             "cable_activated",
+    NotificationEvent.showmax_voucher_delivered:   "showmax_voucher_delivered",
     NotificationEvent.refund_complete:             None,
     NotificationEvent.referrer_signup_notified:    None,
     NotificationEvent.referral_credited:           None,
@@ -282,6 +288,12 @@ def _push_copy(event: NotificationEvent, ctx: dict[str, Any]) -> _PushCopy | Non
         return _PushCopy(
             title=f"{ctx.get('provider_label', 'Cable')} {mode_label}",
             body=f"{ctx.get('plan_name', '')} on your smartcard. ₦{ctx.get('amount', '')} paid.",
+        )
+    if event is NotificationEvent.showmax_voucher_delivered:
+        # Never the voucher itself: push bodies sit on lock screens.
+        return _PushCopy(
+            title="Your Showmax voucher is ready",
+            body=f"{ctx.get('plan_name', '')}. Open the app to see your code.",
         )
     if event is NotificationEvent.kyc_verification_success:
         return _PushCopy(
@@ -631,6 +643,8 @@ def _email_subject(event: NotificationEvent, ctx: dict[str, Any]) -> str:
     if event is NotificationEvent.cable_activated:
         verb = "renewed" if ctx.get("mode") == "renew" else "activated"
         return f"{ctx.get('provider_label', 'Cable')} {verb}: {ctx.get('plan_name', '')}"
+    if event is NotificationEvent.showmax_voucher_delivered:
+        return f"Your Showmax voucher: {ctx.get('plan_name', '')}"
     if event is NotificationEvent.kyc_verification_success:
         return "You're verified"
     if event is NotificationEvent.kyc_verification_failed:
@@ -735,6 +749,26 @@ def build_cable_activated_context(
         "amount":           str(amount),
         "reference":        reference,
         "when":             when,
+    }
+
+
+def build_showmax_voucher_context(
+    *,
+    voucher: str,
+    plan_name: str,
+    amount: Decimal,
+    reference: str,
+    when: str,
+) -> dict[str, Any]:
+    """Context for showmax_voucher_delivered. ``voucher`` is a secret: it
+    is rendered into the email only, and the push copy deliberately
+    ignores it."""
+    return {
+        "voucher":   voucher,
+        "plan_name": plan_name,
+        "amount":    str(amount),
+        "reference": reference,
+        "when":      when,
     }
 
 

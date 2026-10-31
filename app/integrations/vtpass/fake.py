@@ -62,6 +62,10 @@ class FakeVTPassClient(BillProvider):
     # `will_reject_smartcard`. Same rationale as `_rejected_meters`.
     _rejected_smartcards: set[tuple[str, str]] = field(default_factory=set)
 
+    # request_id → voucher codes handed out for Showmax, so requery returns
+    # the same codes as the original purchase.
+    _vouchers: dict[str, list[str]] = field(default_factory=dict)
+
     # ── Test hooks ──────────────────────────────────────────────────────
 
     def will_succeed(self, request_id: str) -> None:
@@ -268,6 +272,35 @@ class FakeVTPassClient(BillProvider):
         self._transaction_ids[request_id] = f"vtp_{request_id[:12]}"
         return self._build_response(request_id, match.price_ngn)
 
+    # ── Showmax ────────────────────────────────────────────────────────
+
+    async def list_service_plans(self, *, service_id: str) -> CablePlanList:
+        return CablePlanList(
+            service_id=service_id,
+            variations=_DEFAULT_CABLE_PLANS.get(service_id, []),
+        )
+
+    async def purchase_showmax(
+        self,
+        *,
+        request_id: str,
+        phone: str,
+        variation_code: str,
+        amount_ngn: Decimal,
+    ) -> BillPurchaseResponse:
+        plans = await self.list_service_plans(service_id="showmax")
+        match = next(
+            (v for v in plans.variations if v.variation_code == variation_code),
+            None,
+        )
+        if match is None:
+            self.will_fail(request_id)
+            return self._build_response(request_id, Decimal("0.00"))
+        self._requested_amounts[request_id] = match.price_ngn
+        self._transaction_ids[request_id] = f"vtp_{request_id[:12]}"
+        self._vouchers[request_id] = [f"FAKE-VOUCHER-{request_id[-8:]}"]
+        return self._build_response(request_id, match.price_ngn)
+
     # ── Service catalog ────────────────────────────────────────────────
 
     async def list_services(self, *, identifier: str) -> ServiceCatalog:
@@ -303,7 +336,13 @@ class FakeVTPassClient(BillProvider):
                 requested_amount_ngn=requested,
                 delivered_amount_ngn=requested,
                 description="TRANSACTION SUCCESSFUL",
-                raw={"code": "000", "status": "delivered", "fake": True},
+                raw={
+                    "code": "000", "status": "delivered", "fake": True,
+                    **(
+                        {"Voucher": list(self._vouchers[request_id])}
+                        if request_id in self._vouchers else {}
+                    ),
+                },
             )
         if outcome == "partial":
             delivered = self._partial_delivered.get(
@@ -501,13 +540,15 @@ _DEFAULT_CABLE_PLANS: dict[str, list[CablePlanVariation]] = {
                            validity="1 month"),
     ],
     "showmax": [
-        CablePlanVariation(variation_code="showmax-entertainment",
-                           name="Entertainment",
-                           price_ngn=Decimal("3500.00"),
-                           validity="1 month"),
-        CablePlanVariation(variation_code="showmax-pro",
-                           name="Pro",
-                           price_ngn=Decimal("6300.00"),
+        # Real VTPass variation codes. Prices are indicative, except
+        # full_3 which matches the sandbox capture (8400 delivered).
+        CablePlanVariation(variation_code="full_3",
+                           name="Full 3 Months",
+                           price_ngn=Decimal("8400.00"),
+                           validity="3 months"),
+        CablePlanVariation(variation_code="sports-only-1",
+                           name="Sports Only 1 Month",
+                           price_ngn=Decimal("2900.00"),
                            validity="1 month"),
     ],
 }

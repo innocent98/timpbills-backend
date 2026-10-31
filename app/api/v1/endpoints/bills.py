@@ -14,6 +14,7 @@ from app.api.deps import (
     require_full_auth_gates,
     require_idempotency_key,
     require_pin_token,
+    require_service_enabled,
 )
 from app.core.config import settings
 from app.core.limiter import limiter, per_user_or_ip
@@ -45,6 +46,8 @@ from app.schemas.bills import (
     NetworkListResponse,
     NetworkView,
     ServiceAvailabilityResponse,
+    ShowmaxPurchaseRequest,
+    ShowmaxPurchaseResponse,
     SmartcardValidationRequest,
     SmartcardValidationResponse,
 )
@@ -53,6 +56,7 @@ from app.services.bill_service import (
     CablePlanNotFound,
     CableRenewalUnavailable,
     DataPlanNotFound,
+    PriceChanged,
 )
 from app.services.idempotency_service import IdempotencyConflict, IdempotencyService
 from app.services.wallet_service import (
@@ -742,6 +746,160 @@ async def purchase_cable(
                 smartcard_number=body.smartcard_number,
                 mode=body.mode,
                 plan_code=meta.get("plan_code", ""),
+                plan_name=meta.get("plan_name", ""),
+                amount=tx.amount,
+            ).model_dump(mode="json"),
+            request_id=getattr(request.state, "request_id", None),
+        )
+
+        await idem.store(
+            user_id=str(user.id), key=idem_key, request_hash=req_hash,
+            response_status=200, response_body=body_out,
+        )
+        return body_out
+    except HTTPException:
+        await idem.release_in_flight(user_id=str(user.id), key=idem_key)
+        raise
+    except Exception:
+        await idem.release_in_flight(user_id=str(user.id), key=idem_key)
+        raise
+
+
+# ── Showmax ──────────────────────────────────────────────────────────────
+
+
+@router.get("/showmax/plans", response_model=None)
+@limiter.limit("60/minute", key_func=per_user_or_ip)
+async def list_showmax_plans(
+    request: Request,
+    user: User = Depends(require_service_enabled("showmax")),
+    bill_svc: BillService = Depends(get_bill_service),
+):
+    """Showmax plan catalogue, de-duplicated, cached 30 minutes."""
+    try:
+        plans = await bill_svc.list_service_plans("showmax")
+    except (ProviderPermanentFailure, ProviderTemporaryFailure) as exc:
+        log.warning("list_showmax_plans failure: %s", _scrub_vtpass_error(exc))
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "VTPASS_UNAVAILABLE",
+                "message": "Showmax plans are temporarily unavailable. Please try again shortly.",
+            },
+        )
+    body_out = CablePlanListResponse(
+        service_id=plans.service_id,
+        plans=[
+            CablePlanView(
+                variation_code=v.variation_code,
+                name=v.name,
+                price=v.price_ngn,
+                validity=v.validity,
+            )
+            for v in plans.variations
+        ],
+    )
+    return success(
+        body_out.model_dump(mode="json"),
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.post("/showmax", response_model=None, status_code=200)
+@limiter.limit("30/minute", key_func=per_user_or_ip)
+async def purchase_showmax(
+    request: Request,
+    body: ShowmaxPurchaseRequest,
+    idem_key: str = Depends(require_idempotency_key),
+    user: User = Depends(require_service_enabled("showmax")),
+    _pin_token: str = Depends(require_pin_token),
+    bill_svc: BillService = Depends(get_bill_service),
+    idem: IdempotencyService = Depends(get_idempotency_service),
+):
+    """Buy a Showmax plan. The response never carries the voucher (it is
+    cached for idempotent replay); read it from GET /transactions/{ref}."""
+    req_hash = idem.hash_body(
+        user_id=str(user.id),
+        endpoint="/bills/showmax",
+        body=body.model_dump(mode="json"),
+    )
+    try:
+        state, cached = await idem.lookup_or_acquire(
+            user_id=str(user.id), key=idem_key, request_hash=req_hash,
+        )
+    except IdempotencyConflict:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "IDEMPOTENCY_CONFLICT",
+                    "message": "Idempotency key reused with different request"},
+        )
+    if state == "hit":
+        assert cached is not None
+        return cached[1]
+    if state == "in_flight":
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "TX_IN_FLIGHT",
+                    "message": "Transaction is still being processed; retry shortly"},
+        )
+
+    try:
+        try:
+            result = await bill_svc.purchase_showmax(
+                user_id=UUID(str(user.id)),
+                phone=body.phone,
+                variation_code=body.variation_code,
+                expected_amount=body.expected_amount,
+            )
+        except PriceChanged as exc:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "PRICE_CHANGED",
+                    "message": "The plan price has changed. Please review the new price.",
+                    "details": {"current_amount": str(exc.current_amount)},
+                },
+            )
+        except CablePlanNotFound as exc:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "UNKNOWN_CABLE_PLAN", "message": str(exc)},
+            )
+        except (ProviderPermanentFailure, ProviderTemporaryFailure) as exc:
+            # Only the pre-purchase plan lookup raises these; no tx exists.
+            log.warning("purchase_showmax plan lookup failure: %s", _scrub_vtpass_error(exc))
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "code": "VTPASS_UNAVAILABLE",
+                    "message": "Showmax is temporarily unavailable. Please try again shortly.",
+                },
+            )
+        except WalletSpendLocked:
+            raise HTTPException(
+                status_code=423,
+                detail={
+                    "code": "WALLET_SPEND_LOCKED",
+                    "message": (
+                        "Your wallet is on hold because a recent transfer put "
+                        "your balance above your KYC limit. Upgrade your KYC to "
+                        "spend from your wallet."
+                    ),
+                },
+            )
+        except InsufficientBalance:
+            raise HTTPException(
+                status_code=402,
+                detail={"code": "INSUFFICIENT_BALANCE",
+                        "message": "Wallet balance is not enough for this purchase"},
+            )
+
+        tx = result.tx
+        meta = tx.meta or {}
+        body_out = success(
+            ShowmaxPurchaseResponse(
+                reference=tx.reference,
+                status=tx.status.value,
                 plan_name=meta.get("plan_name", ""),
                 amount=tx.amount,
             ).model_dump(mode="json"),

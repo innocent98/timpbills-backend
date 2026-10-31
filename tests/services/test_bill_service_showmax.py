@@ -1,0 +1,238 @@
+"""BillService Showmax: plan catalogue and purchase. Money path."""
+
+import json
+import uuid
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from fakeredis.aioredis import FakeRedis
+
+from app.db.models._enums import TransactionStatus, TransactionType
+from app.db.models.transaction import Transaction
+from app.db.models.user import User
+from app.db.models.wallet import Wallet
+from app.integrations.vtpass.client import translate_response
+from app.integrations.vtpass.fake import FakeVTPassClient
+from app.integrations.vtpass.schemas import (
+    BillDeliveryStatus,
+    CablePlanList,
+    CablePlanVariation,
+)
+from app.services.bill_service import BillService, CablePlanNotFound, PriceChanged
+from app.services.transaction_service import TransactionService
+from app.services.wallet_service import InsufficientBalance, WalletService
+
+CAPTURES = Path(__file__).parents[2] / "docs" / "captures" / "vtpass-education"
+
+
+def _svc(db, provider, redis) -> BillService:
+    return BillService(
+        db=db,
+        tx_svc=TransactionService(db=db),
+        wallet_svc=WalletService(db=db),
+        provider=provider,
+        redis=redis,
+    )
+
+
+def _user(db, balance=Decimal("20000.00")) -> User:
+    user = User(
+        id=uuid.uuid4(),
+        email=f"smx-{uuid.uuid4().hex[:6]}@t.co",
+        phone=f"+234{uuid.uuid4().int % 10**10:010d}",
+        full_name="Showmax Test",
+        password_hash="x",
+        is_active=True,
+    )
+    db.add(user)
+    db.flush()
+    db.add(
+        Wallet(
+            id=uuid.uuid4(),
+            user_id=user.id,
+            balance=balance,
+            balance_cap=Decimal("100000.00"),
+        )
+    )
+    db.commit()
+    return user
+
+
+def _balance(db, user_id) -> Decimal:
+    db.expire_all()
+    return db.query(Wallet).filter(Wallet.user_id == user_id).one().balance
+
+
+class _RepeatingProvider:
+    """Fake that repeats a variation, as VTPass can."""
+
+    def __init__(self, inner: FakeVTPassClient) -> None:
+        self._inner = inner
+
+    async def list_service_plans(self, *, service_id: str) -> CablePlanList:
+        plan = CablePlanVariation(
+            variation_code="full_3",
+            name="Full 3 Months",
+            price_ngn=Decimal("8400.00"),
+            validity="3 months",
+        )
+        return CablePlanList(service_id=service_id, variations=[plan, plan])
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+
+@pytest.mark.asyncio
+async def test_list_service_plans_dedupes_and_caches(db_session):
+    redis = FakeRedis(decode_responses=True)
+    svc = _svc(db_session, _RepeatingProvider(FakeVTPassClient()), redis)
+    plans = await svc.list_service_plans("showmax")
+    assert isinstance(plans, CablePlanList)
+    assert [v.variation_code for v in plans.variations] == ["full_3"]
+    assert await redis.ttl("vtpass:plans:showmax") > 0
+    again = await svc.list_service_plans("showmax")
+    assert again == plans
+
+
+@pytest.mark.asyncio
+async def test_purchase_showmax_debits_server_price_and_stores_meta(db_session):
+    user = _user(db_session)
+    svc = _svc(db_session, FakeVTPassClient(), FakeRedis(decode_responses=True))
+    result = await svc.purchase_showmax(
+        user_id=user.id,
+        phone="08011111111",
+        variation_code="full_3",
+        expected_amount=Decimal("8400.00"),
+    )
+    tx = result.tx
+    assert tx.type is TransactionType.cable
+    assert tx.status is TransactionStatus.success
+    assert tx.amount == Decimal("8400.00")
+    assert tx.meta["service_id"] == "showmax"
+    assert tx.meta["provider"] == "Showmax"
+    assert tx.meta["quantity"] == 1
+    assert tx.meta["plan_code"] == "full_3"
+    assert tx.meta["delivered_items"][0]["kind"] == "voucher"
+    assert tx.meta["delivered_items"][0]["value"]
+    assert _balance(db_session, user.id) == Decimal("11600.00")
+
+
+@pytest.mark.asyncio
+async def test_stale_expected_amount_raises_before_any_tx_or_debit(db_session):
+    user = _user(db_session)
+    svc = _svc(db_session, FakeVTPassClient(), FakeRedis(decode_responses=True))
+    with pytest.raises(PriceChanged) as exc:
+        await svc.purchase_showmax(
+            user_id=user.id,
+            phone="08011111111",
+            variation_code="full_3",
+            expected_amount=Decimal("7000.00"),
+        )
+    assert exc.value.current_amount == Decimal("8400.00")
+    assert db_session.query(Transaction).filter_by(user_id=user.id).count() == 0
+    assert _balance(db_session, user.id) == Decimal("20000.00")
+
+
+@pytest.mark.asyncio
+async def test_purchase_ignores_stale_browse_cache(db_session):
+    """A price in the browse cache must not decide the charge."""
+    user = _user(db_session)
+    redis = FakeRedis(decode_responses=True)
+    stale = CablePlanList(
+        service_id="showmax",
+        variations=[
+            CablePlanVariation(
+                variation_code="full_3",
+                name="Full 3 Months",
+                price_ngn=Decimal("7000.00"),
+                validity="3 months",
+            ),
+        ],
+    )
+    await redis.set("vtpass:plans:showmax", stale.model_dump_json(), ex=1800)
+    svc = _svc(db_session, FakeVTPassClient(), redis)
+    with pytest.raises(PriceChanged):
+        await svc.purchase_showmax(
+            user_id=user.id,
+            phone="08011111111",
+            variation_code="full_3",
+            expected_amount=Decimal("7000.00"),
+        )
+    assert _balance(db_session, user.id) == Decimal("20000.00")
+
+
+@pytest.mark.asyncio
+async def test_unknown_variation_raises_before_any_tx(db_session):
+    user = _user(db_session)
+    svc = _svc(db_session, FakeVTPassClient(), FakeRedis(decode_responses=True))
+    with pytest.raises(CablePlanNotFound):
+        await svc.purchase_showmax(
+            user_id=user.id,
+            phone="08011111111",
+            variation_code="nope",
+            expected_amount=Decimal("100.00"),
+        )
+    assert db_session.query(Transaction).filter_by(user_id=user.id).count() == 0
+
+
+@pytest.mark.asyncio
+async def test_insufficient_balance_does_not_call_provider(db_session):
+    user = _user(db_session, balance=Decimal("100.00"))
+    svc = _svc(db_session, FakeVTPassClient(), FakeRedis(decode_responses=True))
+    with pytest.raises(InsufficientBalance):
+        await svc.purchase_showmax(
+            user_id=user.id,
+            phone="08011111111",
+            variation_code="full_3",
+            expected_amount=Decimal("8400.00"),
+        )
+    assert _balance(db_session, user.id) == Decimal("100.00")
+
+
+@pytest.mark.asyncio
+async def test_real_capture_with_vtpass_fee_triggers_no_partial_refund(db_session):
+    """The sandbox capture shows convinience_fee 100 and total_amount 8416 on
+    an 8400 plan. The user pays 8400; delivered follows transactions.amount,
+    so apply_provider_result must not refund anything."""
+    svc = _svc(db_session, FakeVTPassClient(), FakeRedis(decode_responses=True))
+    body = json.loads((CAPTURES / "showmax_pay.json").read_text())
+    assert body["content"]["transactions"]["convinience_fee"] == 100
+    real = translate_response(
+        body,
+        request_id="TMP-REAL",
+        requested=Decimal("8400.00"),
+    )
+    assert real.status is BillDeliveryStatus.delivered
+    assert real.delivered_amount_ngn == Decimal("8400.00")
+
+    # Run the real capture through the shared result path.
+    user2 = _user(db_session)
+    wallet = WalletService(db=db_session)
+    wallet.debit(user_id=user2.id, amount=Decimal("8400.00"))
+    tx2 = TransactionService(db=db_session).create(
+        user_id=user2.id,
+        type=TransactionType.cable,
+        amount=Decimal("8400.00"),
+        meta={
+            "service_id": "showmax",
+            "provider": "Showmax",
+            "quantity": 1,
+            "phone": "08011111111",
+            "plan_code": "full_3",
+            "plan_name": "Full 3 Months",
+        },
+    )
+    TransactionService(db=db_session).transition(
+        tx2,
+        to_status=TransactionStatus.processing,
+        reason="wallet_debit",
+    )
+    svc.apply_provider_result(tx=tx2, amount=tx2.amount, result=real)
+    assert tx2.status is TransactionStatus.success
+    assert "partial_delivery" not in tx2.meta
+    assert tx2.meta["delivered_items"] == [
+        {"kind": "voucher", "value": "PLACEHOLDER-VOUCHER", "serial": None}
+    ]
+    # Debited 8400 once, nothing credited back.
+    assert _balance(db_session, user2.id) == Decimal("11600.00")

@@ -1,0 +1,14 @@
+Your Showmax voucher is ready
+
+Your {{ plan_name }} plan has been paid for. Redeem the voucher code below in the Showmax app under Account.
+
+Voucher code: {{ voucher }}
+Plan: {{ plan_name }}
+Amount: ₦{{ amount }}
+Reference: {{ reference }}
+When: {{ when }}
+
+Keep this code private. You can also find it in the app on your transaction details.
+Need help? Reply to this email.
+
+Timpbills

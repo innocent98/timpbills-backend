@@ -538,6 +538,51 @@ class VTPassClient(BillProvider):
             body, request_id=request_id, requested=amount_ngn
         )
 
+    # ── Showmax ────────────────────────────────────────────────────────
+
+    async def list_service_plans(self, *, service_id: str) -> CablePlanList:
+        """Plan catalogue for Showmax. VTPass can repeat a variation, so
+        keep the first occurrence of each ``variation_code``."""
+        body = await self._get(
+            "/api/service-variations", {"serviceID": service_id}
+        )
+        content = body.get("content") or {}
+        raw_vars = content.get("variations") or []
+        seen: set[str] = set()
+        variations: list[CablePlanVariation] = []
+        for v in raw_vars:
+            code = str(v.get("variation_code", ""))
+            if not code or code in seen:
+                continue
+            seen.add(code)
+            variations.append(CablePlanVariation(
+                variation_code=code,
+                name=str(v.get("name", "")),
+                price_ngn=_safe_decimal(v.get("variation_amount", "0")),
+                validity=v.get("validity") or None,
+            ))
+        return CablePlanList(service_id=service_id, variations=variations)
+
+    async def purchase_showmax(
+        self,
+        *,
+        request_id: str,
+        phone: str,
+        variation_code: str,
+        amount_ngn: Decimal,
+    ) -> BillPurchaseResponse:
+        # No `amount`: VTPass prices the plan from variation_code, and the
+        # price was checked against the user's expected_amount upstream.
+        # Phone stays a string to keep its leading zero.
+        body = await self._post_pay({
+            "request_id":     request_id,
+            "serviceID":      "showmax",
+            "billersCode":    phone,
+            "variation_code": variation_code,
+            "phone":          phone,
+        })
+        return translate_response(body, request_id=request_id, requested=amount_ngn)
+
     async def list_services(self, *, identifier: str) -> ServiceCatalog:
         """Fetch the canonical service catalog for a category. VTPass
         owns the source-of-truth list; we proxy + cache it on top so

@@ -173,6 +173,26 @@ class CablePurchaseResponse(BaseModel):
     amount: Decimal
 
 
+# ── Showmax ─────────────────────────────────────────────────────────────
+
+
+class ShowmaxPurchaseRequest(BaseModel):
+    phone: str = Field(min_length=11, max_length=14)
+    variation_code: str = Field(min_length=1)
+    # The plan price the user saw. A mismatch with the server price is a
+    # 409 PRICE_CHANGED before any debit.
+    expected_amount: Decimal = Field(gt=Decimal("0"))
+
+
+class ShowmaxPurchaseResponse(BaseModel):
+    """No voucher here: clients read it from GET /transactions/{ref}, and
+    this body is stored in the idempotency cache."""
+    reference: str
+    status: str
+    plan_name: str
+    amount: Decimal
+
+
 # ── Networks catalog (for GET /bills/airtime/networks) ─────────────────
 
 

@@ -111,6 +111,15 @@ class CablePlanNotFound(Exception):
     """Client asked for a variation_code that isn't in the provider's catalog."""
 
 
+class PriceChanged(Exception):
+    """The price the user saw no longer matches the server's price. Raised
+    before any transaction row or debit exists."""
+
+    def __init__(self, *, current_amount: Decimal) -> None:
+        super().__init__("Plan price changed")
+        self.current_amount = current_amount
+
+
 class CableRenewalUnavailable(Exception):
     """Renew requested but the smartcard validation cache is empty
     (user never validated, or 5-minute TTL expired), or the cached
@@ -742,6 +751,85 @@ class BillService:
             ),
         )
 
+    # ── Showmax: plan catalog + purchase ────────────────────────────────
+
+    async def list_service_plans(self, service_id: str) -> CablePlanList:
+        """Plan catalogue for a non-cable service (Showmax), cached 30
+        minutes for browsing. Variations are de-duplicated by code, since
+        VTPass can repeat them."""
+        cache_key = f"vtpass:plans:{service_id}"
+        try:
+            cached = await self._redis.get(cache_key)
+        except RedisError as exc:
+            log.warning("list_service_plans: cache read failed: %s", exc)
+            cached = None
+        if cached is not None:
+            return CablePlanList.model_validate_json(cached)
+        return await self._fetch_service_plans(service_id)
+
+    async def _fetch_service_plans(self, service_id: str) -> CablePlanList:
+        """Live fetch, de-duplicated, written back to the browse cache."""
+        raw = await self._provider.list_service_plans(service_id=service_id)
+        seen: set[str] = set()
+        unique = []
+        for v in raw.variations:
+            if v.variation_code in seen:
+                continue
+            seen.add(v.variation_code)
+            unique.append(v)
+        plans = CablePlanList(service_id=raw.service_id, variations=unique)
+        try:
+            await self._redis.set(
+                f"vtpass:plans:{service_id}", plans.model_dump_json(), ex=1800,
+            )
+        except RedisError as exc:
+            log.warning("list_service_plans: cache write failed: %s", exc)
+        return plans
+
+    async def purchase_showmax(
+        self,
+        *,
+        user_id: UUID,
+        phone: str,
+        variation_code: str,
+        expected_amount: Decimal,
+    ) -> BillResult:
+        """Buy a Showmax plan. The user pays the plan price; any VTPass fee
+        is ours. The price is resolved from a live catalogue fetch (never
+        the browse cache) and compared with ``expected_amount`` BEFORE a
+        transaction row exists, so a stale price debits nothing."""
+        plans = await self._fetch_service_plans("showmax")
+        match = next(
+            (v for v in plans.variations if v.variation_code == variation_code),
+            None,
+        )
+        if match is None:
+            raise CablePlanNotFound(f"Unknown Showmax plan {variation_code!r}")
+        price = match.price_ngn
+        if price != expected_amount:
+            raise PriceChanged(current_amount=price)
+
+        meta = {
+            "service_id": "showmax",
+            "provider":   "Showmax",
+            "phone":      phone,
+            "plan_code":  variation_code,
+            "plan_name":  match.name,
+            "quantity":   1,
+        }
+        return await self._execute_bill(
+            user_id=user_id,
+            tx_type=TransactionType.cable,
+            amount=price,
+            meta=meta,
+            provider_fn=lambda req_id: self._provider.purchase_showmax(
+                request_id=req_id,
+                phone=phone,
+                variation_code=variation_code,
+                amount_ngn=price,
+            ),
+        )
+
     # ── Orchestration internals ─────────────────────────────────────────
 
     async def _execute_bill(
@@ -1229,7 +1317,41 @@ def _notify_bill_success(
             tx.reference,
         )
 
-    if tx.type is TransactionType.cable:
+    if tx.type is TransactionType.cable and meta.get("service_id") == "showmax":
+        from app.services.notification_service import (
+            build_showmax_voucher_context,
+        )
+        # The voucher comes from tx.meta["delivered_items"] (persisted by
+        # apply_provider_result just before this runs). The email is the
+        # only place it travels; notification_logs keeps event/channel only.
+        voucher = next(
+            (
+                i["value"]
+                for i in (meta.get("delivered_items") or [])
+                if i.get("kind") == "voucher"
+            ),
+            None,
+        )
+        if voucher:
+            ctx = build_showmax_voucher_context(
+                voucher=voucher,
+                plan_name=str(meta.get("plan_name", "")),
+                amount=amount,
+                reference=tx.reference,
+                when=when,
+            )
+            dispatch_delay(
+                user_id=str(tx.user_id), user_email=user.email,
+                event=NotificationEvent.showmax_voucher_delivered,
+                context=ctx,
+            )
+            return
+        log.warning(
+            "notify: showmax tx %s delivered without voucher; "
+            "falling back to generic bill_success",
+            tx.reference,
+        )
+    elif tx.type is TransactionType.cable:
         from app.services.notification_service import (
             build_cable_activated_context,
         )
