@@ -60,6 +60,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
+from app.core.config import settings
 from app.core.logger import log
 from app.db.models._enums import TransactionStatus, TransactionType
 from app.db.models.payment import Payment, PaymentStatus
@@ -906,10 +907,11 @@ class BillService:
         variation_code: str,
         expected_amount: Decimal,
     ) -> BillResult:
-        """Buy a Showmax plan. The user pays the plan price; any VTPass fee
-        is ours. The price is resolved from a live catalogue fetch (never
-        the browse cache) and compared with ``expected_amount`` BEFORE a
-        transaction row exists, so a stale price debits nothing."""
+        """Buy a Showmax plan. The user pays the plan price plus the visible
+        service fee; VTPass is sent the plan price only. The total is
+        resolved from a live catalogue fetch (never the browse cache) and
+        compared with ``expected_amount`` BEFORE a transaction row exists,
+        so a stale price debits nothing."""
         plans = await self._fetch_service_plans("showmax")
         match = next(
             (v for v in plans.variations if v.variation_code == variation_code),
@@ -918,8 +920,10 @@ class BillService:
         if match is None:
             raise CablePlanNotFound(f"Unknown Showmax plan {variation_code!r}")
         price = match.price_ngn
-        if price != expected_amount:
-            raise PriceChanged(current_amount=price)
+        fee = settings.BILL_SHOWMAX_SERVICE_FEE
+        total = price + fee
+        if total != expected_amount:
+            raise PriceChanged(current_amount=total)
 
         meta = {
             "service_id": "showmax",
@@ -927,12 +931,14 @@ class BillService:
             "phone":      phone,
             "plan_code":  variation_code,
             "plan_name":  match.name,
+            "plan_price": str(price),
             "quantity":   1,
         }
         return await self._execute_bill(
             user_id=user_id,
             tx_type=TransactionType.cable,
-            amount=price,
+            amount=total,
+            fee=fee,
             meta=meta,
             provider_fn=lambda req_id: self._provider.purchase_showmax(
                 request_id=req_id,
@@ -1110,10 +1116,12 @@ class BillService:
         amount: Decimal,
         meta: dict,
         provider_fn: Callable[[str], Awaitable[BillPurchaseResponse]],
+        fee: Decimal = Decimal("0.00"),
     ) -> BillResult:
-        # 1. Create the tx (pending). Commits immediately.
+        # 1. Create the tx (pending). Commits immediately. ``amount`` is the
+        # full debit; ``fee`` is the part of it the provider never sees.
         tx = self._tx.create(
-            user_id=user_id, type=tx_type, amount=amount, meta=meta
+            user_id=user_id, type=tx_type, amount=amount, fee=fee, meta=meta
         )
         if self.on_tx_created is not None:
             try:
@@ -1224,7 +1232,7 @@ class BillService:
                 # items; we hold them, so keep them (never discard PINs).
                 _persist_delivered_items(
                     locked_tx, result,
-                    partial=result.delivered_amount_ngn < amount,
+                    partial=result.delivered_amount_ngn < amount - locked_tx.fee,
                     backfill=True,
                 )
                 if "delivered_items" in (locked_tx.meta or {}):
@@ -1273,16 +1281,18 @@ class BillService:
         terminal state — calling this on an already-final tx raises
         InvalidStateTransition via TransactionService.transition."""
         if result.status == BillDeliveryStatus.delivered:
+            # The provider only ever sees the amount net of our fee.
+            provider_amount = amount - tx.fee
             # Persist PINs / vouchers first, under the caller's row lock:
             # the partial path's refund credit commits (releasing the
             # lock), so a later meta write would race other writers. The
             # items ride that commit or the success transition's.
             _persist_delivered_items(
-                tx, result, partial=result.delivered_amount_ngn < amount,
+                tx, result, partial=result.delivered_amount_ngn < provider_amount,
             )
-            if result.delivered_amount_ngn < amount:
+            if result.delivered_amount_ngn < provider_amount:
                 # Partial — refund the difference and annotate the tx.
-                shortfall = amount - result.delivered_amount_ngn
+                shortfall = provider_amount - result.delivered_amount_ngn
                 self._refund_and_credit(
                     tx, amount=shortfall,
                     reason="partial_delivery_shortfall",
@@ -1295,7 +1305,7 @@ class BillService:
                     "vtpass_transaction_id": result.transaction_id,
                 }
             else:
-                if result.delivered_amount_ngn > amount:
+                if result.delivered_amount_ngn > provider_amount:
                     # Over-delivery. VTPass shouldn't do this in practice,
                     # but no schema bound prevents it, and no existing
                     # sanity check was in place. Log at ERROR so ops
@@ -1305,7 +1315,7 @@ class BillService:
                     # the tx here would be worse UX.)
                     log.error(
                         "over-delivery from provider tx=%s requested=%s delivered=%s",
-                        tx.reference, amount, result.delivered_amount_ngn,
+                        tx.reference, provider_amount, result.delivered_amount_ngn,
                     )
                 tx.meta = {
                     **(tx.meta or {}),
@@ -1707,7 +1717,8 @@ def _notify_bill_success(
         )
         return
 
-    partial = result.delivered_amount_ngn < amount
+    provider_amount = amount - tx.fee
+    partial = result.delivered_amount_ngn < provider_amount
     ctx = build_bill_context(
         tx_type=_label_key(tx),
         amount=amount,
@@ -1716,7 +1727,7 @@ def _notify_bill_success(
         when=when,
         partial=partial,
         delivered_amount=result.delivered_amount_ngn if partial else None,
-        shortfall=(amount - result.delivered_amount_ngn) if partial else None,
+        shortfall=(provider_amount - result.delivered_amount_ngn) if partial else None,
     )
     dispatch_delay(
         user_id=str(tx.user_id), user_email=user.email,
