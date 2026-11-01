@@ -69,6 +69,7 @@ from app.integrations.vtpass.base import (
     ProviderPermanentFailure,
     ProviderTemporaryFailure,
 )
+from app.integrations.vtpass.client import IN_PROGRESS_CODES
 from app.integrations.vtpass.schemas import (
     BillDeliveryStatus,
     BillPurchaseResponse,
@@ -1340,7 +1341,13 @@ class BillService:
 
         if result.status == BillDeliveryStatus.pending:
             # Provider accepted but upstream telco hasn't confirmed.
-            # Reconcile worker owns the final transition.
+            # Reconcile worker owns the final transition. Remember that VTPass
+            # acknowledged the purchase: a 015 can't be believed after that.
+            if result.code in IN_PROGRESS_CODES and not (tx.meta or {}).get(
+                "vtpass_acknowledged"
+            ):
+                tx.meta = {**(tx.meta or {}), "vtpass_acknowledged": True}
+                self._db.commit()
             return BillResult(tx=tx, response=result)
 
         # FAILED

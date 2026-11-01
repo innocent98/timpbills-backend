@@ -10,6 +10,7 @@ import pytest
 from app.core.config import settings
 from app.integrations.vtpass.base import ProviderTemporaryFailure
 from app.integrations.vtpass.client import VTPassClient
+from app.integrations.vtpass.schemas import BillDeliveryStatus
 
 
 @pytest.fixture
@@ -89,3 +90,28 @@ async def test_pay_retried_when_connection_never_opened(client):
         r = await _buy(client)
     assert r.code == "000"
     assert inner.post.await_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "response",
+    [
+        _response(403),
+        _response(429),
+        _response(400, body={"code": "083"}),
+        _response(400, body={"code": "014"}),
+    ],
+)
+async def test_pay_4xx_without_a_failure_code_is_temporary(client, response):
+    patcher, _ = _patch_http(response)
+    with patcher, pytest.raises(ProviderTemporaryFailure):
+        await _buy(client)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code", ["016", "018", "087"])
+async def test_pay_4xx_carrying_a_failure_code_fails(client, code):
+    patcher, _ = _patch_http(_response(400, body={"code": code}))
+    with patcher:
+        r = await _buy(client)
+    assert r.status == BillDeliveryStatus.failed

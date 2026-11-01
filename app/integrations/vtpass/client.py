@@ -768,7 +768,20 @@ class VTPassClient(BillProvider):
         wait=wait_exponential(multiplier=1, min=1, max=4),
     )
     async def _post_pay(self, payload: dict[str, Any]) -> dict[str, Any]:
-        return await self._post("/api/pay", payload, use_secret_key=True)
+        r = await self._send("/api/pay", payload, use_secret_key=True, timeout=30.0)
+        if 400 <= r.status_code < 500:
+            # VTPass puts its codes on non-200s (083 on HTTP 500), and a 403 or
+            # 429 from an edge in front of it says nothing about the purchase.
+            # Refund only when the body is a code that proves it failed.
+            try:
+                body = r.json()
+            except ValueError:
+                body = None
+            code = str(body.get("code", "")) if isinstance(body, dict) else ""
+            if code in _FAILED_CODES | _PAY_REJECTION_CODES:
+                return body
+            raise ProviderTemporaryFailure(f"vtpass {r.status_code}")
+        return self._handle_response(r)
 
     async def _post(
         self,
@@ -778,6 +791,18 @@ class VTPassClient(BillProvider):
         use_secret_key: bool,
         timeout: float = 30.0,
     ) -> dict[str, Any]:
+        return self._handle_response(
+            await self._send(path, payload, use_secret_key=use_secret_key, timeout=timeout)
+        )
+
+    async def _send(
+        self,
+        path: str,
+        payload: dict[str, Any],
+        *,
+        use_secret_key: bool,
+        timeout: float,
+    ) -> httpx.Response:
         headers = {
             "api-key": self._api_key,
             "secret-key" if use_secret_key else "public-key": (
@@ -786,7 +811,7 @@ class VTPassClient(BillProvider):
             "Content-Type": "application/json",
         }
         try:
-            r = await _http().post(
+            return await _http().post(
                 f"{self._base}{path}",
                 json=payload,
                 headers=headers,
@@ -796,7 +821,6 @@ class VTPassClient(BillProvider):
             raise ProviderConnectFailure(f"vtpass connect error: {exc}") from exc
         except httpx.TransportError as exc:
             raise ProviderTemporaryFailure(f"vtpass network error: {exc}") from exc
-        return self._handle_response(r)
 
     async def _get(
         self,

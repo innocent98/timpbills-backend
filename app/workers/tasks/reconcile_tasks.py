@@ -36,7 +36,7 @@ from app.integrations.vtpass.base import (
     ProviderPermanentFailure,
     ProviderTemporaryFailure,
 )
-from app.integrations.vtpass.client import IN_PROGRESS_CODES, REQUERY_NOT_FOUND_CODE
+from app.integrations.vtpass.client import REQUERY_NOT_FOUND_CODE
 from app.integrations.vtpass.factory import select_vtpass_client
 from app.integrations.vtpass.schemas import BillDeliveryStatus
 from app.services.bill_service import REFUNDABLE_ON_FAILURE, BillService
@@ -242,16 +242,37 @@ _BILL_TX_TYPES = tuple(REFUNDABLE_ON_FAILURE)
 # truly broken tx doesn't loop forever. See S3C-P3.
 _MAX_REQUERY_PERMANENT_ATTEMPTS = 5
 
-# How long a request_id must stay unknown to VTPass (015) before we believe it
-# never landed and refund. An early 015 proves nothing: the request may still
-# be on its way, and refunding then gives the user both the money and the
-# service. VTPass publishes no bound, so this is a judgement call.
+# How long VTPass must keep answering 015 (no record of this request_id),
+# counted from the first 015, before we believe the request never landed and
+# refund. An early 015 proves nothing: the request may still be on its way, and
+# refunding then gives the user both the money and the service. VTPass publishes
+# no bound, so this is a judgement call.
 _NOT_FOUND_REFUND_AFTER = timedelta(minutes=30)
 
-# How long a requery may keep answering something we can't read (083, unknown
-# codes) before the tx goes to ops. Never refunded: nothing says it failed.
-# Long enough to ride out a VTPass outage without flooding the ops queue.
-_UNRESOLVED_ESCALATE_AFTER = timedelta(hours=6)
+# How old a held tx gets before ops is told. It stays processing and keeps being
+# requeried, so it can still settle itself once VTPass answers: nothing proves
+# it failed, and a VTPass outage must not fail every purchase in flight.
+_HELD_ALERT_AFTER = timedelta(hours=6)
+
+
+def _flag_held_for_ops(db, tx: Transaction, detail: str) -> bool:
+    """Alert ops once about a tx still holding the user's money. The caller
+    holds the row lock. Returns True if this call raised the flag."""
+    created_at = tx.created_at
+    if created_at.tzinfo is None:
+        created_at = created_at.replace(tzinfo=UTC)
+    if (
+        datetime.now(UTC) - created_at < _HELD_ALERT_AFTER
+        or (tx.meta or {}).get("needs_ops_review")
+    ):
+        return False
+    tx.meta = {**(tx.meta or {}), "needs_ops_review": True}
+    db.commit()
+    log.error(
+        "reconcile_bills: tx unresolved past alert window ref=%s status=%s last=%s",
+        tx.reference, tx.status.value, detail,
+    )
+    return True
 
 
 @celery_app.task(name="app.workers.tasks.reconcile_tasks.reconcile_pending_bills")
@@ -315,6 +336,17 @@ async def _reconcile_bills() -> dict:
                 log.warning(
                     "reconcile_bills: transient for %s: %s", tx.reference, exc,
                 )
+                db.expire(tx)
+                tx = db.execute(
+                    select(Transaction)
+                    .where(Transaction.id == tx.id)
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                ).scalar_one()
+                if tx.status not in _TX_FINAL_STATES and _flag_held_for_ops(
+                    db, tx, str(exc),
+                ):
+                    escalated += 1
                 continue
             except ProviderPermanentFailure as exc:
                 # VTPass rejected the requery itself (4xx). We don't know the
@@ -388,32 +420,33 @@ async def _reconcile_bills() -> dict:
                 skipped += 1
                 continue
 
-            # 2b. A requery that didn't settle it. 015 becomes a refund once
-            #     it has lasted past the grace window; anything else we can't
-            #     read waits for ops. VTPass's own in-progress codes wait as
-            #     long as they need to.
+            # 2b. 015 becomes a refund once it has lasted past the grace
+            #     window, but only for a purchase that reached the provider
+            #     step (processing: a pending tx may never have been debited)
+            #     and that VTPass never acknowledged. Nothing else pending is
+            #     refunded; past the alert window ops hears about it once.
             if (
                 result.status == BillDeliveryStatus.pending
-                and result.code not in IN_PROGRESS_CODES
+                and result.code == REQUERY_NOT_FOUND_CODE
+                and locked.status == TransactionStatus.processing
+                and not (locked.meta or {}).get("vtpass_acknowledged")
             ):
-                created_at = locked.created_at
-                if created_at.tzinfo is None:
-                    created_at = created_at.replace(tzinfo=UTC)
-                age = datetime.now(UTC) - created_at
-                if result.code == REQUERY_NOT_FOUND_CODE:
-                    if age >= _NOT_FOUND_REFUND_AFTER:
-                        result = result.model_copy(
-                            update={"status": BillDeliveryStatus.failed}
-                        )
-                elif age >= _UNRESOLVED_ESCALATE_AFTER:
-                    tx_svc.transition(
-                        locked,
-                        to_status=TransactionStatus.failed,
-                        reason="needs_ops_review",
-                        context={"last_requery_code": result.code},
+                now = datetime.now(UTC)
+                first_seen = (locked.meta or {}).get("requery_not_found_since")
+                if first_seen is None:
+                    locked.meta = {
+                        **(locked.meta or {}),
+                        "requery_not_found_since": now.isoformat(),
+                    }
+                    db.flush()
+                elif now - datetime.fromisoformat(first_seen) >= _NOT_FOUND_REFUND_AFTER:
+                    result = result.model_copy(
+                        update={"status": BillDeliveryStatus.failed}
                     )
-                    escalated += 1
-                    continue
+            if result.status == BillDeliveryStatus.pending and _flag_held_for_ops(
+                db, locked, f"code {result.code}",
+            ):
+                escalated += 1
 
             # 3. Apply via the shared BillService path. Domain exceptions
             #    (S2C-8 taxonomy): defer rather than leave partial state.
