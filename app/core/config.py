@@ -136,6 +136,9 @@ class Settings(BaseSettings):
     # purchase (plan Task 9) ships: only the catalog exists today, and
     # turning it on would advertise a service nobody can buy.
     BILL_INTL_AIRTIME_ENABLED: bool = False
+    # Shown to the user and added to the Showmax plan price; VTPass charges
+    # us a flat fee on these plans, so the plan price alone sells at a loss.
+    BILL_SHOWMAX_SERVICE_FEE: Decimal = Decimal("100.00")
 
     # Resend Email
     RESEND_API_KEY: str | None = None

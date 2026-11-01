@@ -864,6 +864,7 @@ async def purchase_cable(
                 plan_code=meta.get("plan_code", ""),
                 plan_name=meta.get("plan_name", ""),
                 amount=tx.amount,
+                fee=tx.fee,
             ).model_dump(mode="json"),
             request_id=getattr(request.state, "request_id", None),
         )
@@ -913,6 +914,8 @@ async def list_showmax_plans(
                 name=v.name,
                 price=v.price_ngn,
                 validity=v.validity,
+                service_fee=settings.BILL_SHOWMAX_SERVICE_FEE,
+                total_amount=v.price_ngn + settings.BILL_SHOWMAX_SERVICE_FEE,
             )
             for v in plans.variations
         ],
@@ -1017,6 +1020,7 @@ async def purchase_showmax(
                 status=tx.status.value,
                 plan_name=meta.get("plan_name", ""),
                 amount=tx.amount,
+                fee=tx.fee,
             ).model_dump(mode="json"),
             request_id=getattr(request.state, "request_id", None),
         )

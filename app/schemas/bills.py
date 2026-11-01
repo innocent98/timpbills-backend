@@ -147,6 +147,10 @@ class CablePlanView(BaseModel):
     name: str
     price: Decimal
     validity: str | None = None
+    # Showmax only: price + service_fee is what the user pays and what
+    # expected_amount must equal.
+    service_fee: Decimal | None = None
+    total_amount: Decimal | None = None
 
 
 class CablePlanListResponse(BaseModel):
@@ -180,8 +184,8 @@ class CablePurchaseResponse(BaseModel):
 class ShowmaxPurchaseRequest(BaseModel):
     phone: str = Field(min_length=11, max_length=14)
     variation_code: str = Field(min_length=1)
-    # The plan price the user saw. A mismatch with the server price is a
-    # 409 PRICE_CHANGED before any debit.
+    # The total the user saw: plan price plus service fee. A mismatch with
+    # the server total is a 409 PRICE_CHANGED before any debit.
     expected_amount: Decimal = Field(gt=Decimal("0"))
 
     @field_validator("phone")
@@ -206,6 +210,7 @@ class ShowmaxPurchaseResponse(BaseModel):
     status: str
     plan_name: str
     amount: Decimal
+    fee: Decimal
 
 
 # ── Education (WAEC, JAMB) ──────────────────────────────────────────────

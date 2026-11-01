@@ -574,7 +574,9 @@ async def vtpass_webhook(
     # 6. Translate VTPass envelope → normalized BillPurchaseResponse.
     #    Same shape as purchase + requery responses, so we reuse the
     #    client's parser.
-    result = vtpass_translate(payload, request_id=reference, requested=tx.amount)
+    result = vtpass_translate(
+        payload, request_id=reference, requested=tx.amount - tx.fee,
+    )
 
     # 6b. A PIN / token / voucher product reported delivered with nothing we
     #     can extract: finalising now would strand the buyer with a paid tx and
