@@ -21,7 +21,7 @@ GitHub task lists so progress is visible at a glance. Complements the SOPs
 Spec: `docs/superpowers/specs/2026-10-31-new-vtpass-services-design.md` in `timpbills-backend`.
 SOP: `docs/sop/2026-10-31-new-vtpass-services-backend.md`. FE guide: `docs/fe-integration-guide-new-services.md`.
 NECO and all insurance are out of scope (Adebayo, 2026-10-31).
-Merged to `develop` as PR #38; Showmax, WAEC and JAMB flags on for staging only (PR #39). Task 9 on `feature/intl-airtime-purchase`. Backend Tasks 1 to 8 and 18 done. Mobile and admin tasks tracked in the plan; mobile outcome/idempotency behaviour: `timpbills` `docs/sop/2026-10-31-payment-outcome-idempotency.md`.
+Merged to `develop` as #38, live on staging, not on production. Backend Tasks 1 to 8 and 18 Steps 1 and 2 done; iOS smoke passed on staging 2026-11-01, Android pending; Task 9 open. Mobile and admin tasks tracked in the plan; mobile outcome/idempotency behaviour: `timpbills` `docs/sop/2026-10-31-payment-outcome-idempotency.md`. Task 9 on `feature/intl-airtime-purchase` (PR #41).
 
 - [x] Prove quantity amount behaviour against sandbox (`translate_response`) (waec quantity 2; registration capped at 1)
 - [x] `tx_type_enum`: add `education`, `international_airtime`

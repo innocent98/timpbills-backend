@@ -70,3 +70,7 @@ Adebayo wants Showmax, exam PINs and international airtime on sale. These produc
 * **No age cap on an unknown VTPass status:** same item as the stuck unknown nested status above; add a maximum age and an alert.
 * **PINs in Celery args:** delivered PINs and vouchers should not travel as Celery task arguments (broker and result-backend exposure); pass the transaction reference and read the items inside the task.
 * **Redis sentinel key loss** (`app/services/idempotency_service.py:108`): if the sentinel or cache key is lost (eviction, Redis restart) between `SET NX` and `GET`, the code acquires again with no in-flight protection, so a retry after key loss can debit twice. Needs a DB-side uniqueness guard on the idempotency key, not only Redis.
+
+## Update 2026-11-01: more items than quantity
+
+The sandbox returned 3 WAEC cards for quantity 1. Every item is kept, the user is charged for the quantity, and `_persist_delivered_items` now logs a warning with the reference and counts, no item values. Check this warning on the first real WAEC sale.
