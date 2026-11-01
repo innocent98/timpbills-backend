@@ -555,6 +555,18 @@ async def vtpass_webhook(
         .one()
     )
     if tx.status in _TX_FINAL_STATES:
+        if (
+            tx.status != TransactionStatus.success
+            and vtpass_translate(
+                payload, request_id=reference, requested=tx.amount
+            ).status == BillDeliveryStatus.delivered
+        ):
+            # The refund (or ops escalation) got ahead of a late delivery. No
+            # automatic path can take the money back, so ops must see this.
+            log.error(
+                "vtpass webhook: delivered after tx finalized status=%s ref=%s event=%s",
+                tx.status.value, reference, vtpass_event_id,
+            )
         we.processed = True
         db.commit()
         return success({"ok": True, "already_processed": True})

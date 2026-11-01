@@ -70,6 +70,7 @@ from app.integrations.vtpass.base import (
     ProviderPermanentFailure,
     ProviderTemporaryFailure,
 )
+from app.integrations.vtpass.client import IN_PROGRESS_CODES
 from app.integrations.vtpass.schemas import (
     BillDeliveryStatus,
     BillPurchaseResponse,
@@ -1177,8 +1178,8 @@ class BillService:
             # Network / 5xx / timeout. We don't know whether VTPass received
             # the request — leave tx in processing; the reconcile worker
             # will requery. The wallet debit stays put so the user can't
-            # double-spend. If reconcile's requery later reports "not
-            # found", Sprint 3 B12 refunds.
+            # double-spend. If reconcile's requery keeps reporting "not
+            # found" past its grace window, it refunds.
             log.warning(
                 "bill provider transient failure tx=%s err=%s",
                 tx.reference, exc,
@@ -1269,7 +1270,10 @@ class BillService:
             )
 
         assert result is not None  # narrowed by the except branches above
-        return self.apply_provider_result(tx=locked_tx, amount=amount, result=result)
+        applied = self.apply_provider_result(tx=locked_tx, amount=amount, result=result)
+        # The pending path only flushes; persist it and release the row lock.
+        self._db.commit()
+        return applied
 
     def apply_provider_result(
         self, *, tx: Transaction, amount: Decimal, result: BillPurchaseResponse
@@ -1350,7 +1354,13 @@ class BillService:
 
         if result.status == BillDeliveryStatus.pending:
             # Provider accepted but upstream telco hasn't confirmed.
-            # Reconcile worker owns the final transition.
+            # Reconcile worker owns the final transition. Remember that VTPass
+            # acknowledged the purchase: a 015 can't be believed after that.
+            if result.code in IN_PROGRESS_CODES and not (tx.meta or {}).get(
+                "vtpass_acknowledged"
+            ):
+                tx.meta = {**(tx.meta or {}), "vtpass_acknowledged": True}
+                self._db.flush()
             return BillResult(tx=tx, response=result)
 
         # FAILED

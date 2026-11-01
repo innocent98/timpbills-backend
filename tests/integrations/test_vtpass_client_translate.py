@@ -254,3 +254,68 @@ def test_captured_delivered_stays_delivered(name):
 def test_code_001_reversed_is_failed():
     r = _trans({"code": "001", "content": {"transactions": {"status": "reversed"}}})
     assert r.status == BillDeliveryStatus.failed
+
+
+# ── Ambiguous codes must never read as a failure (they refund the user) ──
+#
+# VTPass docs: "Take any response that differs from the guidelines provided
+# here as pending" and requery. docs/captures/vtpass-ambiguous-codes holds the
+# real sandbox bodies.
+
+_AMBIGUOUS_CAPTURES = _CAPTURES.parent / "vtpass-ambiguous-codes"
+
+
+def load_ambiguous(name: str) -> dict:
+    return json.loads((_AMBIGUOUS_CAPTURES / f"{name}.json").read_text())["body"]
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["pay-unexpected-number", "pay-repeat-same-request-id", "requery-unknown-id"],
+)
+@pytest.mark.parametrize("pay_response", [True, False])
+def test_captured_ambiguous_codes_are_pending(name, pay_response):
+    r = translate_response(
+        load_ambiguous(name), request_id="T", requested=Decimal("50.00"),
+        pay_response=pay_response,
+    )
+    assert r.status == BillDeliveryStatus.pending
+    assert r.delivered_amount_ngn == Decimal("0.00")
+
+
+@pytest.mark.parametrize("pay_response", [True, False])
+@pytest.mark.parametrize("body", [{}, {"code": ""}, {"code": "019"}, {"code": "999"}])
+def test_missing_or_unlisted_codes_are_pending(body, pay_response):
+    r = translate_response(
+        body, request_id="T", requested=Decimal("50.00"), pay_response=pay_response,
+    )
+    assert r.status == BillDeliveryStatus.pending
+
+
+@pytest.mark.parametrize("code", ["016", "040", "091"])
+@pytest.mark.parametrize("pay_response", [True, False])
+def test_transaction_level_failures_are_final_everywhere(code, pay_response):
+    r = translate_response(
+        {"code": code}, request_id="T", requested=Decimal("50.00"),
+        pay_response=pay_response,
+    )
+    assert r.status == BillDeliveryStatus.failed
+
+
+@pytest.mark.parametrize(
+    "code",
+    ["010", "011", "012", "013", "017", "018", "021", "022", "023", "024",
+     "027", "028", "030", "031", "032", "034", "035", "085", "087"],
+)
+def test_request_rejections_fail_a_pay_but_not_a_requery(code):
+    """087 on /api/pay means this purchase was refused. 087 on /api/requery
+    means the *query* was refused and says nothing about the bill: reading it
+    as failed would refund every in-flight purchase during a credentials or
+    IP-whitelist fault."""
+    body = {"code": code, "response_description": "X"}
+    pay = translate_response(
+        body, request_id="T", requested=Decimal("50.00"), pay_response=True,
+    )
+    other = translate_response(body, request_id="T", requested=Decimal("50.00"))
+    assert pay.status == BillDeliveryStatus.failed
+    assert other.status == BillDeliveryStatus.pending

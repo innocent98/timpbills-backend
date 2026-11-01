@@ -1,0 +1,10 @@
+{
+  "http_status": 200,
+  "body": {
+    "code": "014",
+    "response_description": "REQUEST ID ALREADY EXIST",
+    "content": {
+      "errors": ""
+    }
+  }
+}
