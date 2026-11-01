@@ -11,6 +11,7 @@ import pytest
 
 from app.core.config import settings
 from app.integrations.vtpass.client import VTPassClient
+from app.integrations.vtpass.schemas import BillDeliveryStatus
 
 
 CAPTURES = Path(__file__).parents[2] / "docs" / "captures" / "vtpass-intl-airtime"
@@ -185,6 +186,22 @@ async def test_purchase_intl_airtime_payload_and_echoed_amount(vtpass_client):
     }
     assert out.status.value == "delivered"
     assert out.requested_amount_ngn == Decimal("661.15")
+
+
+@pytest.mark.asyncio
+async def test_purchase_intl_airtime_rejection_is_final_at_once(vtpass_client):
+    """A pay refused with a rejection code bought nothing: it fails now
+    rather than waiting for the requery window."""
+    body = {"code": "087", "response_description": "INVALID CREDENTIALS"}
+    inner = MagicMock()
+    inner.post = AsyncMock(return_value=_resp(body))
+    with patch("app.integrations.vtpass.client._http", return_value=inner):
+        result = await vtpass_client.purchase_intl_airtime(
+            request_id="R2", recipient="233241234567", customer_phone="08011111111",
+            email="e@e.co", country_code="GH", operator_id="5", variation_code="5",
+            foreign_amount=Decimal("5"), amount_ngn=Decimal("661.15"),
+        )
+    assert result.status is BillDeliveryStatus.failed
 
 
 @pytest.mark.asyncio

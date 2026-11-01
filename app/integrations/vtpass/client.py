@@ -796,7 +796,9 @@ class VTPassClient(BillProvider):
             "email":           email,
             "amount":          float(foreign_amount),
         })
-        return translate_response(body, request_id=request_id, requested=amount_ngn)
+        return translate_response(
+            body, request_id=request_id, requested=amount_ngn, pay_response=True,
+        )
 
     async def requery(self, *, request_id: str) -> BillPurchaseResponse:
         body = await self._post(
