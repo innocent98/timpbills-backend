@@ -121,7 +121,7 @@ def _body(**over) -> dict:
     return {
         "phone": "08011111111",
         "variation_code": "full_3",
-        "expected_amount": "8400.00",
+        "expected_amount": "8500.00",
         **over,
     }
 
@@ -139,6 +139,10 @@ async def test_plans_returns_real_variation_codes(client):
     assert data["service_id"] == "showmax"
     codes = [p["variation_code"] for p in data["plans"]]
     assert codes == ["full_3", "sports-only-1"]
+    full = data["plans"][0]
+    assert Decimal(full["price"]) == Decimal("8400.00")
+    assert Decimal(full["service_fee"]) == Decimal("100.00")
+    assert Decimal(full["total_amount"]) == Decimal("8500.00")
 
 
 @pytest.mark.asyncio
@@ -155,11 +159,12 @@ async def test_purchase_happy_path_no_voucher_in_response_or_idem_cache(client, 
     )
     assert r.status_code == 200, r.text
     data = r.json()["data"]
-    assert set(data) == {"reference", "status", "plan_name", "amount"}
+    assert set(data) == {"reference", "status", "plan_name", "amount", "fee"}
     assert data["status"] == "success"
     assert data["plan_name"] == "Full 3 Months"
-    assert Decimal(data["amount"]) == Decimal("8400.00")
-    assert _balance(db_session) == Decimal("11600.00")
+    assert Decimal(data["amount"]) == Decimal("8500.00")
+    assert Decimal(data["fee"]) == Decimal("100.00")
+    assert _balance(db_session) == Decimal("11500.00")
 
     tx = db_session.query(Transaction).filter_by(reference=data["reference"]).one()
     assert tx.type is TransactionType.cable
@@ -181,7 +186,7 @@ async def test_purchase_happy_path_no_voucher_in_response_or_idem_cache(client, 
     assert replay.status_code == 200
     assert replay.json()["data"]["reference"] == data["reference"]
     assert voucher not in replay.text
-    assert _balance(db_session) == Decimal("11600.00")
+    assert _balance(db_session) == Decimal("11500.00")
 
 
 @pytest.mark.asyncio
@@ -199,7 +204,7 @@ async def test_stale_expected_amount_is_409_with_no_tx_and_no_debit(client, db_s
     assert r.status_code == 409, r.text
     err = r.json()["error"]
     assert err["code"] == "PRICE_CHANGED"
-    assert err["details"] == {"current_amount": "8400.00"}
+    assert err["details"] == {"current_amount": "8500.00"}
     assert db_session.query(Transaction).count() == before
     assert _balance(db_session) == Decimal("20000.00")
 
@@ -406,7 +411,7 @@ async def test_transport_failure_same_key_retry_is_one_debit(client, db_session)
     assert r1.json()["data"]["status"] == "processing"
     assert r2.json()["data"]["reference"] == r1.json()["data"]["reference"]
     assert db_session.query(Transaction).filter_by(type=TransactionType.cable).count() == 1
-    assert _balance(db_session) == Decimal("11600.00")
+    assert _balance(db_session) == Decimal("11500.00")
 
 
 @pytest.mark.asyncio
@@ -431,7 +436,7 @@ async def test_unexpected_error_keeps_key_held_so_retry_is_409_in_flight(client,
     assert r2.status_code == 409
     assert r2.json()["error"]["code"] == "TX_IN_FLIGHT"
     assert db_session.query(Transaction).filter_by(type=TransactionType.cable).count() == 1
-    assert _balance(db_session) == Decimal("11600.00")
+    assert _balance(db_session) == Decimal("11500.00")
 
 
 @pytest.mark.asyncio
@@ -521,7 +526,7 @@ async def test_raising_dispatch_still_returns_200_for_delivered_purchase(
     assert r.json()["data"]["status"] == "success"
     r2 = await client.post("/api/v1/bills/showmax", json=_body(), headers=_hdrs(headers, pin, key))
     assert r2.json()["data"]["reference"] == r.json()["data"]["reference"]
-    assert _balance(db_session) == Decimal("11600.00")
+    assert _balance(db_session) == Decimal("11500.00")
 
 
 @pytest.mark.asyncio
@@ -547,7 +552,7 @@ async def test_plan_lookup_failure_is_503_no_tx_and_key_released(client, db_sess
     fake.list_service_plans = real  # key was released: same-key retry works
     r2 = await client.post("/api/v1/bills/showmax", json=_body(), headers=_hdrs(headers, pin, key))
     assert r2.status_code == 200, r2.text
-    assert _balance(db_session) == Decimal("11600.00")
+    assert _balance(db_session) == Decimal("11500.00")
 
 
 @pytest.mark.asyncio

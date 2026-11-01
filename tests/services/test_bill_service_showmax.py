@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from fakeredis.aioredis import FakeRedis
 
+from app.core.config import settings
 from app.db.models._enums import TransactionStatus, TransactionType
 from app.db.models.transaction import Transaction
 from app.db.models.user import User
@@ -17,6 +18,7 @@ from app.integrations.vtpass.client import translate_response
 from app.integrations.vtpass.fake import FakeVTPassClient
 from app.integrations.vtpass.schemas import (
     BillDeliveryStatus,
+    BillPurchaseResponse,
     CablePlanList,
     CablePlanVariation,
 )
@@ -108,19 +110,22 @@ async def test_purchase_showmax_debits_server_price_and_stores_meta(db_session):
         user_id=user.id,
         phone="08011111111",
         variation_code="full_3",
-        expected_amount=Decimal("8400.00"),
+        expected_amount=Decimal("8500.00"),
     )
     tx = result.tx
     assert tx.type is TransactionType.cable
     assert tx.status is TransactionStatus.success
-    assert tx.amount == Decimal("8400.00")
+    assert tx.amount == Decimal("8500.00")
+    assert tx.fee == Decimal("100.00")
+    assert tx.meta["plan_price"] == "8400.00"
+    assert "partial_delivery" not in tx.meta
     assert tx.meta["service_id"] == "showmax"
     assert tx.meta["provider"] == "Showmax"
     assert tx.meta["quantity"] == 1
     assert tx.meta["plan_code"] == "full_3"
     assert tx.meta["delivered_items"][0]["kind"] == "voucher"
     assert tx.meta["delivered_items"][0]["value"]
-    assert _balance(db_session, user.id) == Decimal("11600.00")
+    assert _balance(db_session, user.id) == Decimal("11500.00")
 
 
 @pytest.mark.asyncio
@@ -134,8 +139,137 @@ async def test_stale_expected_amount_raises_before_any_tx_or_debit(db_session):
             variation_code="full_3",
             expected_amount=Decimal("7000.00"),
         )
-    assert exc.value.current_amount == Decimal("8400.00")
+    assert exc.value.current_amount == Decimal("8500.00")
     assert db_session.query(Transaction).filter_by(user_id=user.id).count() == 0
+    assert _balance(db_session, user.id) == Decimal("20000.00")
+
+
+class _SpyProvider(FakeVTPassClient):
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self.sent: list[Decimal] = []
+
+    async def purchase_showmax(self, *, request_id, phone, variation_code, amount_ngn):
+        self.sent.append(amount_ngn)
+        return await super().purchase_showmax(
+            request_id=request_id,
+            phone=phone,
+            variation_code=variation_code,
+            amount_ngn=amount_ngn,
+        )
+
+
+@pytest.mark.asyncio
+async def test_vtpass_gets_the_plan_price_never_the_fee(db_session):
+    user = _user(db_session)
+    provider = _SpyProvider()
+    svc = _svc(db_session, provider, FakeRedis(decode_responses=True))
+    await svc.purchase_showmax(
+        user_id=user.id,
+        phone="08011111111",
+        variation_code="full_3",
+        expected_amount=Decimal("8500.00"),
+    )
+    assert provider.sent == [Decimal("8400.00")]
+
+
+@pytest.mark.asyncio
+async def test_plan_price_without_the_fee_is_price_changed(db_session):
+    """An old build sends the plan price: no debit, and it learns the total."""
+    user = _user(db_session)
+    svc = _svc(db_session, FakeVTPassClient(), FakeRedis(decode_responses=True))
+    with pytest.raises(PriceChanged) as exc:
+        await svc.purchase_showmax(
+            user_id=user.id,
+            phone="08011111111",
+            variation_code="full_3",
+            expected_amount=Decimal("8400.00"),
+        )
+    assert exc.value.current_amount == Decimal("8500.00")
+    assert _balance(db_session, user.id) == Decimal("20000.00")
+
+
+@pytest.mark.asyncio
+async def test_fee_setting_changes_the_total_without_code(db_session, monkeypatch):
+    monkeypatch.setattr(settings, "BILL_SHOWMAX_SERVICE_FEE", Decimal("0.00"))
+    user = _user(db_session)
+    svc = _svc(db_session, FakeVTPassClient(), FakeRedis(decode_responses=True))
+    result = await svc.purchase_showmax(
+        user_id=user.id,
+        phone="08011111111",
+        variation_code="full_3",
+        expected_amount=Decimal("8400.00"),
+    )
+    assert result.tx.amount == Decimal("8400.00")
+    assert result.tx.fee == Decimal("0.00")
+
+
+def _fee_tx(db, user):
+    wallet = WalletService(db=db)
+    wallet.debit(user_id=user.id, amount=Decimal("8500.00"))
+    svc_tx = TransactionService(db=db)
+    tx = svc_tx.create(
+        user_id=user.id,
+        type=TransactionType.cable,
+        amount=Decimal("8500.00"),
+        fee=Decimal("100.00"),
+        meta={
+            "service_id": "showmax",
+            "provider": "Showmax",
+            "quantity": 1,
+            "phone": "08011111111",
+            "plan_code": "full_3",
+            "plan_name": "Full 3 Months",
+        },
+    )
+    svc_tx.transition(
+        tx, to_status=TransactionStatus.processing, reason="wallet_debit",
+    )
+    return tx
+
+
+@pytest.mark.asyncio
+async def test_full_delivery_with_fee_is_not_a_partial_refund(db_session):
+    svc = _svc(db_session, FakeVTPassClient(), FakeRedis(decode_responses=True))
+    user = _user(db_session)
+    tx = _fee_tx(db_session, user)
+    body = json.loads((CAPTURES / "showmax_pay.json").read_text())
+    real = translate_response(body, request_id="TMP-REAL", requested=Decimal("8400.00"))
+    svc.apply_provider_result(tx=tx, amount=tx.amount, result=real)
+    assert tx.status is TransactionStatus.success
+    assert "partial_delivery" not in tx.meta
+    assert _balance(db_session, user.id) == Decimal("11500.00")
+
+
+@pytest.mark.asyncio
+async def test_real_partial_with_fee_refunds_only_the_plan_shortfall(db_session):
+    svc = _svc(db_session, FakeVTPassClient(), FakeRedis(decode_responses=True))
+    user = _user(db_session)
+    tx = _fee_tx(db_session, user)
+    body = json.loads((CAPTURES / "showmax_pay.json").read_text())
+    real = translate_response(body, request_id="TMP-REAL", requested=Decimal("8400.00"))
+    real = real.model_copy(update={"delivered_amount_ngn": Decimal("8000.00")})
+    svc.apply_provider_result(tx=tx, amount=tx.amount, result=real)
+    assert tx.meta["shortfall_ngn"] == "400.00"
+    assert _balance(db_session, user.id) == Decimal("11900.00")
+
+
+@pytest.mark.asyncio
+async def test_failed_purchase_refunds_the_fee_too(db_session):
+    svc = _svc(db_session, FakeVTPassClient(), FakeRedis(decode_responses=True))
+    user = _user(db_session)
+    tx = _fee_tx(db_session, user)
+    failed = BillPurchaseResponse(
+        request_id="TMP-F",
+        transaction_id="",
+        status=BillDeliveryStatus.failed,
+        code="016",
+        requested_amount_ngn=Decimal("8400.00"),
+        delivered_amount_ngn=Decimal("0.00"),
+        raw={},
+    )
+    svc.apply_provider_result(tx=tx, amount=tx.amount, result=failed)
+    assert tx.status is TransactionStatus.failed
     assert _balance(db_session, user.id) == Decimal("20000.00")
 
 
@@ -197,7 +331,7 @@ async def test_insufficient_balance_does_not_call_provider(db_session):
             user_id=user.id,
             phone="08011111111",
             variation_code="full_3",
-            expected_amount=Decimal("8400.00"),
+            expected_amount=Decimal("8500.00"),
         )
     assert calls == []
     assert _balance(db_session, user.id) == Decimal("100.00")
@@ -279,7 +413,7 @@ async def test_purchase_with_empty_catalogue_fails_before_any_tx(db_session):
             user_id=user.id,
             phone="08011111111",
             variation_code="full_3",
-            expected_amount=Decimal("8400.00"),
+            expected_amount=Decimal("8500.00"),
         )
     assert await redis.get("vtpass:plans:showmax") is None
     assert db_session.query(Transaction).filter_by(user_id=user.id).count() == 0
@@ -304,7 +438,7 @@ async def test_raising_dispatch_does_not_fail_a_delivered_purchase(
         user_id=user.id,
         phone="08011111111",
         variation_code="full_3",
-        expected_amount=Decimal("8400.00"),
+        expected_amount=Decimal("8500.00"),
     )
     assert result.tx.status is TransactionStatus.success
     assert result.tx.meta["delivered_items"]
