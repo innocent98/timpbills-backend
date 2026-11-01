@@ -28,7 +28,7 @@ Invariants this service owns:
 """
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from uuid import UUID
 
 # 9mobile is referred to as 'etisalat' on VTPass for historical reasons
@@ -77,6 +77,8 @@ from app.integrations.vtpass.schemas import (
     DataPlanList,
     IntlCountry,
     IntlOperator,
+    IntlVariation,
+    IntlVariationList,
     JambValidation,
     MeterValidation,
     ServiceCatalog,
@@ -117,6 +119,23 @@ class DataPlanNotFound(Exception):
 
 class CablePlanNotFound(Exception):
     """Client asked for a variation_code that isn't in the provider's catalog."""
+
+
+class IntlOperatorNotFound(Exception):
+    """Operator is not a top-up operator of the requested country."""
+
+
+class IntlVariationNotFound(Exception):
+    """Client asked for a variation this operator does not sell."""
+
+
+class InvalidIntlAmount(Exception):
+    """Flexible amount missing or outside the variation's range."""
+
+    def __init__(self, *, min_amount: Decimal | None, max_amount: Decimal | None) -> None:
+        super().__init__("Amount is outside the allowed range")
+        self.min_amount = min_amount
+        self.max_amount = max_amount
 
 
 class PriceChanged(Exception):
@@ -176,6 +195,8 @@ REFUNDABLE_ON_FAILURE = {
     TransactionType.international_airtime,
 }
 
+
+INTL_AIRTIME_SERVICE_ID = "foreign-airtime"
 
 # Education: exam -> the VTPass service ids it covers. The exam name is also
 # the availability flag (SERVICE_FLAGS key). Quantity 1 to 5 was proven for
@@ -859,6 +880,27 @@ class BillService:
 
     # ── Showmax: plan catalog + purchase ────────────────────────────────
 
+    async def list_intl_variations(self, *, operator_id: str) -> IntlVariationList:
+        """Priced products of one operator, cached 30 minutes for browsing.
+        Live operators can answer with no variations on a repeat call, so an
+        empty list is returned but never cached."""
+        cache_key = f"vtpass:intl:variations:{operator_id}"
+        try:
+            cached = await self._redis.get(cache_key)
+        except RedisError as exc:
+            log.warning("list_intl_variations: cache read failed: %s", exc)
+            cached = None
+        if cached is not None:
+            return IntlVariationList.model_validate_json(cached)
+
+        out = await self._provider.list_intl_variations(operator_id=operator_id)
+        if out.variations:
+            try:
+                await self._redis.set(cache_key, out.model_dump_json(), ex=1800)
+            except RedisError as exc:
+                log.warning("list_intl_variations: cache write failed: %s", exc)
+        return out
+
     async def list_service_plans(self, service_id: str) -> CablePlanList:
         """Plan catalogue for a non-cable service (Showmax), cached 30
         minutes for browsing. Variations are de-duplicated by code, since
@@ -939,6 +981,74 @@ class BillService:
                 phone=phone,
                 variation_code=variation_code,
                 amount_ngn=price,
+            ),
+        )
+
+    # ── International airtime purchase ──────────────────────────────────
+
+    async def purchase_intl_airtime(
+        self,
+        *,
+        user_id: UUID,
+        country_code: str,
+        operator_id: str,
+        variation_code: str,
+        recipient: str,
+        foreign_amount: Decimal | None,
+        expected_amount: Decimal,
+        customer_phone: str,
+        email: str,
+    ) -> BillResult:
+        """Buy top-up for a foreign number at face value, no fee. The naira
+        charge is resolved from a live fetch (never the browse cache) and
+        compared with ``expected_amount`` BEFORE a transaction row exists."""
+        operators = await self.list_intl_operators(country_code=country_code)
+        operator = next((o for o in operators if o.operator_id == operator_id), None)
+        if operator is None:
+            raise IntlOperatorNotFound(f"Unknown operator for {country_code}")
+
+        live = await self._provider.list_intl_variations(operator_id=operator_id)
+        if not live.variations:
+            raise ProviderTemporaryFailure("empty international airtime variation list")
+        match = next(
+            (v for v in live.variations if v.variation_code == variation_code),
+            None,
+        )
+        if match is None:
+            raise IntlVariationNotFound(f"Unknown variation {variation_code!r}")
+
+        units, charge = _intl_charge(match, foreign_amount)
+        if charge != expected_amount:
+            raise PriceChanged(current_amount=charge)
+
+        meta = {
+            "service_id":       INTL_AIRTIME_SERVICE_ID,
+            "provider":         operator.name,
+            "phone":            recipient,
+            "country_code":     country_code,
+            "operator_id":      operator_id,
+            "plan_code":        variation_code,
+            "plan_name":        match.name,
+            "quantity":         1,
+            "foreign_amount":   str(units),
+            "foreign_currency": live.currency,
+            "rate":             str(match.rate) if match.rate is not None else None,
+        }
+        return await self._execute_bill(
+            user_id=user_id,
+            tx_type=TransactionType.international_airtime,
+            amount=charge,
+            meta=meta,
+            provider_fn=lambda req_id: self._provider.purchase_intl_airtime(
+                request_id=req_id,
+                recipient=recipient,
+                customer_phone=customer_phone,
+                email=email,
+                country_code=country_code,
+                operator_id=operator_id,
+                variation_code=variation_code,
+                foreign_amount=units,
+                amount_ngn=charge,
             ),
         )
 
@@ -1272,6 +1382,11 @@ class BillService:
         Assumes the caller has already verified the tx is not yet in a
         terminal state — calling this on an already-final tx raises
         InvalidStateTransition via TransactionService.transition."""
+        if (
+            tx.type is TransactionType.international_airtime
+            and result.status == BillDeliveryStatus.delivered
+        ):
+            result = _intl_full_delivery(tx, amount, result)
         if result.status == BillDeliveryStatus.delivered:
             # Persist PINs / vouchers first, under the caller's row lock:
             # the partial path's refund credit commits (releasing the
@@ -1375,6 +1490,44 @@ class BillService:
         )
         if was_created:
             self._wallet.credit(user_id=tx.user_id, amount=refund.amount)
+
+
+def _intl_charge(
+    variation: IntlVariation, foreign_amount: Decimal | None
+) -> tuple[Decimal, Decimal]:
+    """Return (foreign units sent to VTPass, naira charged to the user)."""
+    if variation.fixed:
+        assert variation.foreign_amount is not None
+        assert variation.charged_amount_ngn is not None
+        return variation.foreign_amount, variation.charged_amount_ngn
+    assert variation.rate is not None
+    assert variation.min_amount is not None
+    assert variation.max_amount is not None
+    if (
+        foreign_amount is None
+        or not variation.min_amount <= foreign_amount <= variation.max_amount
+    ):
+        raise InvalidIntlAmount(
+            min_amount=variation.min_amount, max_amount=variation.max_amount,
+        )
+    charge = (variation.rate * foreign_amount).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP,
+    )
+    return foreign_amount.quantize(Decimal("0.01")), charge
+
+
+def _intl_full_delivery(
+    tx: Transaction, amount: Decimal, result: BillPurchaseResponse
+) -> BillPurchaseResponse:
+    """VTPass echoes the ``amount`` it was sent as the delivered amount, and
+    that is foreign units, not naira, so the partial-delivery comparison
+    would refund almost the whole charge. Top-up is all or nothing: treat
+    delivered as delivered in full and keep the reported figure for audit."""
+    tx.meta = {
+        **(tx.meta or {}),
+        "provider_reported_amount": str(result.delivered_amount_ngn),
+    }
+    return result.model_copy(update={"delivered_amount_ngn": amount})
 
 
 def _persist_delivered_items(

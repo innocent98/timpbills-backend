@@ -28,6 +28,8 @@ from app.integrations.vtpass.schemas import (
     DataPlanVariation,
     IntlCountry,
     IntlOperator,
+    IntlVariation,
+    IntlVariationList,
     JambValidation,
     MeterValidation,
     ServiceCatalog,
@@ -54,6 +56,25 @@ _FAKE_INTL_COUNTRIES: list[IntlCountry] = [
 ]
 
 # GB is deliberately absent: a country VTPass lists but offers no top-up for.
+# Shapes follow the live rows; operator 278 stands for one with no variations.
+_FAKE_INTL_VARIATIONS: dict[str, IntlVariationList] = {
+    "5": IntlVariationList(
+        operator_id="5",
+        currency="GHS",
+        variations=[
+            IntlVariation(
+                variation_code="5", name="Enter flexible amount", fixed=False,
+                min_amount=Decimal("1.00"), max_amount=Decimal("500.00"),
+                rate=Decimal("132.23"),
+            ),
+            IntlVariation(
+                variation_code="18263", name="2.50GHS IDD Bundle (30.4Mins)", fixed=True,
+                foreign_amount=Decimal("2.50"), charged_amount_ngn=Decimal("330.56"),
+            ),
+        ],
+    ),
+}
+
 _FAKE_INTL_OPERATORS: dict[str, list[IntlOperator]] = {
     "GH": [
         IntlOperator(operator_id="5", name="Ghana MTN",
@@ -104,6 +125,9 @@ class FakeVTPassClient(BillProvider):
 
     # JAMB profile ids flagged for failure by `will_reject_jamb_profile`.
     _rejected_jamb_profiles: set[str] = field(default_factory=set)
+
+    # Arguments of the latest international airtime purchase.
+    last_intl_purchase: dict | None = None
 
     # ── Test hooks ──────────────────────────────────────────────────────
 
@@ -426,6 +450,36 @@ class FakeVTPassClient(BillProvider):
         return list(_FAKE_INTL_OPERATORS.get(country_code, []))
 
     # ── Status requery ─────────────────────────────────────────────────
+
+    async def list_intl_variations(self, *, operator_id: str) -> IntlVariationList:
+        return _FAKE_INTL_VARIATIONS.get(
+            operator_id,
+            IntlVariationList(operator_id=operator_id, currency="", variations=[]),
+        )
+
+    async def purchase_intl_airtime(
+        self,
+        *,
+        request_id: str,
+        recipient: str,
+        customer_phone: str,
+        email: str,
+        country_code: str,
+        operator_id: str,
+        variation_code: str,
+        foreign_amount: Decimal,
+        amount_ngn: Decimal,
+    ) -> BillPurchaseResponse:
+        self.last_intl_purchase = {
+            "recipient": recipient, "email": email, "country_code": country_code,
+            "operator_id": operator_id, "variation_code": variation_code,
+            "foreign_amount": foreign_amount,
+        }
+        # Like the real sandbox: the delivered amount echoes what was sent,
+        # which is the foreign amount, not the naira charge.
+        self._requested_amounts[request_id] = foreign_amount
+        self._transaction_ids[request_id] = f"vtp_{request_id[:12]}"
+        return self._build_response(request_id, foreign_amount)
 
     async def requery(self, *, request_id: str) -> BillPurchaseResponse:
         amount = self._requested_amounts.get(request_id, Decimal("0.00"))

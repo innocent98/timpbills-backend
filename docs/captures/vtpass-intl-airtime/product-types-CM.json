@@ -1,0 +1,19 @@
+{
+  "request": {
+    "code": "CM"
+  },
+  "status_code": 200,
+  "response": {
+    "response_description": "000",
+    "content": [
+      {
+        "product_type_id": 4,
+        "name": "Mobile Data"
+      },
+      {
+        "product_type_id": 1,
+        "name": "Mobile Top Up"
+      }
+    ]
+  }
+}

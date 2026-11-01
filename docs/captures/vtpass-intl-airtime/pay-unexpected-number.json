@@ -1,0 +1,21 @@
+{
+  "request": {
+    "request_id": "202611012311TMP0000007K3FY93ZPP",
+    "serviceID": "foreign-airtime",
+    "billersCode": "500000000000",
+    "variation_code": "5680",
+    "operator_id": "5",
+    "country_code": "GH",
+    "product_type_id": 1,
+    "phone": "08000000000",
+    "email": "merchant@example.invalid",
+    "amount": 5
+  },
+  "status_code": 500,
+  "response": {
+    "code": "083",
+    "content": {
+      "errors": "OOPS!!! SYSTEM ERROR. PLEASE CONTACT TECH SUPPORT"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "request": {
+    "request_id": "202611012310TMP000000B7YS7W3RFK",
+    "serviceID": "foreign-airtime",
+    "billersCode": "08011111111",
+    "variation_code": "5680",
+    "operator_id": "5",
+    "country_code": "GH",
+    "product_type_id": 1,
+    "phone": "08000000000",
+    "email": "merchant@example.invalid"
+  },
+  "status_code": 200,
+  "response": {
+    "code": "011",
+    "response_description": "INVALID ARGUMENTS",
+    "content": {
+      "errors": [
+        "amount is empty"
+      ]
+    }
+  }
+}

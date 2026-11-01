@@ -1,0 +1,57 @@
+{
+  "request": {
+    "request_id": "202611012310TMP000000H5MS0Q98MY",
+    "serviceID": "foreign-airtime",
+    "billersCode": "08011111111",
+    "variation_code": "5680",
+    "operator_id": "5",
+    "country_code": "GH",
+    "product_type_id": 1,
+    "phone": "08000000000",
+    "email": "merchant@example.invalid",
+    "amount": 5000
+  },
+  "status_code": 200,
+  "response": {
+    "code": "000",
+    "content": {
+      "transactions": {
+        "status": "delivered",
+        "product_name": "International Airtime",
+        "unique_element": "08011111111",
+        "unit_price": "5000",
+        "quantity": 1,
+        "service_verification": null,
+        "channel": "api",
+        "commission": 200,
+        "total_amount": 4800,
+        "discount": null,
+        "type": "Airtime Recharge",
+        "email": "merchant@example.invalid",
+        "phone": "08000000000",
+        "name": null,
+        "convinience_fee": 0,
+        "amount": "5000",
+        "platform": "api",
+        "method": "api",
+        "transactionId": "17935710132755638157744476",
+        "commission_details": {
+          "amount": 200,
+          "rate": "4.00",
+          "rate_type": "percent",
+          "computation_type": "default"
+        }
+      }
+    },
+    "response_description": "TRANSACTION SUCCESSFUL",
+    "requestId": "202611012310TMP000000H5MS0Q98MY",
+    "amount": 5000,
+    "transaction_date": "2026-11-01T22:10:13.000000Z",
+    "purchased_code": "",
+    "cards": null,
+    "CountryName": "UNKNOWN",
+    "CountryCode": "GH",
+    "OperatorAmount": "UNKNOWNUNKNOWN",
+    "Amount": "NGN5000"
+  }
+}

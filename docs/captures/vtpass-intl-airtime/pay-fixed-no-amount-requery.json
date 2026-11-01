@@ -1,0 +1,13 @@
+{
+  "request": {
+    "request_id": "202611012308TMP00000024ZRDC7SHB"
+  },
+  "status_code": 200,
+  "response": {
+    "code": "011",
+    "response_description": "INVALID ARGUMENTS",
+    "content": {
+      "errors": ""
+    }
+  }
+}

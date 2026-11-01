@@ -12,6 +12,7 @@ from app.integrations.vtpass.schemas import (
     DataPlanList,
     IntlCountry,
     IntlOperator,
+    IntlVariationList,
     JambValidation,
     MeterValidation,
     ServiceCatalog,
@@ -169,6 +170,28 @@ class BillProvider(Protocol):
 
     async def list_intl_countries(self) -> list[IntlCountry]:
         """Every destination VTPass can top up abroad (includes NG)."""
+        ...
+
+    async def list_intl_variations(self, *, operator_id: str) -> IntlVariationList:
+        """Priced top-up products of one operator. Rows with no usable price
+        are dropped, so the list can be empty."""
+        ...
+
+    async def purchase_intl_airtime(
+        self,
+        *,
+        request_id: str,
+        recipient: str,
+        customer_phone: str,
+        email: str,
+        country_code: str,
+        operator_id: str,
+        variation_code: str,
+        foreign_amount: Decimal,
+        amount_ngn: Decimal,
+    ) -> BillPurchaseResponse:
+        """Buy top-up for a foreign number. ``amount_ngn`` is what the user
+        paid; VTPass echoes ``foreign_amount`` back as the delivered amount."""
         ...
 
     async def list_intl_operators(self, *, country_code: str) -> list[IntlOperator]:

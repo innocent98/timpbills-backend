@@ -1,0 +1,10 @@
+{
+  "request": {
+    "code": "GB"
+  },
+  "status_code": 200,
+  "response": {
+    "response_description": "000",
+    "content": []
+  }
+}

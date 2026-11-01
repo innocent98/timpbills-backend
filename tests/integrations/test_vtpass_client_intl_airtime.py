@@ -1,6 +1,9 @@
 """Real VTPassClient: international airtime catalog. Bodies follow the
 documented VTPass response shapes (placeholder-free public catalog data)."""
 
+import json
+from decimal import Decimal
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
@@ -8,6 +11,9 @@ import pytest
 
 from app.core.config import settings
 from app.integrations.vtpass.client import VTPassClient
+
+
+CAPTURES = Path(__file__).parents[2] / "docs" / "captures" / "vtpass-intl-airtime"
 
 
 @pytest.fixture
@@ -97,3 +103,85 @@ async def test_no_topup_product_type_returns_empty_without_asking_operators(vtpa
         out = await vtpass_client.list_intl_operators(country_code="GB")
     assert out == []
     assert inner.get.call_count == 1
+
+
+LIVE_VARIATIONS = {
+    "content": {
+        "serviceID": "foreign-airtime",
+        "currency": "GHS",
+        "variations": [
+            {
+                "variation_code": "5", "name": "Enter flexible amount", "fixedPrice": "No",
+                "variation_amount": None, "variation_amount_min": 1,
+                "variation_amount_max": 500, "variation_rate": 132.23,
+                "charged_amount": None, "charged_currency": "NGN",
+            },
+            {
+                "variation_code": "18263", "name": "2.50GHS IDD Bundle", "fixedPrice": "Yes",
+                "variation_amount": "2.50", "variation_amount_min": "2.50",
+                "variation_amount_max": "2.50", "variation_rate": 132.224,
+                "charged_amount": "330.56", "charged_currency": "NGN",
+            },
+            {
+                # Sandbox row shape: no rate, no charge, price 0.00.
+                "variation_code": "4987", "name": "160 -2000 GMD Top Up",
+                "variation_amount": "0.00", "fixedPrice": "Yes",
+            },
+        ],
+    }
+}
+
+
+@pytest.mark.asyncio
+async def test_list_intl_variations_parses_flexible_and_fixed(vtpass_client):
+    patcher, inner = _patch_get(LIVE_VARIATIONS)
+    with patcher:
+        out = await vtpass_client.list_intl_variations(operator_id="5")
+    inner.get.assert_awaited_once()
+    assert inner.get.await_args.kwargs["params"] == {
+        "serviceID": "foreign-airtime", "operator_id": "5", "product_type_id": 1,
+    }
+    assert out.currency == "GHS"
+    flexible, fixed = out.variations
+    assert (flexible.fixed, flexible.rate) == (False, Decimal("132.23"))
+    assert (flexible.min_amount, flexible.max_amount) == (Decimal("1"), Decimal("500"))
+    assert flexible.charged_amount_ngn is None
+    assert (fixed.fixed, fixed.charged_amount_ngn) == (True, Decimal("330.56"))
+    assert fixed.foreign_amount == Decimal("2.50")
+
+
+@pytest.mark.asyncio
+async def test_list_intl_variations_drops_unpriced_rows_and_tolerates_empty(vtpass_client):
+    patcher, _ = _patch_get(
+        {"content": {"variations": [
+            {"variation_code": "1", "variation_amount": "0.00", "fixedPrice": "Yes"},
+            {"variation_code": "2", "fixedPrice": "No", "variation_rate": 0},
+        ]}},
+        {"content": {}},
+    )
+    with patcher:
+        unpriced = await vtpass_client.list_intl_variations(operator_id="5")
+        empty = await vtpass_client.list_intl_variations(operator_id="6")
+    assert unpriced.variations == []
+    assert empty.variations == []
+
+
+@pytest.mark.asyncio
+async def test_purchase_intl_airtime_payload_and_echoed_amount(vtpass_client):
+    cap = json.loads((CAPTURES / "pay-ranged-5.json").read_text())["response"]
+    inner = MagicMock()
+    inner.post = AsyncMock(return_value=_resp(cap))
+    with patch("app.integrations.vtpass.client._http", return_value=inner):
+        out = await vtpass_client.purchase_intl_airtime(
+            request_id="R1", recipient="233241234567", customer_phone="08011111111",
+            email="e@e.co", country_code="GH", operator_id="5", variation_code="5",
+            foreign_amount=Decimal("5"), amount_ngn=Decimal("661.15"),
+        )
+    assert inner.post.await_args.kwargs["json"] == {
+        "request_id": "R1", "serviceID": "foreign-airtime",
+        "billersCode": "233241234567", "phone": "08011111111", "email": "e@e.co",
+        "variation_code": "5", "operator_id": "5", "country_code": "GH",
+        "product_type_id": 1, "amount": 5.0,
+    }
+    assert out.status.value == "delivered"
+    assert out.requested_amount_ngn == Decimal("661.15")
