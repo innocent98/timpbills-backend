@@ -1,0 +1,50 @@
+{
+  "request": {
+    "request_id": "202611012308TMP0000007BY3J1H1AS"
+  },
+  "status_code": 200,
+  "response": {
+    "response_description": "TRANSACTION SUCCESSFUL",
+    "code": "000",
+    "content": {
+      "transactions": {
+        "status": "delivered",
+        "product_name": "International Airtime",
+        "unique_element": "08011111111",
+        "unit_price": 15,
+        "quantity": 1,
+        "service_verification": null,
+        "channel": "api",
+        "commission": 1,
+        "total_amount": 14.4,
+        "discount": null,
+        "type": "Airtime Recharge",
+        "email": "merchant@example.invalid",
+        "phone": "08000000000",
+        "name": null,
+        "extras": null,
+        "convinience_fee": 0,
+        "amount": 15,
+        "platform": "api",
+        "method": "wallet",
+        "transactionId": "17935709258685167947610248",
+        "product_id": 660,
+        "commission_details": {
+          "amount": 1,
+          "rate": "4.00",
+          "rate_type": "percent",
+          "computation_type": "default"
+        }
+      }
+    },
+    "requestId": "202611012308TMP0000007BY3J1H1AS",
+    "amount": 15,
+    "transaction_date": "2026-11-01T22:08:45.000000Z",
+    "purchased_code": "",
+    "cards": null,
+    "CountryName": "UNKNOWN",
+    "CountryCode": "GH",
+    "OperatorAmount": "UNKNOWNUNKNOWN",
+    "Amount": "NGN15"
+  }
+}

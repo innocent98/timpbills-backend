@@ -37,6 +37,7 @@ sys.path.insert(0, str(ROOT))
 
 OUT = ROOT / "docs" / "captures" / "new-services"
 PORT = int(os.environ.get("SIM_PORT", "8013"))
+TIMEOUT = 20
 BASE = f"http://127.0.0.1:{PORT}/api/v1"
 PHONE, PASSWORD, PIN = "+2348000000001", "Test1234!", "1357"
 EMAIL, NAME = "capture-user@example.invalid", "Capture Tester"
@@ -103,7 +104,7 @@ def call(
     headers = dict(headers or {})
     if body is not None:
         headers["Content-Type"] = "application/json"
-    resp = client.request(method, BASE + path, headers=headers, json=body, timeout=20)
+    resp = client.request(method, BASE + path, headers=headers, json=body, timeout=TIMEOUT)
     _counter += 1
     try:
         resp_body = resp.json()

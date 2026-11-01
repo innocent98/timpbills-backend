@@ -1,0 +1,16 @@
+{
+  "request": {
+    "code": "GH"
+  },
+  "status_code": 200,
+  "response": {
+    "response_description": "000",
+    "content": [
+      {
+        "operator_id": "5",
+        "name": "Ghana MTN",
+        "operator_image": "https://sandbox.vtpass.com/resources/images/operators/80.png"
+      }
+    ]
+  }
+}

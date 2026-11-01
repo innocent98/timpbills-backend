@@ -1,0 +1,43 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB) by scripts/capture_intl_airtime_purchase.py. Pay and requery went to the real VTPass sandbox. The variation catalog is the fake provider's, because sandbox rows carry no price. Tokens, PINs and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/transactions/202611012321TMPdf5205PX679J5MKX",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "202611012321TMPdf5205PX679J5MKX",
+        "type": "international_airtime",
+        "status": "success",
+        "amount": "661.15",
+        "fee": "0.00",
+        "currency": "NGN",
+        "created_at": "2026-11-01T22:21:26.106282Z",
+        "meta": {
+          "rate": "132.23",
+          "phone": "201000000000",
+          "provider": "Ghana MTN",
+          "quantity": 1,
+          "plan_code": "5",
+          "plan_name": "Enter flexible amount",
+          "service_id": "foreign-airtime",
+          "operator_id": "5",
+          "country_code": "GH",
+          "foreign_amount": "5.00",
+          "foreign_currency": "GHS",
+          "vtpass_transaction_id": "17935716866665434841909290",
+          "provider_reported_amount": "5.00"
+        }
+      },
+      "error": null,
+      "request_id": "55d746955f6a4d54b1f3e67db04ac19a"
+    }
+  }
+}

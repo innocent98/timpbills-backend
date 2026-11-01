@@ -48,10 +48,14 @@ from app.schemas.bills import (
     EducationPurchaseResponse,
     ElectricityPurchaseRequest,
     ElectricityPurchaseResponse,
+    IntlAirtimePurchaseRequest,
+    IntlAirtimePurchaseResponse,
     IntlCountryListResponse,
     IntlCountryView,
     IntlOperatorListResponse,
     IntlOperatorView,
+    IntlVariationListResponse,
+    IntlVariationView,
     JambValidationRequest,
     JambValidationResponse,
     MeterValidationRequest,
@@ -72,7 +76,10 @@ from app.services.bill_service import (
     CableRenewalUnavailable,
     DataPlanNotFound,
     EducationProductNotFound,
+    IntlOperatorNotFound,
+    IntlVariationNotFound,
     InvalidEducationRequest,
+    InvalidIntlAmount,
     JambValidationRequired,
     PriceChanged,
 )
@@ -295,6 +302,180 @@ async def list_intl_airtime_operators(
         body_out.model_dump(mode="json"),
         request_id=getattr(request.state, "request_id", None),
     )
+
+
+@router.get("/airtime/international/variations", response_model=None)
+@limiter.limit("60/minute", key_func=per_user_or_ip)
+async def list_intl_airtime_variations(
+    request: Request,
+    operator_id: str = Query(pattern=r"^\d{1,12}$"),
+    user: User = Depends(require_service_enabled("international_airtime")),
+    bill_svc: BillService = Depends(get_bill_service),
+):
+    """Priced products of one operator, cached 30 minutes. An operator with
+    none is a 200 with an empty list."""
+    try:
+        out = await bill_svc.list_intl_variations(operator_id=operator_id)
+    except (ProviderPermanentFailure, ProviderTemporaryFailure) as exc:
+        log.warning("list_intl_airtime_variations failure: %s", _scrub_vtpass_error(exc))
+        raise _intl_unavailable()
+    body_out = IntlVariationListResponse(
+        operator_id=out.operator_id,
+        currency=out.currency,
+        variations=[
+            IntlVariationView(
+                variation_code=v.variation_code,
+                name=v.name,
+                fixed_price=v.fixed,
+                foreign_amount=v.foreign_amount,
+                min_amount=v.min_amount,
+                max_amount=v.max_amount,
+                rate=v.rate,
+                charged_amount=v.charged_amount_ngn,
+            )
+            for v in out.variations
+        ],
+    )
+    return success(
+        body_out.model_dump(mode="json"),
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.post("/airtime/international", response_model=None, status_code=200)
+@limiter.limit("30/minute", key_func=per_user_or_ip)
+async def purchase_intl_airtime(
+    request: Request,
+    body: IntlAirtimePurchaseRequest,
+    idem_key: str = Depends(require_idempotency_key),
+    user: User = Depends(require_service_enabled("international_airtime")),
+    _pin_token: str = Depends(require_pin_token),
+    bill_svc: BillService = Depends(get_bill_service),
+    idem: IdempotencyService = Depends(get_idempotency_service),
+):
+    """Buy top-up for a foreign number. The charge is the live rate x the
+    foreign amount, or the fixed naira charge, with no fee."""
+    req_hash = idem.hash_body(
+        user_id=str(user.id),
+        endpoint="/bills/airtime/international",
+        body=body.model_dump(mode="json"),
+    )
+    try:
+        state, cached = await idem.lookup_or_acquire(
+            user_id=str(user.id), key=idem_key, request_hash=req_hash,
+        )
+    except IdempotencyConflict:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "IDEMPOTENCY_CONFLICT",
+                    "message": "Idempotency key reused with different request"},
+        )
+    if state == "hit":
+        assert cached is not None
+        return cached[1]
+    if state == "in_flight":
+        raise await _tx_in_flight(idem, user, idem_key)
+    _track_reference(bill_svc, idem, user, idem_key)
+
+    try:
+        try:
+            result = await bill_svc.purchase_intl_airtime(
+                user_id=UUID(str(user.id)),
+                country_code=body.country_code,
+                operator_id=body.operator_id,
+                variation_code=body.variation_code,
+                recipient=body.phone,
+                foreign_amount=body.amount,
+                expected_amount=body.expected_amount,
+                customer_phone=_vtpass_phone(user.phone),
+                email=user.email,
+            )
+        except PriceChanged as exc:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "PRICE_CHANGED",
+                    "message": "The price has changed. Please review the new price.",
+                    "details": {"current_amount": str(exc.current_amount)},
+                },
+            )
+        except IntlOperatorNotFound as exc:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "UNKNOWN_INTL_OPERATOR", "message": str(exc)},
+            )
+        except IntlVariationNotFound as exc:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "UNKNOWN_INTL_VARIATION", "message": str(exc)},
+            )
+        except InvalidIntlAmount as exc:
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "code": "INVALID_AMOUNT",
+                    "message": "Enter an amount within the allowed range.",
+                    "details": {
+                        "min_amount": str(exc.min_amount),
+                        "max_amount": str(exc.max_amount),
+                    },
+                },
+            )
+        except (ProviderPermanentFailure, ProviderTemporaryFailure) as exc:
+            # Only the pre-purchase catalog lookups raise these; no tx exists.
+            log.warning("purchase_intl_airtime catalog failure: %s", _scrub_vtpass_error(exc))
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "code": "VTPASS_UNAVAILABLE",
+                    "message": "International airtime is temporarily unavailable. Please try again shortly.",
+                },
+            )
+        except WalletSpendLocked:
+            raise HTTPException(
+                status_code=423,
+                detail={
+                    "code": "WALLET_SPEND_LOCKED",
+                    "message": (
+                        "Your wallet is on hold because a recent transfer put "
+                        "your balance above your KYC limit. Upgrade your KYC to "
+                        "spend from your wallet."
+                    ),
+                },
+            )
+        except InsufficientBalance:
+            raise HTTPException(
+                status_code=402,
+                detail={"code": "INSUFFICIENT_BALANCE",
+                        "message": "Wallet balance is not enough for this purchase"},
+            )
+
+        tx = result.tx
+        meta = tx.meta or {}
+        body_out = success(
+            IntlAirtimePurchaseResponse(
+                reference=tx.reference,
+                status=tx.status.value,
+                amount=tx.amount,
+                foreign_amount=Decimal(meta["foreign_amount"]),
+                currency=meta.get("foreign_currency", ""),
+            ).model_dump(mode="json"),
+            request_id=getattr(request.state, "request_id", None),
+        )
+
+        await idem.store(
+            user_id=str(user.id), key=idem_key, request_hash=req_hash,
+            response_status=200, response_body=body_out,
+        )
+        return body_out
+    except HTTPException:
+        await idem.release_in_flight(user_id=str(user.id), key=idem_key)
+        raise
+    except Exception:
+        # Unexpected failure: a debit may already be held, so keep the
+        # in-flight key. A same-key retry then gets 409 TX_IN_FLIGHT until
+        # the sentinel TTL (24h) lapses, instead of creating a second tx.
+        raise
 
 
 @router.post("/airtime", response_model=None, status_code=200)

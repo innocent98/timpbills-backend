@@ -39,6 +39,8 @@ from app.integrations.vtpass.schemas import (
     DataPlanVariation,
     IntlCountry,
     IntlOperator,
+    IntlVariation,
+    IntlVariationList,
     JambValidation,
     MeterValidation,
     ServiceCatalog,
@@ -744,6 +746,60 @@ class VTPassClient(BillProvider):
             if row.get("operator_id") is not None
         ]
 
+    async def list_intl_variations(self, *, operator_id: str) -> IntlVariationList:
+        body = await self._get(
+            "/api/service-variations",
+            {"serviceID": "foreign-airtime", "operator_id": operator_id, "product_type_id": 1},
+        )
+        content = body.get("content") or {}
+        seen: set[str] = set()
+        variations: list[IntlVariation] = []
+        for v in content.get("variations") or []:
+            row = _intl_variation(v)
+            if row is None or row.variation_code in seen:
+                continue
+            seen.add(row.variation_code)
+            variations.append(row)
+        currency = str(content.get("currency") or "")
+        # A price with no denomination cannot be shown or quoted.
+        return IntlVariationList(
+            operator_id=operator_id,
+            currency=currency,
+            variations=variations if currency else [],
+        )
+
+    async def purchase_intl_airtime(
+        self,
+        *,
+        request_id: str,
+        recipient: str,
+        customer_phone: str,
+        email: str,
+        country_code: str,
+        operator_id: str,
+        variation_code: str,
+        foreign_amount: Decimal,
+        amount_ngn: Decimal,
+    ) -> BillPurchaseResponse:
+        # `amount` is the foreign amount. The docs call it optional, but the
+        # sandbox rejects a pay without it ("amount is empty"), fixed rows
+        # included (docs/captures/vtpass-intl-airtime).
+        body = await self._post_pay({
+            "request_id":      request_id,
+            "serviceID":       "foreign-airtime",
+            "billersCode":     recipient,
+            "variation_code":  variation_code,
+            "operator_id":     operator_id,
+            "country_code":    country_code,
+            "product_type_id": 1,
+            "phone":           customer_phone,
+            "email":           email,
+            "amount":          float(foreign_amount),
+        })
+        return translate_response(
+            body, request_id=request_id, requested=amount_ngn, pay_response=True,
+        )
+
     async def requery(self, *, request_id: str) -> BillPurchaseResponse:
         body = await self._post(
             "/api/requery",
@@ -865,6 +921,37 @@ class VTPassClient(BillProvider):
         if not isinstance(body, dict):
             raise ProviderTemporaryFailure("vtpass returned a non-object body")
         return body
+
+def _intl_variation(v: dict[str, Any]) -> IntlVariation | None:
+    """Map a foreign-airtime variation, or None when it cannot be priced.
+    The sandbox sends every row as fixed at 0.00 with no rate or charge, and
+    selling a row at no price would give airtime away."""
+    code = str(v.get("variation_code") or "")
+    if not code:
+        return None
+    name = str(v.get("name") or "")
+    if str(v.get("fixedPrice")) == "No":
+        try:
+            rate = Decimal(str(v.get("variation_rate") or 0))
+        except InvalidOperation:
+            return None
+        low = _safe_decimal(v.get("variation_amount_min"))
+        high = _safe_decimal(v.get("variation_amount_max"))
+        if rate <= 0 or low <= 0 or high < low:
+            return None
+        return IntlVariation(
+            variation_code=code, name=name, fixed=False,
+            min_amount=low, max_amount=high, rate=rate,
+        )
+    foreign = _safe_decimal(v.get("variation_amount"))
+    charged = _safe_decimal(v.get("charged_amount"))
+    if foreign <= 0 or charged <= 0:
+        return None
+    return IntlVariation(
+        variation_code=code, name=name, fixed=True,
+        foreign_amount=foreign, charged_amount_ngn=charged,
+    )
+
 
 def _safe_decimal(v: Any) -> Decimal:
     """Coerce VTPass amount values (sometimes str, sometimes int/float) to

@@ -52,11 +52,11 @@ Adebayo wants Showmax, exam PINs and international airtime on sale. These produc
 * **Showmax fee (decided): the fee is dropped for launch.** Showmax is priced at the plan price (captured: `amount` `8400.00`, `fee` `0.00`) and any VTPass fee is absorbed by us. Sandbox figures: a 100 naira convenience fee, with commission netting VTPass cost to 8416 on an 8400 plan, about 16 naira loss per sale.
 * **Production availability: VTPass answers "Service is Not Valid" for `showmax`, `jamb` and `waec-registration`** (reported to this task by the lead). Keep `BILL_SHOWMAX_ENABLED`, `BILL_JAMB_ENABLED` off until VTPass confirms the live account can sell them; `waec` (result checker) is not in that list. `BILL_WAEC_ENABLED` also covers `waec-registration`, so enabling it exposes the registration product too.
 * A crash after the wallet debit holds the idempotency key for **24h**; the user sees 409 `TX_IN_FLIGHT` (with `details.reference` when known). Reconcile finalises the tx.
-* Keep `BILL_INTL_AIRTIME_ENABLED` off until purchase ships.
+* Keep `BILL_INTL_AIRTIME_ENABLED` off in production until one real purchase passes; see `2026-11-01-intl-airtime-purchase.md`.
 
 ## Follow-ups
 * **Known bug, pre-existing, not fixed here:** `bill_service` commits `failed` before the refund credit; a `KycCapExceeded` on the credit rolls the refund back, the tx is already final, reconcile skips it and the user loses the money. Rare; needs its own fix.
-* International airtime purchase (Task 9), blocked on one approved real purchase.
+* International airtime purchase: built in `2026-11-01-intl-airtime-purchase.md`; one approved real purchase still needed.
 * Showmax `purchased_code` / webhook voucher shape unverified (production also rejects the service today).
 * Mobile and admin consoles (Tasks 10 to 17). The mobile behaviour for retry, idempotency key reuse and the pending outcome is documented in the `timpbills` repo: `docs/sop/2026-10-31-payment-outcome-idempotency.md`.
 * A stuck unknown nested status (logged as a warning with request_id and the status word) has no age cap and no alert; it requeries indefinitely.

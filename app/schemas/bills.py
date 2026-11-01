@@ -341,3 +341,51 @@ class IntlOperatorView(BaseModel):
 class IntlOperatorListResponse(BaseModel):
     country_code: str
     operators: list[IntlOperatorView]
+
+
+class IntlVariationView(BaseModel):
+    variation_code: str
+    name: str
+    fixed_price: bool
+    foreign_amount: Decimal | None = None     # fixed rows only
+    min_amount: Decimal | None = None         # flexible rows only
+    max_amount: Decimal | None = None         # flexible rows only
+    rate: Decimal | None = None               # NGN per foreign unit, flexible rows
+    charged_amount: Decimal | None = None     # NGN, fixed rows
+
+
+class IntlVariationListResponse(BaseModel):
+    operator_id: str
+    currency: str
+    variations: list[IntlVariationView]
+
+
+class IntlAirtimePurchaseRequest(BaseModel):
+    country_code: str = Field(pattern=r"^[A-Z]{2}$")
+    operator_id: str = Field(pattern=r"^\d{1,12}$")
+    variation_code: str = Field(min_length=1, max_length=64)
+    phone: str = Field(min_length=6, max_length=20)
+    # In the destination currency. Required on flexible variations; a fixed
+    # variation sets its own and this is ignored.
+    amount: Decimal | None = Field(default=None, gt=Decimal("0"), max_digits=12, decimal_places=2)
+    # The naira charge the user saw. A mismatch with the server charge is a
+    # 409 PRICE_CHANGED before any debit.
+    expected_amount: Decimal = Field(gt=Decimal("0"))
+
+    @field_validator("phone")
+    @classmethod
+    def _normalise_phone(cls, v: str) -> str:
+        """Digits only, no plus. Length only: numbering differs per country,
+        and the sandbox test numbers are Nigerian in shape."""
+        p = re.sub(r"[\s-]", "", v).removeprefix("+")
+        if not re.fullmatch(r"\d{6,15}", p):
+            raise ValueError("phone must be 6 to 15 digits")
+        return p
+
+
+class IntlAirtimePurchaseResponse(BaseModel):
+    reference: str
+    status: str
+    amount: Decimal                  # NGN debited
+    foreign_amount: Decimal
+    currency: str

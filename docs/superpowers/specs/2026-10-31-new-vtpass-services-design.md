@@ -99,8 +99,8 @@ Marked **(mine)** where I chose; Adebayo can overrule while reading.
 | `POST /education` | `{service_id, variation_code, quantity, profile_id?}`; JAMB requires a cached validation for that profile, else 409 |
 | `GET /airtime/international/countries` | 24 h cache; Nigeria removed |
 | `GET /airtime/international/operators?code=` | Top-up product type only, 24 h cache |
-| `GET /airtime/international/variations?operator_id=` | Blocked: see section 7 |
-| `POST /airtime/international` | `{country_code, operator_id, variation_code, phone, amount?}`; blocked |
+| `GET /airtime/international/variations?operator_id=` | Priced products, 30 min cache |
+| `POST /airtime/international` | `{country_code, operator_id, variation_code, phone, amount?, expected_amount}` |
 
 The `BillProvider` Protocol, `VTPassClient` and `FakeVTPassClient` extend to match. VTPass
 needs `email` on foreign-airtime pay. JAMB, WAEC and Showmax use `phone=user.phone` or the
@@ -126,13 +126,15 @@ entered number as documented.
 - **Old app builds** render unknown types with the generic fallback; acceptable. The client
   holds `type` as a plain string, so new values cannot break parsing or lists.
 
-## 7. Blocked: international airtime pricing
+## 7. International airtime pricing (updated 2026-11-01)
 
-Unknown: how the naira charge is derived. Docs mention `charged_amount` and a `variation_rate`,
-samples show neither, and there is no rate endpoint. The design's exchange rate and "You pay"
-rows cannot be built until VTPass answers, and live variations returned empty without
-credentials. Countries and operators can be built now. Purchase stays behind its flag. The
-design also shows a ₦100 fee; that is decided with the pricing answer.
+Pricing comes from live `service-variations` for each operator: `fixedPrice: "No"` charges
+`variation_rate` x the foreign amount, within `variation_amount_min/max`; `fixedPrice: "Yes"`
+charges `charged_amount` in NGN. `currency` sits at content level. No fee and no markup
+(Adebayo, 2026-10-31).
+
+Open until one real purchase: docs say `amount` is ignored, while the sandbox requires it and
+echoes it. See `docs/sop/2026-11-01-intl-airtime-purchase.md`.
 
 ## 8. Must prove against sandbox before each service ships
 
