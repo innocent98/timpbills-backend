@@ -61,6 +61,16 @@ Treat as "hide the tile", not as a retry.
 ```
 **Trap: a Showmax transaction has `type: "cable"`, not `showmax`.** Tell Showmax apart by `meta.service_id == "showmax"`. `fee` is `"0.00"`: the user paid exactly the plan price.
 
+
+## Showmax service fee (2026-11-01) [NOT YET CAPTURED LIVE]
+
+Shapes below come from the API tests, not a live capture; replace them with captures after the staging deploy. This supersedes the Showmax amounts in the captures above, which predate the fee.
+
+* `GET /bills/showmax/plans`: each plan adds `service_fee` and `total_amount`, for example `"price": "8400.00", "service_fee": "100.00", "total_amount": "8500.00"`. Both are `null` on cable plans.
+* `POST /bills/showmax`: `expected_amount` is the **total**, not the plan price. Sending the plan price returns 409 `PRICE_CHANGED`, with `details.current_amount` as the total.
+* The response adds `fee`; `amount` is the total. On the transaction, `amount` is the total debited, `fee` is part of it, and `meta.plan_price` is the plan price.
+* **Show the fee before payment and on the result.** Do not compare `delivered_amount_ngn` with `amount` on these transactions: compare it with `meta.plan_price`.
+
 ## Education (WAEC, JAMB) [app capture (fake provider)]
 `GET /bills/education/products?exam=waec` [16] (`exam=jamb` is [17]):
 ```json

@@ -74,3 +74,20 @@ Adebayo wants Showmax, exam PINs and international airtime on sale. These produc
 ## Update 2026-11-01: more items than quantity
 
 The sandbox returned 3 WAEC cards for quantity 1. Every item is kept, the user is charged for the quantity, and `_persist_delivered_items` now logs a warning with the reference and counts, no item values. Check this warning on the first real WAEC sale.
+
+## Update 2026-11-01: visible Showmax service fee
+
+Adebayo withdrew the decision to absorb the VTPass fee: at a flat 100 naira fee and 1% commission, a plan under 10,000 naira loses money (sandbox figures; the live fee is unconfirmed).
+
+| Decision | Why |
+|---|---|
+| `BILL_SHOWMAX_SERVICE_FEE`, default 100.00, added to the plan price | Visible, and changeable by env without an app build. The default is non-zero so a missing env cannot sell at a loss. |
+| `tx.amount` is the full debit, `tx.fee` is the part of it that is ours, `meta.plan_price` is the plan price | Every refund path already refunds `tx.amount`, so a failed purchase returns the fee with no extra code. |
+| VTPass receives the plan price; delivered-amount checks use `amount - tx.fee` | Comparing delivery with the total would read the fee as a shortfall and auto-refund it on every success. Webhook `requested` uses the same net figure. |
+| A real partial refunds the plan shortfall only | The fee is kept on a partial delivery. |
+| `expected_amount` is the total; plans return `service_fee` and `total_amount` | A client sending the plan price gets 409 `PRICE_CHANGED` with the total, before any debit. |
+
+To change the fee: edit `.env.staging` or `.env.production`, re-encrypt, deploy. Set 0.00 to remove it. `BILL_SHOWMAX_SERVICE_FEE` applies to new purchases only.
+
+Follow-up: confirm the real fee and commission with VTPass, and on the first live sale.
+
