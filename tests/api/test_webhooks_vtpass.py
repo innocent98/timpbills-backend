@@ -267,6 +267,36 @@ async def test_vtpass_webhook_delivered_transitions_tx_to_success(client, db_ses
     assert refunds == 0
 
 
+async def test_vtpass_webhook_intl_airtime_echoed_amount_is_not_a_partial(client, db_session):
+    """VTPass reports the foreign amount sent, not the naira charge."""
+    await _seed_logged_in_user(client)
+    _, tx = _seed_bill_tx(
+        db_session, amount=Decimal("661.15"),
+        tx_type=TransactionType.international_airtime,
+    )
+    tx.meta = {"service_id": "foreign-airtime", "foreign_amount": "5.00"}
+    db_session.commit()
+    body = _vtpass_body(reference=tx.reference, code="000", delivered=Decimal("5.00"))
+
+    r = await client.post(
+        "/api/v1/webhooks/vtpass",
+        content=json.dumps(body).encode(),
+        headers={"X-VTPass-Secret": _SECRET},
+    )
+    assert r.status_code == 200, r.text
+
+    db_session.expire_all()
+    tx2 = db_session.query(Transaction).filter(Transaction.id == tx.id).one()
+    assert tx2.status == TransactionStatus.success
+    assert "partial_delivery" not in tx2.meta
+    refunds = (
+        db_session.query(Transaction)
+        .filter(Transaction.user_id == tx.user_id, Transaction.type == TransactionType.refund)
+        .count()
+    )
+    assert refunds == 0
+
+
 # ── Failed → refund ──────────────────────────────────────────────────────
 
 

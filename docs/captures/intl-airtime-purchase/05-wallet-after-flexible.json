@@ -1,0 +1,24 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB) by scripts/capture_intl_airtime_purchase.py. Pay and requery went to the real VTPass sandbox. The variation catalog is the fake provider's, because sandbox rows carry no price. Tokens, PINs and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/wallet",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "balance": "98016.55",
+        "balance_cap": "900000000000.00",
+        "currency": "NGN"
+      },
+      "error": null,
+      "request_id": "86c414fc78d348e69665c97c25d7f056"
+    }
+  }
+}

@@ -723,10 +723,12 @@ class VTPassClient(BillProvider):
                 continue
             seen.add(row.variation_code)
             variations.append(row)
+        currency = str(content.get("currency") or "")
+        # A price with no denomination cannot be shown or quoted.
         return IntlVariationList(
             operator_id=operator_id,
-            currency=str(content.get("currency") or ""),
-            variations=variations,
+            currency=currency,
+            variations=variations if currency else [],
         )
 
     async def purchase_intl_airtime(
@@ -856,7 +858,10 @@ def _intl_variation(v: dict[str, Any]) -> IntlVariation | None:
         return None
     name = str(v.get("name") or "")
     if str(v.get("fixedPrice")) == "No":
-        rate = Decimal(str(v.get("variation_rate") or 0))
+        try:
+            rate = Decimal(str(v.get("variation_rate") or 0))
+        except InvalidOperation:
+            return None
         low = _safe_decimal(v.get("variation_amount_min"))
         high = _safe_decimal(v.get("variation_amount_max"))
         if rate <= 0 or low <= 0 or high < low:

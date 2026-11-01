@@ -1,4 +1,4 @@
-# FE Integration Guide: new VTPass services (Showmax, WAEC, JAMB, international airtime catalog)
+# FE Integration Guide: new VTPass services (Showmax, WAEC, JAMB, international airtime)
 
 Status: **backend built (Tasks 1 to 8), flags off by default. App-level shapes below are captured from the running app with the FAKE provider, 2026-10-31.** International airtime purchase (Task 9) is not built; it is blocked on one approved real purchase.
 
@@ -15,7 +15,7 @@ Status: **backend built (Tasks 1 to 8), flags off by default. App-level shapes b
 * **Showmax**: buy a Showmax voucher for a plan. The voucher is shown to the user after delivery.
 * **WAEC**: result checker PINs (`waec`, up to 5 per purchase) and registration tokens (`waec-registration`, 1 per purchase).
 * **JAMB**: one UTME PIN per purchase, after verifying the candidate's 10 digit profile code.
-* **International airtime**: country and operator lists only. No purchase route yet.
+* **International airtime**: pick a country and operator, then a fixed product or a flexible amount in the destination currency, and pay in naira. See "International airtime purchase".
 All are hidden until the server enables them.
 
 Production note (reported to this task by the lead; **not part of these captures and not re-verified here**): VTPass answers "Service is Not Valid" in production for `showmax`, `jamb` and `waec-registration`. Do not enable those flags until VTPass confirms availability on the live account; `waec` (result checker) is not in that list.
@@ -107,6 +107,35 @@ Call `validate-jamb`, then resubmit. After validating, the same purchase succeed
 {"success": true, "data": {"country_code": "GH", "operators": [{"operator_id": "5", "name": "Ghana MTN", "image_url": "https://sandbox.vtpass.com/resources/operators/5.png"}, "...2 more: 537 Ghana AirtelTigo, 278 Ghana Telecel (Vodafone)"]}, "error": null, "request_id": "5b6075adee2e4375a4dea7ce9618c538"}
 ```
 A country VTPass lists but offers no top-up for (here `GB`) is a **200 with `"operators": []`** [36], not an error. `code` must be two uppercase letters; `gh` is a 422 `VALIDATION_ERROR` [37]. The country and operator lists come from the fake provider; the real VTPass lists were not captured through the app.
+
+## International airtime purchase [app capture: pay and requery real sandbox, catalog fake]
+Captures: `docs/captures/intl-airtime-purchase/NN-*.json`, cited as [i01] to [i16]. Provider bodies: `docs/captures/vtpass-intl-airtime/`. **The variation rows below come from the fake provider, shaped from live rows recorded 2026-10-31**, because the sandbox cannot price anything: it returns the same 1,938 rows for every operator, all `fixedPrice: "Yes"`, `variation_amount: "0.00"`, no rate, no charge, no currency. Those rows are dropped, so **on staging against the sandbox this endpoint returns an empty list**.
+
+`GET /bills/airtime/international/variations?operator_id=5` [i01]:
+```json
+{"operator_id": "5", "currency": "GHS", "variations": [
+  {"variation_code": "5", "name": "Enter flexible amount", "fixed_price": false, "foreign_amount": null, "min_amount": "1.00", "max_amount": "500.00", "rate": "132.23", "charged_amount": null},
+  {"variation_code": "18263", "name": "2.50GHS IDD Bundle (30.4Mins)", "fixed_price": true, "foreign_amount": "2.50", "min_amount": null, "max_amount": null, "rate": null, "charged_amount": "330.56"}
+]}
+```
+No variations is a 200 with `"variations": []` and `"currency": ""` [i02]. Show an empty state, not an error. Cached 30 minutes for browsing, but the purchase always re-prices live.
+
+`POST /bills/airtime/international`, with `Idempotency-Key` and `X-Pin-Token` [i03]:
+```json
+{"country_code": "GH", "operator_id": "5", "variation_code": "5", "phone": "08011111111", "amount": "5", "expected_amount": "661.15"}
+```
+```json
+{"reference": "202611012321TMPdf5205XXRDC24GT1", "status": "success", "amount": "661.15", "foreign_amount": "5.00", "currency": "GHS"}
+```
+* `amount` is **foreign currency**, at most 2 decimals. `expected_amount` and the response `amount` are **naira**. Same word, different currency: do not mix them up. The transaction detail keeps `amount` in naira too, with `meta.foreign_amount`, `meta.foreign_currency`, `meta.rate`, `meta.provider` (operator), `meta.phone` [i04].
+* Flexible charge: `rate` x `amount`, rounded half-up to kobo. Fixed charge: `charged_amount`; a client `amount` on a fixed row is ignored. There is no fee.
+* `phone`: dial prefix plus local number, digits only. `+`, spaces and dashes are stripped server-side. 6 to 15 digits.
+* A failed purchase is a 200 with `"status": "failed"` and a full refund [i08]. VTPass code 010 on the sandbox.
+* Same key replays the stored body, same `request_id` [i06]. Same key with a different body is 409 [i07].
+
+Errors, verbatim: 409 `PRICE_CHANGED` "The price has changed. Please review the new price.", `details.current_amount` "661.15" [i11]. 400 `INVALID_AMOUNT` "Enter an amount within the allowed range.", `details` `{"min_amount": "1.00", "max_amount": "500.00"}`, also when `amount` is missing on a flexible row [i12], [i13]. 400 `UNKNOWN_INTL_OPERATOR` "Unknown operator for GB" [i14]. 400 `UNKNOWN_INTL_VARIATION` "Unknown variation 'nope'" [i15]. 422 `VALIDATION_ERROR` [i16]. Not captured, covered by tests: 503 `VTPASS_UNAVAILABLE` "International airtime is temporarily unavailable. Please try again shortly." (including when the live list is empty at purchase), 503 `SERVICE_UNAVAILABLE` with the flag off, 402, 423, 409 `TX_IN_FLIGHT`.
+
+**UX:** the rate is live, so PRICE_CHANGED is normal here. Refetch variations and show the new "You pay" before allowing another attempt; never retry silently. Do not expose a Pay Again action: this type has none.
 
 ## Errors the FE must handle
 Rows marked **[captured]** were returned by the running app (fake provider); the rest are **NOT captured** and come from code and tests.
@@ -423,4 +452,10 @@ Legend: **A** = captured from the running app with the FAKE provider (local uvic
 | `purchased_code` formats (`Pin : ..`, `Token: ..`, `Serial No:.., Pin: ..`) | S, masked shapes recorded, values not committed |
 | Webhook voucher shape for Showmax | N (needs a live round trip) |
 | Production availability: "Service is Not Valid" for `showmax`, `jamb`, `waec-registration` | N here; reported to this task by the lead |
-| International airtime purchase | N (not built, Task 9) |
+| Intl variations list, empty list | App, catalog from fake provider [i01], [i02]. Sandbox rows have no price |
+| Intl flexible purchase delivered, no false refund, exact debit | Y: real sandbox pay [i03] to [i06] |
+| Intl failure and full refund | Y: real sandbox code 010 [i08] |
+| Intl idempotent replay, conflict, PRICE_CHANGED, 400s, 422 | Y: app [i06], [i07], [i11] to [i16] |
+| Intl pending | Partly: provider pay and requery captured raw (`pay-pending-number`); through the app by test with that body. Sandbox keys test numbers on `phone`, which the app fills with the buyer's number [i09] |
+| Intl fixed purchase delivered | N: no priced row exists on the sandbox; tests only |
+| What live VTPass charges and delivers for a given `amount` | N: needs the one approved real purchase |

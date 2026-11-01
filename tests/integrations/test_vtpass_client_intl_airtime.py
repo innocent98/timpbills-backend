@@ -185,3 +185,17 @@ async def test_purchase_intl_airtime_payload_and_echoed_amount(vtpass_client):
     }
     assert out.status.value == "delivered"
     assert out.requested_amount_ngn == Decimal("661.15")
+
+
+@pytest.mark.asyncio
+async def test_list_intl_variations_bad_rate_and_missing_currency(vtpass_client):
+    flexible = LIVE_VARIATIONS["content"]["variations"][0]
+    patcher, _ = _patch_get(
+        {"content": {"currency": "GHS", "variations": [{**flexible, "variation_rate": "n/a"}]}},
+        {"content": {"variations": [flexible]}},
+    )
+    with patcher:
+        bad_rate = await vtpass_client.list_intl_variations(operator_id="5")
+        no_currency = await vtpass_client.list_intl_variations(operator_id="5")
+    assert bad_rate.variations == []
+    assert no_currency.variations == []

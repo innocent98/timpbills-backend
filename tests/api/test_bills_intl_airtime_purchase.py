@@ -473,3 +473,74 @@ async def test_missing_pin_token_and_idempotency_key_rejected(client, db_session
     assert r1.status_code in (400, 401, 403)
     assert r2.status_code in (400, 422)
     assert _txs(db_session) == []
+
+
+def _delivered(tx, *, unit_price="5", total=635.0):
+    cap = json.loads((CAPTURES / "pay-ranged-5.json").read_text())["response"]
+    cap["content"]["transactions"].update(unit_price=unit_price, total_amount=total)
+    return translate_response(cap, request_id=tx.reference, requested=tx.amount)
+
+
+async def _processing_tx(client, db_session):
+    headers, pin = await _ready(client, db_session)
+    fake = _vtpass_factory.get_fake_singleton()
+
+    async def _timeout(**kw):
+        raise ProviderTemporaryFailure("vtpass network error: ReadTimeout")
+
+    fake.purchase_intl_airtime = _timeout
+    await client.post(URL, json=_body(), headers=_hdrs(headers, pin))
+    return _txs(db_session)[0]
+
+
+@pytest.mark.asyncio
+async def test_figures_that_fit_are_not_flagged(client, db_session):
+    tx = await _processing_tx(client, db_session)
+    _svc(client, db_session).apply_provider_result(
+        tx=tx,
+        amount=tx.amount,
+        result=_delivered(tx),
+    )
+    assert "delivery_amount_mismatch" not in tx.meta
+    assert tx.meta["provider_total_amount"] == "635.0"
+    assert tx.meta["provider_amount_label"] == "NGN5"
+
+
+@pytest.mark.asyncio
+async def test_requery_rounding_of_amount_is_not_a_mismatch(client, db_session):
+    tx = await _processing_tx(client, db_session)
+    result = _delivered(tx).model_copy(update={"delivered_amount_ngn": Decimal("6.00")})
+    _svc(client, db_session).apply_provider_result(tx=tx, amount=tx.amount, result=result)
+    assert "delivery_amount_mismatch" not in tx.meta
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "over",
+    [{"unit_price": "7"}, {"total": 4.8}],
+    ids=["unknown-figure", "vtpass-debited-far-less-than-the-charge"],
+)
+async def test_mismatch_flags_and_alerts_but_never_refunds(client, db_session, over):
+    """If live reads `amount` as naira, VTPass debits about N5 on a N661.15
+    charge. Ops must hear of it, and the user keeps the success state."""
+    tx = await _processing_tx(client, db_session)
+    _svc(client, db_session).apply_provider_result(
+        tx=tx,
+        amount=tx.amount,
+        result=_delivered(tx, **over),
+    )
+    assert tx.meta["delivery_amount_mismatch"] is True
+    assert tx.status == TransactionStatus.success
+    assert db_session.query(Transaction).filter_by(type=TransactionType.refund).count() == 0
+    assert _balance(db_session) == Decimal("20000.00") - CHARGE
+
+
+@pytest.mark.asyncio
+async def test_empty_operator_list_is_not_cached(client, db_session):
+    _, headers = await _seed_logged_in_user(client)
+    await client.get(
+        "/api/v1/bills/airtime/international/operators",
+        params={"code": "GB"},
+        headers=headers,
+    )
+    assert await client.fake_redis.get("vtpass:intl:operators:GB") is None

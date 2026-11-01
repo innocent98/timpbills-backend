@@ -28,7 +28,7 @@ Invariants this service owns:
 """
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from uuid import UUID
 
 # 9mobile is referred to as 'etisalat' on VTPass for historical reasons
@@ -423,8 +423,9 @@ class BillService:
         return countries
 
     async def list_intl_operators(self, *, country_code: str) -> list[IntlOperator]:
-        """Top-up operators for one country, cached 24h. An empty list is a
-        real answer (the country has no top-up) and is cached like any other."""
+        """Top-up operators for one country, cached 24h. An empty list is
+        returned but never cached: a flaky product-types answer also looks
+        empty, and the purchase route checks operators against this list."""
         cache_key = f"vtpass:intl:operators:{country_code}"
         try:
             cached = await self._redis.get(cache_key)
@@ -435,12 +436,13 @@ class BillService:
             return _INTL_OPERATORS.validate_json(cached)
 
         operators = await self._provider.list_intl_operators(country_code=country_code)
-        try:
-            await self._redis.set(
-                cache_key, _INTL_OPERATORS.dump_json(operators).decode(), ex=86400,
-            )
-        except RedisError as exc:
-            log.warning("list_intl_operators: cache write failed: %s", exc)
+        if operators:
+            try:
+                await self._redis.set(
+                    cache_key, _INTL_OPERATORS.dump_json(operators).decode(), ex=86400,
+                )
+            except RedisError as exc:
+                log.warning("list_intl_operators: cache write failed: %s", exc)
         return operators
 
     async def purchase_electricity(
@@ -1522,12 +1524,47 @@ def _intl_full_delivery(
     """VTPass echoes the ``amount`` it was sent as the delivered amount, and
     that is foreign units, not naira, so the partial-delivery comparison
     would refund almost the whole charge. Top-up is all or nothing: treat
-    delivered as delivered in full and keep the reported figure for audit."""
-    tx.meta = {
-        **(tx.meta or {}),
-        "provider_reported_amount": str(result.delivered_amount_ngn),
-    }
+    delivered as delivered in full and keep VTPass's figures for audit.
+
+    It is unproven that live VTPass reads ``amount`` as foreign units. If its
+    figures do not fit the charge, alert ops and flag the tx. Never refund
+    automatically: the airtime may have arrived."""
+    meta = tx.meta or {}
+    raw = result.raw if isinstance(result.raw, dict) else {}
+    content = raw.get("content")
+    details = (content.get("transactions") or {}) if isinstance(content, dict) else {}
+    # Requery rounds `amount` (2.5 came back as 3) but keeps `unit_price`.
+    reported = _safe_amount(details.get("unit_price"))
+    if reported is None:
+        reported = result.delivered_amount_ngn
+    vtpass_debit = _safe_amount(details.get("total_amount"))
+
+    audit: dict = {"provider_reported_amount": str(reported.quantize(Decimal("0.01")))}
+    if vtpass_debit is not None:
+        audit["provider_total_amount"] = str(vtpass_debit)
+    if raw.get("Amount"):
+        audit["provider_amount_label"] = str(raw["Amount"])
+    foreign = _safe_amount(meta.get("foreign_amount"))
+    if reported not in (foreign, amount) or (
+        vtpass_debit is not None and vtpass_debit < amount / 2
+    ):
+        audit["delivery_amount_mismatch"] = True
+        log.error(
+            "intl airtime amount mismatch tx=%s charged=%s foreign=%s reported=%s vtpass_debit=%s",
+            tx.reference, amount, foreign, reported, vtpass_debit,
+        )
+    tx.meta = {**meta, **audit}
     return result.model_copy(update={"delivered_amount_ngn": amount})
+
+
+def _safe_amount(value: object) -> Decimal | None:
+    """Decimal from a VTPass figure, or None when absent or not a number."""
+    if value is None or value == "":
+        return None
+    try:
+        return Decimal(str(value))
+    except InvalidOperation:
+        return None
 
 
 def _persist_delivered_items(

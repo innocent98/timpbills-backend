@@ -1,0 +1,45 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB) by scripts/capture_intl_airtime_purchase.py. Pay and requery went to the real VTPass sandbox. The variation catalog is the fake provider's, because sandbox rows carry no price. Tokens, PINs and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/bills/airtime/international/variations?operator_id=5",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "operator_id": "5",
+        "currency": "GHS",
+        "variations": [
+          {
+            "variation_code": "5",
+            "name": "Enter flexible amount",
+            "fixed_price": false,
+            "foreign_amount": null,
+            "min_amount": "1.00",
+            "max_amount": "500.00",
+            "rate": "132.23",
+            "charged_amount": null
+          },
+          {
+            "variation_code": "18263",
+            "name": "2.50GHS IDD Bundle (30.4Mins)",
+            "fixed_price": true,
+            "foreign_amount": "2.50",
+            "min_amount": null,
+            "max_amount": null,
+            "rate": null,
+            "charged_amount": "330.56"
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "3b476915d157419283c284dec3738de3"
+    }
+  }
+}

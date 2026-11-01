@@ -171,10 +171,11 @@ async def test_operators_cached_per_country(client):
     await client.get(OPERATORS, params={"code": "GH"}, headers=headers)
     await client.get(OPERATORS, params={"code": "GH"}, headers=headers)
     await client.get(OPERATORS, params={"code": "GB"}, headers=headers)
-    assert calls == ["GH", "GB"]
+    await client.get(OPERATORS, params={"code": "GB"}, headers=headers)
+    assert calls == ["GH", "GB", "GB"]
     ttl = await client.fake_redis.ttl("vtpass:intl:operators:GH")
     assert 86000 < ttl <= 86400
-    assert await client.fake_redis.exists("vtpass:intl:operators:GB") == 1
+    assert await client.fake_redis.exists("vtpass:intl:operators:GB") == 0
 
 
 @pytest.mark.asyncio
@@ -214,7 +215,7 @@ async def test_country_list_of_only_ng_is_also_a_provider_fault(client):
 
 
 @pytest.mark.asyncio
-async def test_country_without_topup_is_200_empty_and_cached(client):
+async def test_country_without_topup_is_200_empty_and_not_cached(client):
     _, headers = await _seed_logged_in_user(client)
     fake = _vtpass_factory.get_fake_singleton()
     real = fake.list_intl_operators
@@ -229,8 +230,8 @@ async def test_country_without_topup_is_200_empty_and_cached(client):
     r2 = await client.get(OPERATORS, params={"code": "GB"}, headers=headers)
     assert r1.status_code == r2.status_code == 200, r1.text
     assert r1.json()["data"] == {"country_code": "GB", "operators": []}
-    assert len(calls) == 1
-    assert await client.fake_redis.exists("vtpass:intl:operators:GB") == 1
+    assert len(calls) == 2
+    assert await client.fake_redis.exists("vtpass:intl:operators:GB") == 0
     fake.list_intl_operators = real
 
 

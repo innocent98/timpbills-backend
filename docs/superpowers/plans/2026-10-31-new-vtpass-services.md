@@ -211,9 +211,18 @@ def test_no_email_user_can_still_buy(): ...
 - [ ] **Step 4:** Run. Expected: PASS.
 - [ ] **Step 5:** Commit: `feat(bills): international airtime catalog`.
 
-### Task 9: International airtime purchase (BLOCKED)
+### Task 9: International airtime purchase
 
-Do not start until VTPass explains the naira charge and Adebayo decides on the design's ₦100 fee. The lead writes this task's steps then, against the spec's section 7.
+Unblocked 2026-11-01. Fee dropped by Adebayo 2026-10-31: no fee, no markup. Branch `feature/intl-airtime-purchase`.
+
+- [x] **Step 1:** Capture the sandbox: `scripts/capture_vtpass_intl_airtime.py`, bodies in `docs/captures/vtpass-intl-airtime/`. Record how `amount` behaves.
+- [x] **Step 2:** Write failing tests: `tests/api/test_bills_intl_airtime_purchase.py`, client tests in `tests/integrations/test_vtpass_client_intl_airtime.py`. Make the fake echo the foreign amount, as the sandbox does.
+- [x] **Step 3:** Implement `list_intl_variations` and `purchase_intl_airtime` (provider, service, routes). No migration: the enum value, label and refundable set already exist.
+- [x] **Step 4:** Stop the partial-delivery path misreading the echoed amount: `_intl_full_delivery` in `apply_provider_result`.
+- [x] **Step 5:** Mobile: amount, rate, You pay, purchase, tile.
+- [x] **Step 6:** App-level capture: `scripts/capture_intl_airtime_purchase.py`, then FE guide, SOP, checklist.
+- [ ] **Step 7:** Staging smoke. Needs merge and the staging flag, and the sandbox cannot price variations, see SOP.
+- [ ] **Step 8:** One real purchase, country, operator and amount approved by Adebayo. Keep `BILL_INTL_AIRTIME_ENABLED` off in production until it passes.
 
 ## Mobile
 
