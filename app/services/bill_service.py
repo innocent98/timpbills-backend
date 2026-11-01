@@ -1262,7 +1262,10 @@ class BillService:
             )
 
         assert result is not None  # narrowed by the except branches above
-        return self.apply_provider_result(tx=locked_tx, amount=amount, result=result)
+        applied = self.apply_provider_result(tx=locked_tx, amount=amount, result=result)
+        # The pending path only flushes; persist it and release the row lock.
+        self._db.commit()
+        return applied
 
     def apply_provider_result(
         self, *, tx: Transaction, amount: Decimal, result: BillPurchaseResponse
@@ -1347,7 +1350,7 @@ class BillService:
                 "vtpass_acknowledged"
             ):
                 tx.meta = {**(tx.meta or {}), "vtpass_acknowledged": True}
-                self._db.commit()
+                self._db.flush()
             return BillResult(tx=tx, response=result)
 
         # FAILED

@@ -266,8 +266,9 @@ def _flag_held_for_ops(db, tx: Transaction, detail: str) -> bool:
         or (tx.meta or {}).get("needs_ops_review")
     ):
         return False
+    # Flush, not commit: the caller still needs the row lock. The loop commits.
     tx.meta = {**(tx.meta or {}), "needs_ops_review": True}
-    db.commit()
+    db.flush()
     log.error(
         "reconcile_bills: tx unresolved past alert window ref=%s status=%s last=%s",
         tx.reference, tx.status.value, detail,

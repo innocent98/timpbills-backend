@@ -175,6 +175,11 @@ async def test_airtime_provider_pending_leaves_tx_processing(db_session):
     assert result.tx.status == TransactionStatus.processing
     # Wallet is debited; reconcile worker will finalize later.
     assert _wallet_balance(db_session, user.id) == Decimal("4500.00")
+    # The acknowledgement must be committed: it is what stops a later 015
+    # from refunding this purchase.
+    db_session.rollback()
+    db_session.refresh(result.tx)
+    assert result.tx.meta["vtpass_acknowledged"] is True
 
 
 @pytest.mark.asyncio
