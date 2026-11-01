@@ -576,3 +576,207 @@ def test_reconcile_bills_defers_on_kyc_cap_and_keeps_batch_going(db_session):
         .count()
     )
     assert refunds == 0
+
+
+# ─── Ambiguous requery answers: hold the money until the outcome is proven ──
+
+
+def _unresolved(ref: str, amount: Decimal, code: str) -> BillPurchaseResponse:
+    """What the real client's requery() returns for this code."""
+    from app.integrations.vtpass.client import translate_response
+
+    return translate_response(
+        {"code": code, "response_description": "X"},
+        request_id=ref, requested=Decimal("0"),
+    )
+
+
+def _state(db_session, tx):
+    db_session.expire_all()
+    fresh = db_session.query(Transaction).filter(Transaction.id == tx.id).one()
+    refunds = (
+        db_session.query(Transaction)
+        .filter(Transaction.user_id == tx.user_id, Transaction.type == TransactionType.refund)
+        .count()
+    )
+    balance = db_session.query(Wallet).filter(Wallet.user_id == tx.user_id).one().balance
+    return fresh, refunds, balance
+
+
+def test_requery_015_inside_grace_window_holds_the_money(db_session):
+    """Sandbox: a request VTPass has not recorded yet requeries as 015, so an
+    early 015 proves nothing. It may still deliver."""
+    tx = _seed_bill(db_session, age_seconds=120)
+    provider = _FakeRequeryProvider()
+    provider.set_response(tx.reference, _unresolved(tx.reference, tx.amount, "015"))
+
+    _run_reconcile_bills(db_session, provider)
+
+    fresh, refunds, balance = _state(db_session, tx)
+    assert fresh.status == TransactionStatus.processing
+    assert refunds == 0
+    assert balance == Decimal("4500.00")
+
+
+def test_requery_015_refunds_only_after_lasting_the_grace_window(db_session):
+    from app.workers.tasks import reconcile_tasks as rt
+
+    # Old tx: age alone must not refund on the first 015.
+    tx = _seed_bill(db_session, age_seconds=3 * 3600)
+    provider = _FakeRequeryProvider()
+    provider.set_response(tx.reference, _unresolved(tx.reference, tx.amount, "015"))
+
+    _run_reconcile_bills(db_session, provider)
+    fresh, refunds, _ = _state(db_session, tx)
+    assert fresh.status == TransactionStatus.processing
+    assert refunds == 0
+
+    first_seen = datetime.now(UTC) - rt._NOT_FOUND_REFUND_AFTER - timedelta(minutes=1)
+    fresh.meta = {**fresh.meta, "requery_not_found_since": first_seen.isoformat()}
+    db_session.commit()
+
+    _run_reconcile_bills(db_session, provider)
+    fresh, refunds, balance = _state(db_session, tx)
+    assert fresh.status == TransactionStatus.failed
+    assert refunds == 1
+    assert balance == Decimal("5000.00")
+
+
+def _long_not_found_meta(rt) -> dict:
+    since = datetime.now(UTC) - rt._NOT_FOUND_REFUND_AFTER - timedelta(minutes=1)
+    return {"service_id": "mtn", "requery_not_found_since": since.isoformat()}
+
+
+def test_requery_015_never_refunds_a_purchase_vtpass_acknowledged(db_session):
+    from app.workers.tasks import reconcile_tasks as rt
+
+    meta = {**_long_not_found_meta(rt), "vtpass_acknowledged": True}
+    tx = _seed_bill(db_session, age_seconds=3600, meta=meta)
+    provider = _FakeRequeryProvider()
+    provider.set_response(tx.reference, _unresolved(tx.reference, tx.amount, "015"))
+
+    _run_reconcile_bills(db_session, provider)
+
+    fresh, refunds, _ = _state(db_session, tx)
+    assert fresh.status == TransactionStatus.processing
+    assert refunds == 0
+
+
+def test_requery_015_never_refunds_a_tx_that_may_not_be_debited(db_session):
+    """A pending tx crashed before reaching the provider step. Crediting it
+    would mint money."""
+    from app.workers.tasks import reconcile_tasks as rt
+
+    tx = _seed_bill(
+        db_session, tx_status=TransactionStatus.pending,
+        age_seconds=3600, meta=_long_not_found_meta(rt),
+    )
+    provider = _FakeRequeryProvider()
+    provider.set_response(tx.reference, _unresolved(tx.reference, tx.amount, "015"))
+
+    _run_reconcile_bills(db_session, provider)
+
+    fresh, refunds, balance = _state(db_session, tx)
+    assert fresh.status == TransactionStatus.pending
+    assert (refunds, balance) == (0, Decimal("4500.00"))
+
+
+def test_pending_requery_records_vtpass_acknowledgement(db_session):
+    tx = _seed_bill(db_session, age_seconds=120)
+    provider = _FakeRequeryProvider()
+    provider.set_response(tx.reference, _pending(tx.reference, tx.amount))
+
+    _run_reconcile_bills(db_session, provider)
+
+    fresh, _, _ = _state(db_session, tx)
+    assert fresh.meta.get("vtpass_acknowledged") is True
+
+
+def test_requery_083_holds_the_money_and_alerts_ops_once_past_the_window(db_session):
+    from app.workers.tasks import reconcile_tasks as rt
+
+    young = _seed_bill(db_session, age_seconds=120)
+    age = int(rt._HELD_ALERT_AFTER.total_seconds()) + 60
+    old = _seed_bill(db_session, age_seconds=age)
+    provider = _FakeRequeryProvider()
+    provider.set_response(young.reference, _unresolved(young.reference, young.amount, "083"))
+    provider.set_response(old.reference, _unresolved(old.reference, old.amount, "083"))
+
+    assert _run_reconcile_bills(db_session, provider)["escalated"] == 1
+    assert _run_reconcile_bills(db_session, provider)["escalated"] == 0
+
+    fresh, refunds, balance = _state(db_session, young)
+    assert fresh.status == TransactionStatus.processing
+    assert (refunds, balance) == (0, Decimal("4500.00"))
+    assert "needs_ops_review" not in fresh.meta
+    fresh, refunds, balance = _state(db_session, old)
+    assert fresh.status == TransactionStatus.processing
+    assert (refunds, balance) == (0, Decimal("4500.00"))
+    assert fresh.meta["needs_ops_review"] is True
+
+
+def test_held_tx_flagged_when_requery_keeps_erroring(db_session):
+    """A requery answering 5xx never reaches the parsed-body path."""
+    from app.workers.tasks import reconcile_tasks as rt
+
+    age = int(rt._HELD_ALERT_AFTER.total_seconds()) + 60
+    tx = _seed_bill(db_session, age_seconds=age)
+    provider = _FakeRequeryProvider()
+    provider.set_raise(tx.reference, ProviderTemporaryFailure("vtpass 500"))
+
+    assert _run_reconcile_bills(db_session, provider)["escalated"] == 1
+
+    fresh, refunds, _ = _state(db_session, tx)
+    assert fresh.status == TransactionStatus.processing
+    assert fresh.meta["needs_ops_review"] is True
+    assert refunds == 0
+
+
+def test_flagged_tx_still_settles_when_vtpass_answers(db_session):
+    tx = _seed_bill(
+        db_session, age_seconds=7 * 3600,
+        meta={"service_id": "mtn", "needs_ops_review": True},
+    )
+    provider = _FakeRequeryProvider()
+    provider.set_response(tx.reference, _delivered(tx.reference, tx.amount))
+
+    _run_reconcile_bills(db_session, provider)
+
+    fresh, refunds, _ = _state(db_session, tx)
+    assert fresh.status == TransactionStatus.success
+    assert refunds == 0
+
+
+def test_ordinary_pending_is_never_refunded_or_finalized_when_old(db_session):
+    """099 is VTPass saying it is working on it: ops hears, the tx stays."""
+    tx = _seed_bill(db_session, age_seconds=2 * 86400)
+    provider = _FakeRequeryProvider()
+    provider.set_response(tx.reference, _pending(tx.reference, tx.amount))
+
+    _run_reconcile_bills(db_session, provider)
+
+    fresh, refunds, _ = _state(db_session, tx)
+    assert fresh.status == TransactionStatus.processing
+    assert refunds == 0
+
+
+def test_real_requery_translation_of_auth_error_holds_the_money(db_session):
+    """End to end through the real mapper: a 087 on /api/requery is about the
+    query, not the bill."""
+    from app.integrations.vtpass.client import translate_response
+
+    tx = _seed_bill(db_session, age_seconds=120)
+    provider = _FakeRequeryProvider()
+    provider.set_response(
+        tx.reference,
+        translate_response(
+            {"code": "087", "response_description": "INVALID CREDENTIALS"},
+            request_id=tx.reference, requested=Decimal("0"),
+        ),
+    )
+
+    _run_reconcile_bills(db_session, provider)
+
+    fresh, refunds, _ = _state(db_session, tx)
+    assert fresh.status == TransactionStatus.processing
+    assert refunds == 0

@@ -555,6 +555,18 @@ async def vtpass_webhook(
         .one()
     )
     if tx.status in _TX_FINAL_STATES:
+        if (
+            tx.status != TransactionStatus.success
+            and vtpass_translate(
+                payload, request_id=reference, requested=tx.amount
+            ).status == BillDeliveryStatus.delivered
+        ):
+            # The refund (or ops escalation) got ahead of a late delivery. No
+            # automatic path can take the money back, so ops must see this.
+            log.error(
+                "vtpass webhook: delivered after tx finalized status=%s ref=%s event=%s",
+                tx.status.value, reference, vtpass_event_id,
+            )
         we.processed = True
         db.commit()
         return success({"ok": True, "already_processed": True})
@@ -562,7 +574,9 @@ async def vtpass_webhook(
     # 6. Translate VTPass envelope → normalized BillPurchaseResponse.
     #    Same shape as purchase + requery responses, so we reuse the
     #    client's parser.
-    result = vtpass_translate(payload, request_id=reference, requested=tx.amount)
+    result = vtpass_translate(
+        payload, request_id=reference, requested=tx.amount - tx.fee,
+    )
 
     # 6b. A PIN / token / voucher product reported delivered with nothing we
     #     can extract: finalising now would strand the buyer with a paid tx and

@@ -61,6 +61,16 @@ Treat as "hide the tile", not as a retry.
 ```
 **Trap: a Showmax transaction has `type: "cable"`, not `showmax`.** Tell Showmax apart by `meta.service_id == "showmax"`. `fee` is `"0.00"`: the user paid exactly the plan price.
 
+
+## Showmax service fee (2026-11-01) [NOT YET CAPTURED LIVE]
+
+Shapes below come from the API tests, not a live capture; replace them with captures after the staging deploy. This supersedes the Showmax amounts in the captures above, which predate the fee.
+
+* `GET /bills/showmax/plans`: each plan adds `service_fee` and `total_amount`, for example `"price": "8400.00", "service_fee": "100.00", "total_amount": "8500.00"`. Both are `null` on cable plans.
+* `POST /bills/showmax`: `expected_amount` is the **total**, not the plan price. Sending the plan price returns 409 `PRICE_CHANGED`, with `details.current_amount` as the total.
+* The response adds `fee`; `amount` is the total. On the transaction, `amount` is the total debited, `fee` is part of it, and `meta.plan_price` is the plan price.
+* **Show the fee before payment and on the result.** Do not compare `delivered_amount_ngn` with `amount` on these transactions: compare it with `meta.plan_price`.
+
 ## Education (WAEC, JAMB) [app capture (fake provider)]
 `GET /bills/education/products?exam=waec` [16] (`exam=jamb` is [17]):
 ```json
@@ -169,6 +179,7 @@ When `details.reference` is present, poll `GET /transactions/{reference}` instea
 Every purchase in the captures finished `success` in the same request, because the fake provider answers instantly. The pending path was not exercised through the app.
 States on the transaction: `pending` -> `processing` -> `success` or `failed` (a failed purchase is refunded as a separate `refund` row).
 * The purchase response can be `processing` (provider pending, or a transient error). Poll `GET /transactions/{reference}` about every 3 seconds for the first 30 seconds, then every 15 seconds, and stop and tell the user "we will notify you" after about 2 minutes. The reconcile worker and VTPass webhook finish it.
+* **`processing` can now last much longer.** When VTPass gives an unclear answer (`083`, `015`, an empty body) the backend holds the purchase instead of refunding it. If VTPass never received it, the refund lands after about 30 minutes, with the usual failure notification. Otherwise it stays `processing` until VTPass answers, which can be hours, and ops is alerted after 6. Never tell the user a `processing` purchase failed or was refunded. Timings from code and tests, NOT captured through the app.
 * **An idempotent replay returns the first cached response.** Captured: the replay is identical to the first response, including `request_id` [11], [21]. By design that cached `status` can still say `processing` after the transaction has succeeded (NOT captured, since every capture was already `success`). **Always poll by `reference`; never trust the replayed `status`.**
 * Delivered items arrive when the tx becomes `success`. A `success` tx can carry `meta.delivery_issue` (`items_missing`, `items_short`): show "Your purchase went through; support is retrieving your code" and do not retry the purchase. NOT captured.
 

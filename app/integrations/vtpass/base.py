@@ -216,6 +216,11 @@ class ProviderTemporaryFailure(Exception):
     the transaction PENDING and let the reconcile worker requery."""
 
 
+class ProviderConnectFailure(ProviderTemporaryFailure):
+    """No connection was opened, so VTPass cannot have seen the request. The
+    only temporary failure where resending a purchase is safe."""
+
+
 class ProviderPermanentFailure(Exception):
     """Non-retryable error (400 / 422 / invalid service / bad amount) —
     BillService should mark the transaction FAILED and refund any debit
