@@ -280,6 +280,24 @@ def test_delivered_without_items_flags_missing_and_logs_error(db_session, log_li
     )
 
 
+def test_more_items_than_quantity_keeps_all_and_warns(db_session, log_lines):
+    user = _seed_user(db_session)
+    tx = _tx(db_session, user, service_id="waec", quantity=1, amount="900.00")
+    cards = [{"Serial": f"SER{i}", "Pin": f"PIN{i}"} for i in range(3)]
+    _svc(db_session).apply_provider_result(
+        tx=tx,
+        amount=tx.amount,
+        result=_result({"cards": cards}),
+    )
+    assert tx.status == TransactionStatus.success
+    assert len(tx.meta["delivered_items"]) == 3
+    assert "delivery_issue" not in tx.meta
+    assert any(
+        lvl == "WARNING" and tx.reference in msg and "got=3 quantity=1" in msg
+        for lvl, msg in log_lines
+    )
+
+
 def test_issue_log_never_carries_item_values(db_session, log_lines):
     user = _seed_user(db_session)
     tx = _tx(db_session, user, service_id="waec", quantity=2, amount="1800.00")

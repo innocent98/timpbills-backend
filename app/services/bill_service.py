@@ -1431,6 +1431,12 @@ def _persist_delivered_items(
         log.error(
             "delivered items %s tx=%s", update["delivery_issue"], tx.reference,
         )
+    elif len(items) > quantity:
+        # The user is charged for quantity; every item is still kept.
+        log.warning(
+            "delivered items above quantity tx=%s got=%d quantity=%d",
+            tx.reference, len(items), quantity,
+        )
     if update:
         tx.meta = {**meta, **update}
 
