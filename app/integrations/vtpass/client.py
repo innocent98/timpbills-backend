@@ -26,6 +26,7 @@ from app.core.config import settings
 from app.core.logger import log
 from app.integrations.vtpass.base import (
     BillProvider,
+    ProviderConnectFailure,
     ProviderPermanentFailure,
     ProviderTemporaryFailure,
 )
@@ -69,12 +70,37 @@ from app.integrations.vtpass.schemas import (
 # distinctly so ops can tell "we failed at delivery" from "VTPass reversed
 # upstream."
 #
-# Everything else is bucketed as failed (with the raw code surfaced in the
-# log + tx.meta).
+# Failing a purchase refunds the user, so a code only fails one when VTPass
+# documents it as final. Everything else is pending and gets requeried, as the
+# docs instruct: "Take any response that differs from the guidelines provided
+# here as pending". That covers 083 SYSTEM ERROR, 014 REQUEST ID ALREADY EXIST,
+# 019 LIKELY DUPLICATE TRANSACTION, unknown codes and a missing code.
+# Sandbox bodies: docs/captures/vtpass-ambiguous-codes.
+#
+# `_FAILED_CODES` — final wherever they appear: the transaction itself failed
+# (016), was reversed (040) or was not processed and not charged (091).
+#
+# `_PAY_REJECTION_CODES` — /api/pay refused this request, nothing was bought.
+# Final on a pay response only. The same code from /api/requery is about the
+# query (087, 027 and friends), says nothing about the bill, and must not
+# refund every purchase in flight during a credentials or whitelist fault.
+#
+# `REQUERY_NOT_FOUND_CODE` — 015 INVALID REQUEST ID: VTPass has no record of
+# this request_id. Also the answer while a request is still on its way, so it
+# stays pending here and the reconcile worker decides how long to believe it.
 _SUCCESS_CODES = {"000", "044"}
 _PENDING_CODES = {"099", "089"}
 _REQUERY_RESULT_CODE = "001"   # Requery success — read content.transactions.status
 _REVERSAL_CODE = "040"
+_FAILED_CODES = {"016", _REVERSAL_CODE, "091"}
+_PAY_REJECTION_CODES = {
+    "010", "011", "012", "013", "017", "018", "021", "022", "023", "024",
+    "027", "028", "030", "031", "032", "034", "035", "085", "087",
+}
+REQUERY_NOT_FOUND_CODE = "015"
+# Codes that mean VTPass knows the transaction and is working on it. Any other
+# pending result is an answer we could not read.
+IN_PROGRESS_CODES = _SUCCESS_CODES | _PENDING_CODES | {_REQUERY_RESULT_CODE}
 
 # Back-compat aliases for tests / external readers that pre-date the
 # multi-code refactor. Kept since they still describe the dominant case.
@@ -104,19 +130,9 @@ async def shutdown_http() -> None:
         _shared_client = None
 
 
-# Known permanent-failure codes per VTPass response-codes doc:
-#   011  INVALID ARGUMENTS
-#   012  PRODUCT DOES NOT EXIST
-#   015  INVALID REQUEST ID
-#   016  TRANSACTION FAILED
-#   019  LIKELY DUPLICATE TRANSACTION
-#   083  SYSTEM ERROR
-#   087  INVALID CREDENTIALS
-#   091  TRANSACTION NOT PROCESSED
-
-
 def translate_response(
-    body: dict[str, Any], *, request_id: str, requested: Decimal
+    body: dict[str, Any], *, request_id: str, requested: Decimal,
+    pay_response: bool = False,
 ) -> BillPurchaseResponse:
     """Map a VTPass envelope (purchase response, requery response, or
     webhook body — all share the same shape) to our normalized
@@ -128,7 +144,11 @@ def translate_response(
                            delivered/failed/reversed/pending (000/044 with no
                            status stays delivered; delivered may be partial)
       code in {099,089}  → pending (reconcile worker will requery)
-      otherwise          → failed (see _KNOWN_FAILURE_CODES comment above)
+      code in _FAILED_CODES, or in _PAY_REJECTION_CODES when `pay_response`
+                         → failed (BillService refunds)
+      otherwise          → pending (reconcile worker will requery)
+
+    Pass `pay_response=True` only for the body of an /api/pay call.
     """
     code = str(body.get("code", ""))
     description = str(body.get("response_description", ""))
@@ -189,7 +209,16 @@ def translate_response(
             raw=body,
         )
 
-    if code in _PENDING_CODES:
+    is_failure = code in _FAILED_CODES or (
+        pay_response and code in _PAY_REJECTION_CODES
+    )
+    if not is_failure:
+        if code not in _PENDING_CODES:
+            log.warning(
+                "vtpass: unconfirmed outcome treated as pending request_id=%s "
+                "code=%s description=%s",
+                request_id, code, description,
+            )
         return BillPurchaseResponse(
             request_id=request_id, transaction_id=tx_id,
             status=BillDeliveryStatus.pending, code=code,
@@ -249,7 +278,9 @@ class VTPassClient(BillProvider):
             # ("08011111111"); int() drops the leading zero. Keep as string.
             "phone":       phone,
         })
-        return translate_response(body, request_id=request_id, requested=amount_ngn)
+        return translate_response(
+            body, request_id=request_id, requested=amount_ngn, pay_response=True,
+        )
 
     async def purchase_data(
         self,
@@ -271,7 +302,9 @@ class VTPassClient(BillProvider):
             "variation_code": variation_code,
             "phone":         phone,
         })
-        return translate_response(body, request_id=request_id, requested=amount_ngn)
+        return translate_response(
+            body, request_id=request_id, requested=amount_ngn, pay_response=True,
+        )
 
     async def list_data_plans(self, *, service_id: str) -> DataPlanList:
         body = await self._get("/api/service-variations", {"serviceID": service_id})
@@ -364,7 +397,7 @@ class VTPassClient(BillProvider):
             "phone":          phone or "",
         })
         response = translate_response(
-            body, request_id=request_id, requested=amount_ngn
+            body, request_id=request_id, requested=amount_ngn, pay_response=True,
         )
         # Surface token + kWh units to the caller's `raw` on success.
         # VTPass lands them under content.transactions.{token, units} on
@@ -532,7 +565,7 @@ class VTPassClient(BillProvider):
                 payload["amount"] = int(amount_ngn)
         body = await self._post_pay(payload)
         return translate_response(
-            body, request_id=request_id, requested=amount_ngn
+            body, request_id=request_id, requested=amount_ngn, pay_response=True,
         )
 
     # ── Showmax ────────────────────────────────────────────────────────
@@ -578,7 +611,9 @@ class VTPassClient(BillProvider):
             "variation_code": variation_code,
             "phone":          phone,
         })
-        return translate_response(body, request_id=request_id, requested=amount_ngn)
+        return translate_response(
+            body, request_id=request_id, requested=amount_ngn, pay_response=True,
+        )
 
     # ── Education ──────────────────────────────────────────────────────
 
@@ -641,7 +676,9 @@ class VTPassClient(BillProvider):
             # prices from variation_code x quantity.
             payload["quantity"] = quantity
         body = await self._post_pay(payload)
-        return translate_response(body, request_id=request_id, requested=amount_ngn)
+        return translate_response(
+            body, request_id=request_id, requested=amount_ngn, pay_response=True,
+        )
 
     async def list_services(self, *, identifier: str) -> ServiceCatalog:
         """Fetch the canonical service catalog for a category. VTPass
@@ -721,9 +758,12 @@ class VTPassClient(BillProvider):
 
     # ── Internals ──────────────────────────────────────────────────────
 
+    # Resend only when the connection never opened. After a read timeout or a
+    # 5xx the first attempt may have landed, and the same request_id then
+    # answers 014 (or any rejection) while that attempt delivers.
     @retry(
         reraise=True,
-        retry=retry_if_exception_type(ProviderTemporaryFailure),
+        retry=retry_if_exception_type(ProviderConnectFailure),
         stop=stop_after_attempt(2),
         wait=wait_exponential(multiplier=1, min=1, max=4),
     )
@@ -752,6 +792,8 @@ class VTPassClient(BillProvider):
                 headers=headers,
                 timeout=timeout,
             )
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            raise ProviderConnectFailure(f"vtpass connect error: {exc}") from exc
         except httpx.TransportError as exc:
             raise ProviderTemporaryFailure(f"vtpass network error: {exc}") from exc
         return self._handle_response(r)
@@ -788,12 +830,17 @@ class VTPassClient(BillProvider):
             raise ProviderPermanentFailure(
                 f"vtpass {r.status_code}"
             )
+        # A 200 we can't read proves nothing (the sandbox's "no response"
+        # number answers with an empty body), so it must not refund.
         try:
-            return r.json()
+            body = r.json()
         except ValueError as exc:
-            raise ProviderPermanentFailure(
+            raise ProviderTemporaryFailure(
                 "vtpass returned a non-JSON body"
             ) from exc
+        if not isinstance(body, dict):
+            raise ProviderTemporaryFailure("vtpass returned a non-object body")
+        return body
 
 def _safe_decimal(v: Any) -> Decimal:
     """Coerce VTPass amount values (sometimes str, sometimes int/float) to

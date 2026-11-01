@@ -36,7 +36,9 @@ from app.integrations.vtpass.base import (
     ProviderPermanentFailure,
     ProviderTemporaryFailure,
 )
+from app.integrations.vtpass.client import IN_PROGRESS_CODES, REQUERY_NOT_FOUND_CODE
 from app.integrations.vtpass.factory import select_vtpass_client
+from app.integrations.vtpass.schemas import BillDeliveryStatus
 from app.services.bill_service import REFUNDABLE_ON_FAILURE, BillService
 from app.services.notification_service import (
     NotificationEvent,
@@ -240,6 +242,17 @@ _BILL_TX_TYPES = tuple(REFUNDABLE_ON_FAILURE)
 # truly broken tx doesn't loop forever. See S3C-P3.
 _MAX_REQUERY_PERMANENT_ATTEMPTS = 5
 
+# How long a request_id must stay unknown to VTPass (015) before we believe it
+# never landed and refund. An early 015 proves nothing: the request may still
+# be on its way, and refunding then gives the user both the money and the
+# service. VTPass publishes no bound, so this is a judgement call.
+_NOT_FOUND_REFUND_AFTER = timedelta(minutes=30)
+
+# How long a requery may keep answering something we can't read (083, unknown
+# codes) before the tx goes to ops. Never refunded: nothing says it failed.
+# Long enough to ride out a VTPass outage without flooding the ops queue.
+_UNRESOLVED_ESCALATE_AFTER = timedelta(hours=6)
+
 
 @celery_app.task(name="app.workers.tasks.reconcile_tasks.reconcile_pending_bills")
 def reconcile_pending_bills() -> dict:
@@ -374,6 +387,33 @@ async def _reconcile_bills() -> dict:
             if locked.status in _TX_FINAL_STATES:
                 skipped += 1
                 continue
+
+            # 2b. A requery that didn't settle it. 015 becomes a refund once
+            #     it has lasted past the grace window; anything else we can't
+            #     read waits for ops. VTPass's own in-progress codes wait as
+            #     long as they need to.
+            if (
+                result.status == BillDeliveryStatus.pending
+                and result.code not in IN_PROGRESS_CODES
+            ):
+                created_at = locked.created_at
+                if created_at.tzinfo is None:
+                    created_at = created_at.replace(tzinfo=UTC)
+                age = datetime.now(UTC) - created_at
+                if result.code == REQUERY_NOT_FOUND_CODE:
+                    if age >= _NOT_FOUND_REFUND_AFTER:
+                        result = result.model_copy(
+                            update={"status": BillDeliveryStatus.failed}
+                        )
+                elif age >= _UNRESOLVED_ESCALATE_AFTER:
+                    tx_svc.transition(
+                        locked,
+                        to_status=TransactionStatus.failed,
+                        reason="needs_ops_review",
+                        context={"last_requery_code": result.code},
+                    )
+                    escalated += 1
+                    continue
 
             # 3. Apply via the shared BillService path. Domain exceptions
             #    (S2C-8 taxonomy): defer rather than leave partial state.

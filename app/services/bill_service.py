@@ -1169,8 +1169,8 @@ class BillService:
             # Network / 5xx / timeout. We don't know whether VTPass received
             # the request — leave tx in processing; the reconcile worker
             # will requery. The wallet debit stays put so the user can't
-            # double-spend. If reconcile's requery later reports "not
-            # found", Sprint 3 B12 refunds.
+            # double-spend. If reconcile's requery keeps reporting "not
+            # found" past its grace window, it refunds.
             log.warning(
                 "bill provider transient failure tx=%s err=%s",
                 tx.reference, exc,

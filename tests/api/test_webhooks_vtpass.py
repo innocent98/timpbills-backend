@@ -600,3 +600,62 @@ async def test_vtpass_webhook_delivered_with_purchased_code_only_finalises(
     tx2 = db_session.query(Transaction).filter(Transaction.id == tx.id).one()
     assert tx2.status == TransactionStatus.success
     assert tx2.meta["delivered_items"][0]["value"] == "1234567890123456"
+
+
+# ── Ambiguous codes and late deliveries ──────────────────────────────────
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code", ["083", "015", "014", "087"])
+async def test_vtpass_webhook_ambiguous_code_does_not_refund(client, db_session, code):
+    await _seed_logged_in_user(client)
+    user, tx = _seed_bill_tx(db_session, amount=Decimal("500.00"))
+    body = {"code": code, "requestId": tx.reference, "response_description": "X"}
+
+    r = await client.post(
+        "/api/v1/webhooks/vtpass",
+        content=json.dumps(body).encode(),
+        headers={"X-VTPass-Secret": _SECRET},
+    )
+    assert r.status_code == 200
+
+    db_session.expire_all()
+    tx2 = db_session.query(Transaction).filter(Transaction.id == tx.id).one()
+    assert tx2.status == TransactionStatus.processing
+    refunds = (
+        db_session.query(Transaction)
+        .filter(Transaction.user_id == user.id, Transaction.type == TransactionType.refund)
+        .count()
+    )
+    assert refunds == 0
+
+
+@pytest.mark.asyncio
+async def test_vtpass_webhook_delivered_after_refund_alerts_ops(client, db_session):
+    """The tx stays failed (no automatic claw-back), but the free service must
+    leave an ERROR for ops to chase."""
+    from loguru import logger
+
+    await _seed_logged_in_user(client)
+    _, tx = _seed_bill_tx(
+        db_session, amount=Decimal("500.00"), tx_status=TransactionStatus.failed,
+    )
+    body = _vtpass_body(
+        reference=tx.reference, code="000", transaction_id="vtp-evt-late-delivery",
+    )
+    errors: list[str] = []
+    sink = logger.add(lambda m: errors.append(m.record["message"]), level="ERROR")
+    try:
+        r = await client.post(
+            "/api/v1/webhooks/vtpass",
+            content=json.dumps(body).encode(),
+            headers={"X-VTPass-Secret": _SECRET},
+        )
+    finally:
+        logger.remove(sink)
+
+    assert r.json()["data"].get("already_processed") is True
+    assert any("delivered after tx finalized" in m and tx.reference in m for m in errors)
+    db_session.expire_all()
+    tx2 = db_session.query(Transaction).filter(Transaction.id == tx.id).one()
+    assert tx2.status == TransactionStatus.failed

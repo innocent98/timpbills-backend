@@ -1,0 +1,10 @@
+{
+  "http_status": 200,
+  "body": {
+    "code": "015",
+    "response_description": "INVALID REQUEST ID",
+    "content": {
+      "errors": ""
+    }
+  }
+}

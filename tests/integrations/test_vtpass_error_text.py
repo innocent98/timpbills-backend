@@ -13,7 +13,7 @@ from app.integrations.vtpass.client import VTPassClient
     [
         (400, '{"Pin": "SECRET-PIN-123"}', ProviderPermanentFailure),
         (502, "SECRET-PIN-123", ProviderTemporaryFailure),
-        (200, "SECRET-PIN-123 not json", ProviderPermanentFailure),
+        (200, "SECRET-PIN-123 not json", ProviderTemporaryFailure),
     ],
 )
 def test_error_text_has_no_body(status, body, exc):
