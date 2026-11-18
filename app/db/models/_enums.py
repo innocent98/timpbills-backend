@@ -20,6 +20,8 @@ class TransactionType(str, enum.Enum):
     cable          = "cable"
     flight         = "flight"
     refund         = "refund"
+    education      = "education"
+    international_airtime = "international_airtime"
 
 
 class VirtualAccountStatus(str, enum.Enum):

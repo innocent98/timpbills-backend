@@ -3,11 +3,19 @@
 Stored under key: idempotency:{user_id}:{client_key}.
 
 Two record shapes share the slot:
-  * In-flight sentinel — {"request_hash": "...", "in_flight": true}, TTL 60s.
-    Written by lookup_or_acquire on cache miss; blocks concurrent retries
-    of the same Idempotency-Key from racing through to VTPass.
+  * In-flight sentinel — {"request_hash": "...", "in_flight": true}, TTL 24h
+    (same as the final entry). Written by lookup_or_acquire on cache miss;
+    blocks retries of the same Idempotency-Key from racing through to
+    VTPass. Known pre-debit errors release it (release_in_flight) and a
+    finished purchase overwrites it (store), so only a crash after the
+    debit holds it: that retry must not debit twice, and the reconcile
+    worker owns the transaction.
   * Final cache entry — {"request_hash": "...", "status": 200, "body": {...}},
     TTL 24h. Written by store(); overwrites the sentinel atomically.
+
+The sentinel may also carry {"reference": "..."} once the transaction row
+exists (set_reference), so a retry that hits it can be pointed at the
+transaction to poll. It stays an in-flight sentinel in every other respect.
 """
 import hashlib
 import json
@@ -16,7 +24,7 @@ from typing import Any, Literal
 from redis.asyncio import Redis
 
 TTL_SECONDS = 24 * 60 * 60
-IN_FLIGHT_TTL_SECONDS = 60
+IN_FLIGHT_TTL_SECONDS = TTL_SECONDS
 
 
 class IdempotencyConflict(Exception):
@@ -72,7 +80,8 @@ class IdempotencyService:
             is still processing; caller should respond with 409 TX_IN_FLIGHT.
           * ("acquired", None)           — caller may proceed with the
             money-moving work; must call store() (which atomically replaces
-            the sentinel) on success, or release_in_flight() on failure.
+            the sentinel) on success, or release_in_flight() on a known
+            pre-debit failure. After an unexpected error the sentinel stays.
 
         Raises IdempotencyConflict if a record exists with a different
         request_hash (key reused for a different request).
@@ -103,6 +112,39 @@ class IdempotencyService:
         if cached.get("in_flight"):
             return ("in_flight", None)
         return ("hit", (cached["status"], cached["body"]))
+
+    async def set_reference(self, *, user_id: str, key: str, reference: str) -> None:
+        """Attach the transaction reference to a still-held in-flight sentinel.
+
+        Only ever rewrites a live sentinel, keeping its TTL: a missing slot
+        (expired or released) or a final cache entry is left alone. Called by
+        the request that owns the sentinel, before it can call store()."""
+        redis_key = self._key(user_id, key)
+        raw = await self._redis.get(redis_key)
+        if raw is None:
+            return
+        try:
+            cached = json.loads(raw)
+        except (TypeError, ValueError):
+            return
+        if not cached.get("in_flight"):
+            return
+        cached["reference"] = reference
+        await self._redis.set(redis_key, json.dumps(cached), xx=True, keepttl=True)
+
+    async def in_flight_reference(self, *, user_id: str, key: str) -> str | None:
+        """The transaction reference stored on an in-flight sentinel, if any."""
+        raw = await self._redis.get(self._key(user_id, key))
+        if raw is None:
+            return None
+        try:
+            cached = json.loads(raw)
+        except (TypeError, ValueError):
+            return None
+        if not cached.get("in_flight"):
+            return None
+        ref = cached.get("reference")
+        return str(ref) if ref else None
 
     async def release_in_flight(self, *, user_id: str, key: str) -> None:
         """Best-effort sentinel cleanup for the failure path. Removes the

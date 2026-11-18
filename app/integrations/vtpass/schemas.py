@@ -105,6 +105,16 @@ class MeterValidation(BaseModel):
     meter_type: str       # "prepaid" or "postpaid"
 
 
+class JambValidation(BaseModel):
+    """Result of a JAMB profile lookup. VTPass returns the candidate name
+    only; an empty name is a failed validation, never a success."""
+    model_config = ConfigDict(frozen=True)
+
+    profile_id: str
+    variation_code: str
+    customer_name: str
+
+
 class SmartcardValidation(BaseModel):
     """Result of a cable-smartcard lookup (DStv / GOtv / Startimes).
 
@@ -177,3 +187,50 @@ class ServiceCatalog(BaseModel):
 
     identifier: str             # the category key we queried with
     services: list[ServiceCatalogEntry]
+
+
+class IntlCountry(BaseModel):
+    """One destination in the international airtime catalog."""
+    model_config = ConfigDict(frozen=True)
+
+    code: str           # ISO 3166 alpha-2, e.g. "GH"
+    name: str
+    currency: str       # destination currency, e.g. "GHS"
+    dial_prefix: str    # e.g. "+233"
+    flag_url: str
+
+
+class IntlVariation(BaseModel):
+    """One priced international airtime product. Flexible rows charge
+    ``rate`` x the foreign amount, within ``min_amount`` and ``max_amount``.
+    Fixed rows charge ``charged_amount_ngn`` for ``foreign_amount``."""
+    model_config = ConfigDict(frozen=True)
+
+    variation_code: str
+    name: str
+    fixed: bool
+    foreign_amount: Decimal | None = None
+    min_amount: Decimal | None = None
+    max_amount: Decimal | None = None
+    rate: Decimal | None = None
+    charged_amount_ngn: Decimal | None = None
+
+
+class IntlVariationList(BaseModel):
+    """Priced products of one operator. ``currency`` is the destination
+    currency, which VTPass sends at content level, not per row."""
+    model_config = ConfigDict(frozen=True)
+
+    operator_id: str
+    currency: str
+    variations: list[IntlVariation]
+
+
+class IntlOperator(BaseModel):
+    """A mobile operator in a destination country. ``operator_id`` stays a
+    string so a later purchase can echo it back exactly as VTPass sent it."""
+    model_config = ConfigDict(frozen=True)
+
+    operator_id: str
+    name: str
+    image_url: str

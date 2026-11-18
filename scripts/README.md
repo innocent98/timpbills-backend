@@ -25,3 +25,11 @@ Credentials seeded:
 
 The script is idempotent — re-running updates the existing row rather than
 creating a duplicate. Never use this script in production.
+
+## `ops_unlock_user.py`
+
+Ops tool: clears one user's PIN lockout, per-user rate-limit windows and today's
+OTP rows, and optionally sets a new password (which also signs out every session
+and removes the biometric key). Run it inside the api container; the module
+docstring has the exact command. It prompts for the password so the value stays
+out of shell history. Per-IP limits are not cleared; they expire on their own.

@@ -1,0 +1,83 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE VTPass provider) by scripts/capture_new_services.py. Not a sandbox or live capture. Tokens, PINs, vouchers and seeded identity data are replaced by placeholders. Admin session cookie (not shown) was sent; value stripped.",
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions/202610311632TMP292e1bPTFZV5Q4Q2",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "202610311632TMP292e1bPTFZV5Q4Q2",
+        "type": "education",
+        "status": "success",
+        "amount": "1800.00",
+        "fee": "0.00",
+        "meta": {
+          "exam": "waec",
+          "phone": "08000000001",
+          "provider": "WAEC",
+          "quantity": 2,
+          "plan_code": "waecdirect",
+          "plan_name": "WAEC Result Checker PIN",
+          "service_id": "waec",
+          "delivered_items": [
+            {
+              "kind": "pin",
+              "value": "****Q2-0",
+              "serial": "PLACEHOLDER-SERIAL-0001"
+            },
+            {
+              "kind": "pin",
+              "value": "****Q2-1",
+              "serial": "PLACEHOLDER-SERIAL-0001"
+            }
+          ],
+          "vtpass_transaction_id": "vtp_202610311632"
+        },
+        "created_at": "2026-10-31T15:32:12.600959+00:00",
+        "user": {
+          "id": "00000000-0000-0000-0000-000000000000",
+          "full_name": "Test User",
+          "email": "user@example.com",
+          "phone": "+2340000000000",
+          "kyc_tier": 3,
+          "wallet_balance": "64450.00",
+          "created_at": "2026-10-31T15:32:04.614121+00:00"
+        },
+        "payment": {
+          "provider": "wallet",
+          "provider_reference": "202610311632TMP292e1bPTFZV5Q4Q2",
+          "status": "success",
+          "method": null,
+          "last4": null,
+          "bank_name": null
+        },
+        "refund": null,
+        "events": [
+          {
+            "from_status": "pending",
+            "to_status": "processing",
+            "reason": "wallet_debit",
+            "context": {},
+            "created_at": "2026-10-31T15:32:12.614475+00:00"
+          },
+          {
+            "from_status": "processing",
+            "to_status": "success",
+            "reason": "provider_delivered",
+            "context": {
+              "code": "000"
+            },
+            "created_at": "2026-10-31T15:32:12.625701+00:00"
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "8845586b1339423196d6df1db4562a0c"
+    }
+  }
+}

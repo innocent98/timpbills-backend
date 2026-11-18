@@ -1,0 +1,41 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE VTPass provider) by scripts/capture_new_services.py. Not a sandbox or live capture. Tokens, PINs, vouchers and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/bills/education/validate-jamb",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "profile_id": "123",
+      "variation_code": "utme-mock"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "VALIDATION_ERROR",
+        "message": "Validation failed",
+        "details": [
+          {
+            "type": "string_pattern_mismatch",
+            "loc": [
+              "body",
+              "profile_id"
+            ],
+            "msg": "String should match pattern '^\\d{10}$'",
+            "input": "123",
+            "ctx": {
+              "pattern": "^\\d{10}$"
+            }
+          }
+        ]
+      },
+      "request_id": "e25a1e58eeb449b0b2b699877a3937f2"
+    }
+  }
+}

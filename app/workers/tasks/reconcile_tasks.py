@@ -15,7 +15,7 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 
 import httpx
-from sqlalchemy import ColumnElement, cast, func
+from sqlalchemy import ColumnElement, cast, func, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
@@ -36,7 +36,9 @@ from app.integrations.vtpass.base import (
     ProviderPermanentFailure,
     ProviderTemporaryFailure,
 )
+from app.integrations.vtpass.client import REQUERY_NOT_FOUND_CODE
 from app.integrations.vtpass.factory import select_vtpass_client
+from app.integrations.vtpass.schemas import BillDeliveryStatus
 from app.services.bill_service import REFUNDABLE_ON_FAILURE, BillService
 from app.services.notification_service import (
     NotificationEvent,
@@ -240,6 +242,39 @@ _BILL_TX_TYPES = tuple(REFUNDABLE_ON_FAILURE)
 # truly broken tx doesn't loop forever. See S3C-P3.
 _MAX_REQUERY_PERMANENT_ATTEMPTS = 5
 
+# How long VTPass must keep answering 015 (no record of this request_id),
+# counted from the first 015, before we believe the request never landed and
+# refund. An early 015 proves nothing: the request may still be on its way, and
+# refunding then gives the user both the money and the service. VTPass publishes
+# no bound, so this is a judgement call.
+_NOT_FOUND_REFUND_AFTER = timedelta(minutes=30)
+
+# How old a held tx gets before ops is told. It stays processing and keeps being
+# requeried, so it can still settle itself once VTPass answers: nothing proves
+# it failed, and a VTPass outage must not fail every purchase in flight.
+_HELD_ALERT_AFTER = timedelta(hours=6)
+
+
+def _flag_held_for_ops(db, tx: Transaction, detail: str) -> bool:
+    """Alert ops once about a tx still holding the user's money. The caller
+    holds the row lock. Returns True if this call raised the flag."""
+    created_at = tx.created_at
+    if created_at.tzinfo is None:
+        created_at = created_at.replace(tzinfo=UTC)
+    if (
+        datetime.now(UTC) - created_at < _HELD_ALERT_AFTER
+        or (tx.meta or {}).get("needs_ops_review")
+    ):
+        return False
+    # Flush, not commit: the caller still needs the row lock. The loop commits.
+    tx.meta = {**(tx.meta or {}), "needs_ops_review": True}
+    db.flush()
+    log.error(
+        "reconcile_bills: tx unresolved past alert window ref=%s status=%s last=%s",
+        tx.reference, tx.status.value, detail,
+    )
+    return True
+
 
 @celery_app.task(name="app.workers.tasks.reconcile_tasks.reconcile_pending_bills")
 def reconcile_pending_bills() -> dict:
@@ -289,6 +324,11 @@ async def _reconcile_bills() -> dict:
         escalated = 0
 
         for tx in pending_bills:
+            # Release the previous row's lock before this row's await: a
+            # row lock must never be held across a provider call, or a
+            # webhook blocked on it stalls the event loop. Runs on every
+            # path out of the previous iteration (all `continue`s).
+            db.commit()
             # 1. Ask VTPass what happened to this request_id.
             try:
                 result = await provider.requery(request_id=tx.reference)
@@ -297,6 +337,17 @@ async def _reconcile_bills() -> dict:
                 log.warning(
                     "reconcile_bills: transient for %s: %s", tx.reference, exc,
                 )
+                db.expire(tx)
+                tx = db.execute(
+                    select(Transaction)
+                    .where(Transaction.id == tx.id)
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                ).scalar_one()
+                if tx.status not in _TX_FINAL_STATES and _flag_held_for_ops(
+                    db, tx, str(exc),
+                ):
+                    escalated += 1
                 continue
             except ProviderPermanentFailure as exc:
                 # VTPass rejected the requery itself (4xx). We don't know the
@@ -307,6 +358,21 @@ async def _reconcile_bills() -> dict:
                 # failed with reason=needs_ops_review so ops sees a
                 # concrete handle in the tx list instead of having to
                 # grep logs. See S3C-P3.
+                #
+                # Lock + refresh before touching tx.meta: a webhook may have
+                # committed (status, delivered_items) during the requery
+                # await, and writing a copy of the stale identity-map meta
+                # would erase it. Same expire + populate_existing as below.
+                db.expire(tx)
+                tx = db.execute(
+                    select(Transaction)
+                    .where(Transaction.id == tx.id)
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                ).scalar_one()
+                if tx.status in _TX_FINAL_STATES:
+                    skipped += 1
+                    continue
                 attempts = int((tx.meta or {}).get("requery_permanent_attempts", 0)) + 1
                 tx.meta = {**(tx.meta or {}), "requery_permanent_attempts": attempts}
                 db.flush()
@@ -320,23 +386,17 @@ async def _reconcile_bills() -> dict:
                     # reason so the tx drops out of the pending/processing
                     # sweep. We do NOT refund — the bill may have
                     # actually delivered upstream; ops decides.
-                    locked = (
-                        db.query(Transaction)
-                        .filter(Transaction.id == tx.id)
-                        .with_for_update()
-                        .one()
+                    # tx is already locked and fresh (above).
+                    tx_svc.transition(
+                        tx,
+                        to_status=TransactionStatus.failed,
+                        reason="needs_ops_review",
+                        context={
+                            "last_requery_error": str(exc),
+                            "attempts": attempts,
+                        },
                     )
-                    if locked.status not in _TX_FINAL_STATES:
-                        tx_svc.transition(
-                            locked,
-                            to_status=TransactionStatus.failed,
-                            reason="needs_ops_review",
-                            context={
-                                "last_requery_error": str(exc),
-                                "attempts": attempts,
-                            },
-                        )
-                        escalated += 1
+                    escalated += 1
                 continue
             except Exception as exc:
                 # Never let a single bad row kill the batch.
@@ -348,15 +408,46 @@ async def _reconcile_bills() -> dict:
 
             # 2. Lock the tx row. If the vtpass webhook already landed,
             #    the tx will be in a terminal state here — skip.
-            locked = (
-                db.query(Transaction)
-                .filter(Transaction.id == tx.id)
+            #    expire + populate_existing: the webhook may have committed
+            #    during the requery await; the identity map would hide it.
+            db.expire(tx)
+            locked = db.execute(
+                select(Transaction)
+                .where(Transaction.id == tx.id)
                 .with_for_update()
-                .one()
-            )
+                .execution_options(populate_existing=True)
+            ).scalar_one()
             if locked.status in _TX_FINAL_STATES:
                 skipped += 1
                 continue
+
+            # 2b. 015 becomes a refund once it has lasted past the grace
+            #     window, but only for a purchase that reached the provider
+            #     step (processing: a pending tx may never have been debited)
+            #     and that VTPass never acknowledged. Nothing else pending is
+            #     refunded; past the alert window ops hears about it once.
+            if (
+                result.status == BillDeliveryStatus.pending
+                and result.code == REQUERY_NOT_FOUND_CODE
+                and locked.status == TransactionStatus.processing
+                and not (locked.meta or {}).get("vtpass_acknowledged")
+            ):
+                now = datetime.now(UTC)
+                first_seen = (locked.meta or {}).get("requery_not_found_since")
+                if first_seen is None:
+                    locked.meta = {
+                        **(locked.meta or {}),
+                        "requery_not_found_since": now.isoformat(),
+                    }
+                    db.flush()
+                elif now - datetime.fromisoformat(first_seen) >= _NOT_FOUND_REFUND_AFTER:
+                    result = result.model_copy(
+                        update={"status": BillDeliveryStatus.failed}
+                    )
+            if result.status == BillDeliveryStatus.pending and _flag_held_for_ops(
+                db, locked, f"code {result.code}",
+            ):
+                escalated += 1
 
             # 3. Apply via the shared BillService path. Domain exceptions
             #    (S2C-8 taxonomy): defer rather than leave partial state.

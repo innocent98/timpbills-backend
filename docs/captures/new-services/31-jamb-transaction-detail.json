@@ -1,0 +1,47 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE VTPass provider) by scripts/capture_new_services.py. Not a sandbox or live capture. Tokens, PINs, vouchers and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/transactions/202610311632TMP292e1b0N3YS3R5HN",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "202610311632TMP292e1b0N3YS3R5HN",
+        "type": "education",
+        "status": "success",
+        "amount": "7700.00",
+        "fee": "0.00",
+        "currency": "NGN",
+        "created_at": "2026-10-31T15:32:12.754967Z",
+        "meta": {
+          "exam": "jamb",
+          "phone": "08000000001",
+          "provider": "JAMB",
+          "quantity": 1,
+          "plan_code": "utme-mock",
+          "plan_name": "UTME PIN (with mock)",
+          "profile_id": "0123456789",
+          "service_id": "jamb",
+          "customer_name": "FAKE CANDIDATE 6789",
+          "delivered_items": [
+            {
+              "kind": "pin",
+              "value": "PLACEHOLDER-PIN-0001",
+              "serial": null
+            }
+          ],
+          "vtpass_transaction_id": "vtp_202610311632"
+        }
+      },
+      "error": null,
+      "request_id": "ea176ea411a14d829de2347780ec5dbd"
+    }
+  }
+}

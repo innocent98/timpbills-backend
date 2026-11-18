@@ -1,0 +1,41 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE VTPass provider) by scripts/capture_new_services.py. Not a sandbox or live capture. Tokens, PINs, vouchers and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/bills/education/products?exam=waec",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "exam": "waec",
+        "products": [
+          {
+            "service_id": "waec",
+            "variation_code": "waecdirect",
+            "name": "WAEC Result Checker PIN",
+            "price": "900.00",
+            "validity": null,
+            "max_quantity": 5
+          },
+          {
+            "service_id": "waec-registration",
+            "variation_code": "waec-registraion",
+            "name": "WAEC GCE Registration PIN",
+            "price": "14450.00",
+            "validity": null,
+            "max_quantity": 1
+          }
+        ],
+        "unavailable_services": []
+      },
+      "error": null,
+      "request_id": "47cb277fd0eb49b89ff387e162e5e455"
+    }
+  }
+}

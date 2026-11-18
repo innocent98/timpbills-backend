@@ -1,0 +1,39 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE VTPass provider) by scripts/capture_new_services.py. Not a sandbox or live capture. Tokens, PINs, vouchers and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/bills/airtime/international/operators?code=GH",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "country_code": "GH",
+        "operators": [
+          {
+            "operator_id": "5",
+            "name": "Ghana MTN",
+            "image_url": "https://sandbox.vtpass.com/resources/operators/5.png"
+          },
+          {
+            "operator_id": "537",
+            "name": "Ghana AirtelTigo",
+            "image_url": "https://sandbox.vtpass.com/resources/operators/537.png"
+          },
+          {
+            "operator_id": "278",
+            "name": "Ghana Telecel (Vodafone)",
+            "image_url": "https://sandbox.vtpass.com/resources/operators/278.png"
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "5b6075adee2e4375a4dea7ce9618c538"
+    }
+  }
+}

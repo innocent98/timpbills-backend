@@ -1,0 +1,45 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE VTPass provider) by scripts/capture_new_services.py. Not a sandbox or live capture. Tokens, PINs, vouchers and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/transactions/202610311632TMP292e1bDVEM7J8H42",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "202610311632TMP292e1bDVEM7J8H42",
+        "type": "education",
+        "status": "success",
+        "amount": "14450.00",
+        "fee": "0.00",
+        "currency": "NGN",
+        "created_at": "2026-10-31T15:32:12.689345Z",
+        "meta": {
+          "exam": "waec",
+          "phone": "08000000001",
+          "provider": "WAEC",
+          "quantity": 1,
+          "plan_code": "waec-registraion",
+          "plan_name": "WAEC GCE Registration PIN",
+          "service_id": "waec-registration",
+          "delivered_items": [
+            {
+              "kind": "token",
+              "value": "PLACEHOLDER-TOKEN-0001",
+              "serial": null
+            }
+          ],
+          "vtpass_transaction_id": "vtp_202610311632"
+        }
+      },
+      "error": null,
+      "request_id": "1406d397d6ac40c3af1df38da99486de"
+    }
+  }
+}

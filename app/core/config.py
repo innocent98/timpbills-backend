@@ -126,6 +126,20 @@ class Settings(BaseSettings):
     # checkout session well within a day, so 24h is a safe terminal horizon.
     PAYMENT_ABANDON_AFTER_HOURS: int = 24
 
+    # Server-controlled availability for the newer VTPass services. Off by
+    # default; the app reads GET /bills/services and the purchase and catalog
+    # routes return 503 SERVICE_UNAVAILABLE while a flag is off.
+    BILL_SHOWMAX_ENABLED: bool = False
+    BILL_WAEC_ENABLED: bool = False
+    BILL_JAMB_ENABLED: bool = False
+    # Keep BILL_INTL_AIRTIME_ENABLED off until international airtime
+    # purchase (plan Task 9) ships: only the catalog exists today, and
+    # turning it on would advertise a service nobody can buy.
+    BILL_INTL_AIRTIME_ENABLED: bool = False
+    # Shown to the user and added to the Showmax plan price; VTPass charges
+    # us a flat fee on these plans, so the plan price alone sells at a loss.
+    BILL_SHOWMAX_SERVICE_FEE: Decimal = Decimal("100.00")
+
     # Resend Email
     RESEND_API_KEY: str | None = None
     EMAIL_FROM_ADDRESS: str = "noreply@timpbills.com"

@@ -2,17 +2,22 @@
 are appended alongside electricity as Sprint 4 lands."""
 import re
 from decimal import Decimal
+from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from redis.exceptions import RedisError
 
 from app.api.deps import (
+    enabled_services,
+    ensure_service_enabled,
     get_bill_service,
     get_idempotency_service,
     get_wallet_service,
     require_full_auth_gates,
     require_idempotency_key,
     require_pin_token,
+    require_service_enabled,
 )
 from app.core.config import settings
 from app.core.limiter import limiter, per_user_or_ip
@@ -37,20 +42,46 @@ from app.schemas.bills import (
     DataPurchaseResponse,
     DiscoListResponse,
     DiscoView,
+    EducationProductListResponse,
+    EducationProductView,
+    EducationPurchaseRequest,
+    EducationPurchaseResponse,
     ElectricityPurchaseRequest,
     ElectricityPurchaseResponse,
+    IntlAirtimePurchaseRequest,
+    IntlAirtimePurchaseResponse,
+    IntlCountryListResponse,
+    IntlCountryView,
+    IntlOperatorListResponse,
+    IntlOperatorView,
+    IntlVariationListResponse,
+    IntlVariationView,
+    JambValidationRequest,
+    JambValidationResponse,
     MeterValidationRequest,
     MeterValidationResponse,
     NetworkListResponse,
     NetworkView,
+    ServiceAvailabilityResponse,
+    ShowmaxPurchaseRequest,
+    ShowmaxPurchaseResponse,
     SmartcardValidationRequest,
     SmartcardValidationResponse,
 )
 from app.services.bill_service import (
+    EDUCATION_MAX_QUANTITY,
+    EDUCATION_SERVICE_EXAM,
     BillService,
     CablePlanNotFound,
     CableRenewalUnavailable,
     DataPlanNotFound,
+    EducationProductNotFound,
+    IntlOperatorNotFound,
+    IntlVariationNotFound,
+    InvalidEducationRequest,
+    InvalidIntlAmount,
+    JambValidationRequired,
+    PriceChanged,
 )
 from app.services.idempotency_service import IdempotencyConflict, IdempotencyService
 from app.services.wallet_service import (
@@ -61,6 +92,41 @@ from app.services.wallet_service import (
 from app.utils.responses import success
 
 router = APIRouter(prefix="/bills", tags=["bills"])
+
+
+async def _tx_in_flight(
+    idem: IdempotencyService, user: User, idem_key: str,
+) -> HTTPException:
+    """409 TX_IN_FLIGHT, with the transaction reference when the sentinel
+    already knows it (the client then polls that reference)."""
+    detail: dict = {
+        "code": "TX_IN_FLIGHT",
+        "message": "Transaction is still being processed; retry shortly",
+    }
+    try:
+        reference = await idem.in_flight_reference(user_id=str(user.id), key=idem_key)
+    except RedisError as exc:
+        log.warning("tx_in_flight: reference read failed: %s", exc)
+        reference = None
+    if reference:
+        detail["details"] = {"reference": reference}
+    return HTTPException(status_code=409, detail=detail)
+
+
+def _track_reference(
+    bill_svc: BillService, idem: IdempotencyService, user: User, idem_key: str,
+) -> None:
+    """Stamp tx.reference on the idempotency sentinel once the tx exists."""
+
+    async def _hook(reference: str) -> None:
+        try:
+            await idem.set_reference(
+                user_id=str(user.id), key=idem_key, reference=reference,
+            )
+        except RedisError as exc:
+            log.warning("idempotency set_reference failed: %s", exc)
+
+    bill_svc.on_tx_created = _hook
 
 
 # Sprint 4 B28 (B-I1 follow-up): VTPass's ProviderPermanentFailure /
@@ -127,6 +193,19 @@ def _cap_for(service_id: str) -> Decimal:
 _CABLE_SUPPORTED_IDS = {"dstv", "gotv", "startimes"}
 
 
+@router.get("/services", response_model=None)
+async def list_enabled_services(
+    request: Request,
+    user: User = Depends(require_full_auth_gates),
+):
+    """Which of the newer VTPass services the server currently allows."""
+    body = ServiceAvailabilityResponse(enabled=enabled_services())
+    return success(
+        body.model_dump(mode="json"),
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
 # ── Networks ─────────────────────────────────────────────────────────────
 
 
@@ -164,6 +243,241 @@ async def list_airtime_networks(
 # ── Airtime ──────────────────────────────────────────────────────────────
 
 
+# ── International airtime catalog ───────────────────────────────────────
+# Static `/airtime/international/...` paths, no path parameters on /airtime,
+# so nothing can shadow them.
+
+def _intl_unavailable() -> HTTPException:
+    return HTTPException(
+        status_code=503,
+        detail={
+            "code": "VTPASS_UNAVAILABLE",
+            "message": "International airtime is temporarily unavailable. Please try again shortly.",
+        },
+    )
+
+
+@router.get("/airtime/international/countries", response_model=None)
+@limiter.limit("60/minute", key_func=per_user_or_ip)
+async def list_intl_airtime_countries(
+    request: Request,
+    user: User = Depends(require_service_enabled("international_airtime")),
+    bill_svc: BillService = Depends(get_bill_service),
+):
+    """Destinations for international airtime (NG excluded), by name. Cached 24h."""
+    try:
+        countries = await bill_svc.list_intl_countries()
+    except (ProviderPermanentFailure, ProviderTemporaryFailure) as exc:
+        log.warning("list_intl_airtime_countries failure: %s", _scrub_vtpass_error(exc))
+        raise _intl_unavailable()
+    body_out = IntlCountryListResponse(
+        countries=[IntlCountryView(**c.model_dump()) for c in countries],
+    )
+    return success(
+        body_out.model_dump(mode="json"),
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.get("/airtime/international/operators", response_model=None)
+@limiter.limit("60/minute", key_func=per_user_or_ip)
+async def list_intl_airtime_operators(
+    request: Request,
+    code: str = Query(pattern=r"^[A-Z]{2}$"),
+    user: User = Depends(require_service_enabled("international_airtime")),
+    bill_svc: BillService = Depends(get_bill_service),
+):
+    """Top-up operators for one country. A country without top-up is a 200
+    with an empty list. Cached 24h."""
+    try:
+        operators = await bill_svc.list_intl_operators(country_code=code)
+    except (ProviderPermanentFailure, ProviderTemporaryFailure) as exc:
+        log.warning("list_intl_airtime_operators failure: %s", _scrub_vtpass_error(exc))
+        raise _intl_unavailable()
+    body_out = IntlOperatorListResponse(
+        country_code=code,
+        operators=[IntlOperatorView(**o.model_dump()) for o in operators],
+    )
+    return success(
+        body_out.model_dump(mode="json"),
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.get("/airtime/international/variations", response_model=None)
+@limiter.limit("60/minute", key_func=per_user_or_ip)
+async def list_intl_airtime_variations(
+    request: Request,
+    operator_id: str = Query(pattern=r"^\d{1,12}$"),
+    user: User = Depends(require_service_enabled("international_airtime")),
+    bill_svc: BillService = Depends(get_bill_service),
+):
+    """Priced products of one operator, cached 30 minutes. An operator with
+    none is a 200 with an empty list."""
+    try:
+        out = await bill_svc.list_intl_variations(operator_id=operator_id)
+    except (ProviderPermanentFailure, ProviderTemporaryFailure) as exc:
+        log.warning("list_intl_airtime_variations failure: %s", _scrub_vtpass_error(exc))
+        raise _intl_unavailable()
+    body_out = IntlVariationListResponse(
+        operator_id=out.operator_id,
+        currency=out.currency,
+        variations=[
+            IntlVariationView(
+                variation_code=v.variation_code,
+                name=v.name,
+                fixed_price=v.fixed,
+                foreign_amount=v.foreign_amount,
+                min_amount=v.min_amount,
+                max_amount=v.max_amount,
+                rate=v.rate,
+                charged_amount=v.charged_amount_ngn,
+            )
+            for v in out.variations
+        ],
+    )
+    return success(
+        body_out.model_dump(mode="json"),
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.post("/airtime/international", response_model=None, status_code=200)
+@limiter.limit("30/minute", key_func=per_user_or_ip)
+async def purchase_intl_airtime(
+    request: Request,
+    body: IntlAirtimePurchaseRequest,
+    idem_key: str = Depends(require_idempotency_key),
+    user: User = Depends(require_service_enabled("international_airtime")),
+    _pin_token: str = Depends(require_pin_token),
+    bill_svc: BillService = Depends(get_bill_service),
+    idem: IdempotencyService = Depends(get_idempotency_service),
+):
+    """Buy top-up for a foreign number. The charge is the live rate x the
+    foreign amount, or the fixed naira charge, with no fee."""
+    req_hash = idem.hash_body(
+        user_id=str(user.id),
+        endpoint="/bills/airtime/international",
+        body=body.model_dump(mode="json"),
+    )
+    try:
+        state, cached = await idem.lookup_or_acquire(
+            user_id=str(user.id), key=idem_key, request_hash=req_hash,
+        )
+    except IdempotencyConflict:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "IDEMPOTENCY_CONFLICT",
+                    "message": "Idempotency key reused with different request"},
+        )
+    if state == "hit":
+        assert cached is not None
+        return cached[1]
+    if state == "in_flight":
+        raise await _tx_in_flight(idem, user, idem_key)
+    _track_reference(bill_svc, idem, user, idem_key)
+
+    try:
+        try:
+            result = await bill_svc.purchase_intl_airtime(
+                user_id=UUID(str(user.id)),
+                country_code=body.country_code,
+                operator_id=body.operator_id,
+                variation_code=body.variation_code,
+                recipient=body.phone,
+                foreign_amount=body.amount,
+                expected_amount=body.expected_amount,
+                customer_phone=_vtpass_phone(user.phone),
+                email=user.email,
+            )
+        except PriceChanged as exc:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "PRICE_CHANGED",
+                    "message": "The price has changed. Please review the new price.",
+                    "details": {"current_amount": str(exc.current_amount)},
+                },
+            )
+        except IntlOperatorNotFound as exc:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "UNKNOWN_INTL_OPERATOR", "message": str(exc)},
+            )
+        except IntlVariationNotFound as exc:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "UNKNOWN_INTL_VARIATION", "message": str(exc)},
+            )
+        except InvalidIntlAmount as exc:
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "code": "INVALID_AMOUNT",
+                    "message": "Enter an amount within the allowed range.",
+                    "details": {
+                        "min_amount": str(exc.min_amount),
+                        "max_amount": str(exc.max_amount),
+                    },
+                },
+            )
+        except (ProviderPermanentFailure, ProviderTemporaryFailure) as exc:
+            # Only the pre-purchase catalog lookups raise these; no tx exists.
+            log.warning("purchase_intl_airtime catalog failure: %s", _scrub_vtpass_error(exc))
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "code": "VTPASS_UNAVAILABLE",
+                    "message": "International airtime is temporarily unavailable. Please try again shortly.",
+                },
+            )
+        except WalletSpendLocked:
+            raise HTTPException(
+                status_code=423,
+                detail={
+                    "code": "WALLET_SPEND_LOCKED",
+                    "message": (
+                        "Your wallet is on hold because a recent transfer put "
+                        "your balance above your KYC limit. Upgrade your KYC to "
+                        "spend from your wallet."
+                    ),
+                },
+            )
+        except InsufficientBalance:
+            raise HTTPException(
+                status_code=402,
+                detail={"code": "INSUFFICIENT_BALANCE",
+                        "message": "Wallet balance is not enough for this purchase"},
+            )
+
+        tx = result.tx
+        meta = tx.meta or {}
+        body_out = success(
+            IntlAirtimePurchaseResponse(
+                reference=tx.reference,
+                status=tx.status.value,
+                amount=tx.amount,
+                foreign_amount=Decimal(meta["foreign_amount"]),
+                currency=meta.get("foreign_currency", ""),
+            ).model_dump(mode="json"),
+            request_id=getattr(request.state, "request_id", None),
+        )
+
+        await idem.store(
+            user_id=str(user.id), key=idem_key, request_hash=req_hash,
+            response_status=200, response_body=body_out,
+        )
+        return body_out
+    except HTTPException:
+        await idem.release_in_flight(user_id=str(user.id), key=idem_key)
+        raise
+    except Exception:
+        # Unexpected failure: a debit may already be held, so keep the
+        # in-flight key. A same-key retry then gets 409 TX_IN_FLIGHT until
+        # the sentinel TTL (24h) lapses, instead of creating a second tx.
+        raise
+
+
 @router.post("/airtime", response_model=None, status_code=200)
 @limiter.limit("30/minute", key_func=per_user_or_ip)
 async def purchase_airtime(
@@ -194,11 +508,8 @@ async def purchase_airtime(
         assert cached is not None
         return cached[1]
     if state == "in_flight":
-        raise HTTPException(
-            status_code=409,
-            detail={"code": "TX_IN_FLIGHT",
-                    "message": "Transaction is still being processed; retry shortly"},
-        )
+        raise await _tx_in_flight(idem, user, idem_key)
+    _track_reference(bill_svc, idem, user, idem_key)
 
     try:
         try:
@@ -257,10 +568,9 @@ async def purchase_airtime(
         await idem.release_in_flight(user_id=str(user.id), key=idem_key)
         raise
     except Exception:
-        # Unexpected failure — release sentinel too. Sentinel TTL (60s)
-        # would catch it eventually, but explicit cleanup avoids a stuck
-        # 60-second window for the user.
-        await idem.release_in_flight(user_id=str(user.id), key=idem_key)
+        # Unexpected failure: a debit may already be held, so keep the
+        # in-flight key. A same-key retry then gets 409 TX_IN_FLIGHT until
+        # the sentinel TTL (24h) lapses, instead of creating a second tx.
         raise
 
 
@@ -398,11 +708,8 @@ async def purchase_electricity(
         assert cached is not None
         return cached[1]
     if state == "in_flight":
-        raise HTTPException(
-            status_code=409,
-            detail={"code": "TX_IN_FLIGHT",
-                    "message": "Transaction is still being processed; retry shortly"},
-        )
+        raise await _tx_in_flight(idem, user, idem_key)
+    _track_reference(bill_svc, idem, user, idem_key)
 
     try:
         try:
@@ -460,7 +767,9 @@ async def purchase_electricity(
         await idem.release_in_flight(user_id=str(user.id), key=idem_key)
         raise
     except Exception:
-        await idem.release_in_flight(user_id=str(user.id), key=idem_key)
+        # Unexpected failure: a debit may already be held, so keep the
+        # in-flight key. A same-key retry then gets 409 TX_IN_FLIGHT until
+        # the sentinel TTL (24h) lapses, instead of creating a second tx.
         raise
 
 
@@ -672,11 +981,8 @@ async def purchase_cable(
         assert cached is not None
         return cached[1]
     if state == "in_flight":
-        raise HTTPException(
-            status_code=409,
-            detail={"code": "TX_IN_FLIGHT",
-                    "message": "Transaction is still being processed; retry shortly"},
-        )
+        raise await _tx_in_flight(idem, user, idem_key)
+    _track_reference(bill_svc, idem, user, idem_key)
 
     try:
         try:
@@ -692,6 +998,16 @@ async def purchase_cable(
             raise HTTPException(
                 status_code=409,
                 detail={"code": "CABLE_RENEWAL_UNAVAILABLE", "message": str(exc)},
+            )
+        except (ProviderPermanentFailure, ProviderTemporaryFailure) as exc:
+            # Change-mode plan lookup only: no tx exists yet.
+            log.warning("purchase_cable plan lookup failure: %s", _scrub_vtpass_error(exc))
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "code": "VTPASS_UNAVAILABLE",
+                    "message": "Cable plans are temporarily unavailable. Please try again shortly.",
+                },
             )
         except CablePlanNotFound as exc:
             raise HTTPException(
@@ -729,6 +1045,7 @@ async def purchase_cable(
                 plan_code=meta.get("plan_code", ""),
                 plan_name=meta.get("plan_name", ""),
                 amount=tx.amount,
+                fee=tx.fee,
             ).model_dump(mode="json"),
             request_id=getattr(request.state, "request_id", None),
         )
@@ -742,7 +1059,408 @@ async def purchase_cable(
         await idem.release_in_flight(user_id=str(user.id), key=idem_key)
         raise
     except Exception:
+        # Unexpected failure: a debit may already be held, so keep the
+        # in-flight key. A same-key retry then gets 409 TX_IN_FLIGHT until
+        # the sentinel TTL (24h) lapses, instead of creating a second tx.
+        raise
+
+
+# ── Showmax ──────────────────────────────────────────────────────────────
+
+
+@router.get("/showmax/plans", response_model=None)
+@limiter.limit("60/minute", key_func=per_user_or_ip)
+async def list_showmax_plans(
+    request: Request,
+    user: User = Depends(require_service_enabled("showmax")),
+    bill_svc: BillService = Depends(get_bill_service),
+):
+    """Showmax plan catalogue, de-duplicated, cached 30 minutes."""
+    try:
+        plans = await bill_svc.list_service_plans("showmax")
+    except (ProviderPermanentFailure, ProviderTemporaryFailure) as exc:
+        log.warning("list_showmax_plans failure: %s", _scrub_vtpass_error(exc))
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "VTPASS_UNAVAILABLE",
+                "message": "Showmax plans are temporarily unavailable. Please try again shortly.",
+            },
+        )
+    body_out = CablePlanListResponse(
+        service_id=plans.service_id,
+        plans=[
+            CablePlanView(
+                variation_code=v.variation_code,
+                name=v.name,
+                price=v.price_ngn,
+                validity=v.validity,
+                service_fee=settings.BILL_SHOWMAX_SERVICE_FEE,
+                total_amount=v.price_ngn + settings.BILL_SHOWMAX_SERVICE_FEE,
+            )
+            for v in plans.variations
+        ],
+    )
+    return success(
+        body_out.model_dump(mode="json"),
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.post("/showmax", response_model=None, status_code=200)
+@limiter.limit("30/minute", key_func=per_user_or_ip)
+async def purchase_showmax(
+    request: Request,
+    body: ShowmaxPurchaseRequest,
+    idem_key: str = Depends(require_idempotency_key),
+    user: User = Depends(require_service_enabled("showmax")),
+    _pin_token: str = Depends(require_pin_token),
+    bill_svc: BillService = Depends(get_bill_service),
+    idem: IdempotencyService = Depends(get_idempotency_service),
+):
+    """Buy a Showmax plan. The response never carries the voucher (it is
+    cached for idempotent replay); read it from GET /transactions/{ref}."""
+    req_hash = idem.hash_body(
+        user_id=str(user.id),
+        endpoint="/bills/showmax",
+        body=body.model_dump(mode="json"),
+    )
+    try:
+        state, cached = await idem.lookup_or_acquire(
+            user_id=str(user.id), key=idem_key, request_hash=req_hash,
+        )
+    except IdempotencyConflict:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "IDEMPOTENCY_CONFLICT",
+                    "message": "Idempotency key reused with different request"},
+        )
+    if state == "hit":
+        assert cached is not None
+        return cached[1]
+    if state == "in_flight":
+        raise await _tx_in_flight(idem, user, idem_key)
+    _track_reference(bill_svc, idem, user, idem_key)
+
+    try:
+        try:
+            result = await bill_svc.purchase_showmax(
+                user_id=UUID(str(user.id)),
+                phone=body.phone,
+                variation_code=body.variation_code,
+                expected_amount=body.expected_amount,
+            )
+        except PriceChanged as exc:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "PRICE_CHANGED",
+                    "message": "The plan price has changed. Please review the new price.",
+                    "details": {"current_amount": str(exc.current_amount)},
+                },
+            )
+        except CablePlanNotFound as exc:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "UNKNOWN_CABLE_PLAN", "message": str(exc)},
+            )
+        except (ProviderPermanentFailure, ProviderTemporaryFailure) as exc:
+            # Only the pre-purchase plan lookup raises these; no tx exists.
+            log.warning("purchase_showmax plan lookup failure: %s", _scrub_vtpass_error(exc))
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "code": "VTPASS_UNAVAILABLE",
+                    "message": "Showmax is temporarily unavailable. Please try again shortly.",
+                },
+            )
+        except WalletSpendLocked:
+            raise HTTPException(
+                status_code=423,
+                detail={
+                    "code": "WALLET_SPEND_LOCKED",
+                    "message": (
+                        "Your wallet is on hold because a recent transfer put "
+                        "your balance above your KYC limit. Upgrade your KYC to "
+                        "spend from your wallet."
+                    ),
+                },
+            )
+        except InsufficientBalance:
+            raise HTTPException(
+                status_code=402,
+                detail={"code": "INSUFFICIENT_BALANCE",
+                        "message": "Wallet balance is not enough for this purchase"},
+            )
+
+        tx = result.tx
+        meta = tx.meta or {}
+        body_out = success(
+            ShowmaxPurchaseResponse(
+                reference=tx.reference,
+                status=tx.status.value,
+                plan_name=meta.get("plan_name", ""),
+                amount=tx.amount,
+                fee=tx.fee,
+            ).model_dump(mode="json"),
+            request_id=getattr(request.state, "request_id", None),
+        )
+
+        await idem.store(
+            user_id=str(user.id), key=idem_key, request_hash=req_hash,
+            response_status=200, response_body=body_out,
+        )
+        return body_out
+    except HTTPException:
         await idem.release_in_flight(user_id=str(user.id), key=idem_key)
+        raise
+    except Exception:
+        # Unexpected failure: a debit may already be held, so keep the
+        # in-flight key. A same-key retry then gets 409 TX_IN_FLIGHT until
+        # the sentinel TTL (24h) lapses, instead of creating a second tx.
+        raise
+
+
+# ── Education (WAEC, JAMB) ───────────────────────────────────────────────
+
+
+def _vtpass_phone(phone: str) -> str:
+    """Account phones are stored as +234XXXXXXXXXX; VTPass takes the local
+    0XXXXXXXXXX form (as the sandbox capture was made with)."""
+    p = phone.strip()
+    if p.startswith("+234"):
+        return "0" + p[4:]
+    if p.startswith("234") and len(p) == 13:
+        return "0" + p[3:]
+    return p
+
+
+@router.get("/education/products", response_model=None)
+@limiter.limit("60/minute", key_func=per_user_or_ip)
+async def list_education_products(
+    request: Request,
+    exam: Literal["waec", "jamb"],
+    user: User = Depends(require_full_auth_gates),
+    bill_svc: BillService = Depends(get_bill_service),
+):
+    """Products for an exam (``waec`` covers the result checker and the
+    registration PIN), cached 30 minutes. Unit prices."""
+    ensure_service_enabled(exam)
+    try:
+        products, unavailable = await bill_svc.list_education_products(exam)
+    except (ProviderPermanentFailure, ProviderTemporaryFailure) as exc:
+        log.warning("list_education_products failure: %s", _scrub_vtpass_error(exc))
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "VTPASS_UNAVAILABLE",
+                "message": "Exam products are temporarily unavailable. Please try again shortly.",
+            },
+        )
+    body_out = EducationProductListResponse(
+        exam=exam,
+        products=[
+            EducationProductView(
+                service_id=service_id,
+                variation_code=v.variation_code,
+                name=v.name,
+                price=v.price_ngn,
+                validity=v.validity,
+                max_quantity=EDUCATION_MAX_QUANTITY[service_id],
+            )
+            for service_id, v in products
+        ],
+        unavailable_services=unavailable,
+    )
+    return success(
+        body_out.model_dump(mode="json"),
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.post("/education/validate-jamb", response_model=None, status_code=200)
+@limiter.limit("30/minute", key_func=per_user_or_ip)
+async def validate_jamb_profile(
+    request: Request,
+    body: JambValidationRequest,
+    user: User = Depends(require_service_enabled("jamb")),
+    bill_svc: BillService = Depends(get_bill_service),
+):
+    """JAMB profile lookup. Not money-moving: no pin_token, no
+    Idempotency-Key. A fresh validation (5 minutes) is required to buy."""
+    try:
+        validation = await bill_svc.validate_jamb_profile(
+            user_id=UUID(str(user.id)),
+            profile_id=body.profile_id,
+            variation_code=body.variation_code,
+        )
+    except ProviderPermanentFailure as exc:
+        log.warning("validate_jamb permanent failure: %s", _scrub_vtpass_error(exc))
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "INVALID_JAMB_PROFILE",
+                "message": "JAMB profile could not be verified. Check the profile code and try again.",
+            },
+        )
+    except ProviderTemporaryFailure as exc:
+        log.warning("validate_jamb transient failure: %s", _scrub_vtpass_error(exc))
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "VTPASS_UNAVAILABLE",
+                "message": "JAMB verification is temporarily unavailable. Please try again shortly.",
+            },
+        )
+    return success(
+        JambValidationResponse(
+            profile_id=validation.profile_id,
+            variation_code=validation.variation_code,
+            customer_name=validation.customer_name,
+        ).model_dump(mode="json"),
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.post("/education", response_model=None, status_code=200)
+@limiter.limit("30/minute", key_func=per_user_or_ip)
+async def purchase_education(
+    request: Request,
+    body: EducationPurchaseRequest,
+    idem_key: str = Depends(require_idempotency_key),
+    user: User = Depends(require_full_auth_gates),
+    _pin_token: str = Depends(require_pin_token),
+    bill_svc: BillService = Depends(get_bill_service),
+    idem: IdempotencyService = Depends(get_idempotency_service),
+):
+    """Buy WAEC checker / registration PINs or a JAMB PIN. The availability
+    flag follows the exam of ``service_id``, so it is checked here, ahead of
+    any idempotency or debit work. The response never carries the PINs (it
+    is cached for idempotent replay); read them from GET /transactions/{ref}."""
+    exam = EDUCATION_SERVICE_EXAM.get(body.service_id)
+    if exam is None:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "UNKNOWN_EDUCATION_SERVICE",
+                "message": "Unknown exam service",
+            },
+        )
+    ensure_service_enabled(exam)
+
+    req_hash = idem.hash_body(
+        user_id=str(user.id),
+        endpoint="/bills/education",
+        body=body.model_dump(mode="json"),
+    )
+    try:
+        state, cached = await idem.lookup_or_acquire(
+            user_id=str(user.id), key=idem_key, request_hash=req_hash,
+        )
+    except IdempotencyConflict:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "IDEMPOTENCY_CONFLICT",
+                    "message": "Idempotency key reused with different request"},
+        )
+    if state == "hit":
+        assert cached is not None
+        return cached[1]
+    if state == "in_flight":
+        raise await _tx_in_flight(idem, user, idem_key)
+    _track_reference(bill_svc, idem, user, idem_key)
+
+    try:
+        try:
+            result = await bill_svc.purchase_education(
+                user_id=UUID(str(user.id)),
+                service_id=body.service_id,
+                variation_code=body.variation_code,
+                quantity=body.quantity,
+                expected_amount=body.expected_amount,
+                phone=_vtpass_phone(user.phone),
+                profile_id=body.profile_id,
+            )
+        except InvalidEducationRequest as exc:
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "INVALID_EDUCATION_REQUEST", "message": str(exc)},
+            )
+        except JambValidationRequired:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "JAMB_VALIDATION_REQUIRED",
+                    "message": "Verify the JAMB profile again before buying.",
+                },
+            )
+        except PriceChanged as exc:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "PRICE_CHANGED",
+                    "message": "The price has changed. Please review the new price.",
+                    "details": {"current_amount": str(exc.current_amount)},
+                },
+            )
+        except EducationProductNotFound as exc:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "UNKNOWN_EDUCATION_PRODUCT", "message": str(exc)},
+            )
+        except (ProviderPermanentFailure, ProviderTemporaryFailure) as exc:
+            # Only the pre-purchase plan lookup raises these; no tx exists.
+            log.warning("purchase_education plan lookup failure: %s", _scrub_vtpass_error(exc))
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "code": "VTPASS_UNAVAILABLE",
+                    "message": "This service is temporarily unavailable. Please try again shortly.",
+                },
+            )
+        except WalletSpendLocked:
+            raise HTTPException(
+                status_code=423,
+                detail={
+                    "code": "WALLET_SPEND_LOCKED",
+                    "message": (
+                        "Your wallet is on hold because a recent transfer put "
+                        "your balance above your KYC limit. Upgrade your KYC to "
+                        "spend from your wallet."
+                    ),
+                },
+            )
+        except InsufficientBalance:
+            raise HTTPException(
+                status_code=402,
+                detail={"code": "INSUFFICIENT_BALANCE",
+                        "message": "Wallet balance is not enough for this purchase"},
+            )
+
+        tx = result.tx
+        meta = tx.meta or {}
+        body_out = success(
+            EducationPurchaseResponse(
+                reference=tx.reference,
+                status=tx.status.value,
+                amount=tx.amount,
+                quantity=int(meta.get("quantity", body.quantity)),
+            ).model_dump(mode="json"),
+            request_id=getattr(request.state, "request_id", None),
+        )
+
+        await idem.store(
+            user_id=str(user.id), key=idem_key, request_hash=req_hash,
+            response_status=200, response_body=body_out,
+        )
+        return body_out
+    except HTTPException:
+        await idem.release_in_flight(user_id=str(user.id), key=idem_key)
+        raise
+    except Exception:
+        # Unexpected failure: a debit may already be held, so keep the
+        # in-flight key. A same-key retry then gets 409 TX_IN_FLIGHT until
+        # the sentinel TTL (24h) lapses, instead of creating a second tx.
         raise
 
 
@@ -806,11 +1524,8 @@ async def purchase_data(
         assert cached is not None
         return cached[1]
     if state == "in_flight":
-        raise HTTPException(
-            status_code=409,
-            detail={"code": "TX_IN_FLIGHT",
-                    "message": "Transaction is still being processed; retry shortly"},
-        )
+        raise await _tx_in_flight(idem, user, idem_key)
+    _track_reference(bill_svc, idem, user, idem_key)
 
     try:
         try:
@@ -819,6 +1534,17 @@ async def purchase_data(
                 network=body.network,
                 phone=body.phone,
                 variation_code=body.variation_code,
+            )
+        except (ProviderPermanentFailure, ProviderTemporaryFailure) as exc:
+            # Plan lookup only: no tx exists yet. Purchase-time temporary
+            # failures are handled inside BillService.
+            log.warning("purchase_data plan lookup failure: %s", _scrub_vtpass_error(exc))
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "code": "VTPASS_UNAVAILABLE",
+                    "message": "Data plans are temporarily unavailable. Please try again shortly.",
+                },
             )
         except DataPlanNotFound as exc:
             raise HTTPException(
@@ -864,5 +1590,7 @@ async def purchase_data(
         await idem.release_in_flight(user_id=str(user.id), key=idem_key)
         raise
     except Exception:
-        await idem.release_in_flight(user_id=str(user.id), key=idem_key)
+        # Unexpected failure: a debit may already be held, so keep the
+        # in-flight key. A same-key retry then gets 409 TX_IN_FLIGHT until
+        # the sentinel TTL (24h) lapses, instead of creating a second tx.
         raise

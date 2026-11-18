@@ -16,6 +16,60 @@ GitHub task lists so progress is visible at a glance. Complements the SOPs
   the admin surface and grows as areas are worked. Treat unlisted modules as
   "not yet mapped here", not "not built".
 
+## 🟨 New VTPass services (backend Tasks 1 to 9 built, Task 9 awaits one real purchase), flags off
+
+Spec: `docs/superpowers/specs/2026-10-31-new-vtpass-services-design.md` in `timpbills-backend`.
+SOP: `docs/sop/2026-10-31-new-vtpass-services-backend.md`. FE guide: `docs/fe-integration-guide-new-services.md`.
+NECO and all insurance are out of scope (Adebayo, 2026-10-31).
+Merged to `develop` as #38, live on staging, not on production. Backend Tasks 1 to 8 and 18 Steps 1 and 2 done; iOS smoke passed on staging 2026-11-01, Android pending; Task 9 open. Mobile and admin tasks tracked in the plan; mobile outcome/idempotency behaviour: `timpbills` `docs/sop/2026-10-31-payment-outcome-idempotency.md`. Task 9 on `feature/intl-airtime-purchase` (PR #41).
+
+- [x] Prove quantity amount behaviour against sandbox (`translate_response`) (waec quantity 2; registration capped at 1)
+- [x] `tx_type_enum`: add `education`, `international_airtime`
+- [x] `delivered_items` extraction, persisted in `apply_provider_result` (with `purchased_code` fallback)
+- [x] `delivery_issue` flag (logged at ERROR; whether it alerts ops is unconfirmed)
+- [x] Mask delivered items in admin APIs, logs, Sentry and `webhook_events`
+- [x] `GET /bills/services` with env flags (all off by default)
+- [x] Showmax: plans, purchase, voucher email (backend)
+- [x] Education: products, JAMB validate, purchase, PIN email (backend)
+- [x] International airtime: countries, operators
+- [x] International airtime: variations and purchase (Task 9, 2026-11-01, SOP `docs/sop/2026-11-01-intl-airtime-purchase.md`)
+- [ ] International airtime: staging smoke (needs merge, staging flag, and a way to price on the sandbox)
+- [ ] International airtime: one real purchase approved by Adebayo, before the production flag
+- [x] Money-path fixes from the whole-backend review: nested status on `000/044`, webhook with no items stays processing, permanent plan lookup failure maps to 503, `TX_IN_FLIGHT` carries `details.reference`, Showmax phone normalised, generic failure email copy
+- [x] SOP written
+- [x] FE integration guide: sandbox VTPass bodies plus app-level shapes captured from the running app with the FAKE provider (39 captures, `docs/captures/new-services/`, 2026-10-31). Still not captured: pending path, real crash after debit, non-empty `unavailable_services`, email/push delivery, Showmax voucher
+- [x] Task 18: run the app and capture the endpoints, update the FE guide (fake provider, not sandbox)
+- [ ] Admin console: new types, masked items (`timpbills-marketing`)
+- [ ] Mobile screens (Tasks 10 to 17)
+- [x] Showmax pricing decided: fee dropped for launch, priced at plan price, VTPass fee absorbed (`fee` `0.00`)
+- [ ] Production: VTPass answers "Service is Not Valid" for `showmax`, `jamb`, `waec-registration`; confirm live availability with VTPass before enabling those flags (`waec` result checker is not affected)
+
+Deferred follow-ups
+- [ ] Pre-existing: `KycCapExceeded` on the refund credit rolls the refund back after the tx is already failed (user loses money; needs own fix)
+- [ ] Showmax webhook / `purchased_code` voucher shape unverified
+- [ ] Mask `serial` in `app/utils/masking.py` (admin detail returns it in clear)
+- [ ] Reconcile the electricity token (`meta.token` is only written in the sync path)
+- [ ] No age cap or alert on an unknown nested VTPass status (requeries forever)
+- [ ] PINs and vouchers travel as Celery args; pass the reference instead
+- [ ] Redis sentinel key loss at `app/services/idempotency_service.py:108` can allow a second debit
+- [ ] Rolling deploy: old images raise `LookupError` on `education` rows once any exist; enum downgrade is a no-op
+
+## 🟨 VTPass ambiguous-code refunds (PR open to `develop`, 2026-11-01)
+
+SOP: `docs/sop/2026-11-01-vtpass-ambiguous-refund.md`. Captures: `docs/captures/vtpass-ambiguous-codes/`.
+
+- [x] Sandbox capture of `083`, `014`, `015` and the empty 200 body
+- [x] `translate_response`: pending by default, only documented final codes fail
+- [x] Request rejections final on `/api/pay` only (`pay_response`)
+- [x] `015` refunds after 30 minutes from the first `015`, never for an acknowledged or undebited purchase
+- [x] Held purchases keep requerying; ops alerted once past 6 hours, never failed or refunded
+- [x] Pay 4xx refunds only on a code that proves failure
+- [x] `_post_pay` resends only when the connection never opened
+- [x] Unreadable 200 is temporary, not permanent
+- [x] ERROR log for a delivery after a refund
+- [ ] Merged to `develop`, staged, released to production
+- [ ] VTPass confirms the `015` bound and the meaning of `083` on `/api/pay`
+
 ## Wallet funding (`/api/v1/wallet`) - in progress
 
 Auth: bearer access token; money ops also require `X-Pin-Token` +
@@ -148,6 +202,10 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
       currently log-only, no persisted row).
 
 ## Deferred follow-ups
+
+- [ ] `_reconcile_bills` `.limit(50)` has no ordering; a large held backlog can starve other rows
+- [ ] `delivered after tx finalized` and held-tx ERRORs are log lines only; route to an ops alert and admin filter
+- [ ] Requery 4xx still ends in terminal `failed` with no refund after 5 attempts
 
 - [ ] Pre-existing local test drift: `tests/core/test_admin_config_defaults.py`
       and `tests/core/test_config_dojah.py` fail locally on `.env` config

@@ -34,11 +34,13 @@ from app.db.models.virtual_account import VirtualAccount
 from app.db.models.webhook_event import WebhookEvent
 from app.integrations.paystack.base import PaymentProvider
 from app.integrations.vtpass.client import translate_response as vtpass_translate
+from app.integrations.vtpass.schemas import BillDeliveryStatus
 from app.integrations.vtpass.signature import (
     WebhookSecretNotConfigured,
     verify_vtpass_secret,
 )
 from app.services.bill_service import REFUNDABLE_ON_FAILURE, BillService
+from app.services.delivered_items import DELIVERABLE_SERVICES, extract_delivered_items
 from app.services.notification_service import (
     NotificationEvent,
     build_dva_context,
@@ -46,6 +48,7 @@ from app.services.notification_service import (
 )
 from app.services.transaction_service import InvalidStateTransition, TransactionService
 from app.services.wallet_service import KycCapExceeded, OverCapPolicy, WalletService
+from app.utils.masking import scrub_vtpass_payload
 from app.utils.responses import success
 from app.workers.tasks.notification_tasks import dispatch_delay
 
@@ -512,7 +515,7 @@ async def vtpass_webhook(
         provider="vtpass",
         provider_event_id=str(vtpass_event_id),
         event_type=str(event_type),
-        raw=payload,
+        raw=scrub_vtpass_payload(payload),
         processed=False,
     )
     db.add(we)
@@ -552,6 +555,18 @@ async def vtpass_webhook(
         .one()
     )
     if tx.status in _TX_FINAL_STATES:
+        if (
+            tx.status != TransactionStatus.success
+            and vtpass_translate(
+                payload, request_id=reference, requested=tx.amount
+            ).status == BillDeliveryStatus.delivered
+        ):
+            # The refund (or ops escalation) got ahead of a late delivery. No
+            # automatic path can take the money back, so ops must see this.
+            log.error(
+                "vtpass webhook: delivered after tx finalized status=%s ref=%s event=%s",
+                tx.status.value, reference, vtpass_event_id,
+            )
         we.processed = True
         db.commit()
         return success({"ok": True, "already_processed": True})
@@ -559,7 +574,29 @@ async def vtpass_webhook(
     # 6. Translate VTPass envelope → normalized BillPurchaseResponse.
     #    Same shape as purchase + requery responses, so we reuse the
     #    client's parser.
-    result = vtpass_translate(payload, request_id=reference, requested=tx.amount)
+    result = vtpass_translate(
+        payload, request_id=reference, requested=tx.amount - tx.fee,
+    )
+
+    # 6b. A PIN / token / voucher product reported delivered with nothing we
+    #     can extract: finalising now would strand the buyer with a paid tx and
+    #     no code. Record the event and leave the tx processing; the reconcile
+    #     worker finalises on the next requery that reports delivered, as
+    #     items_missing if that response still has no items, and that is terminal.
+    meta_service_id = str((tx.meta or {}).get("service_id", ""))
+    if (
+        result.status == BillDeliveryStatus.delivered
+        and meta_service_id in DELIVERABLE_SERVICES
+        and not extract_delivered_items(meta_service_id, payload)
+    ):
+        log.warning(
+            "vtpass webhook: delivered without items tx=%s event=%s; "
+            "leaving processing for reconcile",
+            reference, vtpass_event_id,
+        )
+        we.processed = True
+        db.commit()
+        return success({"ok": True, "note": "awaiting_items"})
 
     # 7. Apply state changes. For delivered → success (refunds the
     #    shortfall on partial); for failed → failed + refund (gated by

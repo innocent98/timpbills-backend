@@ -1,0 +1,42 @@
+{
+  "http_status": 200,
+  "body": {
+    "response_description": "TRANSACTION SUCCESSFUL",
+    "code": "000",
+    "content": {
+      "transactions": {
+        "status": "delivered",
+        "product_name": "MTN Airtime VTU",
+        "unique_element": "08011111111",
+        "unit_price": 50,
+        "quantity": 1,
+        "service_verification": null,
+        "channel": "api",
+        "commission": 2,
+        "total_amount": 48.25,
+        "discount": null,
+        "type": "Airtime Recharge",
+        "email": "placeholder@example.test",
+        "phone": "07038671205",
+        "name": null,
+        "extras": null,
+        "convinience_fee": 0,
+        "amount": 50,
+        "platform": "api",
+        "method": "wallet",
+        "transactionId": "17935729641110103305540340",
+        "product_id": 2,
+        "commission_details": {
+          "amount": 2,
+          "rate": "3.50",
+          "rate_type": "percent",
+          "computation_type": "default"
+        }
+      }
+    },
+    "requestId": "202611012342TMPCAP71e3b2a3e2",
+    "amount": 50,
+    "transaction_date": "2026-11-01T22:42:44.000000Z",
+    "purchased_code": ""
+  }
+}

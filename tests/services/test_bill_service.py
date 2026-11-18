@@ -175,6 +175,11 @@ async def test_airtime_provider_pending_leaves_tx_processing(db_session):
     assert result.tx.status == TransactionStatus.processing
     # Wallet is debited; reconcile worker will finalize later.
     assert _wallet_balance(db_session, user.id) == Decimal("4500.00")
+    # The acknowledgement must be committed: it is what stops a later 015
+    # from refunding this purchase.
+    db_session.rollback()
+    db_session.refresh(result.tx)
+    assert result.tx.meta["vtpass_acknowledged"] is True
 
 
 @pytest.mark.asyncio
@@ -372,3 +377,34 @@ async def test_sync_path_skips_apply_when_tx_already_finalized(db_session):
 def test_resolve_network_slug(input_name, expected_slug):
     from app.services.bill_service import _resolve_network_slug
     assert _resolve_network_slug(input_name) == expected_slug
+
+
+def test_new_types_are_refundable():
+    from app.services.bill_service import REFUNDABLE_ON_FAILURE
+    assert TransactionType.education in REFUNDABLE_ON_FAILURE
+    assert TransactionType.international_airtime in REFUNDABLE_ON_FAILURE
+
+
+@pytest.mark.asyncio
+async def test_permanent_failure_email_reason_is_generic_not_provider_text(
+    db_session, monkeypatch,
+):
+    sent: list[dict] = []
+    monkeypatch.setattr(
+        "app.workers.tasks.notification_tasks.dispatch_delay", lambda **kw: sent.append(kw)
+    )
+    user = _seed_user(db_session)
+
+    class PermanentFake(FakeVTPassClient):
+        async def purchase_airtime(self, **kw):  # type: ignore[override]
+            raise ProviderPermanentFailure("vtpass pay: code=016 SECRET UPSTREAM TEXT")
+
+    svc = _bill_service(db_session, fake=PermanentFake())
+    await svc.purchase_airtime(
+        user_id=user.id, network="MTN", phone="08012345678", amount_ngn=Decimal("500.00"),
+    )
+    assert len(sent) == 1
+    reason = sent[0]["context"]["reason"]
+    assert reason == "The provider could not complete this purchase"
+    assert "016" not in reason and "UPSTREAM" not in reason
+    assert "—" not in reason and "–" not in reason

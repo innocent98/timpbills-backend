@@ -1,0 +1,13 @@
+{
+  "request": {
+    "request_id": "202611012311TMP0000007K3FY93ZPP"
+  },
+  "status_code": 200,
+  "response": {
+    "code": "015",
+    "response_description": "INVALID REQUEST ID",
+    "content": {
+      "errors": ""
+    }
+  }
+}

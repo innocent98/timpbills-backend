@@ -1,0 +1,13 @@
+{
+  "code": "000",
+  "content": {
+    "Customer_Name": "Capital James",
+    "Customer_Account_Type": "UTMEWM",
+    "commission_details": {
+      "amount": null,
+      "rate": "100.00",
+      "rate_type": "flat",
+      "computation_type": "default"
+    }
+  }
+}

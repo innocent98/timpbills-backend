@@ -1,0 +1,9 @@
+{
+  "http_status": 500,
+  "body": {
+    "code": "083",
+    "content": {
+      "errors": "OOPS!!! SYSTEM ERROR. PLEASE CONTACT TECH SUPPORT"
+    }
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE VTPass provider) by scripts/capture_new_services.py. Not a sandbox or live capture. Tokens, PINs, vouchers and seeded identity data are replaced by placeholders. Sentinel pre-seeded in Redis with a transaction reference, as a crash after the debit leaves it. The response is real.",
+  "request": {
+    "method": "POST",
+    "path": "/bills/showmax",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN",
+      "X-Pin-Token": "PLACEHOLDER-PIN-TOKEN",
+      "Idempotency-Key": "capture-inflight-0001",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "phone": "08011111111",
+      "variation_code": "full_3",
+      "expected_amount": "8400.00"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "TX_IN_FLIGHT",
+        "message": "Transaction is still being processed; retry shortly",
+        "details": {
+          "reference": "202610311632TMP292e1b18YQTPW8GF"
+        }
+      },
+      "request_id": "e2e08eca09a24cb0ac4ab9d0f05a4cc4"
+    }
+  }
+}

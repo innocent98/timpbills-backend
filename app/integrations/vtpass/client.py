@@ -26,6 +26,7 @@ from app.core.config import settings
 from app.core.logger import log
 from app.integrations.vtpass.base import (
     BillProvider,
+    ProviderConnectFailure,
     ProviderPermanentFailure,
     ProviderTemporaryFailure,
 )
@@ -36,6 +37,11 @@ from app.integrations.vtpass.schemas import (
     CablePlanVariation,
     DataPlanList,
     DataPlanVariation,
+    IntlCountry,
+    IntlOperator,
+    IntlVariation,
+    IntlVariationList,
+    JambValidation,
     MeterValidation,
     ServiceCatalog,
     ServiceCatalogEntry,
@@ -66,12 +72,37 @@ from app.integrations.vtpass.schemas import (
 # distinctly so ops can tell "we failed at delivery" from "VTPass reversed
 # upstream."
 #
-# Everything else is bucketed as failed (with the raw code surfaced in the
-# log + tx.meta).
+# Failing a purchase refunds the user, so a code only fails one when VTPass
+# documents it as final. Everything else is pending and gets requeried, as the
+# docs instruct: "Take any response that differs from the guidelines provided
+# here as pending". That covers 083 SYSTEM ERROR, 014 REQUEST ID ALREADY EXIST,
+# 019 LIKELY DUPLICATE TRANSACTION, unknown codes and a missing code.
+# Sandbox bodies: docs/captures/vtpass-ambiguous-codes.
+#
+# `_FAILED_CODES` — final wherever they appear: the transaction itself failed
+# (016), was reversed (040) or was not processed and not charged (091).
+#
+# `_PAY_REJECTION_CODES` — /api/pay refused this request, nothing was bought.
+# Final on a pay response only. The same code from /api/requery is about the
+# query (087, 027 and friends), says nothing about the bill, and must not
+# refund every purchase in flight during a credentials or whitelist fault.
+#
+# `REQUERY_NOT_FOUND_CODE` — 015 INVALID REQUEST ID: VTPass has no record of
+# this request_id. Also the answer while a request is still on its way, so it
+# stays pending here and the reconcile worker decides how long to believe it.
 _SUCCESS_CODES = {"000", "044"}
 _PENDING_CODES = {"099", "089"}
 _REQUERY_RESULT_CODE = "001"   # Requery success — read content.transactions.status
 _REVERSAL_CODE = "040"
+_FAILED_CODES = {"016", _REVERSAL_CODE, "091"}
+_PAY_REJECTION_CODES = {
+    "010", "011", "012", "013", "017", "018", "021", "022", "023", "024",
+    "027", "028", "030", "031", "032", "034", "035", "085", "087",
+}
+REQUERY_NOT_FOUND_CODE = "015"
+# Codes that mean VTPass knows the transaction and is working on it. Any other
+# pending result is an answer we could not read.
+IN_PROGRESS_CODES = _SUCCESS_CODES | _PENDING_CODES | {_REQUERY_RESULT_CODE}
 
 # Back-compat aliases for tests / external readers that pre-date the
 # multi-code refactor. Kept since they still describe the dominant case.
@@ -101,19 +132,9 @@ async def shutdown_http() -> None:
         _shared_client = None
 
 
-# Known permanent-failure codes per VTPass response-codes doc:
-#   011  INVALID ARGUMENTS
-#   012  PRODUCT DOES NOT EXIST
-#   015  INVALID REQUEST ID
-#   016  TRANSACTION FAILED
-#   019  LIKELY DUPLICATE TRANSACTION
-#   083  SYSTEM ERROR
-#   087  INVALID CREDENTIALS
-#   091  TRANSACTION NOT PROCESSED
-
-
 def translate_response(
-    body: dict[str, Any], *, request_id: str, requested: Decimal
+    body: dict[str, Any], *, request_id: str, requested: Decimal,
+    pay_response: bool = False,
 ) -> BillPurchaseResponse:
     """Map a VTPass envelope (purchase response, requery response, or
     webhook body — all share the same shape) to our normalized
@@ -121,11 +142,15 @@ def translate_response(
     /webhooks/vtpass endpoint.
 
     Handles the four branches:
-      code in {000,044}  → delivered (potentially partial if amount differs)
-      code == 001        → requery result — read content.transactions.status
-                           to determine delivered/failed/pending
+      code in {000,044,001} → read content.transactions.status:
+                           delivered/failed/reversed/pending (000/044 with no
+                           status stays delivered; delivered may be partial)
       code in {099,089}  → pending (reconcile worker will requery)
-      otherwise          → failed (see _KNOWN_FAILURE_CODES comment above)
+      code in _FAILED_CODES, or in _PAY_REJECTION_CODES when `pay_response`
+                         → failed (BillService refunds)
+      otherwise          → pending (reconcile worker will requery)
+
+    Pass `pay_response=True` only for the body of an /api/pay call.
     """
     code = str(body.get("code", ""))
     description = str(body.get("response_description", ""))
@@ -133,27 +158,16 @@ def translate_response(
     tx = (content.get("transactions") or {}) if isinstance(content, dict) else {}
     tx_id = str(tx.get("transactionId") or tx.get("transaction_id") or "")
 
-    if code in _SUCCESS_CODES:
-        delivered_amt = _safe_decimal(
-            tx.get("amount")
-            or body.get("amount")
-            or requested
-        )
-        return BillPurchaseResponse(
-            request_id=request_id, transaction_id=tx_id,
-            status=BillDeliveryStatus.delivered, code=code,
-            requested_amount_ngn=requested,
-            delivered_amount_ngn=delivered_amt,
-            description=description,
-            raw=body,
-        )
-
-    # Code 001 is the requery-success envelope: the outer code only means
-    # "requery was processed"; the actual delivery outcome lives in
-    # content.transactions.status. Route through the same delivered/failed/
-    # pending paths so callers don't need to special-case it.
-    if code == _REQUERY_RESULT_CODE:
-        nested_status = str(tx.get("status", "")).lower()
+    # 000/044 and the 001 requery envelope all carry the real outcome in
+    # content.transactions.status. The sandbox answers 000 with status
+    # "pending" for simulated-pending numbers (docs/captures/vtpass-education
+    # showmax_pending_*, waec_pending_*), so the outer code alone must never
+    # mark a purchase delivered. For 000/044 an absent status stays delivered
+    # (older responses omit it); for 001 an absent status is pending.
+    if code in _SUCCESS_CODES or code == _REQUERY_RESULT_CODE:
+        nested_status = str(tx.get("status") or "").lower()
+        if code in _SUCCESS_CODES and not nested_status:
+            nested_status = "delivered"
         if nested_status == "delivered":
             delivered_amt = _safe_decimal(
                 tx.get("amount")
@@ -168,10 +182,10 @@ def translate_response(
                 description=description or "Requery: delivered",
                 raw=body,
             )
-        if nested_status == "failed":
+        if nested_status in {"failed", "reversed"}:
             log.warning(
-                "vtpass: requery code 001 nested status=failed request_id=%s",
-                request_id,
+                "vtpass: code %s nested status=%s request_id=%s",
+                code, nested_status, request_id,
             )
             return BillPurchaseResponse(
                 request_id=request_id, transaction_id=tx_id,
@@ -181,8 +195,13 @@ def translate_response(
                 description=description or "Requery: failed",
                 raw=body,
             )
-        # Any other nested status (e.g. "initiated", "processing", empty) →
-        # still pending; reconcile worker will requery again.
+        # Any other nested status (pending, initiated, processing) stays
+        # pending; the reconcile worker will requery again.
+        if nested_status not in {"", "pending", "initiated", "processing"}:
+            log.warning(
+                "vtpass: code %s unknown nested status=%s treated as pending request_id=%s",
+                code, nested_status, request_id,
+            )
         return BillPurchaseResponse(
             request_id=request_id, transaction_id=tx_id,
             status=BillDeliveryStatus.pending, code=code,
@@ -192,7 +211,16 @@ def translate_response(
             raw=body,
         )
 
-    if code in _PENDING_CODES:
+    is_failure = code in _FAILED_CODES or (
+        pay_response and code in _PAY_REJECTION_CODES
+    )
+    if not is_failure:
+        if code not in _PENDING_CODES:
+            log.warning(
+                "vtpass: unconfirmed outcome treated as pending request_id=%s "
+                "code=%s description=%s",
+                request_id, code, description,
+            )
         return BillPurchaseResponse(
             request_id=request_id, transaction_id=tx_id,
             status=BillDeliveryStatus.pending, code=code,
@@ -252,7 +280,9 @@ class VTPassClient(BillProvider):
             # ("08011111111"); int() drops the leading zero. Keep as string.
             "phone":       phone,
         })
-        return translate_response(body, request_id=request_id, requested=amount_ngn)
+        return translate_response(
+            body, request_id=request_id, requested=amount_ngn, pay_response=True,
+        )
 
     async def purchase_data(
         self,
@@ -274,7 +304,9 @@ class VTPassClient(BillProvider):
             "variation_code": variation_code,
             "phone":         phone,
         })
-        return translate_response(body, request_id=request_id, requested=amount_ngn)
+        return translate_response(
+            body, request_id=request_id, requested=amount_ngn, pay_response=True,
+        )
 
     async def list_data_plans(self, *, service_id: str) -> DataPlanList:
         body = await self._get("/api/service-variations", {"serviceID": service_id})
@@ -367,7 +399,7 @@ class VTPassClient(BillProvider):
             "phone":          phone or "",
         })
         response = translate_response(
-            body, request_id=request_id, requested=amount_ngn
+            body, request_id=request_id, requested=amount_ngn, pay_response=True,
         )
         # Surface token + kWh units to the caller's `raw` on success.
         # VTPass lands them under content.transactions.{token, units} on
@@ -535,7 +567,119 @@ class VTPassClient(BillProvider):
                 payload["amount"] = int(amount_ngn)
         body = await self._post_pay(payload)
         return translate_response(
-            body, request_id=request_id, requested=amount_ngn
+            body, request_id=request_id, requested=amount_ngn, pay_response=True,
+        )
+
+    # ── Showmax ────────────────────────────────────────────────────────
+
+    async def list_service_plans(self, *, service_id: str) -> CablePlanList:
+        """Plan catalogue for Showmax. VTPass can repeat a variation, so
+        keep the first occurrence of each ``variation_code``."""
+        body = await self._get(
+            "/api/service-variations", {"serviceID": service_id}
+        )
+        content = body.get("content") or {}
+        raw_vars = content.get("variations") or []
+        seen: set[str] = set()
+        variations: list[CablePlanVariation] = []
+        for v in raw_vars:
+            code = str(v.get("variation_code", ""))
+            if not code or code in seen:
+                continue
+            seen.add(code)
+            variations.append(CablePlanVariation(
+                variation_code=code,
+                name=str(v.get("name", "")),
+                price_ngn=_safe_decimal(v.get("variation_amount", "0")),
+                validity=v.get("validity") or None,
+            ))
+        return CablePlanList(service_id=service_id, variations=variations)
+
+    async def purchase_showmax(
+        self,
+        *,
+        request_id: str,
+        phone: str,
+        variation_code: str,
+        amount_ngn: Decimal,
+    ) -> BillPurchaseResponse:
+        # No `amount`: VTPass prices the plan from variation_code, and the
+        # price was checked against the user's expected_amount upstream.
+        # Phone stays a string to keep its leading zero.
+        body = await self._post_pay({
+            "request_id":     request_id,
+            "serviceID":      "showmax",
+            "billersCode":    phone,
+            "variation_code": variation_code,
+            "phone":          phone,
+        })
+        return translate_response(
+            body, request_id=request_id, requested=amount_ngn, pay_response=True,
+        )
+
+    # ── Education ──────────────────────────────────────────────────────
+
+    async def validate_jamb_profile(
+        self,
+        *,
+        request_id: str,
+        profile_id: str,
+        variation_code: str,
+    ) -> JambValidation:
+        """JAMB profile lookup. Like meter validation but ``type`` carries
+        the variation code. VTPass can answer 000 with no name for a bad
+        profile, so an empty ``Customer_Name`` is a permanent failure."""
+        body = await self._post(
+            "/api/merchant-verify",
+            {
+                "billersCode": profile_id,
+                "serviceID":   "jamb",
+                "type":        variation_code,
+            },
+            use_secret_key=True,
+        )
+        code = str(body.get("code", ""))
+        content = body.get("content") or {}
+        name = str(content.get("Customer_Name") or "").strip() if isinstance(content, dict) else ""
+        if code != _SUCCESS_CODE or not name:
+            desc = str(body.get("response_description", "")) or "invalid profile"
+            raise ProviderPermanentFailure(
+                f"vtpass validate_jamb_profile: code={code} {desc}"
+            )
+        return JambValidation(
+            profile_id=profile_id,
+            variation_code=variation_code,
+            customer_name=name,
+        )
+
+    async def purchase_education(
+        self,
+        *,
+        request_id: str,
+        service_id: str,
+        variation_code: str,
+        quantity: int,
+        phone: str,
+        amount_ngn: Decimal,
+        profile_id: str | None = None,
+    ) -> BillPurchaseResponse:
+        payload: dict[str, Any] = {
+            "request_id":     request_id,
+            "serviceID":      service_id,
+            "variation_code": variation_code,
+            "phone":          phone,
+        }
+        if service_id == "jamb":
+            # Documented JAMB shape: profile as billersCode, amount sent.
+            payload["billersCode"] = profile_id
+            payload["amount"] = int(amount_ngn)
+        else:
+            # WAEC: the shape the sandbox capture was made with. VTPass
+            # prices from variation_code x quantity.
+            payload["quantity"] = quantity
+        body = await self._post_pay(payload)
+        return translate_response(
+            body, request_id=request_id, requested=amount_ngn, pay_response=True,
         )
 
     async def list_services(self, *, identifier: str) -> ServiceCatalog:
@@ -558,6 +702,104 @@ class VTPassClient(BillProvider):
         ]
         return ServiceCatalog(identifier=identifier, services=services)
 
+    # ── International airtime catalog ───────────────────────────────────
+
+    async def list_intl_countries(self) -> list[IntlCountry]:
+        body = await self._get("/api/get-international-airtime-countries", {})
+        content = body.get("content") or {}
+        out: list[IntlCountry] = []
+        for row in content.get("countries") or []:
+            code = str(row.get("code") or "").strip()
+            if not code:
+                continue
+            out.append(IntlCountry(
+                code=code,
+                name=str(row.get("name") or ""),
+                currency=str(row.get("currency") or ""),
+                dial_prefix=str(row.get("prefix") or ""),
+                flag_url=str(row.get("flag") or ""),
+            ))
+        return out
+
+    async def list_intl_operators(self, *, country_code: str) -> list[IntlOperator]:
+        # Top-up is product type 1. Some countries only offer data bundles,
+        # and asking for their operators would return the wrong thing.
+        types = await self._get(
+            "/api/get-international-airtime-product-types", {"code": country_code}
+        )
+        has_topup = any(
+            str(t.get("product_type_id")) == "1" for t in types.get("content") or []
+        )
+        if not has_topup:
+            return []
+        body = await self._get(
+            "/api/get-international-airtime-operators",
+            {"code": country_code, "product_type_id": 1},
+        )
+        return [
+            IntlOperator(
+                operator_id=str(row["operator_id"]),
+                name=str(row.get("name") or ""),
+                image_url=str(row.get("operator_image") or ""),
+            )
+            for row in body.get("content") or []
+            if row.get("operator_id") is not None
+        ]
+
+    async def list_intl_variations(self, *, operator_id: str) -> IntlVariationList:
+        body = await self._get(
+            "/api/service-variations",
+            {"serviceID": "foreign-airtime", "operator_id": operator_id, "product_type_id": 1},
+        )
+        content = body.get("content") or {}
+        seen: set[str] = set()
+        variations: list[IntlVariation] = []
+        for v in content.get("variations") or []:
+            row = _intl_variation(v)
+            if row is None or row.variation_code in seen:
+                continue
+            seen.add(row.variation_code)
+            variations.append(row)
+        currency = str(content.get("currency") or "")
+        # A price with no denomination cannot be shown or quoted.
+        return IntlVariationList(
+            operator_id=operator_id,
+            currency=currency,
+            variations=variations if currency else [],
+        )
+
+    async def purchase_intl_airtime(
+        self,
+        *,
+        request_id: str,
+        recipient: str,
+        customer_phone: str,
+        email: str,
+        country_code: str,
+        operator_id: str,
+        variation_code: str,
+        foreign_amount: Decimal,
+        amount_ngn: Decimal,
+    ) -> BillPurchaseResponse:
+        # `amount` is the foreign amount. The docs call it optional, but the
+        # sandbox rejects a pay without it ("amount is empty"), fixed rows
+        # included (docs/captures/vtpass-intl-airtime).
+        body = await self._post_pay({
+            "request_id":      request_id,
+            "serviceID":       "foreign-airtime",
+            "billersCode":     recipient,
+            "variation_code":  variation_code,
+            "operator_id":     operator_id,
+            "country_code":    country_code,
+            "product_type_id": 1,
+            "phone":           customer_phone,
+            "email":           email,
+            "amount":          float(foreign_amount),
+        })
+        return translate_response(
+            body, request_id=request_id, requested=amount_ngn, pay_response=True,
+        )
+
     async def requery(self, *, request_id: str) -> BillPurchaseResponse:
         body = await self._post(
             "/api/requery",
@@ -572,14 +814,30 @@ class VTPassClient(BillProvider):
 
     # ── Internals ──────────────────────────────────────────────────────
 
+    # Resend only when the connection never opened. After a read timeout or a
+    # 5xx the first attempt may have landed, and the same request_id then
+    # answers 014 (or any rejection) while that attempt delivers.
     @retry(
         reraise=True,
-        retry=retry_if_exception_type(ProviderTemporaryFailure),
+        retry=retry_if_exception_type(ProviderConnectFailure),
         stop=stop_after_attempt(2),
         wait=wait_exponential(multiplier=1, min=1, max=4),
     )
     async def _post_pay(self, payload: dict[str, Any]) -> dict[str, Any]:
-        return await self._post("/api/pay", payload, use_secret_key=True)
+        r = await self._send("/api/pay", payload, use_secret_key=True, timeout=30.0)
+        if 400 <= r.status_code < 500:
+            # VTPass puts its codes on non-200s (083 on HTTP 500), and a 403 or
+            # 429 from an edge in front of it says nothing about the purchase.
+            # Refund only when the body is a code that proves it failed.
+            try:
+                body = r.json()
+            except ValueError:
+                body = None
+            code = str(body.get("code", "")) if isinstance(body, dict) else ""
+            if code in _FAILED_CODES | _PAY_REJECTION_CODES:
+                return body
+            raise ProviderTemporaryFailure(f"vtpass {r.status_code}")
+        return self._handle_response(r)
 
     async def _post(
         self,
@@ -589,6 +847,18 @@ class VTPassClient(BillProvider):
         use_secret_key: bool,
         timeout: float = 30.0,
     ) -> dict[str, Any]:
+        return self._handle_response(
+            await self._send(path, payload, use_secret_key=use_secret_key, timeout=timeout)
+        )
+
+    async def _send(
+        self,
+        path: str,
+        payload: dict[str, Any],
+        *,
+        use_secret_key: bool,
+        timeout: float,
+    ) -> httpx.Response:
         headers = {
             "api-key": self._api_key,
             "secret-key" if use_secret_key else "public-key": (
@@ -597,15 +867,16 @@ class VTPassClient(BillProvider):
             "Content-Type": "application/json",
         }
         try:
-            r = await _http().post(
+            return await _http().post(
                 f"{self._base}{path}",
                 json=payload,
                 headers=headers,
                 timeout=timeout,
             )
-        except (httpx.ConnectError, httpx.ReadTimeout, httpx.NetworkError) as exc:
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            raise ProviderConnectFailure(f"vtpass connect error: {exc}") from exc
+        except httpx.TransportError as exc:
             raise ProviderTemporaryFailure(f"vtpass network error: {exc}") from exc
-        return self._handle_response(r)
 
     async def _get(
         self,
@@ -625,7 +896,7 @@ class VTPassClient(BillProvider):
                 headers=headers,
                 timeout=timeout,
             )
-        except (httpx.ConnectError, httpx.ReadTimeout, httpx.NetworkError) as exc:
+        except httpx.TransportError as exc:
             raise ProviderTemporaryFailure(f"vtpass network error: {exc}") from exc
         return self._handle_response(r)
 
@@ -633,18 +904,54 @@ class VTPassClient(BillProvider):
     def _handle_response(r: httpx.Response) -> dict[str, Any]:
         if r.status_code >= 500:
             raise ProviderTemporaryFailure(
-                f"vtpass {r.status_code}: {r.text[:200]}"
+                f"vtpass {r.status_code}"
             )
         if r.status_code >= 400:
             raise ProviderPermanentFailure(
-                f"vtpass {r.status_code}: {r.text[:200]}"
+                f"vtpass {r.status_code}"
             )
+        # A 200 we can't read proves nothing (the sandbox's "no response"
+        # number answers with an empty body), so it must not refund.
         try:
-            return r.json()
+            body = r.json()
         except ValueError as exc:
-            raise ProviderPermanentFailure(
-                f"vtpass returned non-JSON body: {r.text[:200]}"
+            raise ProviderTemporaryFailure(
+                "vtpass returned a non-JSON body"
             ) from exc
+        if not isinstance(body, dict):
+            raise ProviderTemporaryFailure("vtpass returned a non-object body")
+        return body
+
+def _intl_variation(v: dict[str, Any]) -> IntlVariation | None:
+    """Map a foreign-airtime variation, or None when it cannot be priced.
+    The sandbox sends every row as fixed at 0.00 with no rate or charge, and
+    selling a row at no price would give airtime away."""
+    code = str(v.get("variation_code") or "")
+    if not code:
+        return None
+    name = str(v.get("name") or "")
+    if str(v.get("fixedPrice")) == "No":
+        try:
+            rate = Decimal(str(v.get("variation_rate") or 0))
+        except InvalidOperation:
+            return None
+        low = _safe_decimal(v.get("variation_amount_min"))
+        high = _safe_decimal(v.get("variation_amount_max"))
+        if rate <= 0 or low <= 0 or high < low:
+            return None
+        return IntlVariation(
+            variation_code=code, name=name, fixed=False,
+            min_amount=low, max_amount=high, rate=rate,
+        )
+    foreign = _safe_decimal(v.get("variation_amount"))
+    charged = _safe_decimal(v.get("charged_amount"))
+    if foreign <= 0 or charged <= 0:
+        return None
+    return IntlVariation(
+        variation_code=code, name=name, fixed=True,
+        foreign_amount=foreign, charged_amount_ngn=charged,
+    )
+
 
 def _safe_decimal(v: Any) -> Decimal:
     """Coerce VTPass amount values (sometimes str, sometimes int/float) to

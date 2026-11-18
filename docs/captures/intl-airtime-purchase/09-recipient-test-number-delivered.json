@@ -1,0 +1,36 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB) by scripts/capture_intl_airtime_purchase.py. Pay and requery went to the real VTPass sandbox. The variation catalog is the fake provider's, because sandbox rows carry no price. Tokens, PINs and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/bills/airtime/international",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN",
+      "X-Pin-Token": "PLACEHOLDER-PIN-TOKEN",
+      "Idempotency-Key": "231b90e0-8abc-4bc3-bb80-bdd48e7563bc",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "country_code": "GH",
+      "operator_id": "5",
+      "variation_code": "5",
+      "phone": "201000000000",
+      "amount": "5",
+      "expected_amount": "661.15"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "202611012321TMPdf5205PX679J5MKX",
+        "status": "success",
+        "amount": "661.15",
+        "foreign_amount": "5.00",
+        "currency": "GHS"
+      },
+      "error": null,
+      "request_id": "8fc0734cda3e43e8aec5aa8335aa5daa"
+    }
+  }
+}

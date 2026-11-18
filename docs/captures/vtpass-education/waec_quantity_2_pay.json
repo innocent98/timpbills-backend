@@ -1,0 +1,51 @@
+{
+  "code": "000",
+  "content": {
+    "transactions": {
+      "status": "delivered",
+      "product_name": "WAEC Result Checker PIN",
+      "unique_element": "08011111111",
+      "unit_price": "900.00",
+      "quantity": 2,
+      "service_verification": null,
+      "channel": "api",
+      "commission": "100.00",
+      "total_amount": 1700,
+      "discount": null,
+      "type": "Education",
+      "email": "merchant@example.invalid",
+      "phone": "08000000000",
+      "name": null,
+      "convinience_fee": 0,
+      "amount": 1800,
+      "platform": "api",
+      "method": "api",
+      "transactionId": "17934442027739657623362970",
+      "commission_details": {
+        "amount": "100.00",
+        "rate": "100.00",
+        "rate_type": "flat",
+        "computation_type": "default"
+      }
+    }
+  },
+  "response_description": "TRANSACTION SUCCESSFUL",
+  "requestId": "202610311156TMP0000005C7ZF3DS0W",
+  "amount": 1800,
+  "transaction_date": "2026-10-31T10:56:42.000000Z",
+  "purchased_code": "PLACEHOLDER-PURCHASED_CODE",
+  "cards": [
+    {
+      "Serial": "PLACEHOLDER-SERIAL",
+      "Pin": "PLACEHOLDER-PIN"
+    },
+    {
+      "Serial": "PLACEHOLDER-SERIAL",
+      "Pin": "PLACEHOLDER-PIN"
+    },
+    {
+      "Serial": "PLACEHOLDER-SERIAL",
+      "Pin": "PLACEHOLDER-PIN"
+    }
+  ]
+}

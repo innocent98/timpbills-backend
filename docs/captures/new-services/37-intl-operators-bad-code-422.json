@@ -1,0 +1,37 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE VTPass provider) by scripts/capture_new_services.py. Not a sandbox or live capture. Tokens, PINs, vouchers and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/bills/airtime/international/operators?code=gh",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "VALIDATION_ERROR",
+        "message": "Validation failed",
+        "details": [
+          {
+            "type": "string_pattern_mismatch",
+            "loc": [
+              "query",
+              "code"
+            ],
+            "msg": "String should match pattern '^[A-Z]{2}$'",
+            "input": "gh",
+            "ctx": {
+              "pattern": "^[A-Z]{2}$"
+            }
+          }
+        ]
+      },
+      "request_id": "07e659c9463846c6bea8d418169f4305"
+    }
+  }
+}

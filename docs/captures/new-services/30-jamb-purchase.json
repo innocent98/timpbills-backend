@@ -1,0 +1,34 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE VTPass provider) by scripts/capture_new_services.py. Not a sandbox or live capture. Tokens, PINs, vouchers and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/bills/education",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN",
+      "X-Pin-Token": "PLACEHOLDER-PIN-TOKEN",
+      "Idempotency-Key": "capture-jamb-0002",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "service_id": "jamb",
+      "variation_code": "utme-mock",
+      "quantity": 1,
+      "profile_id": "0123456789",
+      "expected_amount": "7700.00"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "202610311632TMP292e1b0N3YS3R5HN",
+        "status": "success",
+        "amount": "7700.00",
+        "quantity": 1
+      },
+      "error": null,
+      "request_id": "2b198edaac104d55bc7b92a5265f3f63"
+    }
+  }
+}

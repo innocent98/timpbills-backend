@@ -222,15 +222,15 @@ async def test_purchase_electricity_5xx_raises_temporary(vtpass_client):
 
 
 @pytest.mark.asyncio
-async def test_purchase_electricity_4xx_raises_permanent(vtpass_client):
-    """4xx → ProviderPermanentFailure. No retry, no pending."""
+async def test_purchase_electricity_4xx_without_code_is_temporary(vtpass_client):
+    """A bare 4xx doesn't prove the purchase failed: pending, reconcile requeries."""
     patcher, _ = _patch_async_client(
         post_return=_mock_httpx_response(
             status_code=400, text_body="Bad Request"
         )
     )
     with patcher:
-        with pytest.raises(ProviderPermanentFailure):
+        with pytest.raises(ProviderTemporaryFailure):
             await vtpass_client.purchase_electricity(
                 request_id="TMP-260421-6",
                 service_id="ikeja-electric",

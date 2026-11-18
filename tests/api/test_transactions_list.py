@@ -237,3 +237,30 @@ async def test_pagination_exposes_total_and_honours_offset(client, db_session):
     refs1 = {i["reference"] for i in page1.json()["data"]["items"]}
     refs2 = {i["reference"] for i in page2.json()["data"]["items"]}
     assert refs1.isdisjoint(refs2)
+
+
+@pytest.mark.asyncio
+async def test_list_omits_delivered_items_but_detail_keeps_them(client, db_session):
+    from app.db.models.transaction import Transaction
+
+    _, headers = await _seed_logged_in_user(client)
+    pin_r = await client.post("/api/v1/auth/pin/verify", json={"pin": "8527"}, headers=headers)
+    pin_token = pin_r.json()["data"]["pin_token"]
+    fund_r = await client.post(
+        "/api/v1/wallet/fund",
+        json={"amount": "500.00"},
+        headers={**headers, "X-Pin-Token": pin_token, "Idempotency-Key": str(uuid4())},
+    )
+    ref = fund_r.json()["data"]["reference"]
+    tx = db_session.query(Transaction).filter(Transaction.reference == ref).one()
+    tx.meta = {**(tx.meta or {}), "delivery_issue": "items_short",
+               "delivered_items": [{"kind": "pin", "value": "3678251321392432", "serial": None}]}
+    db_session.commit()
+
+    lst = await client.get("/api/v1/transactions", headers=headers)
+    meta = lst.json()["data"]["items"][0]["meta"]
+    assert "delivered_items" not in meta and meta["delivery_issue"] == "items_short"
+    assert "3678251321392432" not in lst.text
+
+    detail = await client.get(f"/api/v1/transactions/{ref}", headers=headers)
+    assert detail.json()["data"]["meta"]["delivered_items"][0]["value"] == "3678251321392432"
