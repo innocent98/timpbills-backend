@@ -16,12 +16,12 @@ GitHub task lists so progress is visible at a glance. Complements the SOPs
   the admin surface and grows as areas are worked. Treat unlisted modules as
   "not yet mapped here", not "not built".
 
-## 🟨 New VTPass services (backend Tasks 1 to 9 built, Task 9 awaits one real purchase), flags off
+## ✅ New VTPass services: released to production 2026-11-18 (#45, `0b33a6f`)
 
 Spec: `docs/superpowers/specs/2026-10-31-new-vtpass-services-design.md` in `timpbills-backend`.
 SOP: `docs/sop/2026-10-31-new-vtpass-services-backend.md`. FE guide: `docs/fe-integration-guide-new-services.md`.
 NECO and all insurance are out of scope (Adebayo, 2026-10-31).
-Merged to `develop` as #38, live on staging, not on production. Backend Tasks 1 to 8 and 18 Steps 1 and 2 done; iOS smoke passed on staging 2026-11-01, Android pending; Task 9 open. Mobile and admin tasks tracked in the plan; mobile outcome/idempotency behaviour: `timpbills` `docs/sop/2026-10-31-payment-outcome-idempotency.md`. Task 9 on `feature/intl-airtime-purchase` (PR #41).
+Released to production 2026-11-18 with #45. Production flags (#44): WAEC result checker and international airtime ON; Showmax and JAMB OFF (VTPass: not available on our account); WAEC registration shows as unavailable. Showmax visible fee (#42) built but dormant. iOS staging smoke passed; Android smoke and the first live international airtime purchase are Adebayo's.
 
 - [x] Prove quantity amount behaviour against sandbox (`translate_response`) (waec quantity 2; registration capped at 1)
 - [x] `tx_type_enum`: add `education`, `international_airtime`
@@ -54,7 +54,7 @@ Deferred follow-ups
 - [ ] Redis sentinel key loss at `app/services/idempotency_service.py:108` can allow a second debit
 - [ ] Rolling deploy: old images raise `LookupError` on `education` rows once any exist; enum downgrade is a no-op
 
-## 🟨 VTPass ambiguous-code refunds (PR open to `develop`, 2026-11-01)
+## ✅ VTPass ambiguous-code refunds: #43 merged 2026-11-02, released 2026-11-18
 
 SOP: `docs/sop/2026-11-01-vtpass-ambiguous-refund.md`. Captures: `docs/captures/vtpass-ambiguous-codes/`.
 
