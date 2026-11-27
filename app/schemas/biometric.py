@@ -1,8 +1,9 @@
 from typing import Annotated, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, Field, StringConstraints
 
-from app.schemas.auth import PinLoginResponse
+from app.schemas.auth import LoginResponse, PinLoginResponse
 
 DeviceId = Annotated[
     str, StringConstraints(min_length=16, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
@@ -58,3 +59,21 @@ class BiometricStatusResponse(BaseModel):
 
 class BiometricUnlockResponse(PinLoginResponse):
     key_id: str
+
+
+class BiometricLoginChallengeRequest(BaseModel):
+    key_id: UUID
+    device_id: DeviceId
+
+
+class BiometricLoginRequest(BaseModel):
+    key_id: UUID
+    device_id: DeviceId
+    nonce: Nonce
+    signature: Signature
+    biometric_type: Literal["face_id", "touch_id", "fingerprint", "face"]
+
+
+class BiometricLoginResponse(LoginResponse):
+    # None when a verification gate routed the user elsewhere (no tokens issued).
+    key_id: str | None = None

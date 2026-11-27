@@ -123,6 +123,10 @@ _ERROR_MAP: dict[str, tuple[int, str]] = {
     "BIOMETRIC_NOT_ENROLLED": (404, "Biometrics are not enrolled for this account"),
     "BIOMETRIC_INVALID_SIGNATURE": (401, "Biometric verification failed"),
     "CHALLENGE_EXPIRED": (410, "Biometric challenge expired or already used"),
+    # Passwordless biometric login.
+    "BIOMETRIC_LOGIN_DISABLED": (503, "Biometric sign in is temporarily disabled"),
+    "BIOMETRIC_PAUSED": (423, "Biometric sign in is paused for a short while"),
+    "PIN_REQUIRED": (403, "Enter your PIN to approve your first payment after signing in"),
     # B11: /auth/pin/set scoped-token contract.
     "INVALID_PIN_SETUP_TOKEN": (401, "Invalid or expired pin_setup token"),
     "GATES_NOT_MET":           (400, "Email or phone verification not complete"),

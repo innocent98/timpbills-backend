@@ -368,6 +368,10 @@ class BiometricService:
             raise AccountDisabled()
         return user
 
+    def get_login_user(self, row: BiometricKey) -> User:
+        """The owner of ``row`` (for the post-login alert)."""
+        return self._load_login_user(row)
+
     async def create_login_challenge(self, *, key_id: UUID, device_id: str) -> str:
         row = self.resolve_login_key(key_id=key_id, device_id=device_id)
         if row is None:

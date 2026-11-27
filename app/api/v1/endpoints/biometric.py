@@ -1,17 +1,34 @@
 import logging
 
 from fastapi import APIRouter, Depends, Request
+from slowapi.util import get_remote_address
 
-from app.api.deps import get_biometric_service, get_current_user, get_token_store
+from app.api.deps import (
+    get_auth_service,
+    get_biometric_service,
+    get_current_user,
+    get_token_store,
+)
 from app.api.v1.endpoints.auth import _raise
 from app.core.config import settings
-from app.core.limiter import limiter, per_user_or_ip, pin_login_key, set_refresh_sub
+from app.core.limiter import (
+    bio_login_key,
+    bio_login_unverified,
+    limiter,
+    per_user_or_ip,
+    pin_login_key,
+    set_refresh_sub,
+)
+from app.db.models.biometric_key import BiometricKey
 from app.db.models.user import User
 from app.schemas.auth import AuthTokens
 from app.schemas.biometric import (
     BiometricChallengeRequest,
     BiometricChallengeResponse,
     BiometricEnrollRequest,
+    BiometricLoginChallengeRequest,
+    BiometricLoginRequest,
+    BiometricLoginResponse,
     BiometricStatusResponse,
     BiometricUnlockChallengeRequest,
     BiometricUnlockRequest,
@@ -20,11 +37,15 @@ from app.schemas.biometric import (
     DeviceId,
 )
 from app.schemas.pin import VerifyPinResponse
+from app.services.auth_service import AuthService
 from app.services.biometric_crypto import InvalidBiometricSignature, InvalidPublicKey
 from app.services.biometric_service import (
+    BiometricLoginDisabled,
     BiometricNotEnrolled,
+    BiometricPaused,
     BiometricService,
     ChallengeExpired,
+    PinRequired,
 )
 from app.services.notification_service import (
     NotificationEvent,
@@ -56,6 +77,12 @@ def _enabled() -> None:
         _raise("BIOMETRIC_DISABLED")
 
 
+def _login_enabled() -> None:
+    _enabled()
+    if not settings.AUTH_BIOMETRIC_LOGIN_ENABLED:
+        _raise("BIOMETRIC_LOGIN_DISABLED")
+
+
 def _raise_for(exc: Exception) -> None:
     """Map a service exception to its envelope code (always raises)."""
     if isinstance(exc, InvalidPinLoginToken):
@@ -74,6 +101,12 @@ def _raise_for(exc: Exception) -> None:
         _raise("CHALLENGE_EXPIRED")
     if isinstance(exc, BiometricNotEnrolled):
         _raise("BIOMETRIC_NOT_ENROLLED")
+    if isinstance(exc, BiometricPaused):
+        _raise("BIOMETRIC_PAUSED")
+    if isinstance(exc, PinRequired):
+        _raise("PIN_REQUIRED")
+    if isinstance(exc, BiometricLoginDisabled):
+        _raise("BIOMETRIC_LOGIN_DISABLED")
     if isinstance(exc, InvalidBiometricSignature | InvalidPublicKey):
         _raise("BIOMETRIC_INVALID_SIGNATURE")
     raise exc
@@ -87,6 +120,26 @@ async def _unlock_challenge_bucket(
     request: Request, req: BiometricUnlockChallengeRequest
 ) -> None:
     set_refresh_sub(request, req.refresh_token)
+
+
+async def bio_login_bucket(
+    request: Request,
+    req: BiometricLoginChallengeRequest | BiometricLoginRequest,
+    svc: BiometricService = Depends(get_biometric_service),
+) -> None:
+    """Stash the owner of a DB-confirmed key_id + device_id pair for
+    ``bio_login_key``. Never raises: an unknown pair just leaves the IP bucket
+    in effect (the service answers 404 with the normal envelope). Skips the
+    lookup entirely while either kill switch is off."""
+    if not (settings.AUTH_BIOMETRIC_ENABLED and settings.AUTH_BIOMETRIC_LOGIN_ENABLED):
+        return
+    row = svc.resolve_login_key(key_id=req.key_id, device_id=req.device_id)
+    if row is not None:
+        request.state.bio_login_sub = str(row.user_id)
+
+
+def _send_sign_in_alert(user: User, row: BiometricKey, biometric_type: str) -> None:
+    """Security alert on biometric sign in. Filled in by the notification task."""
 
 
 @router.post("/challenge")
@@ -124,6 +177,73 @@ async def unlock_challenge(
     )
     return success(
         BiometricChallengeResponse(nonce=nonce).model_dump(), request_id=_rid(request)
+    )
+
+
+@router.post("/login/challenge")
+@limiter.shared_limit(
+    "10/minute",
+    scope="bio-login",
+    key_func=bio_login_key,
+    exempt_when=bio_login_unverified,
+)
+@limiter.shared_limit("30/minute", scope="bio-login-ip", key_func=get_remote_address)
+async def login_challenge(
+    request: Request,
+    req: BiometricLoginChallengeRequest,
+    _bucket: None = Depends(bio_login_bucket),
+    svc: BiometricService = Depends(get_biometric_service),
+):
+    _login_enabled()
+    try:
+        nonce = await svc.create_login_challenge(key_id=req.key_id, device_id=req.device_id)
+    except Exception as exc:  # noqa: BLE001 - mapped below
+        _raise_for(exc)
+    return success(
+        BiometricChallengeResponse(nonce=nonce).model_dump(), request_id=_rid(request)
+    )
+
+
+@router.post("/login")
+@limiter.shared_limit(
+    "10/minute",
+    scope="bio-login",
+    key_func=bio_login_key,
+    exempt_when=bio_login_unverified,
+)
+@limiter.shared_limit("30/minute", scope="bio-login-ip", key_func=get_remote_address)
+async def login(
+    request: Request,
+    req: BiometricLoginRequest,
+    _bucket: None = Depends(bio_login_bucket),
+    svc: BiometricService = Depends(get_biometric_service),
+    auth_service: AuthService = Depends(get_auth_service),
+    token_store: TokenStore = Depends(get_token_store),
+):
+    _login_enabled()
+    try:
+        response, row = await svc.login(
+            key_id=req.key_id,
+            device_id=req.device_id,
+            nonce=req.nonce,
+            signature_b64=req.signature,
+            auth_service=auth_service,
+            token_store=token_store,
+        )
+    except Exception as exc:  # noqa: BLE001 - mapped below
+        _raise_for(exc)
+    if row is not None:
+        # Tokens were issued. A queue failure must never fail the sign in.
+        try:
+            user = svc.get_login_user(row)
+            _send_sign_in_alert(user, row, req.biometric_type)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("biometric login: alert failed key=%s err=%s", row.key_id, exc)
+    return success(
+        BiometricLoginResponse(
+            **response.model_dump(), key_id=str(row.key_id) if row is not None else None
+        ).model_dump(),
+        request_id=_rid(request),
     )
 
 
