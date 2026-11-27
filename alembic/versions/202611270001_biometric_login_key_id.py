@@ -1,7 +1,7 @@
 """biometric_login_key_id
 
 Revision ID: 202611270001
-Revises: 202610310100
+Revises: 202611270100
 Create Date: 2026-11-27 00:01:00.000000
 
 """
@@ -15,7 +15,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision = "202611270001"
-down_revision = "202610310100"
+down_revision = "202611270100"
 branch_labels = None
 depends_on = None
 
