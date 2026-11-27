@@ -45,6 +45,8 @@ a biometric happened) and never expiring refresh tokens (breaks "sign out ends t
   right after the signature verifies, so a gate routed login (verify email or phone first) has it too. Key format lives in
   `app/core/redis_keys.py` (`bio_pay_block_key`), used by deps, `biometric_service.py` and `pin_service.py`. Reason: the device key accepts
   any face or finger enrolled on the phone, so on a shared phone another person could otherwise sign in and pay.
+- **Bound to the sign-in session (I2 fix, `7979f4e`).** See the section below: the block key is
+  `bio_pay_block:{user_id}:{bsid}`, so the text above reads per session, not per user.
 - **Defence in depth (L10).** Reject a key with `enrolled_at <= users.tokens_revoked_at`; after saving the new refresh jti,
   a conditional `UPDATE ... WHERE id AND key_id AND public_key` (0 rows: revoke the jti) and a re-read of
   `tokens_revoked_at` (moved: revoke the jti).
@@ -124,11 +126,43 @@ From spec section 15 and the SDD ledger:
 - Admin "disable user" path must delete the key when it is built.
 - Stamp `tokens_revoked_at` in the refresh replay `revoke_all` paths (`auth_service.py`, `pin_service.py`); L10 covers biometric login only.
 - Alert on key revocation by password reset or phone change (silent today).
-- **Known limitation I2 (needs Adebayo's ruling before production flag-on):** `bio_pay_block` is per user, not per session. A PIN
-  entered on another device or session of the same user clears the block for the freshly signed-in biometric session too. Options:
-  (a) bind the block to the session with a claim on the token, or (b) accept it (the PIN holder is the owner by definition).
+- I2 (a PIN on another session cleared the block) is fixed: see "First-payment block bound to the sign-in session" below.
 - Deferred minors: a DB error after the token save leaves an undelivered live jti (wrap and revoke); a gate routed sign in does not
   clear `bio_login_fail`; the not-me token is not bound to a key or event (any unexpired alert email can wipe a later key, needs mailbox access, by design);
   mixed loguru and stdlib logging in `biometric.py`; the status route reads the key twice;
   no test of the shared 10/min bucket spanning challenge and login; no status-route flag-off or unauthenticated tests.
 - Device smoke (iPhone Face ID, Android fingerprint) and `.well-known` / marketing hosting are required before production.
+
+## First-payment block bound to the sign-in session (I2 fix)
+Branch `fix/biometric-pin-block-session` (stacked on `feature/biometric-passwordless-login`), commit `7979f4e`.
+
+**Why.** `bio_pay_block:{user_id}` was per user, so a PIN typed in ANY session (`/auth/pin/verify`, `/auth/pin-login`) cleared the
+block for a freshly signed-in biometric session. On a shared phone, someone who signs in with their own face got biometric pay as soon as the
+owner typed a PIN on another device.
+
+**How.**
+| Piece | Change |
+|---|---|
+| Claim | `BiometricService.login` mints `bsid = secrets.token_hex(16)` and stamps it on the access AND refresh token (`create_refresh_token(bsid=)`, access via `extra`; `_issue_token_pair(user_id, bsid)`, `AuthService.login_gates(user, bsid)`). Password, OTP and PIN-setup sessions never carry one. |
+| Key | `bio_pay_block_key(user_id, bsid)` = `bio_pay_block:{user_id}:{bsid}` in `app/core/redis_keys.py` (one format; TTL unchanged, 30 days). `bsid_from_claims` reads a claim safely. |
+| Rotation | `AuthService.refresh`, `PinService.pin_login` and `BiometricService.unlock` (both via `rotate_after_login(bsid=)`) copy the consumed refresh token's `bsid`. The grace pair is the cached pair minted from that same token, so it already carries it (test covers it). |
+| Check | `require_pin_token` (`app/api/deps.py`) and `/auth/biometric/verify` read `bsid` from the bearer's claims (`get_current_token_claims`, the same decode `get_current_user` uses). A caller WITH a `bsid` checks only its own bound key. A caller with NO `bsid` checks the unbound per-user key `bio_pay_block:{uid}` (set by a gate-routed login, or left over from before this deploy). |
+| Clear | `/auth/pin/verify` clears only the bearer's `bio_pay_block:{uid}:{bsid}`; `/auth/pin-login` clears only the refresh token's. Each also deletes the unbound `bio_pay_block:{uid}` key. `enroll` verifies the PIN through `verify_async` with no `bsid`: it clears the unbound key but not the caller's own bound key. |
+| Gate-routed login | No tokens are issued, so no `bsid` exists, but the follow-on OTP or PIN-setup session has none either while the device key still exists. Controller ruling: set the UNBOUND per-user block `bio_pay_block:{user_id}` (30 days; the original key format, also honours legacy keys from before this deploy). It applies only to callers whose bearer has no `bsid` (`require_pin_token`, `/auth/biometric/verify`); a caller with a `bsid` checks only its own bound key. Any successful PIN check (`/pin/verify`, `/pin-login`, and `enroll`, which reuses `verify_async`) also deletes the unbound key. The bound key is set before `login_gates` (fail closed) and deleted when the gate routes elsewhere or an abort path revokes the new jti. |
+| Not changed | not-me and `revoke_all` (they kill the sessions); `pin_token` (does not carry `bsid`; `require_pin_token` checks the bearer session). No migration. |
+
+**Verification.** New `tests/services/test_biometric_pin_block_session.py` (11) and 5 API tests in `tests/api/test_biometric_login_endpoints.py`
+(PIN in another session does not clear, same session clears, rotation via refresh, pin-login and unlock rotation, password session never blocked,
+`pin-login` clears only its `bsid`). RED confirmed on the old source (13 failures), GREEN after. Existing biometric, refresh, pin-login, pin-verify,
+wallet-fund test files re-run (220 passed). Live: `CAPTURE_ONLY=pin-block-session python scripts/capture_biometric_login.py` against uvicorn, Postgres 16, Redis 7
+(captures 105 to 120, two sessions of one user).
+
+**Operate / roll back.** Deploys with the feature branch, no config. Sessions minted before the deploy have no `bsid`, so a pre-deploy
+biometric session is checked against the unbound per-user key only: a legacy `bio_pay_block:{uid}` key left from before the deploy still blocks it until any PIN check or the 30 day expiry (the feature is still flag-off on production). Roll back by reverting `7979f4e`; stale
+`bio_pay_block:{uid}:{bsid}` keys expire after 30 days.
+
+**Follow-ups.**
+- `enroll`'s PIN check does not clear the caller's own bound block, so a biometric session that enrols is asked for the PIN again at its first payment (friction only).
+- The unbound block (gate-routed path) is cleared by a PIN in any session of the user: a narrow residual, by design of the controller ruling.
+- The 30 day block TTL can expire while a rotated session lives on, after which that session can pay by biometric without a PIN (predates this change; consider tying the block TTL to session life or refreshing it on rotation).
+- `/auth/pin-login` and unlock `bsid` propagation are covered by tests only, not captured live.

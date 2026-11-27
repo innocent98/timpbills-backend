@@ -23,7 +23,11 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 
 from app.core.config import settings
-from app.core.redis_keys import bio_pay_block_key
+from app.core.redis_keys import (
+    bio_pay_block_key,
+    bio_pay_block_unbound_key,
+    bsid_from_claims,
+)
 from app.core.security import InvalidBioNotMeToken, decode_token, verify_bio_not_me_token
 from app.db.models.biometric_key import BiometricKey
 from app.db.models.user import User
@@ -252,11 +256,14 @@ class BiometricService:
         nonce: str,
         signature_b64: str,
         check_pay_block: bool = False,
+        bsid: str | None = None,
     ) -> None:
         if await self._pin.is_locked(user.id):
             self._log(event, user.id, device_id, "pin_locked")
             raise PinLocked()
-        if check_pay_block and await self._redis.exists(bio_pay_block_key(user.id)):
+        if check_pay_block and await self._redis.exists(
+            bio_pay_block_key(user.id, bsid) if bsid else bio_pay_block_unbound_key(user.id)
+        ):
             self._log(event, user.id, device_id, "pin_required")
             raise PinRequired()
         row = self.get_key(user_id=user.id)
@@ -317,7 +324,11 @@ class BiometricService:
             raise BiometricNotEnrolled()
         key_id = row.key_id
         access, refresh = await self._pin.rotate_after_login(
-            token_store=token_store, user_id_str=uid, old_jti=jti, grace_pair=grace
+            token_store=token_store,
+            user_id_str=uid,
+            old_jti=jti,
+            grace_pair=grace,
+            bsid=bsid_from_claims(payload),
         )
         return access, refresh, key_id
 
@@ -329,8 +340,16 @@ class BiometricService:
         return row.key_id
 
     async def verify_for_payment(
-        self, *, user: User, device_id: str, nonce: str, signature_b64: str
+        self,
+        *,
+        user: User,
+        device_id: str,
+        nonce: str,
+        signature_b64: str,
+        bsid: str | None = None,
     ) -> str:
+        """``bsid`` is the bearer token's biometric session id: only that
+        session's first-payment block applies (none when absent)."""
         await self._verify_with_key(
             event="pay",
             purpose="pay",
@@ -339,6 +358,7 @@ class BiometricService:
             nonce=nonce,
             signature_b64=signature_b64,
             check_pay_block=True,
+            bsid=bsid,
         )
         return self._pin.mint_pin_token(user.id)
 
@@ -506,20 +526,30 @@ class BiometricService:
             raise
 
         # Signature verified: the first payment after this sign in needs the PIN,
-        # including when the gate routes to a later verify step that issues tokens.
-        await self._redis.set(bio_pay_block_key(user.id), "1", ex=BIO_PAY_BLOCK_TTL_SECONDS)
+        # in THIS session only (bound to a fresh bsid stamped on the issued pair).
+        user_id = user.id
+        bsid = secrets.token_hex(16)
+        block_key = bio_pay_block_key(user_id, bsid)
+        await self._redis.set(block_key, "1", ex=BIO_PAY_BLOCK_TTL_SECONDS)
 
         # 7. Same gates + token issue as /auth/login.
-        user_id = user.id
         row_pk, row_key_id, row_public_key = row.id, row.key_id, row.public_key
         revoked_before = _aware(user.tokens_revoked_at)
-        response, jti = await auth_service.login_gates(user)
+        response, jti = await auth_service.login_gates(user, bsid)
         if jti is None:  # gate routed elsewhere: nothing was issued
+            # No tokens carry this bsid. The follow-on OTP / pin-setup session
+            # has none either, yet the device key still exists: use the
+            # unbound per-user block so its first biometric pay needs the PIN.
+            await self._redis.delete(block_key)
+            await self._redis.set(
+                bio_pay_block_unbound_key(user_id), "1", ex=BIO_PAY_BLOCK_TTL_SECONDS
+            )
             self._log("login", user_id, device_id, "gate_routed", key_id)
             return response, None
 
         async def _abort(outcome: str) -> None:
             await token_store.revoke(user_id=str(user_id), jti=jti)
+            await self._redis.delete(block_key)
             self._log("login", user_id, device_id, outcome, key_id)
             raise BiometricNotEnrolled()
 

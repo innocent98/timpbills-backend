@@ -264,8 +264,10 @@ def reset_dev_user() -> None:
         db.commit()
     finally:
         db.close()
-    for pat in (f"pin_attempts:{_user_id}", f"pin_locked:{_user_id}", f"bio_pay_block:{_user_id}"):
+    for pat in (f"pin_attempts:{_user_id}", f"pin_locked:{_user_id}"):
         _R.delete(pat)
+    for k in _R.scan_iter(f"bio_pay_block:{_user_id}:*"):
+        _R.delete(k)
     for k in list(_R.scan_iter("bio_login_*")) + list(_R.scan_iter("bio_not_me_used:*")):
         _R.delete(k)
     reset_limiter()
@@ -394,8 +396,56 @@ def me(name: str) -> httpx.Response:
 
 
 # ------------------------------------------------------------------------ main
+def pin_block_session() -> None:
+    """Two sessions of one user: the first-payment PIN block belongs to the
+    biometric sign-in session (its ``bsid`` claim), not to the user.
+
+    Run alone with ``CAPTURE_ONLY=pin-block-session``: keeps the existing
+    captures and appends files numbered from 105.
+    """
+    global _counter, _user_id
+    _counter = 104
+    a = Phone(DEVICE_A)
+    _device_placeholder(DEVICE_A)
+    start_server()
+    _user_id = ""
+    reset_dev_user()
+    password_login()
+    reset_dev_user()
+    password_login()
+    enroll(a, "pbs-enroll")
+    # Session A: signed in with the face. Its tokens carry the bsid.
+    full_login("pbs-a-login", a)
+    a_access, a_refresh = S.access, S.refresh
+    # Session B: the same user signed in with the password on another device.
+    password_login("pbs-b-password-login")
+    b_pin = call("pbs-b-pin-verify", "POST", "/auth/pin/verify", token=S.access, body={"pin": PIN})
+    b_pin_token = b_pin.json()["data"]["pin_token"]
+    # The PIN typed in session B does not unblock session A.
+    S.access, S.refresh = a_access, a_refresh
+    pay_verify("error-pbs-a-pay-after-pin-in-session-b", a)
+    how("The pin_token was minted in session B by /auth/pin/verify; the bearer is session A's access token.")
+    fund("error-pbs-a-fund-with-session-b-pin-token-403", b_pin_token)
+    how("")
+    # Rotation keeps the session identity: still blocked after /auth/refresh.
+    rr = call("pbs-a-refresh", "POST", "/auth/refresh", body={"refresh_token": S.refresh})
+    S.set(rr.json()["data"])
+    pay_verify("error-pbs-a-pay-after-refresh-still-blocked", a)
+    # The PIN typed in session A clears A's block.
+    a_pin = call("pbs-a-pin-verify", "POST", "/auth/pin/verify", token=S.access, body={"pin": PIN})
+    pay_verify("pbs-a-pay-after-pin-in-session-a", a)
+    how("Fake payment provider (FORCE_FAKE_PROVIDERS=true); the authorization_url is not a real checkout.")
+    fund("pbs-a-fund-after-pin-in-session-a-200", a_pin.json()["data"]["pin_token"])
+    how("")
+    stop_server()
+    reset_dev_user()
+
+
 def main() -> None:
     global _user_id
+    if os.environ.get("CAPTURE_ONLY") == "pin-block-session":
+        pin_block_session()
+        return
     for old in OUT.glob("*.json") if OUT.exists() else []:
         old.unlink()
     a, b = Phone(DEVICE_A), Phone(DEVICE_B)

@@ -18,6 +18,7 @@ from app.api.deps import (
 )
 from app.core.config import settings
 from app.core.limiter import limiter, per_user_or_ip, pin_login_bucket, pin_login_key
+from app.core.redis_keys import bsid_from_claims
 from app.core.security import decode_token, hash_password_async, verify_password_async
 from app.db.models.biometric_key import BiometricKey
 from app.db.models.user import User
@@ -728,9 +729,12 @@ async def verify_pin_endpoint(
     body: VerifyPinRequest,
     svc: PinService = Depends(get_pin_service),
     user: User = Depends(get_current_user),
+    claims: dict = Depends(get_current_token_claims),
 ):
     try:
-        token = await svc.verify_async(user_id=user.id, pin=body.pin)
+        token = await svc.verify_async(
+            user_id=user.id, pin=body.pin, bsid=bsid_from_claims(claims)
+        )
     except PinNotSet:
         _raise("PIN_NOT_SET")
     except PinLocked:

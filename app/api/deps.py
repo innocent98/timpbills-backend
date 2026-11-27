@@ -8,7 +8,11 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.logger import log
-from app.core.redis_keys import bio_pay_block_key
+from app.core.redis_keys import (
+    bio_pay_block_key,
+    bio_pay_block_unbound_key,
+    bsid_from_claims,
+)
 from app.core.security import decode_token
 from app.db.models.admin_user import AdminUser
 from app.db.models.user import User
@@ -64,6 +68,7 @@ def reset_fake_email() -> None:
 def reset_fake_push() -> None:
     """Clear the fake push singleton's sent messages (for test isolation)."""
     from app.integrations.push import factory as _push_factory
+
     _push_factory.reset_fake_singleton()
 
 
@@ -142,7 +147,10 @@ async def get_current_token_claims(
     if payload.get("typ") == "refresh":
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail={"code": "INVALID_TOKEN", "message": "Refresh token cannot be used as access token"},
+            detail={
+                "code": "INVALID_TOKEN",
+                "message": "Refresh token cannot be used as access token",
+            },
         )
     if payload.get("scope") is not None:
         # Purpose-scoped tokens (money-ops pin_token, pin_setup) are signed
@@ -251,15 +259,11 @@ async def get_current_user(
 
 
 def get_admin_session_store(redis: Redis = Depends(get_redis)) -> AdminSessionStore:
-    return AdminSessionStore(
-        redis=redis, ttl_seconds=settings.ADMIN_SESSION_TTL_SECONDS
-    )
+    return AdminSessionStore(redis=redis, ttl_seconds=settings.ADMIN_SESSION_TTL_SECONDS)
 
 
 async def require_admin(
-    admin_session: str | None = Cookie(
-        default=None, alias=settings.ADMIN_SESSION_COOKIE_NAME
-    ),
+    admin_session: str | None = Cookie(default=None, alias=settings.ADMIN_SESSION_COOKIE_NAME),
     store: AdminSessionStore = Depends(get_admin_session_store),
     db: Session = Depends(get_db),
 ) -> AdminUser:
@@ -303,9 +307,7 @@ async def require_admin(
 
 def require_admin_csrf(
     request: Request,
-    admin_csrf: str | None = Cookie(
-        default=None, alias=settings.ADMIN_CSRF_COOKIE_NAME
-    ),
+    admin_csrf: str | None = Cookie(default=None, alias=settings.ADMIN_CSRF_COOKIE_NAME),
 ) -> None:
     """Double-submit CSRF check for admin write endpoints. The csrf cookie
     is non-httpOnly so the dashboard JS can echo it in X-CSRF-Token."""
@@ -352,6 +354,7 @@ def get_pin_service(
 async def require_pin_token(
     x_pin_token: str | None = Header(default=None, alias="X-Pin-Token"),
     user: User = Depends(get_current_user),
+    claims: dict = Depends(get_current_token_claims),
     redis: Redis = Depends(get_redis),
 ) -> str:
     if not x_pin_token:
@@ -372,8 +375,12 @@ async def require_pin_token(
             detail={"code": "INVALID_PIN_TOKEN", "message": "PIN token scope mismatch"},
         )
     # A token minted before a biometric sign in must not approve the first
-    # payment after it: the PIN has to be entered again (clears the block).
-    if await redis.exists(bio_pay_block_key(user.id)):
+    # payment after it: the PIN has to be entered again in THIS session (the
+    # bearer's bsid claim; a session without one is checked against the
+    # unbound per-user block only).
+    bsid = bsid_from_claims(claims)
+    block_key = bio_pay_block_key(user.id, bsid) if bsid else bio_pay_block_unbound_key(user.id)
+    if await redis.exists(block_key):
         raise HTTPException(
             status_code=403,
             detail={
@@ -453,7 +460,11 @@ def get_bill_service(
     # The Sogo client is chosen lazily inside purchase_gift_card, so a Sogo
     # misconfiguration cannot break the other bill endpoints.
     return BillService(
-        db=db, tx_svc=tx_svc, wallet_svc=wallet_svc, provider=provider, redis=redis,
+        db=db,
+        tx_svc=tx_svc,
+        wallet_svc=wallet_svc,
+        provider=provider,
+        redis=redis,
     )
 
 
@@ -535,7 +546,8 @@ def require_full_auth_gates(user: User = Depends(get_current_user)) -> User:
         )
     log.warning(
         "auth_gates: user %s missing %s but soft mode active — request allowed",
-        user.id, missing,
+        user.id,
+        missing,
     )
     return user
 
@@ -585,6 +597,7 @@ def require_service_enabled(service: str):
     Gated by ``require_full_auth_gates`` so it also authenticates. Attach it
     ahead of any idempotency or debit work so a disabled service never
     touches the wallet."""
+
     def _dep(user: User = Depends(require_full_auth_gates)) -> User:
         ensure_service_enabled(service)
         return user
