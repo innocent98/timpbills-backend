@@ -23,7 +23,11 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 
 from app.core.config import settings
-from app.core.redis_keys import bio_pay_block_key, bsid_from_claims
+from app.core.redis_keys import (
+    bio_pay_block_key,
+    bio_pay_block_unbound_key,
+    bsid_from_claims,
+)
 from app.core.security import InvalidBioNotMeToken, decode_token, verify_bio_not_me_token
 from app.db.models.biometric_key import BiometricKey
 from app.db.models.user import User
@@ -251,12 +255,15 @@ class BiometricService:
         device_id: str,
         nonce: str,
         signature_b64: str,
-        pay_block_bsid: str | None = None,
+        check_pay_block: bool = False,
+        bsid: str | None = None,
     ) -> None:
         if await self._pin.is_locked(user.id):
             self._log(event, user.id, device_id, "pin_locked")
             raise PinLocked()
-        if pay_block_bsid and await self._redis.exists(bio_pay_block_key(user.id, pay_block_bsid)):
+        if check_pay_block and await self._redis.exists(
+            bio_pay_block_key(user.id, bsid) if bsid else bio_pay_block_unbound_key(user.id)
+        ):
             self._log(event, user.id, device_id, "pin_required")
             raise PinRequired()
         row = self.get_key(user_id=user.id)
@@ -350,7 +357,8 @@ class BiometricService:
             device_id=device_id,
             nonce=nonce,
             signature_b64=signature_b64,
-            pay_block_bsid=bsid,
+            check_pay_block=True,
+            bsid=bsid,
         )
         return self._pin.mint_pin_token(user.id)
 
@@ -529,10 +537,13 @@ class BiometricService:
         revoked_before = _aware(user.tokens_revoked_at)
         response, jti = await auth_service.login_gates(user, bsid)
         if jti is None:  # gate routed elsewhere: nothing was issued
-            # No tokens carry this bsid, and the follow-on verify / pin-setup
-            # session is a password-type session that gets no biometric pay
-            # ability from this sign in, so there is nothing to block.
+            # No tokens carry this bsid. The follow-on OTP / pin-setup session
+            # has none either, yet the device key still exists: use the
+            # unbound per-user block so its first biometric pay needs the PIN.
             await self._redis.delete(block_key)
+            await self._redis.set(
+                bio_pay_block_unbound_key(user_id), "1", ex=BIO_PAY_BLOCK_TTL_SECONDS
+            )
             self._log("login", user_id, device_id, "gate_routed", key_id)
             return response, None
 

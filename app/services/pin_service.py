@@ -19,7 +19,11 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.logger import log
-from app.core.redis_keys import bio_pay_block_key, bsid_from_claims
+from app.core.redis_keys import (
+    bio_pay_block_key,
+    bio_pay_block_unbound_key,
+    bsid_from_claims,
+)
 from app.core.security import (
     create_access_token,
     create_refresh_token,
@@ -208,8 +212,8 @@ class PinService:
         """Verify the PIN and return the pin_token JWT.
 
         ``bsid`` is the caller's own biometric session id (bearer claim); only
-        that session's first-payment block is cleared. A session without one
-        clears nothing.
+        that session's first-payment block is cleared. Any successful PIN also
+        clears the unbound per-user block (gate-routed biometric sign in).
 
         Raises InvalidPin, PinLocked, or PinNotSet.
         """
@@ -227,6 +231,7 @@ class PinService:
         await self._redis.delete(self._attempts_key(user_id))
         if bsid:
             await self._redis.delete(bio_pay_block_key(user_id, bsid))
+        await self._redis.delete(bio_pay_block_unbound_key(user_id))
 
         # Transparent rehash: legacy bcrypt PIN → argon2id on next successful
         # verify. Same pattern as the login password rehash. New users set PINs
@@ -291,6 +296,7 @@ class PinService:
         bsid = bsid_from_claims(payload)
         if bsid:
             await self._redis.delete(bio_pay_block_key(user.id, bsid))
+        await self._redis.delete(bio_pay_block_unbound_key(user.id))
 
         # 8. Transparent argon2 rehash on legacy bcrypt PINs.
         if pin_needs_rehash(user.pin_hash):

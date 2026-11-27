@@ -611,3 +611,47 @@ async def test_pin_login_clears_only_its_bsid(client, db_session, monkeypatch):
     assert r.status_code == 200, r.text
     assert await rd.exists(f"bio_pay_block:{user.id}:{bsid_a}") == 0
     assert await rd.exists(f"bio_pay_block:{user.id}:{bsid_a2}") == 1
+
+
+@pytest.mark.asyncio
+async def test_gate_routed_login_sets_unbound_block_for_bsidless_sessions(client, db_session):
+    user, key, kid, h = await _enrolled(client, db_session)
+    pin_token = await _pin_verify(client, h)
+    user.email_verified = False
+    db_session.commit()
+    r = await client.post(f"{B}/login", json=await _login_body(client, key, kid))
+    assert r.status_code == 200, r.text
+    assert r.json()["data"]["next_action"] == "email_verification_required"
+    assert r.json()["data"]["tokens"] is None
+    rd = client._fake_redis
+    assert await rd.exists(f"bio_pay_block:{user.id}") == 1
+    user.email_verified = True
+    db_session.commit()
+
+    # A bsid-less session (h) is blocked on biometric pay and on a money route.
+    r = await _pay_verify(client, key, user, h)
+    assert r.status_code == 403 and r.json()["error"]["code"] == "PIN_REQUIRED"
+    r = await _fund(client, h, pin_token)
+    assert r.status_code == 403 and r.json()["error"]["code"] == "PIN_REQUIRED"
+
+    # A bsid session is not affected by the unbound key.
+    bs = {
+        "Authorization": "Bearer "
+        + create_access_token(subject=str(user.id), extra={"bsid": "c" * 32})
+    }
+    r = await _pay_verify(client, key, user, bs)
+    assert r.status_code == 200, r.text
+
+    # Any PIN check clears the unbound block.
+    await _pin_verify(client, h)
+    assert await rd.exists(f"bio_pay_block:{user.id}") == 0
+    r = await _pay_verify(client, key, user, h)
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.asyncio
+async def test_legacy_per_user_key_blocks_bsidless_session(client, db_session):
+    user, key, kid, h = await _enrolled(client, db_session)
+    await client._fake_redis.set(f"bio_pay_block:{user.id}", "1", ex=3600)
+    r = await _pay_verify(client, key, user, h)
+    assert r.status_code == 403 and r.json()["error"]["code"] == "PIN_REQUIRED"

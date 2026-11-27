@@ -288,7 +288,7 @@ route check the block of the bearer token's own `bsid`; `/auth/pin/verify` clear
 `/auth/pin-login` clears only the block of the refresh token it is given. A PIN typed in ANY other session of the same
 user (another phone, a password sign in) clears nothing, and a `pin_token` minted in another session does not unblock
 this one. Sessions that were not started by a biometric sign in (password, OTP, PIN setup) have no `bsid` and are
-never blocked. Captures [112], [113] (PIN typed in session B, session A still gets 403 `PIN_REQUIRED`), [116]
+blocked only by the per-user block described below (gate-routed attempts, or keys left from before this change). Captures [112], [113] (PIN typed in session B, session A still gets 403 `PIN_REQUIRED`), [116]
 (still blocked after `/auth/refresh`), [117] and [119] (PIN in session A, then biometric pay 200), [120] (fund 200).
 The FE needs no new field: keep storing the rotated tokens, and on 403 `PIN_REQUIRED` open the PIN sheet and call
 `/auth/pin/verify` with the same session's access token.
@@ -299,8 +299,10 @@ The block lasts up to 30 days or until the first successful `/auth/pin/verify` o
 `pin_token` minted BEFORE the biometric sign in is refused with 403 `PIN_REQUIRED` until the PIN is entered again.
 A garbage or expired token is still 401 `INVALID_PIN_TOKEN`, checked first.
 
-A biometric attempt that comes back gate-routed (for example email verification required) issues no tokens and sets
-no block: the follow-on sign in is a password or OTP session, which is never blocked.
+A biometric attempt that comes back gate-routed (for example email verification required) issues no tokens, so it
+sets a per-user block instead of a session one: the follow-on OTP or PIN-setup session (no \`bsid\`) gets 403
+\`PIN_REQUIRED\` on its first biometric pay or \`X-Pin-Token\` money call until any PIN check succeeds. (Backend tests only,
+not captured live.)
 Only a PIN check in the same session clears it: a second biometric sign in starts a new session with a new block. Bad login signatures never count
 against the PIN (capture [43]: PIN still verifies after three bad signatures).
 

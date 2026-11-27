@@ -386,7 +386,7 @@ async def test_deleted_user_account_disabled(svc, auth, store, user, db_session)
 
 
 @pytest.mark.asyncio
-async def test_unverified_email_routes_next_action_no_tokens_and_no_block(
+async def test_unverified_email_routes_next_action_no_tokens_and_sets_unbound_block(
     svc, db_session, auth, store, fake_redis
 ):
     user = _make_user(db_session, email_verified=False)
@@ -395,8 +395,10 @@ async def test_unverified_email_routes_next_action_no_tokens_and_no_block(
     assert resp.next_action == "email_verification_required"
     assert resp.tokens is None
     assert row is None
-    # Gate-routed: no tokens carry a bsid, so no block is left behind.
-    assert [k async for k in fake_redis.scan_iter(match="bio_pay_block:*")] == []
+    # Gate-routed: no bsid exists, so only the unbound per-user block is set.
+    assert [k async for k in fake_redis.scan_iter(match="bio_pay_block:*")] == [
+        f"bio_pay_block:{user.id}"
+    ]
     assert svc.get_key(user_id=user.id).last_login_at is None
 
 

@@ -208,7 +208,9 @@ async def test_pin_login_without_bsid_refresh_clears_nothing(
 
 
 @pytest.mark.asyncio
-async def test_gate_routed_login_leaves_no_block(db_session, svc, auth, store, user, fake_redis):
+async def test_gate_routed_login_sets_only_unbound_block(
+    db_session, svc, auth, store, user, fake_redis
+):
     key, _ = await _bio_login(svc, auth, store, user)
     user.email_verified = False
     db_session.commit()
@@ -226,7 +228,23 @@ async def test_gate_routed_login_leaves_no_block(db_session, svc, auth, store, u
         token_store=store,
     )
     assert resp.next_action == "email_verification_required" and row is None
-    assert [k async for k in fake_redis.scan_iter(match="bio_pay_block:*")] == []
+    assert [k async for k in fake_redis.scan_iter(match="bio_pay_block:*")] == [
+        f"bio_pay_block:{user.id}"
+    ]
+    # A bsid-less session is blocked until any PIN check; a bsid session is not.
+    with pytest.raises(PinRequired):
+        await _pay(svc, key, user, None)
+    assert await _pay(svc, key, user, "e" * 32)
+    await PinService(db=db_session, redis=fake_redis).verify_async(user_id=user.id, pin=PIN)
+    assert await _pay(svc, key, user, None)
+
+
+@pytest.mark.asyncio
+async def test_legacy_per_user_key_blocks_bsidless_session(svc, auth, store, user, fake_redis):
+    key, _ = await _bio_login(svc, auth, store, user)
+    await fake_redis.set(f"bio_pay_block:{user.id}", "1", ex=3600)
+    with pytest.raises(PinRequired):
+        await _pay(svc, key, user, None)
 
 
 def test_create_tokens_without_bsid_unchanged():
