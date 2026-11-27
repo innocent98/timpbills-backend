@@ -71,6 +71,7 @@ def _flags_off(monkeypatch):
         "BILL_WAEC_ENABLED",
         "BILL_JAMB_ENABLED",
         "BILL_INTL_AIRTIME_ENABLED",
+        "BILL_GIFT_CARDS_ENABLED",
     ):
         monkeypatch.setattr(settings, flag, False)
 
@@ -109,6 +110,22 @@ async def test_services_all_on_lists_every_id(client, monkeypatch):
         "jamb",
         "international_airtime",
     ]
+
+
+@pytest.mark.asyncio
+async def test_services_lists_gift_card_when_flag_on(client, monkeypatch):
+    _, headers = await _seed_logged_in_user(client)
+    monkeypatch.setattr(settings, "BILL_GIFT_CARDS_ENABLED", True)
+    r = await client.get("/api/v1/bills/services", headers=headers)
+    assert r.status_code == 200
+    assert "gift_card" in r.json()["data"]["enabled"]
+
+
+@pytest.mark.asyncio
+async def test_services_hides_gift_card_by_default(client):
+    _, headers = await _seed_logged_in_user(client)
+    r = await client.get("/api/v1/bills/services", headers=headers)
+    assert "gift_card" not in r.json()["data"]["enabled"]
 
 
 @pytest.mark.asyncio

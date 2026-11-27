@@ -16,12 +16,29 @@ GitHub task lists so progress is visible at a glance. Complements the SOPs
   the admin surface and grows as areas are worked. Treat unlisted modules as
   "not yet mapped here", not "not built".
 
-## 🟨 New VTPass services (backend Tasks 1 to 9 built, Task 9 awaits one real purchase), flags off
+## 🟨 Gift cards on Sogo (merged to `develop` 2026-11-27, #47 `474b432`), flag off
+
+Spec: `docs/superpowers/specs/2026-11-27-sogo-gift-cards-design.md`. SOP: `docs/sop/2026-11-27-gift-cards-sogo.md`.
+FE guide: `docs/fe-integration-guide-gift-cards.md`. Buy only; selling is out of scope (Sogo invite-only).
+
+- [x] Settings, `gift_card` tx type + migration, service flag `gift_card`
+- [x] Sogo client, fake, webhook signature (`app/integrations/sogo/`)
+- [x] Catalogue, pricing (markup env, default 0), quote, allow-lists
+- [x] Wallet purchase: live price check, velocity limits, per-user lock, uuid5 Idempotency-Key
+- [x] Finalise outcomes, store codes, refund-as-row with `refund_reference`, full admin masking
+- [x] Signed webhook `/webhooks/sogo`, dedupe with reprocess, VTPass guard
+- [x] Reconcile sweep with the 404 replay rule, pending-code sweep, admin requery
+- [x] Live captures of the local app with the FAKE Sogo client (35)
+- [ ] Sogo sandbox keys, staging env + webhook registration, sandbox captures
+- [ ] Code retrieval verified against live Sogo (sandbox cannot)
+- [ ] Production: Sogo KYB + Agent Tier, live keys, markup from Sogo margins
+
+## ✅ New VTPass services: released to production 2026-11-18 (#45, `0b33a6f`)
 
 Spec: `docs/superpowers/specs/2026-10-31-new-vtpass-services-design.md` in `timpbills-backend`.
 SOP: `docs/sop/2026-10-31-new-vtpass-services-backend.md`. FE guide: `docs/fe-integration-guide-new-services.md`.
 NECO and all insurance are out of scope (Adebayo, 2026-10-31).
-Merged to `develop` as #38, live on staging, not on production. Backend Tasks 1 to 8 and 18 Steps 1 and 2 done; iOS smoke passed on staging 2026-11-01, Android pending; Task 9 open. Mobile and admin tasks tracked in the plan; mobile outcome/idempotency behaviour: `timpbills` `docs/sop/2026-10-31-payment-outcome-idempotency.md`. Task 9 on `feature/intl-airtime-purchase` (PR #41).
+Released to production 2026-11-18 with #45. Production flags (#44): WAEC result checker and international airtime ON; Showmax and JAMB OFF (VTPass: not available on our account); WAEC registration shows as unavailable. Showmax visible fee (#42) built but dormant. iOS staging smoke passed; Android smoke and the first live international airtime purchase are Adebayo's.
 
 - [x] Prove quantity amount behaviour against sandbox (`translate_response`) (waec quantity 2; registration capped at 1)
 - [x] `tx_type_enum`: add `education`, `international_airtime`
@@ -54,7 +71,7 @@ Deferred follow-ups
 - [ ] Redis sentinel key loss at `app/services/idempotency_service.py:108` can allow a second debit
 - [ ] Rolling deploy: old images raise `LookupError` on `education` rows once any exist; enum downgrade is a no-op
 
-## 🟨 VTPass ambiguous-code refunds (PR open to `develop`, 2026-11-01)
+## ✅ VTPass ambiguous-code refunds: #43 merged 2026-11-02, released 2026-11-18
 
 SOP: `docs/sop/2026-11-01-vtpass-ambiguous-refund.md`. Captures: `docs/captures/vtpass-ambiguous-codes/`.
 
@@ -239,6 +256,7 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
 
 ## Deferred follow-ups
 
+- [ ] Gift cards: encrypt delivered items at rest (all kinds); per-provider uniqueness of `webhook_events.provider_event_id`; card-funded purchase auto-resume
 - [ ] `_reconcile_bills` `.limit(50)` has no ordering; a large held backlog can starve other rows
 - [ ] `delivered after tx finalized` and held-tx ERRORs are log lines only; route to an ops alert and admin filter
 - [ ] Requery 4xx still ends in terminal `failed` with no refund after 5 attempts

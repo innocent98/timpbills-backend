@@ -155,6 +155,23 @@ async def admin_trigger_refund(
             },
         )
 
+    # A gift card that Sogo may still deliver must not be refunded by hand:
+    # the refund would stack on a later `completed` (card AND money).
+    if tx.type is TransactionType.gift_card and tx.status in (
+        TransactionStatus.pending,
+        TransactionStatus.processing,
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "GIFT_CARD_IN_FLIGHT",
+                "message": (
+                    "This gift card order is still in flight at Sogo. Requery it first; "
+                    "refund only after Sogo reports it failed."
+                ),
+            },
+        )
+
     # Use TransactionService.create_refund directly so we can read
     # back `was_created` — the BillService wrapper drops it. Same
     # idempotency-by-original_reference semantics as the live failure
