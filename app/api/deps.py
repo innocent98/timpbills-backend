@@ -544,6 +544,7 @@ SERVICE_FLAGS: dict[str, str] = {
     "waec": "BILL_WAEC_ENABLED",
     "jamb": "BILL_JAMB_ENABLED",
     "international_airtime": "BILL_INTL_AIRTIME_ENABLED",
+    "gift_card": "BILL_GIFT_CARDS_ENABLED",
 }
 
 

@@ -820,6 +820,7 @@ _TX_TYPE_LABELS = {
     "flight":      "flight",
     "education":   "exam PIN",
     "international_airtime": "international airtime",
+    "gift_card":   "Gift card",
 }
 
 
