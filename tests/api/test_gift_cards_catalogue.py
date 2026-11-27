@@ -254,8 +254,58 @@ async def test_catalogue_provider_down_503(client, monkeypatch):
     monkeypatch.setattr(fake, "calculate", _boom)
     r = await client.get(f"{BASE}/countries", headers=headers)
     assert r.status_code == 503
-    assert r.json()["error"]["code"] == "SERVICE_UNAVAILABLE"
+    assert r.json()["error"]["code"] == "GIFT_CARD_PROVIDER_UNAVAILABLE"
     r = await client.get(f"{BASE}/products?country_code=US", headers=headers)
     assert r.status_code == 503
+    assert r.json()["error"]["code"] == "GIFT_CARD_PROVIDER_UNAVAILABLE"
     r = await client.post(f"{BASE}/quote", json=_quote_body(), headers=headers)
     assert r.status_code == 503
+    assert r.json()["error"]["code"] == "GIFT_CARD_PROVIDER_UNAVAILABLE"
+
+
+@pytest.mark.asyncio
+async def test_quote_rejects_more_than_two_decimal_places(client):
+    _, headers = await _seed_logged_in_user(client)
+    r = await client.post(
+        f"{BASE}/quote", json=_quote_body(product_id=18271, amount="10.001"), headers=headers
+    )
+    assert r.status_code == 422
+    assert r.json()["error"]["code"] == "INVALID_GIFT_CARD_AMOUNT"
+
+
+@pytest.mark.asyncio
+async def test_unreadable_cache_is_a_miss(client):
+    _, headers = await _seed_logged_in_user(client)
+    await client.fake_redis.set("sogo:countries", "{not json")
+    await client.fake_redis.set("sogo:products:US", '["bad"]')
+    r = await client.get(f"{BASE}/countries", headers=headers)
+    assert r.status_code == 200, r.text
+    assert [c["code"] for c in r.json()["data"]["countries"]] == ["US", "GB"]
+    r = await client.get(f"{BASE}/products?country_code=US", headers=headers)
+    assert r.status_code == 200, r.text
+    assert len(r.json()["data"]["products"]) == 2
+
+
+@pytest.mark.asyncio
+async def test_quote_live_calls_sogo_despite_cached_quote(client, monkeypatch):
+    from decimal import Decimal
+
+    from app.integrations.sogo.factory import get_fake_sogo as _fake
+    from app.services.gift_card_service import GiftCardService
+
+    redis = client.fake_redis
+    fake = _fake()
+    calls = {"n": 0}
+    real = fake.calculate
+
+    async def _counting(**kw):
+        calls["n"] += 1
+        return await real(**kw)
+
+    monkeypatch.setattr(fake, "calculate", _counting)
+    svc = GiftCardService(db=None, redis=redis, sogo=fake)
+    await svc.quote(18270, "US", Decimal("25"), 1, live=False)
+    await svc.quote(18270, "US", Decimal("25"), 1, live=False)
+    assert calls["n"] == 1
+    await svc.quote(18270, "US", Decimal("25"), 1, live=True)
+    assert calls["n"] == 2

@@ -1,21 +1,40 @@
 """Gift card catalogue, pricing and quotes (Sogo)."""
 
 import json
+import uuid
 from dataclasses import dataclass
-from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
+from datetime import UTC, datetime, timedelta
+from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal, InvalidOperation
 
+from pydantic import ValidationError
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.logger import log
+from app.db.models._enums import TransactionStatus, TransactionType
+from app.db.models.transaction import Transaction
+from app.db.models.user import User
 from app.integrations.sogo.schemas import SogoCountry, SogoProduct
 
 _CENT = Decimal("0.01")
 COUNTRIES_KEY = "sogo:countries"
 CATALOGUE_TTL = 600
 QUOTE_TTL = 60
+
+SOGO_IDEMPOTENCY_NAMESPACE = uuid.UUID("6f1d3c2a-9b7e-4c55-8a10-3e2f5d7b9c41")
+_VELOCITY_STATUSES = (
+    TransactionStatus.pending,
+    TransactionStatus.processing,
+    TransactionStatus.success,
+)
+
+
+def sogo_idempotency_key(reference: str) -> str:
+    """Deterministic UUID for a tx reference, so a retry re-sends the same key."""
+    return str(uuid.uuid5(SOGO_IDEMPOTENCY_NAMESPACE, reference))
 
 
 class GiftCardProductNotFound(Exception):
@@ -24,6 +43,14 @@ class GiftCardProductNotFound(Exception):
 
 class InvalidGiftCardAmount(Exception):
     """Face amount not offered by the product."""
+
+
+class GiftCardLimitExceeded(Exception):
+    """Velocity limit hit. ``reason``: per_tx | daily_amount | daily_count | account_age."""
+
+    def __init__(self, reason: str) -> None:
+        self.reason = reason
+        super().__init__(reason)
 
 
 @dataclass(frozen=True)
@@ -69,9 +96,13 @@ class GiftCardService:
 
     async def list_countries(self) -> list[SogoCountry]:
         cached = await self._cache_get(COUNTRIES_KEY)
+        countries: list[SogoCountry] | None = None
         if cached is not None:
-            countries = [SogoCountry.model_validate(c) for c in json.loads(cached)]
-        else:
+            try:
+                countries = [SogoCountry.model_validate(c) for c in json.loads(cached)]
+            except (ValueError, TypeError, ValidationError):
+                log.warning("gift_card countries cache unreadable; refetching")
+        if countries is None:
             countries = await self._sogo.list_countries()
             if countries:
                 await self._cache_set(
@@ -88,7 +119,10 @@ class GiftCardService:
         key = f"sogo:products:{country_code}"
         cached = await self._cache_get(key)
         if cached is not None:
-            return [SogoProduct.model_validate(p) for p in json.loads(cached)]
+            try:
+                return [SogoProduct.model_validate(p) for p in json.loads(cached)]
+            except (ValueError, TypeError, ValidationError):
+                log.warning("gift_card catalogue cache unreadable; refetching")
         products = await self._sogo.list_products(country_code=country_code)
         if products:
             await self._cache_set(
@@ -120,6 +154,9 @@ class GiftCardService:
 
     @staticmethod
     def validate_amount(product: SogoProduct, amount: Decimal) -> None:
+        exponent = amount.as_tuple().exponent
+        if not isinstance(exponent, int) or exponent < -2:
+            raise InvalidGiftCardAmount("Amount can have at most 2 decimal places.")
         if product.denomination_type == "fixed":
             if amount not in product.fixed_amounts:
                 raise InvalidGiftCardAmount("This amount is not available for this gift card.")
@@ -146,9 +183,38 @@ class GiftCardService:
         if not live:
             cached = await self._cache_get(key)
             if cached is not None:
-                unit = Decimal(cached)
+                try:
+                    unit = Decimal(cached)
+                except (InvalidOperation, ValueError, TypeError):
+                    log.warning("gift_card quote cache unreadable; refetching")
         if unit is None:
             q = await self._sogo.calculate(product_id=product_id, amount=amount, quantity=quantity)
             unit = q.unit_price_ngn
             await self._cache_set(key, str(unit), QUOTE_TTL)
         return price_gift_card(unit, quantity, settings.GIFT_CARD_MARKUP_PERCENT)
+
+    def check_velocity(self, user: User, total: Decimal) -> None:
+        """Raise ``GiftCardLimitExceeded`` when this purchase breaks a limit.
+        The 24 h window counts this user's gift card txs that are pending,
+        processing or successful (failed and refunded ones free the headroom)."""
+        if total > settings.GIFT_CARD_MAX_PER_TX_NGN:
+            raise GiftCardLimitExceeded("per_tx")
+        created = user.created_at
+        if created is not None:
+            if created.tzinfo is None:
+                created = created.replace(tzinfo=UTC)
+            min_age = timedelta(hours=settings.GIFT_CARD_MIN_ACCOUNT_AGE_HOURS)
+            if datetime.now(UTC) - created < min_age:
+                raise GiftCardLimitExceeded("account_age")
+        since = datetime.now(UTC) - timedelta(hours=24)
+        spent, count = self._db.execute(
+            select(func.coalesce(func.sum(Transaction.amount), 0), func.count(Transaction.id))
+            .where(Transaction.user_id == user.id)
+            .where(Transaction.type == TransactionType.gift_card)
+            .where(Transaction.status.in_(_VELOCITY_STATUSES))
+            .where(Transaction.created_at >= since)
+        ).one()
+        if count >= settings.GIFT_CARD_DAILY_MAX_COUNT:
+            raise GiftCardLimitExceeded("daily_count")
+        if Decimal(spent) + total > settings.GIFT_CARD_DAILY_LIMIT_NGN:
+            raise GiftCardLimitExceeded("daily_amount")

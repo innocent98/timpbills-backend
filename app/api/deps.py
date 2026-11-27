@@ -438,9 +438,11 @@ def get_bill_service(
     provider: BillProvider = Depends(get_vtpass_provider),
     redis: Redis = Depends(get_redis),
 ) -> BillService:
+    from app.integrations.sogo.factory import select_sogo_client
+
     return BillService(
         db=db, tx_svc=tx_svc, wallet_svc=wallet_svc, provider=provider,
-        redis=redis,
+        redis=redis, sogo=select_sogo_client(),
     )
 
 

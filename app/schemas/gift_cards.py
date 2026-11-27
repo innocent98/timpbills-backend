@@ -62,3 +62,35 @@ class GiftCardQuoteResponse(BaseModel):
     @classmethod
     def _two_places(cls, v: Decimal) -> Decimal:
         return v.quantize(Decimal("0.01"))
+
+
+class GiftCardPurchaseRequest(BaseModel):
+    product_id: int
+    country_code: str = Field(min_length=2, max_length=2)
+    amount: Decimal = Field(gt=Decimal("0"))
+    quantity: int = Field(ge=1)
+    expected_amount: Decimal = Field(gt=Decimal("0"))
+
+    @field_validator("country_code")
+    @classmethod
+    def _upper(cls, v: str) -> str:
+        return v.upper()
+
+    @field_validator("quantity")
+    @classmethod
+    def _max_quantity(cls, v: int) -> int:
+        if v > settings.GIFT_CARD_MAX_QUANTITY:
+            raise ValueError(f"quantity must be at most {settings.GIFT_CARD_MAX_QUANTITY}")
+        return v
+
+
+class GiftCardPurchaseResponse(BaseModel):
+    reference: str
+    status: str
+    amount: Decimal
+    quantity: int
+
+    @field_validator("amount")
+    @classmethod
+    def _two_places(cls, v: Decimal) -> Decimal:
+        return v.quantize(Decimal("0.01"))
