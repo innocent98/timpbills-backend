@@ -322,3 +322,72 @@ def test_unknown_sogo_status_holds_for_ops(db_session, enqueued):
     assert tx.status is TransactionStatus.processing
     assert tx.meta["needs_ops_review"] is True
     assert _refunds(db_session) == []
+
+
+# ── refund marker ───────────────────────────────────────────────────────
+
+
+def test_refund_writes_marker_on_original(db_session, sent):
+    _, tx, fin = _setup(db_session)
+    fin.apply_sogo_status(tx, "failed", sogo_reference=None, source="webhook")
+    db_session.expire_all()
+    refund = _refunds(db_session)[0]
+    assert tx.meta["refund_reference"] == refund.reference
+    assert tx.meta["refunded_amount"] == "40850.00"
+
+
+def test_heal_path_writes_marker(db_session, sent):
+    _, tx, fin = _setup(db_session)
+    fin._tx.transition(tx, to_status=TransactionStatus.failed, reason="crash")
+    fin.apply_sogo_status(tx, "failed", sogo_reference=None, source="webhook")
+    db_session.expire_all()
+    refund = _refunds(db_session)[0]
+    assert tx.meta["refund_reference"] == refund.reference
+    assert tx.meta["refunded_amount"] == "40850.00"
+
+
+# ── refund and failed status in one commit ──────────────────────────────
+
+
+def test_refund_and_failed_status_commit_together(db_session, sent, monkeypatch):
+    user, tx, fin = _setup(db_session)
+
+    def boom(*_a, **_k):
+        raise RuntimeError("crash before the single commit")
+
+    monkeypatch.setattr(fin._tx, "transition", boom)
+    with pytest.raises(RuntimeError):
+        fin.apply_sogo_status(tx, "failed", sogo_reference=None, source="webhook")
+    db_session.rollback()
+    db_session.expire_all()
+    assert _refunds(db_session) == []
+    assert _balance(db_session, user) == Decimal("1000.00")
+    assert tx.status is TransactionStatus.processing
+    assert "refund_reference" not in tx.meta
+    assert sent == []
+
+
+def test_concurrent_duplicate_failure_event_refunds_once(db_session, sent, monkeypatch):
+    """The first commit (which releases the tx lock) must already carry the
+    refund row, the credit and the failed status, so a duplicate delivery that
+    takes the lock next can never see failed-without-refund."""
+    user, tx, fin = _setup(db_session)
+    snapshots: list[tuple[int, Decimal, TransactionStatus]] = []
+    real_commit = db_session.commit
+
+    def spying_commit():
+        refunds = db_session.query(Transaction).filter_by(type=TransactionType.refund).count()
+        wallet = db_session.query(Wallet).filter_by(user_id=user.id).one()
+        snapshots.append((refunds, wallet.balance, tx.status))
+        real_commit()
+
+    monkeypatch.setattr(db_session, "commit", spying_commit)
+    fin.apply_sogo_status(tx, "failed", sogo_reference=None, source="webhook")
+    assert snapshots[0] == (1, Decimal("1000.00") + PRICE, TransactionStatus.failed)
+    assert len(snapshots) == 1
+    assert (
+        fin.apply_sogo_status(tx, "failed", sogo_reference=None, source="webhook")
+        == "already_processed"
+    )
+    assert len(_refunds(db_session)) == 1
+    assert _balance(db_session, user) == Decimal("1000.00") + PRICE

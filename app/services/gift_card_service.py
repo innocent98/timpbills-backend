@@ -249,9 +249,9 @@ class GiftCardService:
 def find_gift_card_tx(
     db: Session, *, idempotency_key: str | None, sogo_reference: str | None
 ) -> Transaction | None:
-    """Find a gift card tx by ``meta.sogo_idempotency_key``, else
-    ``meta.sogo_reference``. JSON element
-    comparison that behaves the same on SQLite (tests) and Postgres."""
+    """Find a gift card tx by ``meta.sogo_idempotency_key``, else by
+    ``meta.sogo_reference``. Uses JSON element comparison, which behaves the
+    same on SQLite (tests) and Postgres."""
     for field, value in (
         ("sogo_idempotency_key", idempotency_key),
         ("sogo_reference", sogo_reference),
@@ -307,8 +307,31 @@ class GiftCardFinaliser:
         ).scalars()
         return any((m or {}).get("original_reference") == tx.reference for m in rows)
 
+    def _stage_refund(self, tx: Transaction, reason: str) -> None:
+        """Refund row + wallet credit + ``meta.refund_reference`` /
+        ``meta.refunded_amount`` on the original, all flushed and NOT committed.
+        The caller commits once (with the failed transition) while holding the
+        tx lock, so a duplicate delivery can never see failed without a refund.
+        Idempotent like ``create_refund``."""
+        refund, was_created = self._tx.create_refund(
+            original_tx=tx, amount=tx.amount, reason=reason
+        )
+        if was_created:
+            self._wallet.credit(user_id=tx.user_id, amount=refund.amount, commit=False)
+        tx.meta = {
+            **(tx.meta or {}),
+            "refund_reference": refund.reference,
+            "refunded_amount": str(Decimal(refund.amount).quantize(_CENT)),
+        }
+
     def apply_sogo_status(
-        self, tx: Transaction, status: str, *, sogo_reference: str | None, source: str
+        self,
+        tx: Transaction,
+        status: str,
+        *,
+        sogo_reference: str | None,
+        source: str,
+        reason: str | None = None,
     ) -> str:
         status = normalise_sogo_status(status)
         meta = tx.meta or {}
@@ -357,8 +380,9 @@ class GiftCardFinaliser:
                     _safe_notify_failure_refund,
                 )
 
-                reason = f"sogo_{status}:{source}"
-                self._bill._refund_and_credit(tx, amount=tx.amount, reason=reason)
+                reason = reason or f"sogo_{status}:{source}"
+                self._stage_refund(tx, reason)
+                self._db.commit()
                 _safe_notify_failure_refund(
                     db=self._db, tx=tx, amount=tx.amount, reason=_CUSTOMER_FAILURE_REASON
                 )
@@ -371,9 +395,11 @@ class GiftCardFinaliser:
             )
 
             tx.meta = {**meta, "sogo_status": status}
-            reason = f"sogo_{status}:{source}"
+            reason = reason or f"sogo_{status}:{source}"
+            # Money first, state last: the transition's commit carries the
+            # refund row, credit and marker in one transaction.
+            self._stage_refund(tx, reason)
             self._tx.transition(tx, to_status=TransactionStatus.failed, reason=reason)
-            self._bill._refund_and_credit(tx, amount=tx.amount, reason=reason)
             _safe_notify_failure_refund(
                 db=self._db, tx=tx, amount=tx.amount, reason=_CUSTOMER_FAILURE_REASON
             )

@@ -244,10 +244,12 @@ async def test_kyc_cap_422_then_same_event_retry_refunds_once(client, db_session
     r = await _post(client, body)
     assert r.status_code == 422
     assert _refunds_count(db_session) == 0
+    db_session.expire_all()
+    assert tx.status is TransactionStatus.processing  # nothing committed
     state["fail"] = False
     r = await _post(client, body)
     assert r.status_code == 200
-    assert r.json()["data"]["outcome"] == "refund_healed"
+    assert r.json()["data"]["outcome"] == "refunded"
     assert _refunds_count(db_session) == 1
     assert await _balance(db_session, user) == Decimal("1000.00") + PRICE
     ev = db_session.query(WebhookEvent).filter_by(provider_event_id="evt-cap").one()
