@@ -19,6 +19,7 @@ celery_app = Celery(
         "app.workers.tasks.notification_tasks",
         "app.workers.tasks.referral_tasks",
         "app.workers.tasks.account_tasks",
+        "app.workers.tasks.gift_card_tasks",
     ],
 )
 

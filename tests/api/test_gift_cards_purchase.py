@@ -358,3 +358,112 @@ async def test_purchase_sogo_down_before_tx_503(client, db_session, monkeypatch)
     assert r.status_code == 503
     assert r.json()["error"]["code"] == "GIFT_CARD_PROVIDER_UNAVAILABLE"
     assert _txs(db_session) == []
+
+
+@pytest.mark.asyncio
+async def test_purchase_sogo_temporary_error_holds(client, db_session):
+    from app.integrations.sogo.errors import SogoTemporaryError
+
+    _, headers = await _seed_logged_in_user(client)
+    _fund(db_session)
+    pin = await _pin_token(client, headers)
+
+    async def _buy(**kw):
+        raise SogoTemporaryError("busy", 503)
+
+    get_fake_sogo().buy = _buy
+    r = await client.post(URL, json=_body(), headers=_hdrs(headers, pin))
+    assert r.status_code == 200, r.text
+    assert r.json()["data"]["status"] == "processing"
+    (tx,) = _txs(db_session)
+    assert tx.status is TransactionStatus.processing
+    assert db_session.query(Transaction).filter_by(type=TransactionType.refund).count() == 0
+
+
+@pytest.mark.asyncio
+async def test_replay_after_failed_purchase_returns_cached_failure(client, db_session):
+    _, headers = await _seed_logged_in_user(client)
+    _fund(db_session, amount=Decimal("50000.00"))
+    pin = await _pin_token(client, headers)
+    fake = get_fake_sogo()
+    real_buy = fake.buy
+
+    async def _buy(**kw):
+        fake.will_fail_buy(kw["idempotency_key"], "insufficient_funds")
+        return await real_buy(**kw)
+
+    fake.buy = _buy
+    key = str(uuid4())
+    r1 = await client.post(URL, json=_body(), headers=_hdrs(headers, pin, key))
+    r2 = await client.post(URL, json=_body(), headers=_hdrs(headers, pin, key))
+    assert r1.json()["data"]["status"] == r2.json()["data"]["status"] == "failed"
+    assert r1.json()["data"] == r2.json()["data"]
+    assert len(_txs(db_session)) == 1
+    assert len(fake.buy_calls) == 1
+    assert _balance(db_session) == Decimal("50000.00")
+
+
+def _lock_key(db) -> str:
+    user = db.query(User).filter(User.email == "e@e.co").one()
+    return f"gift_card:purchase_lock:{user.id}"
+
+
+@pytest.mark.asyncio
+async def test_concurrent_purchase_lock_held_409(client, db_session):
+    _, headers = await _seed_logged_in_user(client)
+    _fund(db_session)
+    pin = await _pin_token(client, headers)
+    await client.fake_redis.set(_lock_key(db_session), "someone-else", ex=120)
+    r = await client.post(URL, json=_body(), headers=_hdrs(headers, pin))
+    assert r.status_code == 409
+    err = r.json()["error"]
+    assert err["code"] == "GIFT_CARD_PURCHASE_IN_PROGRESS"
+    assert err["message"] == "Another gift card purchase is in progress. Try again in a moment."
+    assert _txs(db_session) == []
+    assert get_fake_sogo().buy_calls == []
+    # Another holder's lock is never deleted by us.
+    assert await client.fake_redis.get(_lock_key(db_session)) == "someone-else"
+
+
+@pytest.mark.asyncio
+async def test_lock_released_after_purchase(client, db_session):
+    _, headers = await _seed_logged_in_user(client)
+    _fund(db_session, amount=Decimal("90000.00"))
+    pin = await _pin_token(client, headers)
+    r = await client.post(URL, json=_body(), headers=_hdrs(headers, pin))
+    assert r.status_code == 200
+    assert await client.fake_redis.get(_lock_key(db_session)) is None
+    # Also after a permanent failure.
+    fake = get_fake_sogo()
+    real_buy = fake.buy
+
+    async def _buy(**kw):
+        fake.will_fail_buy(kw["idempotency_key"], "insufficient_funds")
+        return await real_buy(**kw)
+
+    fake.buy = _buy
+    r = await client.post(URL, json=_body(), headers=_hdrs(headers, pin))
+    assert r.json()["data"]["status"] == "failed"
+    assert await client.fake_redis.get(_lock_key(db_session)) is None
+
+
+@pytest.mark.asyncio
+async def test_redis_down_fails_closed(client, db_session, monkeypatch):
+    from redis.exceptions import ConnectionError as RedisConnectionError
+
+    _, headers = await _seed_logged_in_user(client)
+    _fund(db_session)
+    pin = await _pin_token(client, headers)
+    real_set = client.fake_redis.set
+
+    async def _set(name, value, *a, **kw):
+        if str(name).startswith("gift_card:purchase_lock:"):
+            raise RedisConnectionError("down")
+        return await real_set(name, value, *a, **kw)
+
+    monkeypatch.setattr(client.fake_redis, "set", _set)
+    r = await client.post(URL, json=_body(), headers=_hdrs(headers, pin))
+    assert r.status_code == 503
+    assert r.json()["error"]["code"] == "GIFT_CARD_PROVIDER_UNAVAILABLE"
+    assert _txs(db_session) == []
+    assert get_fake_sogo().buy_calls == []

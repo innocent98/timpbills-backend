@@ -28,7 +28,9 @@ from app.schemas.gift_cards import (
 from app.services.bill_service import BillService, PriceChanged
 from app.services.gift_card_service import (
     GiftCardLimitExceeded,
+    GiftCardLockUnavailable,
     GiftCardProductNotFound,
+    GiftCardPurchaseInProgress,
     GiftCardService,
     InvalidGiftCardAmount,
 )
@@ -190,6 +192,16 @@ async def purchase_gift_card(
                 quantity=body.quantity,
                 expected_amount=body.expected_amount,
             )
+        except GiftCardPurchaseInProgress:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "GIFT_CARD_PURCHASE_IN_PROGRESS",
+                    "message": "Another gift card purchase is in progress. Try again in a moment.",
+                },
+            )
+        except GiftCardLockUnavailable as exc:
+            raise _unavailable(exc)
         except GiftCardProductNotFound as exc:
             raise HTTPException(
                 status_code=400,

@@ -18,6 +18,7 @@ from app.db.models._enums import TransactionStatus, TransactionType
 from app.db.models.transaction import Transaction
 from app.db.models.user import User
 from app.integrations.sogo.schemas import SogoCountry, SogoProduct
+from app.services.delivered_items import parse_gift_card_codes
 
 _CENT = Decimal("0.01")
 COUNTRIES_KEY = "sogo:countries"
@@ -32,6 +33,23 @@ _VELOCITY_STATUSES = (
 )
 
 
+GIFT_CARD_FAILURE_STATUSES = frozenset({"failed", "refunded", "cancelled"})
+_FINAL_TX_STATES = frozenset(
+    {
+        TransactionStatus.success,
+        TransactionStatus.failed,
+        TransactionStatus.refund_pending,
+        TransactionStatus.refunded,
+        TransactionStatus.refund_failed,
+    }
+)
+
+
+def normalise_sogo_status(status: str | None) -> str:
+    """The one place Sogo status strings are case-folded."""
+    return str(status or "").strip().lower()
+
+
 def sogo_idempotency_key(reference: str) -> str:
     """Deterministic UUID for a tx reference, so a retry re-sends the same key."""
     return str(uuid.uuid5(SOGO_IDEMPOTENCY_NAMESPACE, reference))
@@ -43,6 +61,14 @@ class GiftCardProductNotFound(Exception):
 
 class InvalidGiftCardAmount(Exception):
     """Face amount not offered by the product."""
+
+
+class GiftCardPurchaseInProgress(Exception):
+    """Another purchase by this user holds the per-user purchase lock."""
+
+
+class GiftCardLockUnavailable(Exception):
+    """Redis failed while taking the purchase lock; fail closed."""
 
 
 class GiftCardLimitExceeded(Exception):
@@ -218,3 +244,144 @@ class GiftCardService:
             raise GiftCardLimitExceeded("daily_count")
         if Decimal(spent) + total > settings.GIFT_CARD_DAILY_LIMIT_NGN:
             raise GiftCardLimitExceeded("daily_amount")
+
+
+class GiftCardFinaliser:
+    """Applies Sogo outcomes to a gift card tx (spec 5.6, 5.7).
+
+    Every method assumes the caller holds the tx row lock
+    (``with_for_update`` + ``populate_existing``) and reassigns ``tx.meta``
+    rather than mutating it. ``transition`` commits, which releases the lock."""
+
+    def __init__(self, db: Session, tx_service, wallet, bill_service=None) -> None:
+        self._db = db
+        self._tx = tx_service
+        self._wallet = wallet
+        self._bill = bill_service
+
+    def _flag_ops_review(self, tx: Transaction, status: str, source: str) -> str:
+        tx.meta = {**(tx.meta or {}), "needs_ops_review": True, "sogo_status": status}
+        self._db.commit()
+        log.error(
+            "gift card ops review: sogo status %s on tx %s (tx=%s) source=%s",
+            status, tx.reference, tx.status.value, source,
+        )
+        return "ops_review"
+
+    def apply_sogo_status(
+        self, tx: Transaction, status: str, *, sogo_reference: str | None, source: str
+    ) -> str:
+        status = normalise_sogo_status(status)
+        meta = tx.meta or {}
+        final = tx.status in _FINAL_TX_STATES
+
+        if status == "processing":
+            if final:
+                return "already_processed"
+            update: dict = {"sogo_status": "processing", "sogo_acknowledged": True}
+            if sogo_reference and not meta.get("sogo_reference"):
+                update["sogo_reference"] = sogo_reference
+            tx.meta = {**meta, **update}
+            self._db.commit()
+            return "held"
+
+        if status == "completed":
+            if tx.status is TransactionStatus.success:
+                return "already_processed"
+            if final:
+                # Refunded locally but Sogo delivered: never move money on a guess.
+                return self._flag_ops_review(tx, status, source)
+            update = {
+                "sogo_status": "completed",
+                "sogo_acknowledged": True,
+                "codes_status": "pending",
+            }
+            if sogo_reference and not meta.get("sogo_reference"):
+                update["sogo_reference"] = sogo_reference
+            tx.meta = {**meta, **update}
+            self._tx.transition(
+                tx, to_status=TransactionStatus.success,
+                reason=f"sogo_completed:{source}",
+            )
+            self._enqueue_fetch(tx.reference)
+            return "completed"
+
+        if status in GIFT_CARD_FAILURE_STATUSES:
+            if tx.status is TransactionStatus.success:
+                return self._flag_ops_review(tx, status, source)
+            if final:
+                return "already_processed"
+            from app.services.bill_service import (
+                _CUSTOMER_FAILURE_REASON,
+                _safe_notify_failure_refund,
+            )
+
+            tx.meta = {**meta, "sogo_status": status}
+            reason = f"sogo_{status}:{source}"
+            self._tx.transition(tx, to_status=TransactionStatus.failed, reason=reason)
+            self._bill._refund_and_credit(tx, amount=tx.amount, reason=reason)
+            _safe_notify_failure_refund(
+                db=self._db, tx=tx, amount=tx.amount, reason=_CUSTOMER_FAILURE_REASON
+            )
+            return "refunded"
+
+        log.warning("gift card: unknown sogo status for tx %s source=%s", tx.reference, source)
+        return "ignored"
+
+    @staticmethod
+    def _enqueue_fetch(reference: str) -> None:
+        """After the success commit. A broker fault must never undo the
+        success: the sweep (and the next webhook) retry the fetch."""
+        try:
+            from app.workers.tasks.gift_card_tasks import fetch_gift_card_codes
+
+            fetch_gift_card_codes.delay(reference)
+        except Exception as exc:  # noqa: BLE001
+            log.error(
+                "gift card: code fetch enqueue failed tx=%s err=%s",
+                reference, type(exc).__name__,
+            )
+
+    def store_codes(self, tx: Transaction, raw_codes: list) -> bool:
+        """First write wins. Returns False (leaving ``pending``) when nothing
+        parsable arrived. Commits, releasing the caller's row lock."""
+        meta = tx.meta or {}
+        if meta.get("delivered_items"):
+            return True
+        items = parse_gift_card_codes(raw_codes)
+        if not items:
+            log.warning("gift card: no parsable codes for tx %s", tx.reference)
+            return False
+        notify = not meta.get("codes_notified")
+        tx.meta = {
+            **meta,
+            "delivered_items": items,
+            "codes_status": "delivered",
+            "codes_notified": True,
+        }
+        self._db.commit()
+        if notify:
+            self._notify_delivered(tx)
+        return True
+
+    def _notify_delivered(self, tx: Transaction) -> None:
+        """Push only, never the code. Faults are logged and swallowed."""
+        try:
+            from app.services.notification_service import NotificationEvent
+            from app.workers.tasks.notification_tasks import dispatch_delay
+
+            meta = tx.meta or {}
+            dispatch_delay(
+                user_id=str(tx.user_id),
+                user_email="",
+                event=NotificationEvent.gift_card_delivered,
+                context={
+                    "brand": str(meta.get("brand") or ""),
+                    "reference": tx.reference,
+                },
+            )
+        except Exception as exc:  # noqa: BLE001
+            log.error(
+                "notify: gift card delivered dispatch failed tx=%s err=%s",
+                tx.reference, type(exc).__name__,
+            )

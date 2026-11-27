@@ -29,7 +29,7 @@ Invariants this service owns:
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
-from uuid import UUID
+from uuid import UUID, uuid4
 
 # 9mobile is referred to as 'etisalat' on VTPass for historical reasons
 # (the rebrand happened after VTPass slugged it). Mobile clients send the
@@ -89,7 +89,14 @@ from app.integrations.vtpass.schemas import (
     SmartcardValidation,
 )
 from app.services.delivered_items import DELIVERABLE_SERVICES, extract_delivered_items
-from app.services.gift_card_service import GiftCardService, sogo_idempotency_key
+from app.services.gift_card_service import (
+    GIFT_CARD_FAILURE_STATUSES,
+    GiftCardFinaliser,
+    GiftCardLockUnavailable,
+    GiftCardPurchaseInProgress,
+    GiftCardService,
+    sogo_idempotency_key,
+)
 from app.services.notification_service import (
     NotificationEvent,
     build_bill_context,
@@ -1242,7 +1249,46 @@ class BillService:
 
         sogo = self._sogo or select_sogo_client()
         gc = GiftCardService(db=self._db, redis=self._redis, sogo=sogo)
+        # Serialise per user so two concurrent purchases cannot both pass the
+        # read-then-act velocity check. Fail closed: gift cards are a fraud target.
+        lock_key = f"gift_card:purchase_lock:{user.id}"
+        lock_token = uuid4().hex
+        try:
+            acquired = await self._redis.set(lock_key, lock_token, nx=True, ex=120)
+        except RedisError as exc:
+            log.error("gift card purchase lock unavailable: %s", type(exc).__name__)
+            raise GiftCardLockUnavailable() from exc
+        if not acquired:
+            raise GiftCardPurchaseInProgress()
+        try:
+            return await self._purchase_gift_card_locked(
+                gc=gc, sogo=sogo, user=user, product_id=product_id,
+                country_code=country_code, amount=amount, quantity=quantity,
+                expected_amount=expected_amount,
+            )
+        finally:
+            try:
+                if await self._redis.get(lock_key) == lock_token:
+                    await self._redis.delete(lock_key)
+            except RedisError as exc:
+                log.warning("gift card purchase lock release failed: %s", type(exc).__name__)
+
+    async def _purchase_gift_card_locked(
+        self,
+        *,
+        gc: GiftCardService,
+        sogo,
+        user: User,
+        product_id: int,
+        country_code: str,
+        amount: Decimal,
+        quantity: int,
+        expected_amount: Decimal,
+    ) -> BillResult:
         product = await gc.get_product(product_id, country_code)
+        # Cheap limits first (account age, daily count, already over the daily
+        # amount) so a blocked user never costs a live Sogo calculate.
+        gc.check_velocity(user, Decimal("0.00"))
         price = await gc.quote(product_id, country_code, amount, quantity, live=True)
         if price.total != expected_amount:
             raise PriceChanged(current_amount=price.total)
@@ -1495,6 +1541,23 @@ class BillService:
         Assumes the caller has already verified the tx is not yet in a
         terminal state — calling this on an already-final tx raises
         InvalidStateTransition via TransactionService.transition."""
+        if tx.type is TransactionType.gift_card and result.status != BillDeliveryStatus.pending:
+            # A final Sogo outcome (webhook / reconcile / requery). The sync
+            # purchase path only ever yields pending and is handled below.
+            sogo_status = str((result.raw or {}).get("sogo_status") or "").lower()
+            if result.status == BillDeliveryStatus.delivered:
+                sogo_status = "completed"
+            elif sogo_status not in GIFT_CARD_FAILURE_STATUSES:
+                sogo_status = "failed"
+            GiftCardFinaliser(
+                db=self._db, tx_service=self._tx, wallet=self._wallet, bill_service=self
+            ).apply_sogo_status(
+                tx,
+                sogo_status,
+                sogo_reference=result.transaction_id or None,
+                source="provider_result",
+            )
+            return BillResult(tx=tx, response=result)
         if (
             tx.type is TransactionType.international_airtime
             and result.status == BillDeliveryStatus.delivered
