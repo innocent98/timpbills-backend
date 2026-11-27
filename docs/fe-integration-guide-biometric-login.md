@@ -300,8 +300,8 @@ The block lasts up to 30 days or until the first successful `/auth/pin/verify` o
 A garbage or expired token is still 401 `INVALID_PIN_TOKEN`, checked first.
 
 A biometric attempt that comes back gate-routed (for example email verification required) issues no tokens, so it
-sets a per-user block instead of a session one: the follow-on OTP or PIN-setup session (no \`bsid\`) gets 403
-\`PIN_REQUIRED\` on its first biometric pay or \`X-Pin-Token\` money call until any PIN check succeeds. (Backend tests only,
+sets a per-user block instead of a session one: the follow-on OTP or PIN-setup session (no `bsid`) gets 403
+`PIN_REQUIRED` on its first biometric pay or `X-Pin-Token` money call until any PIN check succeeds. (Backend tests only,
 not captured live.)
 Only a PIN check in the same session clears it: a second biometric sign in starts a new session with a new block. Bad login signatures never count
 against the PIN (capture [43]: PIN still verifies after three bad signatures).
