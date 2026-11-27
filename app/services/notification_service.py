@@ -70,6 +70,9 @@ class NotificationEvent(str, Enum):
     # WAEC / JAMB purchase delivered. The email carries the PINs (and
     # serials / tokens); the push never does.
     education_pins_delivered        = "education_pins_delivered"
+    # Gift card codes are stored and ready. Push only: the code never travels
+    # in a push body or an email.
+    gift_card_delivered             = "gift_card_delivered"
     # Reserved for a future flow (e.g. ops-initiated refunds, reconcile
     # worker refunds where we want a distinct user-visible message).
     refund_complete                 = "refund_complete"
@@ -139,6 +142,7 @@ EVENT_CATEGORY: dict[NotificationEvent, NotificationCategory] = {
     NotificationEvent.cable_activated:             NotificationCategory.transaction_alerts,
     NotificationEvent.showmax_voucher_delivered:   NotificationCategory.transaction_alerts,
     NotificationEvent.education_pins_delivered:    NotificationCategory.transaction_alerts,
+    NotificationEvent.gift_card_delivered:         NotificationCategory.transaction_alerts,
     NotificationEvent.refund_complete:             NotificationCategory.transaction_alerts,
     NotificationEvent.referrer_signup_notified:    NotificationCategory.referral_updates,
     NotificationEvent.referral_credited:           NotificationCategory.referral_updates,
@@ -239,6 +243,7 @@ _EMAIL_TEMPLATES: dict[NotificationEvent, str | None] = {
     NotificationEvent.cable_activated:             "cable_activated",
     NotificationEvent.showmax_voucher_delivered:   "showmax_voucher_delivered",
     NotificationEvent.education_pins_delivered:    "education_pins_delivered",
+    NotificationEvent.gift_card_delivered:         None,
     NotificationEvent.refund_complete:             None,
     NotificationEvent.referrer_signup_notified:    None,
     NotificationEvent.referral_credited:           None,
@@ -312,6 +317,14 @@ def _push_copy(event: NotificationEvent, ctx: dict[str, Any]) -> _PushCopy | Non
         return _PushCopy(
             title="Your exam PINs are ready",
             body=f"{ctx.get('plan_name', '')}. Open the app to see them.",
+        )
+    if event is NotificationEvent.gift_card_delivered:
+        # Never the code: push bodies sit on lock screens.
+        brand = ctx.get("brand")
+        subject = f"Your {brand} gift card" if brand else "Your gift card"
+        return _PushCopy(
+            title="Gift card ready",
+            body=f"{subject} is ready. Open the app to see it.",
         )
     if event is NotificationEvent.kyc_verification_success:
         return _PushCopy(
@@ -836,6 +849,7 @@ _TX_TYPE_LABELS = {
     "flight":      "flight",
     "education":   "exam PIN",
     "international_airtime": "international airtime",
+    "gift_card":   "Gift card",
 }
 
 

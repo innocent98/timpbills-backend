@@ -28,6 +28,7 @@ _SECRET_KEYS = frozenset(
         "unique_element",
         "token",
         "maintoken",
+        "gift_card_codes",
     }
 )
 
@@ -43,6 +44,19 @@ def _mask_value(value: Any) -> Any:
     return _MASK + value[-4:] if len(value) > 4 else _MASK
 
 
+def _mask_item(item: dict) -> dict:
+    if item.get("kind") == "gift_card":
+        # Every field is a secret (value, serial, pin, url): keep no last 4.
+        return {k: (v if k in ("kind", "expires_at") else _MASK) for k, v in item.items()}
+    out = {**item, "value": _mask_value(item.get("value"))}
+    # Gift cards also carry a PIN and a claim url; education items do not.
+    if item.get("pin") is not None:
+        out["pin"] = _mask_value(item["pin"])
+    if item.get("url") is not None:
+        out["url"] = _MASK
+    return out
+
+
 def mask_tx_meta(meta: dict | None) -> dict:
     """Copy of ``meta`` with each delivered item's ``value`` masked to
     ``****`` plus its last four characters. ``serial`` and every other key
@@ -52,7 +66,7 @@ def mask_tx_meta(meta: dict | None) -> dict:
         items = out["delivered_items"]
         if isinstance(items, list):
             out["delivered_items"] = [
-                {**item, "value": _mask_value(item.get("value"))}
+                _mask_item(item)
                 if isinstance(item, dict)
                 else _MASK
                 for item in items
@@ -88,3 +102,9 @@ def scrub_vtpass_payload(payload: dict) -> dict:
             if key.lower() in _ECHOED_PII_KEYS:
                 txs[key] = _REDACTED
     return out
+
+
+def scrub_sogo_payload(payload: dict) -> dict:
+    """Copy of a Sogo body that is safe to persist: ``gift_card_codes`` (and
+    any other secret key) removed wherever it appears."""
+    return _strip(payload)

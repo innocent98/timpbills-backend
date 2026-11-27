@@ -1,0 +1,83 @@
+# SOP: gift card purchases on Sogo (2026-11-27)
+
+## What shipped
+Users buy gift cards from their wallet through Sogo (sogo.africa). Behind `BILL_GIFT_CARDS_ENABLED` (default off).
+- **Branch:** `feature/sogo-gift-cards`, PR to `develop`.
+- **Spec:** `docs/superpowers/specs/2026-11-27-sogo-gift-cards-design.md`, approved by Adebayo 2026-11-27.
+- **Plan:** `docs/superpowers/plans/2026-11-27-sogo-gift-cards.md`.
+- **FE guide:** `docs/fe-integration-guide-gift-cards.md`.
+
+Selling cards to Sogo (trade-in) is out of scope; Sogo keeps it invite-only.
+
+## Why
+Adebayo wants gift cards in the app. Sogo is Nigerian, prices and settles in naira, and has a free sandbox. Reloadly does not serve Nigeria.
+
+## How
+| Decision | Why / rejected alternative |
+|---|---|
+| Reuse `BillService._execute_bill` (pending tx, spend lock, wallet `FOR UPDATE` debit, Payment row, processing) | Rejected: a separate debit path that would duplicate the most security-critical code |
+| Own webhook `/webhooks/sogo` and own sweep `reconcile_gift_cards`; `gift_card` is NOT in `REFUNDABLE_ON_FAILURE` | The VTPass sweep calls VTPass `requery`; its "not found" would refund a delivered card |
+| Sogo `Idempotency-Key` = `uuid5(namespace, tx.reference)`, stored in `meta.sogo_idempotency_key` before the buy call | Sogo has no client-reference field and echoes only the key in webhooks |
+| User pays Sogo cost + `GIFT_CARD_MARKUP_PERCENT` (fee rounds up to the kobo, stored in `tx.fee`); `expected_amount_ngn = amount - fee` | Sogo fails the buy "safely" if its live cost is higher |
+| Live `calculate` at purchase; `PRICE_CHANGED` 409 before any tx row | Same guarantee as other bills; quotes are cached 60 s for browsing only |
+| Sogo `completed` = tx `success`, codes fetched afterwards by a task (`codes_status` pending → delivered, ops_review after 24 h) | Money is settled at Sogo; the webhook has a 15 s budget and never carries codes |
+| A 404 alone never refunds. Acknowledged + 404 holds; unacknowledged after 30 min replays the buy with the same key and body; refund only on a definitive rejection | Lead's rule (the #43 lesson). Sogo sandbox GET always 404s, so webhook state must win |
+| A replay refunds only on an allow-listed Sogo code (`_DEFINITIVE_REPLAY_CODES`). Any other 400/422, an idempotency/duplicate/conflict code, or a rejection after the order was acknowledged HOLDS and counts toward 5 replays / 6 h, then ops review | Final review C1: a bare 400/422 does not prove no order exists; refunding it could pay twice |
+| Manual admin refund on a `pending`/`processing` gift card returns 409 `GIFT_CARD_IN_FLIGHT` (requery first). Sogo `completed` on a tx that already has a refund row goes to ops review, no codes fetched | Final review I1: card delivered plus refund kept |
+| Reconcile and pending-code sweeps order by `created_at`, skip `needs_ops_review` rows, isolate errors per row; a tx with no idempotency key is flagged once | Final review I2/m1: starvation and one bad row killing the run |
+| Sogo webhook dedupe id is stored as `sogo:<id>`; `GIFT_CARD_MARKUP_PERCENT` must be 0 to 100; admin requery defers (no 500) on KYC cap | Final review m7/m9/m8 |
+| Refund row, wallet credit, `meta.refund_reference` and the `failed` transition commit together under the tx lock (`WalletService.credit(commit=False)`) | Review found a double-refund race when the transition committed first |
+| Webhook dedupe reprocesses an event whose earlier attempt did not finish (`processed=False`) | A 422 retry (KYC cap) was otherwise swallowed as `deduped`, so no refund was ever issued |
+| Refund/failed after `success`, unknown Sogo status, non-pending result via a VTPass path → `needs_ops_review`, no money moves | The user may hold the code; VTPass must never finalise a gift card |
+| Velocity: per tx ₦200k, ₦300k and 5 purchases per rolling 24 h, no gift cards in the first 24 h of an account, quantity 1 to 5; per-user Redis lock around check and insert, fail closed | Gift cards are a fraud cash-out target. Adebayo kept the defaults 2026-11-27 |
+| Codes in app only: never logged, pushed, emailed or on receipts; admin masks every item field | Cash-equivalent secrets |
+| No referral credit for gift card purchases | Cash-out abuse risk |
+
+## What's involved
+- **Integration:** `app/integrations/sogo/` (client, schemas, fake, factory, signature).
+- **Services:**
+  - `app/services/gift_card_service.py`: catalogue, pricing, velocity, lock, `GiftCardFinaliser`, `GiftCardCodeStore`, `find_gift_card_tx`.
+  - `app/services/bill_service.py`: `purchase_gift_card`, and the gift_card branch of `apply_provider_result`.
+  - `app/services/delivered_items.py`: `parse_gift_card_codes`.
+  - `app/services/wallet_service.py`: `credit(commit=)`.
+  - `app/services/admin_service.py`: `_requery_gift_card`.
+- **API:**
+  - `app/api/v1/endpoints/gift_cards.py`: countries, products, quote, purchase.
+  - `app/api/v1/endpoints/webhooks.py`: Sogo handler, plus the VTPass guard.
+  - `app/schemas/gift_cards.py` and `app/api/deps.py`.
+- **Workers:**
+  - `app/workers/tasks/gift_card_tasks.py`: `fetch_gift_card_codes`, `reconcile_gift_cards`, `fetch_pending_gift_card_codes`.
+  - Beat entries in `app/workers/celery_app.py`, each every 120 s.
+- **Masking:** `app/utils/masking.py` (gift card items fully masked; `gift_card_codes` scrubbed).
+- **Migration:** `alembic/versions/202611270100_add_gift_card_tx_type.py` adds `gift_card` to `tx_type_enum`. The downgrade is a no-op.
+- **Settings:** `config.py`: `BILL_GIFT_CARDS_ENABLED`, `SOGO_BASE_URL`, `SOGO_SECRET_KEY`, `SOGO_WEBHOOK_SECRET`, `GIFT_CARD_MARKUP_PERCENT`, `GIFT_CARD_ALLOWED_COUNTRIES`, `GIFT_CARD_ALLOWED_PRODUCT_IDS` and the `GIFT_CARD_*` limits.
+- **Captures:** `scripts/capture_gift_cards.py` writes `docs/captures/gift-cards/`.
+
+## Verification
+- **Unit and API tests (touched files only; CI runs the suite):**
+  - `tests/integrations/test_sogo_client.py`, `test_sogo_signature.py`
+  - `tests/api/test_gift_cards_catalogue.py`, `test_gift_cards_purchase.py`, `test_webhooks_sogo.py`, `test_admin_requery_gift_card.py`
+  - `tests/services/test_gift_card_pricing.py`, `test_gift_card_velocity.py`, `test_gift_card_finalise.py`
+  - `tests/workers/test_gift_card_tasks.py`
+- **Live app, fake Sogo:** 35 captures of the real local app with the fake Sogo client (signed webhook, refund row, limits). **Not Sogo sandbox:** no keys yet.
+- **Not verified live:**
+  - Sogo's real response shapes (the parsers are tolerant guesses).
+  - Code retrieval (`GET /transactions/{ref}` always 404s in the sandbox, and live needs KYB).
+  - The 24 h ops-review path.
+
+## Operate / roll back
+- **Enable on staging:** set `BILL_GIFT_CARDS_ENABLED=true`, `SOGO_BASE_URL=https://sandbox.sogo.africa/v1`, `SOGO_SECRET_KEY=sogo_sk_test_...` and `SOGO_WEBHOOK_SECRET=...` in `.env.staging`, encrypt (handoff section 5), PR to develop.
+- **Register the webhook:** add `https://staging-api.timpbills.com/api/v1/webhooks/sogo` in the Sogo sandbox dashboard. Sandbox outcomes follow the last 4 digits of `expected_amount_ngn`: 0000 refunds, 9999 stays processing, anything else completes.
+- **Production:** needs Sogo KYC tiers 2 and 3, KYB and a paid Agent Tier, then live keys, the live webhook URL and `GIFT_CARD_MARKUP_PERCENT` from Sogo's margins.
+- **Kill switch:** remove the flag line (the tile hides through `/bills/services`). In-flight txs still finish through the webhook and sweeps, which do not check the flag.
+- **Roll back code:** revert the PR. The enum value stays (it is harmless).
+- **Ops:** search `needs_ops_review` on gift_card txs. Admin requery on a gift card reads Sogo and never replays or refunds on a 404. A manual refund uses the existing admin trigger.
+
+## Follow-ups
+- Captures against the Sogo sandbox once keys exist. Replace the tolerant parsers with Sogo's real shapes.
+- Ask Sogo: buy brand list, margins, wallet top-up method, the `gift_card_codes` element shape, buy error codes (price too high, out of stock), webhook retry policy.
+- Card-funded purchase with auto-resume (v1 is wallet only).
+- Encryption at rest for every delivered item (WAEC PINs included).
+- `webhook_events.provider_event_id` is unique across providers; Sogo ids are now prefixed `sogo:` to avoid collisions.
+- No admin path refunds a gift card stuck in `processing` (manual refund returns 409 `GIFT_CARD_IN_FLIGHT` by design); ops waits for Sogo `failed` or requeries. Decide whether ops needs a guarded force-fail.
+- A sweep row that fails on every run is logged at WARNING only; consider flagging it for ops after N failures.

@@ -74,7 +74,7 @@ Rulings taken during the build (from the SDD ledger):
 ## What's involved
 | Area | Path |
 |---|---|
-| Migration | `alembic/versions/202611270001_biometric_login_key_id.py` (down_revision `202610310100`): `key_id` unique not null, `enrolled_at` not null, `last_login_at` nullable; backfills existing rows |
+| Migration | `alembic/versions/202611270001_biometric_login_key_id.py` (down_revision `202611270100`, re-parented 2026-11-27 onto the gift-card migration): `key_id` unique not null, `enrolled_at` not null, `last_login_at` nullable; backfills existing rows |
 | Model | `app/db/models/biometric_key.py` |
 | Crypto | `app/services/biometric_crypto.py` (`build_message_v2`) |
 | Service | `app/services/biometric_service.py` (`create_login_challenge`, `login`, `not_me`, `resolve_login_key`, `status_for_device`), `app/services/auth_service.py` (`login_gates`, unlock returns `key_id`), `app/services/pin_service.py` (clears the block on PIN success), `app/core/redis_keys.py` (`bio_pay_block_key`), `app/api/deps.py` (`require_pin_token` block check) |
@@ -112,10 +112,9 @@ New error codes (`_ERROR_MAP`): `BIOMETRIC_LOGIN_DISABLED` 503, `BIOMETRIC_PAUSE
 - **Turn off:** flag false. The button disappears (`/me.biometric_login_available false`), password and `/unlock` are unaffected, keys stay in
   the table, logout deletes keys again. `POST /auth/biometric/not-me` stays reachable on purpose.
 - **Migration:** `alembic downgrade -1` drops `key_id`, `enrolled_at`, `last_login_at`; enrolled phones lose `key_id` and re-enrol. No incident rollback needs it.
-- **Alembic head conflict:** this migration is `202611270001` on `down_revision 202610310100`. If the gift-card branch
-  (`feature/sogo-gift-cards`) also adds a migration on the same down_revision there will be two heads; whichever merges second
-  must re-parent (`alembic merge` or edit `down_revision`) and re-check one head before deploy. **Confirmed:** `feature/sogo-gift-cards`
-  has `202611270100_add_gift_card_tx_type.py`, also on `202610310100`; whichever PR merges second re-parents its `down_revision`.
+- **Alembic order (resolved 2026-11-27):** the gift-card PR #47 merged first with `202611270100_add_gift_card_tx_type.py` on
+  `202610310100`, so this branch merged `develop` and re-parented `202611270001` onto `202611270100`. `alembic heads` shows one head;
+  upgrade, downgrade and upgrade round trip passed on scratch Postgres 16.
 - **Env on staging and production:** staging MUST set `MARKETING_BASE_URL` to the staging marketing origin: the default
   `https://timpbills.com` would send staging alert links to production, where the token does not exist (410). `MARKETING_BASE_URL` must be correct (the link target); `BACKEND_CORS_ORIGINS` must include the FINAL marketing
   origin, after any apex to www redirect (already needed for `/delete-account`); the marketing site reads `NEXT_PUBLIC_API_BASE` (production must be `https://api.timpbills.com/api/v1`).
