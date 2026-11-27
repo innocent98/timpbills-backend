@@ -549,11 +549,18 @@ class BiometricService:
             user_id = UUID(str(claims["sub"]))
         except ValueError:
             return
-        user = self._db.query(User).filter(User.id == user_id).first()
-        if user is None:
-            return
-        delete_biometric_key(self._db, user_id)
-        user.tokens_revoked_at = datetime.now(UTC)
-        self._db.commit()
+        try:
+            user = self._db.query(User).filter(User.id == user_id).first()
+            if user is None:
+                return
+            delete_biometric_key(self._db, user_id)
+            user.tokens_revoked_at = datetime.now(UTC)
+            self._db.commit()
+        except Exception:
+            # Nothing was revoked: release the single-use claim so the owner
+            # can press the link again instead of getting a false 410.
+            self._db.rollback()
+            await self._redis.delete(f"bio_not_me_used:{jti}")
+            raise
         await token_store.revoke_all(user_id=str(user_id))
         self._log("not_me", user_id, None, "success")

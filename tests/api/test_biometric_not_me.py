@@ -4,6 +4,8 @@
 
 from datetime import timedelta
 
+from uuid import UUID
+
 import pytest
 
 import app.api.v1.endpoints.biometric as bio_mod
@@ -144,6 +146,8 @@ async def test_alert_email_only_when_verified(client, db_session, monkeypatch):
     bio_mod._send_sign_in_alert(user, row, "face_id")
     sent = _sign_in_calls(calls)
     assert len(sent) == 1 and sent[0]["user_email"] == ""
+    assert sent[0]["context"]["not_me_url"] == ""
+    assert "http" not in str(sent[0]["context"]["time"])
     user.email_verified = True
     db_session.commit()
     calls.clear()
@@ -233,14 +237,71 @@ async def test_not_me_expired_410(client, db_session, monkeypatch):
     assert db_session.query(BiometricKey).filter_by(user_id=user.id).first() is not None
 
 
+def _wrong_scope_tokens(user_id: str) -> dict[str, str]:
+    from app.core.security import create_access_token, create_refresh_token
+    from app.services.pin_service import PinService
+
+    return {
+        "pin_setup": create_pin_setup_token(user_id=user_id),
+        "pin_token": PinService(db=None, redis=None).mint_pin_token(UUID(user_id)),
+        "access": create_access_token(subject=user_id),
+        "refresh": create_refresh_token(subject=user_id, jti="abc123"),
+    }
+
+
 @pytest.mark.asyncio
-async def test_not_me_wrong_scope_410(client, db_session, monkeypatch):
+@pytest.mark.parametrize("kind", ["pin_setup", "pin_token", "access", "refresh"])
+async def test_not_me_wrong_scope_410(client, db_session, monkeypatch, kind):
     user, _ = await _signed_in(client, db_session, monkeypatch)
-    r = await client.post(NOT_ME, json={"token": create_pin_setup_token(user_id=str(user.id))})
+    token = _wrong_scope_tokens(str(user.id))[kind]
+    r = await client.post(NOT_ME, json={"token": token})
     assert r.status_code == 410
     assert r.json()["error"]["code"] == "NOT_ME_LINK_INVALID"
     assert r.json()["error"]["message"] == GONE
     assert db_session.query(BiometricKey).filter_by(user_id=user.id).first() is not None
+
+
+@pytest.mark.asyncio
+async def test_not_me_kills_prior_access_token(client, db_session, monkeypatch):
+    from datetime import UTC, datetime
+
+    from app.core.security import create_access_token
+
+    user, _ = await _signed_in(client, db_session, monkeypatch)
+    access = create_access_token(
+        subject=str(user.id), extra={"iat": datetime.now(UTC) - timedelta(minutes=5)}
+    )
+    h = {"Authorization": f"Bearer {access}"}
+    assert (await client.get("/api/v1/auth/me", headers=h)).status_code == 200
+    r = await client.post(NOT_ME, json={"token": create_bio_not_me_token(user_id=str(user.id))})
+    assert r.status_code == 200
+    assert (await client.get("/api/v1/auth/me", headers=h)).status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_not_me_db_failure_releases_claim_then_retry_succeeds(
+    client, db_session, monkeypatch
+):
+    from sqlalchemy.orm import Session
+
+    user, _ = await _signed_in(client, db_session, monkeypatch)
+    token = create_bio_not_me_token(user_id=str(user.id))
+    real_commit = Session.commit
+    state = {"n": 0}
+
+    def _flaky(self):
+        state["n"] += 1
+        if state["n"] == 1:
+            raise RuntimeError("db blip")
+        return real_commit(self)
+
+    monkeypatch.setattr(Session, "commit", _flaky)
+    with pytest.raises(RuntimeError):
+        await client.post(NOT_ME, json={"token": token})
+    assert db_session.query(BiometricKey).filter_by(user_id=user.id).first() is not None
+    r = await client.post(NOT_ME, json={"token": token})
+    assert r.status_code == 200, r.text
+    assert db_session.query(BiometricKey).filter_by(user_id=user.id).first() is None
 
 
 @pytest.mark.asyncio

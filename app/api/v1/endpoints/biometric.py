@@ -152,7 +152,12 @@ def _send_sign_in_alert(user: User, row: BiometricKey, biometric_type: str) -> N
     link; the token travels in the URL fragment so it never reaches a server
     log or Referer. Raises on enqueue failure (the caller logs, never fails
     the login)."""
-    token = create_bio_not_me_token(user_id=str(user.id))
+    # No verified email means no email is sent: do not mint a token that would
+    # only sit in the broker. The push copy never uses the URL.
+    not_me_url = ""
+    if user.email_verified:
+        token = create_bio_not_me_token(user_id=str(user.id))
+        not_me_url = f"{settings.MARKETING_BASE_URL}/not-me#t={token}"
     dispatch_delay(
         user_id=str(user.id),
         user_email=user.email if user.email_verified else "",
@@ -161,7 +166,7 @@ def _send_sign_in_alert(user: User, row: BiometricKey, biometric_type: str) -> N
             biometric_type=biometric_type,
             platform=row.platform,
             signed_in_at=datetime.now(UTC),
-            not_me_url=f"{settings.MARKETING_BASE_URL}/not-me#t={token}",
+            not_me_url=not_me_url,
         ),
     )
 
