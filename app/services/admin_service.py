@@ -766,8 +766,7 @@ class AdminService:
         from app.services.bill_service import _TX_FINAL_STATES
 
         if tx.type is _TxType.gift_card:
-            # Gift cards are Sogo's, never VTPass's: never requery VTPass.
-            return tx.status.value
+            return await self._requery_gift_card(tx=tx, bill_svc=bill_svc)
 
         result = await bill_provider.requery(request_id=tx.reference)
 
@@ -787,6 +786,65 @@ class AdminService:
         bill_svc.apply_provider_result(
             tx=locked, amount=locked.amount, result=result
         )
+        return locked.status.value
+
+    async def _requery_gift_card(self, *, tx: Transaction, bill_svc) -> str:
+        """Ask Sogo and apply the answer. Read-only on 404 (never replay or
+        refund from the admin path: spec 5.7)."""
+        from app.core.logger import log
+        from app.integrations.sogo.errors import (
+            SogoNotFound,
+            SogoPermanentError,
+            SogoTemporaryError,
+        )
+        from app.integrations.sogo.factory import select_sogo_client
+        from app.services.bill_service import _TX_FINAL_STATES
+        from app.services.gift_card_service import GiftCardFinaliser
+        from app.workers.tasks.gift_card_tasks import (
+            _sync_redis,
+            fetch_gift_card_codes_impl,
+        )
+
+        meta = tx.meta or {}
+        lookup = meta.get("sogo_reference") or meta.get("sogo_idempotency_key")
+        if not lookup:
+            return tx.status.value
+        sogo = select_sogo_client()
+        reference = tx.reference
+        self._db.commit()  # no row lock across the Sogo call
+        try:
+            stx = await sogo.get_transaction(lookup)
+        except SogoNotFound:
+            return tx.status.value
+        except (SogoTemporaryError, SogoPermanentError) as exc:
+            log.warning("admin requery gift card: sogo error ref=%s err=%s", reference, exc)
+            return tx.status.value
+
+        self._db.expire(tx)
+        locked = self._db.execute(
+            select(Transaction)
+            .where(Transaction.id == tx.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).scalar_one()
+        if locked.status in _TX_FINAL_STATES:
+            return locked.status.value
+        fin = GiftCardFinaliser(
+            self._db, bill_svc._tx, bill_svc._wallet, bill_svc
+        )
+        fin.apply_sogo_status(
+            locked, stx.status, sogo_reference=stx.reference, source="admin"
+        )
+        if (
+            locked.status is TransactionStatus.success
+            and (locked.meta or {}).get("codes_status") == "pending"
+        ):
+            redis = _sync_redis()
+            try:
+                await fetch_gift_card_codes_impl(self._db, reference, sogo, redis)
+            finally:
+                redis.close()
+            self._db.expire(locked)
         return locked.status.value
 
     async def _requery_funding(
