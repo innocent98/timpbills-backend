@@ -1,0 +1,36 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Sogo client) by scripts/capture_gift_cards.py. Not a Sogo sandbox or live capture. Tokens, PINs, signatures, gift card codes and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/webhooks/sogo",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "id": "evt_capture_0001",
+      "event": "transaction.completed",
+      "created_at": "2026-11-27T10:00:00Z",
+      "data": {
+        "object": "transaction",
+        "id": 9001,
+        "reference": "SBXGCHEK9VQH9",
+        "idempotency_key": "8fb95a39-e422-57f7-ac78-805ab6b569b5",
+        "type": "gift_card_buy",
+        "status": "completed"
+      }
+    }
+  },
+  "response": {
+    "status": 401,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "INVALID_SIGNATURE",
+        "message": "Bad or missing X-Sogo-Signature-256 header",
+        "details": null
+      },
+      "request_id": "093a3f0c3e7d4303a661c39aba571450"
+    }
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Sogo client) by scripts/capture_gift_cards.py. Not a Sogo sandbox or live capture. Tokens, PINs, signatures, gift card codes and seeded identity data are replaced by placeholders. Default GIFT_CARD_MIN_ACCOUNT_AGE_HOURS (24); the scratch user was created minutes ago.",
+  "request": {
+    "method": "POST",
+    "path": "/bills/gift-cards",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN",
+      "X-Pin-Token": "PLACEHOLDER-PIN-TOKEN",
+      "Idempotency-Key": "capture-gc-limit-age",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "product_id": 18270,
+      "country_code": "US",
+      "amount": "10",
+      "quantity": 1,
+      "expected_amount": "16340.00"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "GIFT_CARD_LIMIT",
+        "message": "This purchase is above your gift card limit.",
+        "details": {
+          "reason": "account_age"
+        }
+      },
+      "request_id": "6eba52db12f44c6082ff12994200a274"
+    }
+  }
+}
