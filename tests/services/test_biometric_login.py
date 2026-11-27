@@ -384,7 +384,7 @@ async def test_deleted_user_account_disabled(svc, auth, store, user, db_session)
 
 
 @pytest.mark.asyncio
-async def test_unverified_email_routes_next_action_no_tokens_no_block(
+async def test_unverified_email_routes_next_action_no_tokens_but_sets_block(
     svc, db_session, auth, store, fake_redis
 ):
     user = _make_user(db_session, email_verified=False)
@@ -393,7 +393,8 @@ async def test_unverified_email_routes_next_action_no_tokens_no_block(
     assert resp.next_action == "email_verification_required"
     assert resp.tokens is None
     assert row is None
-    assert await fake_redis.exists(f"bio_pay_block:{user.id}") == 0
+    # Signature verified, so the block is set for the later verify flow's tokens.
+    assert await fake_redis.exists(f"bio_pay_block:{user.id}") == 1
     assert svc.get_key(user_id=user.id).last_login_at is None
 
 
@@ -592,3 +593,23 @@ async def test_row_deleted_after_update_revokes_new_jti(
     assert calls["n"] == 2
     assert captured["jti"]
     assert await store.is_valid(user_id=str(user.id), jti=captured["jti"]) is False
+
+
+@pytest.mark.asyncio
+async def test_expire_row_deletes_only_the_expired_row(svc, auth, store, user, db_session):
+    key, kid = await _enrolled(svc, user)
+    stale = svc.get_key(user_id=user.id)
+    _age(db_session, stale, 31)
+    # A re-enroll replaced the row (new key_id) after the stale row was loaded.
+    stale_snapshot = BiometricKey(id=stale.id, user_id=user.id, key_id=uuid4())
+    svc._expire_row(stale_snapshot)
+    assert svc.get_key(user_id=user.id) is not None
+
+
+@pytest.mark.asyncio
+async def test_fail_counter_has_ttl_from_first_failure(svc, auth, store, user, fake_redis):
+    key, kid = await _enrolled(svc, user)
+    await _bad_login(svc, auth, store, key, kid)
+    fail_key = f"bio_login_fail:{kid}"
+    assert await fake_redis.get(fail_key) == "1"
+    assert 0 < await fake_redis.ttl(fail_key) <= 1800

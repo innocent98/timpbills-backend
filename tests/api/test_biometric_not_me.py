@@ -31,7 +31,7 @@ NOT_ME = f"{B}/not-me"
 GONE = "This link has expired or was already used"
 DONE = (
     "Done. We signed you out everywhere and turned off biometric sign in. "
-    "Reset your password from the app to get back in."
+    "We recommend resetting your password from the app."
 )
 
 

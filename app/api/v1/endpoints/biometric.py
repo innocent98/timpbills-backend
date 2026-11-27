@@ -1,5 +1,6 @@
 import logging
 from datetime import UTC, datetime
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
 from loguru import logger
@@ -124,16 +125,12 @@ async def _unlock_bucket(request: Request, req: BiometricUnlockRequest) -> None:
     set_refresh_sub(request, req.refresh_token)
 
 
-async def _unlock_challenge_bucket(
-    request: Request, req: BiometricUnlockChallengeRequest
-) -> None:
+async def _unlock_challenge_bucket(request: Request, req: BiometricUnlockChallengeRequest) -> None:
     set_refresh_sub(request, req.refresh_token)
 
 
-async def bio_login_bucket(
-    request: Request,
-    req: BiometricLoginChallengeRequest | BiometricLoginRequest,
-    svc: BiometricService = Depends(get_biometric_service),
+async def _stash_login_owner(
+    request: Request, svc: BiometricService, key_id: UUID, device_id: str
 ) -> None:
     """Stash the owner of a DB-confirmed key_id + device_id pair for
     ``bio_login_key``. Never raises: an unknown pair just leaves the IP bucket
@@ -141,9 +138,25 @@ async def bio_login_bucket(
     lookup entirely while either kill switch is off."""
     if not (settings.AUTH_BIOMETRIC_ENABLED and settings.AUTH_BIOMETRIC_LOGIN_ENABLED):
         return
-    row = svc.resolve_login_key(key_id=req.key_id, device_id=req.device_id)
+    row = svc.resolve_login_key(key_id=key_id, device_id=device_id)
     if row is not None:
         request.state.bio_login_sub = str(row.user_id)
+
+
+async def _bio_login_challenge_bucket(
+    request: Request,
+    req: BiometricLoginChallengeRequest,
+    svc: BiometricService = Depends(get_biometric_service),
+) -> None:
+    await _stash_login_owner(request, svc, req.key_id, req.device_id)
+
+
+async def _bio_login_bucket(
+    request: Request,
+    req: BiometricLoginRequest,
+    svc: BiometricService = Depends(get_biometric_service),
+) -> None:
+    await _stash_login_owner(request, svc, req.key_id, req.device_id)
 
 
 def _send_sign_in_alert(user: User, row: BiometricKey, biometric_type: str) -> None:
@@ -183,9 +196,7 @@ async def challenge(
     nonce = await svc.create_challenge(
         user_id=user.id, device_id=req.device_id, purpose=req.purpose
     )
-    return success(
-        BiometricChallengeResponse(nonce=nonce).model_dump(), request_id=_rid(request)
-    )
+    return success(BiometricChallengeResponse(nonce=nonce).model_dump(), request_id=_rid(request))
 
 
 @router.post("/unlock/challenge")
@@ -201,12 +212,8 @@ async def unlock_challenge(
         user_id = await svc.user_id_for_unlock_challenge(refresh_token=req.refresh_token)
     except Exception as exc:  # noqa: BLE001 - mapped below
         _raise_for(exc)
-    nonce = await svc.create_challenge(
-        user_id=user_id, device_id=req.device_id, purpose="unlock"
-    )
-    return success(
-        BiometricChallengeResponse(nonce=nonce).model_dump(), request_id=_rid(request)
-    )
+    nonce = await svc.create_challenge(user_id=user_id, device_id=req.device_id, purpose="unlock")
+    return success(BiometricChallengeResponse(nonce=nonce).model_dump(), request_id=_rid(request))
 
 
 @router.post("/login/challenge")
@@ -220,7 +227,7 @@ async def unlock_challenge(
 async def login_challenge(
     request: Request,
     req: BiometricLoginChallengeRequest,
-    _bucket: None = Depends(bio_login_bucket),
+    _bucket: None = Depends(_bio_login_challenge_bucket),
     svc: BiometricService = Depends(get_biometric_service),
 ):
     _login_enabled()
@@ -228,9 +235,7 @@ async def login_challenge(
         nonce = await svc.create_login_challenge(key_id=req.key_id, device_id=req.device_id)
     except Exception as exc:  # noqa: BLE001 - mapped below
         _raise_for(exc)
-    return success(
-        BiometricChallengeResponse(nonce=nonce).model_dump(), request_id=_rid(request)
-    )
+    return success(BiometricChallengeResponse(nonce=nonce).model_dump(), request_id=_rid(request))
 
 
 @router.post("/login")
@@ -244,7 +249,7 @@ async def login_challenge(
 async def login(
     request: Request,
     req: BiometricLoginRequest,
-    _bucket: None = Depends(bio_login_bucket),
+    _bucket: None = Depends(_bio_login_bucket),
     svc: BiometricService = Depends(get_biometric_service),
     auth_service: AuthService = Depends(get_auth_service),
     token_store: TokenStore = Depends(get_token_store),
@@ -300,7 +305,7 @@ async def not_me(
     return success(
         {
             "message": "Done. We signed you out everywhere and turned off biometric "
-            "sign in. Reset your password from the app to get back in."
+            "sign in. We recommend resetting your password from the app."
         },
         request_id=_rid(request),
     )
@@ -431,6 +436,4 @@ async def revoke(
 ):
     _enabled()
     svc.revoke(user_id=user.id)
-    return success(
-        BiometricStatusResponse(enabled=False).model_dump(), request_id=_rid(request)
-    )
+    return success(BiometricStatusResponse(enabled=False).model_dump(), request_id=_rid(request))

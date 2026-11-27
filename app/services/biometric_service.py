@@ -5,6 +5,7 @@ signature check, on every path, so a failed signature still burns it. That
 GETDEL is the only replay protection. Bad signatures never touch the PIN
 attempt counter; PIN lockout blocks every biometric path.
 """
+
 import base64
 import hashlib
 import json
@@ -22,6 +23,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 
 from app.core.config import settings
+from app.core.redis_keys import bio_pay_block_key
 from app.core.security import InvalidBioNotMeToken, decode_token, verify_bio_not_me_token
 from app.db.models.biometric_key import BiometricKey
 from app.db.models.user import User
@@ -137,12 +139,8 @@ class BiometricService:
 
     async def create_challenge(self, *, user_id: UUID, device_id: str, purpose: Purpose) -> str:
         nonce = secrets.token_urlsafe(32)
-        payload = json.dumps(
-            {"purpose": purpose, "user_id": str(user_id), "device_id": device_id}
-        )
-        await self._redis.set(
-            self._chal_key(nonce), payload, ex=CHALLENGE_TTL_SECONDS, nx=True
-        )
+        payload = json.dumps({"purpose": purpose, "user_id": str(user_id), "device_id": device_id})
+        await self._redis.set(self._chal_key(nonce), payload, ex=CHALLENGE_TTL_SECONDS, nx=True)
         return nonce
 
     async def user_id_for_unlock_challenge(self, *, refresh_token: str) -> UUID:
@@ -222,9 +220,14 @@ class BiometricService:
 
         row = self.get_key(user_id=user.id)
         if row is None:
-            row = BiometricKey(user_id=user.id, device_id=device_id,
-                               public_key=canonical, platform=platform,
-                               key_id=uuid.uuid4(), enrolled_at=datetime.now(UTC))
+            row = BiometricKey(
+                user_id=user.id,
+                device_id=device_id,
+                public_key=canonical,
+                platform=platform,
+                key_id=uuid.uuid4(),
+                enrolled_at=datetime.now(UTC),
+            )
             self._db.add(row)
         else:
             row.device_id = device_id
@@ -240,15 +243,20 @@ class BiometricService:
         return row
 
     async def _verify_with_key(
-        self, *, event: str, purpose: Purpose, user: User, device_id: str,
-        nonce: str, signature_b64: str, check_pay_block: bool = False,
+        self,
+        *,
+        event: str,
+        purpose: Purpose,
+        user: User,
+        device_id: str,
+        nonce: str,
+        signature_b64: str,
+        check_pay_block: bool = False,
     ) -> None:
         if await self._pin.is_locked(user.id):
             self._log(event, user.id, device_id, "pin_locked")
             raise PinLocked()
-        if check_pay_block and await self._redis.exists(
-            self._pin.bio_pay_block_key(user.id)
-        ):
+        if check_pay_block and await self._redis.exists(bio_pay_block_key(user.id)):
             self._log(event, user.id, device_id, "pin_required")
             raise PinRequired()
         row = self.get_key(user_id=user.id)
@@ -297,8 +305,12 @@ class BiometricService:
         user = self._pin.load_active_user(uid)
         self._pin.check_not_revoked(user, payload)
         await self._verify_with_key(
-            event="unlock", purpose="unlock", user=user, device_id=device_id,
-            nonce=nonce, signature_b64=signature_b64,
+            event="unlock",
+            purpose="unlock",
+            user=user,
+            device_id=device_id,
+            nonce=nonce,
+            signature_b64=signature_b64,
         )
         row = self.get_key(user_id=user.id)
         if row is None:  # revoked between verify and read: fail closed
@@ -320,8 +332,13 @@ class BiometricService:
         self, *, user: User, device_id: str, nonce: str, signature_b64: str
     ) -> str:
         await self._verify_with_key(
-            event="pay", purpose="pay", user=user, device_id=device_id,
-            nonce=nonce, signature_b64=signature_b64, check_pay_block=True,
+            event="pay",
+            purpose="pay",
+            user=user,
+            device_id=device_id,
+            nonce=nonce,
+            signature_b64=signature_b64,
+            check_pay_block=True,
         )
         return self._pin.mint_pin_token(user.id)
 
@@ -361,7 +378,10 @@ class BiometricService:
         return max(stamps) < cutoff
 
     def _expire_row(self, row: BiometricKey) -> None:
-        delete_biometric_key(self._db, row.user_id)
+        # Only the expired row: a concurrent re-enroll may have replaced it.
+        self._db.query(BiometricKey).filter(
+            BiometricKey.id == row.id, BiometricKey.key_id == row.key_id
+        ).delete(synchronize_session=False)
         self._db.commit()
 
     def _load_login_user(self, row: BiometricKey) -> User:
@@ -405,9 +425,10 @@ class BiometricService:
         return nonce
 
     async def _register_failed_login(self, *, key_id: UUID, user_id: UUID) -> None:
+        # SET NX EX then INCR: the TTL exists from the first failure, so a
+        # crash between the two calls can never leave a counter with no expiry.
+        await self._redis.set(self._fail_key(key_id), 0, nx=True, ex=LOGIN_FAIL_WINDOW_SECONDS)
         fails = await self._redis.incr(self._fail_key(key_id))
-        if fails == 1:
-            await self._redis.expire(self._fail_key(key_id), LOGIN_FAIL_WINDOW_SECONDS)
         if fails >= LOGIN_FAIL_LIMIT:
             await self._redis.set(self._paused_key(key_id), "1", ex=LOGIN_PAUSE_SECONDS)
             await self._redis.delete(self._fail_key(key_id))
@@ -484,6 +505,10 @@ class BiometricService:
             self._log("login", user.id, device_id, "bad_signature", key_id)
             raise
 
+        # Signature verified: the first payment after this sign in needs the PIN,
+        # including when the gate routes to a later verify step that issues tokens.
+        await self._redis.set(bio_pay_block_key(user.id), "1", ex=BIO_PAY_BLOCK_TTL_SECONDS)
+
         # 7. Same gates + token issue as /auth/login.
         user_id = user.id
         row_pk, row_key_id, row_public_key = row.id, row.key_id, row.public_key
@@ -521,9 +546,6 @@ class BiometricService:
         fresh = self.resolve_login_key(key_id=key_id, device_id=device_id)
         if fresh is None:  # deleted between commit and now: fail closed
             await _abort("key_deleted")
-        await self._redis.set(
-            self._pin.bio_pay_block_key(user_id), "1", ex=BIO_PAY_BLOCK_TTL_SECONDS
-        )
         await self._redis.delete(self._fail_key(row_key_id))
         self._log("login", user_id, device_id, "success", key_id)
         return response, fresh

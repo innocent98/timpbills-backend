@@ -341,3 +341,68 @@ async def test_verify_pin_required_403(client, db_session):
     assert r.json()["error"]["message"] == (
         "Enter your PIN to approve your first payment after signing in"
     )
+
+
+async def _pin_verify(client, headers) -> str:
+    r = await client.post("/api/v1/auth/pin/verify", json={"pin": PIN}, headers=headers)
+    assert r.status_code == 200, r.text
+    return r.json()["data"]["pin_token"]
+
+
+@pytest.mark.asyncio
+async def test_old_pin_token_rejected_after_biometric_login_until_pin_entered(client, db_session):
+    user, key, kid, h = await _enrolled(client, db_session)
+    old_token = await _pin_verify(client, h)  # minted BEFORE the biometric login
+    body = await _login_body(client, key, kid)
+    r = await client.post(f"{B}/login", json=body)
+    assert r.status_code == 200, r.text
+    new_h = {"Authorization": f"Bearer {r.json()['data']['tokens']['access_token']}"}
+
+    fund = {"amount": "5000.00"}
+    r = await client.post(
+        "/api/v1/wallet/fund",
+        json=fund,
+        headers={**new_h, "X-Pin-Token": old_token, "Idempotency-Key": str(uuid4())},
+    )
+    assert r.status_code == 403, r.text
+    assert r.json()["error"]["code"] == "PIN_REQUIRED"
+    assert r.json()["error"]["message"] == (
+        "Enter your PIN to approve your first payment after signing in"
+    )
+
+    # Garbage tokens keep 401, block or not.
+    r = await client.post(
+        "/api/v1/wallet/fund",
+        json=fund,
+        headers={**new_h, "X-Pin-Token": "garbage", "Idempotency-Key": str(uuid4())},
+    )
+    assert r.status_code == 401
+    assert r.json()["error"]["code"] == "INVALID_PIN_TOKEN"
+
+    fresh = await _pin_verify(client, new_h)  # clears the block
+    r = await client.post(
+        "/api/v1/wallet/fund",
+        json=fund,
+        headers={**new_h, "X-Pin-Token": fresh, "Idempotency-Key": str(uuid4())},
+    )
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.asyncio
+async def test_pin_token_unaffected_without_block(client, db_session):
+    _, _, _, h = await _enrolled(client, db_session)
+    token = await _pin_verify(client, h)
+    r = await client.post(
+        "/api/v1/wallet/fund",
+        json={"amount": "5000.00"},
+        headers={**h, "X-Pin-Token": token, "Idempotency-Key": str(uuid4())},
+    )
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.asyncio
+async def test_login_challenge_422_does_not_mention_login_fields(client):
+    r = await client.post(f"{B}/login/challenge", json={"key_id": "not-a-uuid", "device_id": DEV})
+    assert r.status_code == 422
+    text = r.text.lower()
+    assert "nonce" not in text and "signature" not in text
