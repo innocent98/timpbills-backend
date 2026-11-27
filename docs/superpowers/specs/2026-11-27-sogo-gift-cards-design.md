@@ -147,8 +147,20 @@ Codes reach the app through the existing `GET /transactions/{reference}` detail
   cards are NOT added to `REFUNDABLE_ON_FAILURE`):
   - Look up by `sogo_reference` when known, else by idempotency key.
   - Final status → apply as above. `processing` → hold.
-  - 404 **with no Sogo acknowledgement** (no `sogo_reference`, no webhook seen) for 30 min →
-    never created → refund. 404 **after an acknowledgement** → hold (sandbox always 404s).
+  - **A 404 alone never refunds** (lead's ruling 2026-11-27, from the #43 lesson that unclear
+    states refunded purchases that later delivered). 404 **after an acknowledgement**
+    (`sogo_reference` stored or a webhook seen) → hold; sandbox always 404s, and webhook state
+    wins. 404 **with no acknowledgement** and the tx older than 30 min → **replay**
+    `POST /gift-cards/buy` with the SAME Idempotency-Key and the same body (rebuilt from
+    `meta`):
+    - 201 or `Idempotency-Replayed: true` or any transaction body → Sogo has it: store the
+      reference, mark acknowledged, hold and keep polling. (If Sogo had never received the
+      first call, the replay places the order now, which is correct: the user has paid.)
+    - A definitive Sogo error proving no order exists or can exist (`insufficient_funds`,
+      `validation_failed`, price above `expected_amount_ngn`, out of stock, invalid product)
+      → refund.
+    - Temporary errors (5xx, timeout, 409 in progress, 429) → hold; count replays in
+      `meta.sogo_replay_attempts`; after 5 replays or 6 h → `needs_ops_review`, no refund.
   - Temporary errors hold; after 6 h `needs_ops_review` + ERROR, no refund (same as VTPass).
 
 ### 5.8 Webhook `POST /webhooks/sogo`
