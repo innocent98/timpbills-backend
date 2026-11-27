@@ -18,6 +18,7 @@ from app.integrations.email.base import EmailProvider
 from app.integrations.termii import factory as _termii_factory
 from app.services.admin_session_store import AdminSessionStore
 from app.services.auth_service import AuthService
+from app.services.gift_card_service import GiftCardService
 from app.services.token_store import RedisTokenStore, TokenStore
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login", auto_error=False)
@@ -576,3 +577,12 @@ def require_service_enabled(service: str):
         return user
 
     return _dep
+
+
+def get_gift_card_service(
+    db: Session = Depends(get_db),
+    redis: Redis = Depends(get_redis),
+) -> GiftCardService:
+    from app.integrations.sogo.factory import select_sogo_client
+
+    return GiftCardService(db=db, redis=redis, sogo=select_sogo_client())
