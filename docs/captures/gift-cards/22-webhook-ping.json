@@ -1,0 +1,27 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Sogo client) by scripts/capture_gift_cards.py. Not a Sogo sandbox or live capture. Tokens, PINs, signatures, gift card codes and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/webhooks/sogo",
+    "headers": {
+      "X-Sogo-Signature-256": "sha256=PLACEHOLDER-HMAC-HEX",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "id": "evt_ping_0001",
+      "event": "ping"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "ok": true,
+        "ping": true
+      },
+      "error": null,
+      "request_id": null
+    }
+  }
+}

@@ -1,0 +1,337 @@
+"""Sogo gift card HTTP client.
+
+Sogo does not document its response shapes (spec section 3), so parsing is
+tolerant: lists may sit at the top level or under a wrapper key, and each
+field accepts several spellings. Error messages carry only the error code
+and status, never a body, because bodies can contain gift card codes.
+"""
+
+import re
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+import httpx
+
+from app.core.config import settings
+from app.core.logger import log
+from app.integrations.sogo.errors import (
+    SogoNotFound,
+    SogoPermanentError,
+    SogoTemporaryError,
+)
+from app.integrations.sogo.schemas import (
+    SogoCountry,
+    SogoProduct,
+    SogoQuote,
+    SogoTransaction,
+)
+
+_READ_TIMEOUT = 10.0
+_BUY_TIMEOUT = 30.0
+
+_HTTP_LIMITS = httpx.Limits(max_keepalive_connections=10, max_connections=20)
+_shared_client: httpx.AsyncClient | None = None
+
+_CODE_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+_STATUSES = {"processing", "completed", "failed", "refunded", "cancelled"}
+
+
+def _http() -> httpx.AsyncClient:
+    global _shared_client
+    if _shared_client is None:
+        _shared_client = httpx.AsyncClient(limits=_HTTP_LIMITS)
+    return _shared_client
+
+
+async def shutdown_http() -> None:
+    global _shared_client
+    if _shared_client is not None:
+        await _shared_client.aclose()
+        _shared_client = None
+
+
+# ── parsing helpers ──────────────────────────────────────────────────────
+def _first(d: dict, *keys: str) -> Any:
+    for k in keys:
+        if k in d and d[k] is not None:
+            return d[k]
+    return None
+
+
+def _dec(v: Any) -> Decimal | None:
+    if v is None or isinstance(v, bool):
+        return None
+    try:
+        return Decimal(str(v))
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def _unwrap(body: Any, *keys: str) -> Any:
+    """Return the payload: the body itself, or the first present wrapper key
+    (``data`` first, then the endpoint-specific keys). Unwraps nested wrappers."""
+    for _ in range(3):
+        if not isinstance(body, dict):
+            return body
+        for k in ("data", *keys):
+            if k in body and body[k] is not None:
+                body = body[k]
+                break
+        else:
+            return body
+    return body
+
+
+def _json_number(v: Decimal) -> int | float:
+    return int(v) if v == v.to_integral_value() else float(v)
+
+
+def _error_code(body: Any) -> str | None:
+    if isinstance(body, dict):
+        err = body.get("error")
+        if isinstance(err, dict):
+            code = err.get("code")
+            if isinstance(code, str) and _CODE_RE.match(code):
+                return code
+    return None
+
+
+def _parse_country(raw: Any) -> SogoCountry | None:
+    if not isinstance(raw, dict):
+        return None
+    code = _first(raw, "code", "country_code", "iso", "iso2")
+    name = _first(raw, "name", "country_name")
+    if not code or not name:
+        return None
+    return SogoCountry(
+        code=str(code).upper(),
+        name=str(name),
+        flag_url=_first(raw, "flag_url", "flag"),
+    )
+
+
+def _parse_product(raw: Any) -> SogoProduct | None:
+    if not isinstance(raw, dict):
+        log.warning("sogo product skipped: item is not an object")
+        return None
+
+    def skip(key: str) -> None:
+        log.warning("sogo product skipped: missing key %s", key)
+
+    pid = _first(raw, "id", "product_id")
+    if pid is None:
+        return skip("id") or None
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return skip("id") or None
+    name = _first(raw, "name", "product_name")
+    if not name:
+        return skip("name") or None
+    brand = _first(raw, "brand", "brand_name")
+    if isinstance(brand, dict):
+        brand = brand.get("name")
+    if not brand:
+        return skip("brand") or None
+    country = _first(raw, "country_code")
+    if country is None and isinstance(raw.get("country"), dict):
+        country = raw["country"].get("code")
+    if not country:
+        return skip("country_code") or None
+    currency = _first(raw, "currency", "recipient_currency")
+    if not currency:
+        return skip("currency") or None
+
+    fixed_raw = _first(raw, "fixed_amounts", "denominations", "fixed_recipient_denominations")
+    fixed = [d for d in (_dec(x) for x in (fixed_raw or [])) if d is not None]
+    min_a = _dec(_first(raw, "min_amount", "min", "min_recipient_denomination"))
+    max_a = _dec(_first(raw, "max_amount", "max", "max_recipient_denomination"))
+    if fixed:
+        dtype = "fixed"
+    elif min_a is not None and max_a is not None:
+        dtype = "range"
+    else:
+        return skip("denominations") or None
+    return SogoProduct(
+        id=pid,
+        name=str(name),
+        brand=str(brand),
+        country_code=str(country).upper(),
+        currency=str(currency).upper(),
+        logo_url=_first(raw, "logo", "logo_url", "image", "image_url"),
+        denomination_type=dtype,
+        fixed_amounts=fixed if dtype == "fixed" else [],
+        min_amount=min_a if dtype == "range" else None,
+        max_amount=max_a if dtype == "range" else None,
+        redeem_instructions=_first(
+            raw, "redeem_instructions", "redemption_instructions", "instructions"
+        ),
+    )
+
+
+def _parse_transaction(body: Any) -> SogoTransaction:
+    raw = _unwrap(body, "transaction")
+    if isinstance(raw, dict) and isinstance(raw.get("transaction"), dict):
+        raw = raw["transaction"]
+    if not isinstance(raw, dict):
+        raise SogoTemporaryError("unreadable_response", 200)
+    status = raw.get("status")
+    if isinstance(status, dict):
+        status = status.get("value")
+    reference = _first(raw, "reference")
+    if not reference or status not in _STATUSES:
+        # A 2xx we cannot read proves nothing about the outcome.
+        raise SogoTemporaryError("unreadable_response", 200)
+    codes = raw.get("gift_card_codes")
+    return SogoTransaction(
+        reference=str(reference),
+        idempotency_key=_first(raw, "idempotency_key"),
+        status=status,
+        amount_ngn=_dec(_first(raw, "amount_ngn", "total_amount_ngn", "amount")),
+        failure_reason=_first(raw, "failure_reason"),
+        gift_card_codes=[c for c in codes if isinstance(c, dict)]
+        if isinstance(codes, list)
+        else [],
+    )
+
+
+class SogoClient:
+    def __init__(self) -> None:
+        self._base = settings.SOGO_BASE_URL.rstrip("/")
+        self._key = settings.SOGO_SECRET_KEY or ""
+
+    # ── public API ───────────────────────────────────────────────────────
+    async def list_countries(self) -> list[SogoCountry]:
+        body = await self._get("/gift-cards/buy/countries")
+        items = _unwrap(body, "countries")
+        if not isinstance(items, list):
+            raise SogoTemporaryError("unreadable_response", 200)
+        return [c for c in (_parse_country(i) for i in items) if c is not None]
+
+    async def list_products(
+        self, *, country_code: str | None = None, search: str | None = None
+    ) -> list[SogoProduct]:
+        params: dict[str, str] = {}
+        if country_code:
+            params["country_code"] = country_code
+        if search:
+            params["search"] = search
+        body = await self._get("/gift-cards/buy/products", params=params)
+        items = _unwrap(body, "products")
+        if not isinstance(items, list):
+            raise SogoTemporaryError("unreadable_response", 200)
+        return [p for p in (_parse_product(i) for i in items) if p is not None]
+
+    async def calculate(self, *, product_id: int, amount: Decimal, quantity: int) -> SogoQuote:
+        body = await self._post(
+            "/gift-cards/buy/calculate",
+            {
+                "product_id": product_id,
+                "amount": _json_number(amount),
+                "quantity": quantity,
+            },
+            timeout=_READ_TIMEOUT,
+        )
+        raw = _unwrap(body)
+        price = (
+            _dec(_first(raw, "exact_unit_price_ngn", "unit_price_ngn"))
+            if isinstance(raw, dict)
+            else None
+        )
+        if price is None:
+            raise SogoTemporaryError("unreadable_response", 200)
+        return SogoQuote(
+            product_id=product_id, amount=amount, quantity=quantity, unit_price_ngn=price
+        )
+
+    async def buy(
+        self,
+        *,
+        product_id: int,
+        amount: Decimal,
+        quantity: int,
+        expected_amount_ngn: Decimal,
+        idempotency_key: str,
+    ) -> SogoTransaction:
+        body = await self._post(
+            "/gift-cards/buy",
+            {
+                "product_id": product_id,
+                "amount": _json_number(amount),
+                "quantity": quantity,
+                "expected_amount_ngn": _json_number(expected_amount_ngn),
+            },
+            timeout=_BUY_TIMEOUT,
+            idempotency_key=idempotency_key,
+        )
+        return _parse_transaction(body)
+
+    async def get_transaction(self, reference_or_key: str) -> SogoTransaction:
+        body = await self._get(f"/transactions/{reference_or_key}", timeout=_READ_TIMEOUT)
+        return _parse_transaction(body)
+
+    # ── transport ────────────────────────────────────────────────────────
+    def _headers(self, idempotency_key: str | None = None) -> dict[str, str]:
+        h = {
+            "Authorization": f"Bearer {self._key}",
+            "Content-Type": "application/json",
+        }
+        if idempotency_key:
+            h["Idempotency-Key"] = idempotency_key
+        return h
+
+    async def _get(
+        self,
+        path: str,
+        *,
+        params: dict[str, str] | None = None,
+        timeout: float = _READ_TIMEOUT,
+    ) -> Any:
+        try:
+            r = await _http().get(
+                f"{self._base}{path}",
+                params=params,
+                headers=self._headers(),
+                timeout=timeout,
+            )
+        except httpx.TransportError as exc:
+            raise SogoTemporaryError(type(exc).__name__, 0) from None
+        return self._handle(r)
+
+    async def _post(
+        self,
+        path: str,
+        payload: dict[str, Any],
+        *,
+        timeout: float,
+        idempotency_key: str | None = None,
+    ) -> Any:
+        try:
+            r = await _http().post(
+                f"{self._base}{path}",
+                json=payload,
+                headers=self._headers(idempotency_key),
+                timeout=timeout,
+            )
+        except httpx.TransportError as exc:
+            raise SogoTemporaryError(type(exc).__name__, 0) from None
+        return self._handle(r)
+
+    @staticmethod
+    def _handle(r: httpx.Response) -> Any:
+        status = r.status_code
+        if 200 <= status < 300:
+            try:
+                return r.json()
+            except ValueError:
+                raise SogoTemporaryError("non_json_response", status) from None
+        try:
+            code = _error_code(r.json())
+        except ValueError:
+            code = None
+        if status == 404:
+            raise SogoNotFound(code, status)
+        if status in (400, 401, 403, 422):
+            raise SogoPermanentError(code, status)
+        # 409 in progress, 429, 5xx and anything unexpected: outcome not settled.
+        raise SogoTemporaryError(code, status)

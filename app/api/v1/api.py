@@ -7,6 +7,7 @@ from app.api.v1.endpoints import (
     auth,
     bills,
     biometric,
+    gift_cards,
     health,
     kyc,
     push_tokens,
@@ -27,6 +28,7 @@ api_router.include_router(wallet.router)
 api_router.include_router(webhooks.router)
 api_router.include_router(transactions.router)
 api_router.include_router(bills.router)
+api_router.include_router(gift_cards.router)
 api_router.include_router(push_tokens.router)
 api_router.include_router(referrals.router)
 api_router.include_router(users.router)

@@ -140,6 +140,22 @@ class Settings(BaseSettings):
     # us a flat fee on these plans, so the plan price alone sells at a loss.
     BILL_SHOWMAX_SERVICE_FEE: Decimal = Decimal("100.00")
 
+    # ── Gift cards (Sogo) ────────────────────────────────────────────────
+    BILL_GIFT_CARDS_ENABLED: bool = False
+    SOGO_BASE_URL: str = "https://sandbox.sogo.africa/v1"
+    SOGO_SECRET_KEY: str | None = None
+    SOGO_WEBHOOK_SECRET: str | None = None
+    # Percent added on top of Sogo's NGN price (0 = sell at cost).
+    GIFT_CARD_MARKUP_PERCENT: Decimal = Decimal("0")
+    # Comma-separated allow-lists; empty means no restriction.
+    GIFT_CARD_ALLOWED_COUNTRIES: str = ""
+    GIFT_CARD_ALLOWED_PRODUCT_IDS: str = ""
+    GIFT_CARD_MAX_PER_TX_NGN: Decimal = Decimal("200000")
+    GIFT_CARD_DAILY_LIMIT_NGN: Decimal = Decimal("300000")
+    GIFT_CARD_DAILY_MAX_COUNT: int = 5
+    GIFT_CARD_MIN_ACCOUNT_AGE_HOURS: int = 24
+    GIFT_CARD_MAX_QUANTITY: int = 5
+
     # Resend Email
     RESEND_API_KEY: str | None = None
     EMAIL_FROM_ADDRESS: str = "noreply@timpbills.com"
@@ -194,6 +210,14 @@ class Settings(BaseSettings):
     FCM_CREDENTIALS_PATH: str | None = None
     FCM_CREDENTIALS_JSON: str | None = None
     FCM_PROJECT_ID: str = "timpbills"
+
+    @field_validator("GIFT_CARD_MARKUP_PERCENT")
+    @classmethod
+    def _markup_percent_in_range(cls, v: Decimal) -> Decimal:
+        # Negative would sell below cost on every card; >100 is a typo.
+        if not (Decimal("0") <= v <= Decimal("100")):
+            raise ValueError("GIFT_CARD_MARKUP_PERCENT must be between 0 and 100")
+        return v
 
     @field_validator("FCM_CREDENTIALS_JSON", mode="before")
     @classmethod
@@ -347,6 +371,20 @@ class Settings(BaseSettings):
                 f"every BVN/NIN verification."
             )
         return self
+
+    def gift_card_allowed_countries(self) -> set[str]:
+        return {
+            p.strip().upper()
+            for p in self.GIFT_CARD_ALLOWED_COUNTRIES.split(",")
+            if p.strip()
+        }
+
+    def gift_card_allowed_product_ids(self) -> set[int]:
+        return {
+            int(p.strip())
+            for p in self.GIFT_CARD_ALLOWED_PRODUCT_IDS.split(",")
+            if p.strip()
+        }
 
     @property
     def docs_enabled(self) -> bool:

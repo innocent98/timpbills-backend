@@ -97,11 +97,15 @@ class WalletService:
         amount: Decimal,
         over_cap: OverCapPolicy = OverCapPolicy.RAISE,
         idempotency_key: str | None = None,
+        commit: bool = True,
     ) -> Decimal:
         """Credit atomically under SELECT … FOR UPDATE.
 
         ``over_cap`` selects the over-cap behaviour (see OverCapPolicy).
         Default RAISE keeps the checkout path identical to before.
+
+        ``commit=False`` only flushes, so the caller can commit the credit
+        together with its own state change (gift card refund + failed).
 
         ``idempotency_key`` makes the credit exactly-once. When supplied, a
         uniquely-constrained ``wallet_credit_keys`` marker is reserved in the
@@ -170,7 +174,10 @@ class WalletService:
             w.spend_locked_reason = SpendLockReason.over_cap
         else:
             w.balance = new_balance
-        self._db.commit()
+        if commit:
+            self._db.commit()
+        else:
+            self._db.flush()
         return new_balance
 
     def debit(self, *, user_id: UUID, amount: Decimal) -> Decimal:
