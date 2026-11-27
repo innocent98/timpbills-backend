@@ -286,7 +286,7 @@ the user. The access and refresh tokens issued by `POST /auth/biometric/login` c
 its identity for as long as the app keeps rotating its refresh token. `/auth/biometric/verify` and every `X-Pin-Token`
 route check the block of the bearer token's own `bsid`; `/auth/pin/verify` clears only that session's block and
 `/auth/pin-login` clears only the block of the refresh token it is given. A PIN typed in ANY other session of the same
-user (another phone, a password sign in) clears nothing, and a `pin_token` minted in another session does not unblock
+user (another phone, a password sign in) does not clear this session's block, and a `pin_token` minted in another session does not unblock
 this one. Sessions that were not started by a biometric sign in (password, OTP, PIN setup) have no `bsid` and are
 blocked only by the per-user block described below (gate-routed attempts, or keys left from before this change). Captures [112], [113] (PIN typed in session B, session A still gets 403 `PIN_REQUIRED`), [116]
 (still blocked after `/auth/refresh`), [117] and [119] (PIN in session A, then biometric pay 200), [120] (fund 200).
