@@ -157,7 +157,7 @@ def test_mask_gift_card_item_value_pin_url():
         ]
     }
     item = mask_tx_meta(meta)["delivered_items"][0]
-    assert item["value"] == "****1234"
+    assert item["value"] == "****"
     assert item["pin"] == "****"
     assert item["url"] == "****"
     assert item["expires_at"] is None
@@ -170,3 +170,15 @@ def test_scrub_removes_gift_card_codes():
         {"data": {"reference": "R1", "gift_card_codes": [{"code": "ABC"}]}}
     )
     assert out == {"data": {"reference": "R1"}}
+
+
+def test_gift_card_item_masks_everything_but_kind_and_expiry():
+    item = {
+        "kind": "gift_card", "value": "ABCD-EFGH-9999", "serial": "SER123456",
+        "pin": "123456", "url": "https://x/claim", "expires_at": "2027-01-01",
+    }
+    out = mask_tx_meta({"delivered_items": [item]})["delivered_items"][0]
+    assert out == {
+        "kind": "gift_card", "value": "****", "serial": "****",
+        "pin": "****", "url": "****", "expires_at": "2027-01-01",
+    }

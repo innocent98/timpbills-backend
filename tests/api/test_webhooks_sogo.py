@@ -1,0 +1,221 @@
+"""API tests for POST /webhooks/sogo (signed, deduped, money path)."""
+
+import hashlib
+import hmac
+import json
+import uuid
+from decimal import Decimal
+
+import pytest
+import pytest_asyncio
+from fakeredis.aioredis import FakeRedis
+from httpx import ASGITransport, AsyncClient
+
+from app.api.deps import (
+    get_db,
+    get_email_provider,
+    get_redis,
+    get_token_store,
+    reset_fake_email,
+    reset_fake_paystack,
+    reset_fake_sms,
+    reset_fake_vtpass,
+)
+from app.core.config import settings
+from app.core.limiter import limiter
+from app.db.models._enums import TransactionStatus, TransactionType
+from app.db.models.transaction import Transaction
+from app.db.models.user import User
+from app.db.models.wallet import Wallet
+from app.db.models.webhook_event import WebhookEvent
+from app.integrations.email.fake import FakeEmailClient
+from app.main import app
+from app.services.token_store import RedisTokenStore
+
+import tests.e2e.test_auth_full_flows as _e2e_mod
+from tests.e2e.test_auth_full_flows import _seed_logged_in_user
+
+_test_email_client = FakeEmailClient()
+_SECRET = "test-sogo-webhook-secret"
+URL = "/api/v1/webhooks/sogo"
+PRICE = Decimal("40850.00")
+IDEM = "11111111-2222-3333-4444-555555555555"
+
+
+@pytest_asyncio.fixture
+async def client(db_session, monkeypatch):
+    def _get_db():
+        try:
+            yield db_session
+        finally:
+            pass
+
+    fake_redis = FakeRedis(decode_responses=True)
+
+    async def _get_redis():
+        return fake_redis
+
+    app.dependency_overrides[get_db] = _get_db
+    app.dependency_overrides[get_token_store] = lambda: RedisTokenStore(redis=fake_redis)
+    app.dependency_overrides[get_email_provider] = lambda: _test_email_client
+    app.dependency_overrides[get_redis] = _get_redis
+    reset_fake_sms()
+    reset_fake_email()
+    reset_fake_paystack()
+    reset_fake_vtpass()
+    _orig = _e2e_mod._e2e_email_client
+    _e2e_mod._e2e_email_client = _test_email_client
+    monkeypatch.setattr(settings, "SOGO_WEBHOOK_SECRET", _SECRET)
+    monkeypatch.setattr("app.workers.tasks.notification_tasks.dispatch_delay", lambda **kw: None)
+    limiter.enabled = False
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        yield c
+    limiter.enabled = True
+    _e2e_mod._e2e_email_client = _orig
+    await fake_redis.aclose()
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def enqueued(monkeypatch):
+    refs: list[str] = []
+    monkeypatch.setattr(
+        "app.workers.tasks.gift_card_tasks.fetch_gift_card_codes.delay", refs.append
+    )
+    return refs
+
+
+async def _seed_tx(client, db):
+    await _seed_logged_in_user(client, email="gc@e.co")
+    user = db.query(User).filter(User.email == "gc@e.co").one()
+    wallet = db.query(Wallet).filter(Wallet.user_id == user.id).first()
+    if wallet is None:
+        wallet = Wallet(user_id=user.id, balance=Decimal("0.00"), balance_cap=Decimal("500000.00"))
+        db.add(wallet)
+    wallet.balance = Decimal("1000.00")
+    wallet.balance_cap = Decimal("500000.00")
+    from app.utils.references import new_transaction_reference
+
+    tx = Transaction(
+        user_id=user.id,
+        reference=new_transaction_reference(user_id=str(user.id)),
+        type=TransactionType.gift_card,
+        status=TransactionStatus.processing,
+        amount=PRICE,
+        fee=Decimal("0.00"),
+        meta={"service_id": "gift_card", "brand": "Amazon", "sogo_idempotency_key": IDEM},
+    )
+    db.add(tx)
+    db.commit()
+    db.refresh(tx)
+    return user, tx
+
+
+def _body(event="transaction.completed", *, eid=None, key=IDEM, ref="SBXGC1", extra=None) -> bytes:
+    data = {"idempotency_key": key, "reference": ref, "status": "completed"}
+    data.update(extra or {})
+    return json.dumps({"id": eid or uuid.uuid4().hex, "event": event, "data": data}).encode()
+
+
+def _sig(body: bytes, secret: str = _SECRET) -> dict:
+    mac = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+    return {"X-Sogo-Signature-256": f"sha256={mac}"}
+
+
+async def _post(client, body: bytes):
+    return await client.post(URL, content=body, headers=_sig(body))
+
+
+def _refunds(db):
+    return db.query(Transaction).filter_by(type=TransactionType.refund).all()
+
+
+@pytest.mark.asyncio
+async def test_bad_signature_401(client):
+    body = _body()
+    r = await client.post(URL, content=body, headers=_sig(body, "wrong"))
+    assert r.status_code == 401
+    r = await client.post(URL, content=body)
+    assert r.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_unset_secret_500(client, monkeypatch):
+    monkeypatch.setattr(settings, "SOGO_WEBHOOK_SECRET", None)
+    body = _body()
+    r = await client.post(URL, content=body, headers=_sig(body))
+    assert r.status_code == 500
+    assert r.json() == {"error": "not_configured"}
+
+
+@pytest.mark.asyncio
+async def test_ping_200(client):
+    body = json.dumps({"event": "ping"}).encode()
+    r = await _post(client, body)
+    assert r.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_completed_marks_success(client, db_session, enqueued):
+    _, tx = await _seed_tx(client, db_session)
+    r = await _post(client, _body())
+    assert r.status_code == 200
+    assert r.json()["data"] == {"ok": True, "outcome": "completed"}
+    db_session.expire_all()
+    tx = db_session.get(Transaction, tx.id)
+    assert tx.status is TransactionStatus.success
+    assert tx.meta["codes_status"] == "pending"
+    assert enqueued == [tx.reference]
+    ev = db_session.query(WebhookEvent).filter_by(provider="sogo").one()
+    assert ev.processed is True
+
+
+@pytest.mark.asyncio
+async def test_duplicate_event_deduped(client, db_session, enqueued):
+    await _seed_tx(client, db_session)
+    body = _body(eid="evt-dup")
+    assert (await _post(client, body)).status_code == 200
+    r = await _post(client, body)
+    assert r.status_code == 200
+    assert r.json()["data"]["deduped"] is True
+    assert db_session.query(WebhookEvent).filter_by(provider="sogo").count() == 1
+    assert len(enqueued) == 1
+
+
+@pytest.mark.asyncio
+async def test_failed_refunds_once(client, db_session):
+    user, tx = await _seed_tx(client, db_session)
+    r = await _post(client, _body("transaction.failed"))
+    assert r.json()["data"]["outcome"] == "refunded"
+    r = await _post(client, _body("transaction.refunded"))
+    assert r.json()["data"]["outcome"] == "already_processed"
+    assert len(_refunds(db_session)) == 1
+    db_session.expire_all()
+    bal = db_session.query(Wallet).filter_by(user_id=user.id).one().balance
+    assert bal == Decimal("1000.00") + PRICE
+
+
+@pytest.mark.asyncio
+async def test_unknown_reference_200(client, db_session):
+    r = await _post(client, _body(key="nope", ref="nope"))
+    assert r.status_code == 200
+    assert r.json()["data"]["note"] == "unknown_reference"
+
+
+@pytest.mark.asyncio
+async def test_lookup_by_sogo_reference_fallback(client, db_session, enqueued):
+    _, tx = await _seed_tx(client, db_session)
+    tx.meta = {"service_id": "gift_card", "sogo_reference": "SBXGC77"}
+    db_session.commit()
+    r = await _post(client, _body(key="other-key", ref="SBXGC77"))
+    assert r.json()["data"]["outcome"] == "completed"
+
+
+@pytest.mark.asyncio
+async def test_stored_raw_has_no_codes(client, db_session, enqueued):
+    await _seed_tx(client, db_session)
+    codes = [{"code": "SECRET-CODE-9999", "pin": "4321"}]
+    await _post(client, _body(extra={"gift_card_codes": codes}))
+    ev = db_session.query(WebhookEvent).filter_by(provider="sogo").one()
+    assert "SECRET-CODE-9999" not in json.dumps(ev.raw)
+    assert "4321" not in json.dumps(ev.raw)

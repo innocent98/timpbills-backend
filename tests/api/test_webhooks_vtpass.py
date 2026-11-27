@@ -689,3 +689,19 @@ async def test_vtpass_webhook_delivered_after_refund_alerts_ops(client, db_sessi
     db_session.expire_all()
     tx2 = db_session.query(Transaction).filter(Transaction.id == tx.id).one()
     assert tx2.status == TransactionStatus.failed
+
+
+@pytest.mark.asyncio
+async def test_vtpass_webhook_ignores_gift_card_reference(client, db_session):
+    await _seed_logged_in_user(client, email="e@e.co")
+    user, tx = _seed_bill_tx(db_session, tx_type=TransactionType.gift_card)
+    body = _vtpass_body(reference=tx.reference, code="000", delivered=tx.amount)
+    r = await client.post(
+        "/api/v1/webhooks/vtpass",
+        content=json.dumps(body).encode(),
+        headers={"X-VTPass-Secret": _SECRET},
+    )
+    assert r.status_code == 200
+    assert r.json()["data"]["note"] == "unknown_reference"
+    db_session.expire_all()
+    assert db_session.get(Transaction, tx.id).status is TransactionStatus.processing

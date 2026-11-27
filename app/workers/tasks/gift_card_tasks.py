@@ -79,7 +79,10 @@ async def fetch_gift_card_codes_impl(db: Session, reference: str, sogo, redis) -
         db.rollback()
         return "skipped"
     finaliser = GiftCardFinaliser(
-        db=db, tx_service=TransactionService(db=db), wallet=WalletService(db=db)
+        db=db,
+        tx_service=TransactionService(db=db),
+        wallet=WalletService(db=db),
+        bill_service=None,  # store_codes never refunds
     )
     stored = finaliser.store_codes(tx, stx.gift_card_codes)
     if not stored:

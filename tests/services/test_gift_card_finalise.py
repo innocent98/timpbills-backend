@@ -144,6 +144,37 @@ def test_failed_then_refunded_one_refund(db_session, sent):
     assert [c["event"].value for c in sent] == ["bill_failure_refund"]
 
 
+def test_failed_without_refund_is_healed_by_later_event(db_session, sent):
+    user, tx, fin = _setup(db_session)
+    # Crash between the failed commit and the refund: failed, no refund row.
+    fin._tx.transition(tx, to_status=TransactionStatus.failed, reason="crash")
+    assert _refunds(db_session) == []
+    out = fin.apply_sogo_status(tx, "failed", sogo_reference=None, source="webhook")
+    assert out == "refund_healed"
+    assert len(_refunds(db_session)) == 1
+    assert _balance(db_session, user) == Decimal("1000.00") + PRICE
+
+
+def test_already_refunded_not_refunded_again(db_session, sent):
+    user, tx, fin = _setup(db_session)
+    fin.apply_sogo_status(tx, "failed", sogo_reference=None, source="webhook")
+    out = fin.apply_sogo_status(tx, "cancelled", sogo_reference=None, source="webhook")
+    assert out == "already_processed"
+    assert len(_refunds(db_session)) == 1
+    assert _balance(db_session, user) == Decimal("1000.00") + PRICE
+
+
+def test_find_gift_card_tx_key_then_reference(db_session):
+    from app.services.gift_card_service import find_gift_card_tx
+
+    _, tx, _ = _setup(db_session)
+    tx.meta = {**tx.meta, "sogo_idempotency_key": "KEY-1"}
+    db_session.commit()
+    assert find_gift_card_tx(db_session, idempotency_key="KEY-1", sogo_reference=None).id == tx.id
+    assert find_gift_card_tx(db_session, idempotency_key="nope", sogo_reference="SBXGC1").id == tx.id
+    assert find_gift_card_tx(db_session, idempotency_key=None, sogo_reference="zzz") is None
+
+
 def test_refunded_after_success_goes_to_ops_review(db_session, enqueued):
     user, tx, fin = _setup(db_session)
     fin.apply_sogo_status(tx, "completed", sogo_reference=None, source="webhook")
@@ -263,13 +294,13 @@ async def test_fetch_task_throttled(db_session):
     )
 
 
-def test_apply_provider_result_delegates_final_gift_card_status(db_session, enqueued):
+def test_provider_result_never_finalises_gift_card(db_session, enqueued):
     from app.integrations.vtpass.schemas import BillDeliveryStatus, BillPurchaseResponse
 
     user, tx, fin = _setup(db_session)
     result = BillPurchaseResponse(
         request_id=tx.reference,
-        transaction_id="SBXGC1",
+        transaction_id="X",
         status=BillDeliveryStatus.failed,
         code="x",
         requested_amount_ngn=PRICE,
@@ -278,6 +309,16 @@ def test_apply_provider_result_delegates_final_gift_card_status(db_session, enqu
         raw={"sogo_status": "cancelled"},
     )
     fin._bill.apply_provider_result(tx=tx, amount=PRICE, result=result)
-    assert tx.status is TransactionStatus.failed
-    assert len(_refunds(db_session)) == 1
-    assert _balance(db_session, user) == Decimal("1000.00") + PRICE
+    assert tx.status is TransactionStatus.processing
+    assert tx.meta["needs_ops_review"] is True
+    assert _refunds(db_session) == []
+    assert _balance(db_session, user) == Decimal("1000.00")
+
+
+def test_unknown_sogo_status_holds_for_ops(db_session, enqueued):
+    user, tx, fin = _setup(db_session)
+    out = fin.apply_sogo_status(tx, "weird", sogo_reference=None, source="webhook")
+    assert out == "ops_review"
+    assert tx.status is TransactionStatus.processing
+    assert tx.meta["needs_ops_review"] is True
+    assert _refunds(db_session) == []

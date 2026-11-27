@@ -45,6 +45,9 @@ def _mask_value(value: Any) -> Any:
 
 
 def _mask_item(item: dict) -> dict:
+    if item.get("kind") == "gift_card":
+        # Every field is a secret (value, serial, pin, url): keep no last 4.
+        return {k: (v if k in ("kind", "expires_at") else _MASK) for k, v in item.items()}
     out = {**item, "value": _mask_value(item.get("value"))}
     # Gift cards also carry a PIN and a claim url; education items do not.
     if item.get("pin") is not None:

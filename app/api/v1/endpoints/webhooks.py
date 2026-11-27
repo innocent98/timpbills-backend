@@ -12,6 +12,8 @@ import json
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi.responses import JSONResponse
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -21,6 +23,7 @@ from app.api.deps import (
     get_paystack_provider,
     get_wallet_service,
 )
+from app.core.config import settings
 from app.core.limiter import limiter
 from app.core.logger import log
 from app.db.models._enums import (
@@ -33,6 +36,7 @@ from app.db.models.transaction import Transaction
 from app.db.models.virtual_account import VirtualAccount
 from app.db.models.webhook_event import WebhookEvent
 from app.integrations.paystack.base import PaymentProvider
+from app.integrations.sogo.signature import verify_sogo_signature
 from app.integrations.vtpass.client import translate_response as vtpass_translate
 from app.integrations.vtpass.schemas import BillDeliveryStatus
 from app.integrations.vtpass.signature import (
@@ -41,6 +45,7 @@ from app.integrations.vtpass.signature import (
 )
 from app.services.bill_service import REFUNDABLE_ON_FAILURE, BillService
 from app.services.delivered_items import DELIVERABLE_SERVICES, extract_delivered_items
+from app.services.gift_card_service import GiftCardFinaliser, find_gift_card_tx
 from app.services.notification_service import (
     NotificationEvent,
     build_dva_context,
@@ -48,7 +53,7 @@ from app.services.notification_service import (
 )
 from app.services.transaction_service import InvalidStateTransition, TransactionService
 from app.services.wallet_service import KycCapExceeded, OverCapPolicy, WalletService
-from app.utils.masking import scrub_vtpass_payload
+from app.utils.masking import scrub_sogo_payload, scrub_vtpass_payload
 from app.utils.responses import success
 from app.workers.tasks.notification_tasks import dispatch_delay
 
@@ -545,6 +550,17 @@ async def vtpass_webhook(
         db.commit()
         return success({"ok": True, "note": "unknown_reference"})
 
+    gift_probe = db.get(Transaction, payment.transaction_id)
+    if gift_probe is not None and gift_probe.type is TransactionType.gift_card:
+        # Gift card txs share the wallet Payment row but belong to Sogo.
+        log.warning(
+            "vtpass webhook: ignoring gift card reference %s event=%s",
+            reference, vtpass_event_id,
+        )
+        we.processed = True
+        db.commit()
+        return success({"ok": True, "note": "unknown_reference"})
+
     # 5. Lock the tx row. This is the race guard — both the reconcile
     #    worker and the webhook can arrive concurrently; the second
     #    caller waits here, sees a terminal status, and skips.
@@ -642,3 +658,114 @@ async def vtpass_webhook(
     we.processed = True
     db.commit()
     return success({"ok": True})
+
+
+# ─── Sogo webhook ────────────────────────────────────────────────────────
+
+_SOGO_EVENT_STATUS = {
+    "transaction.completed": "completed",
+    "transaction.failed": "failed",
+    "transaction.refunded": "refunded",
+    "transaction.cancelled": "cancelled",
+}
+
+
+@router.post("/sogo", response_model=None)
+@limiter.limit("60/minute")
+async def sogo_webhook(
+    request: Request,
+    x_sogo_signature_256: str | None = Header(default=None, alias="X-Sogo-Signature-256"),
+    db: Session = Depends(get_db),
+    bill_svc: BillService = Depends(get_bill_service),
+):
+    secret = settings.SOGO_WEBHOOK_SECRET
+    if not secret:
+        log.error("sogo webhook: server misconfigured: secret not set")
+        return JSONResponse(status_code=500, content={"error": "not_configured"})
+
+    # Signature is over the RAW bytes, before any JSON parsing.
+    raw_body = await request.body()
+    if not verify_sogo_signature(raw_body, x_sogo_signature_256, secret):
+        raise HTTPException(status_code=401, detail={
+            "code": "INVALID_SIGNATURE", "message": "Bad or missing X-Sogo-Signature-256 header",
+        })
+    try:
+        payload = json.loads(raw_body or b"{}")
+    except ValueError:
+        payload = None
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail={
+            "code": "MALFORMED_WEBHOOK", "message": "Body is not valid JSON",
+        })
+
+    event_type = str(payload.get("event") or "")
+    if event_type == "ping":
+        return success({"ok": True, "ping": True})
+    event_id = payload.get("id")
+    if not event_id:
+        raise HTTPException(status_code=400, detail={
+            "code": "MALFORMED_WEBHOOK", "message": "Missing event id",
+        })
+    data = payload.get("data")
+    data = data if isinstance(data, dict) else {}
+
+    we = WebhookEvent(
+        provider="sogo",
+        provider_event_id=str(event_id),
+        event_type=event_type,
+        raw=scrub_sogo_payload(payload),
+        processed=False,
+    )
+    db.add(we)
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        return success({"ok": True, "deduped": True})
+
+    found = find_gift_card_tx(
+        db,
+        idempotency_key=data.get("idempotency_key"),
+        sogo_reference=data.get("reference"),
+    )
+    status = _SOGO_EVENT_STATUS.get(event_type)
+    if found is None or status is None:
+        note = "unknown_reference" if found is None else "ignored_event"
+        log.warning("sogo webhook: %s event=%s", note, event_id)
+        we.processed = True
+        db.commit()
+        return success({"ok": True, "note": note})
+
+    tx = db.execute(
+        select(Transaction)
+        .where(Transaction.id == found.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).scalar_one()
+    finaliser = GiftCardFinaliser(
+        db=db, tx_service=bill_svc._tx, wallet=bill_svc._wallet, bill_service=bill_svc
+    )
+    try:
+        outcome = finaliser.apply_sogo_status(
+            tx, status, sogo_reference=data.get("reference"), source="webhook"
+        )
+    except InvalidStateTransition as exc:
+        log.info("sogo webhook: race lost to concurrent finalizer event=%s: %s", event_id, exc)
+        outcome = "already_processed"
+    except KycCapExceeded as exc:
+        db.rollback()
+        log.warning(
+            "sogo webhook: refund credit would exceed KYC cap user=%s event=%s err=%s",
+            tx.user_id, event_id, exc,
+        )
+        raise HTTPException(status_code=422, detail={
+            "code": "KYC_LIMIT_EXCEEDED",
+            "message": (
+                "Refund would exceed the user's KYC balance cap. "
+                "Ops must raise the tier before the refund can land; Sogo will retry."
+            ),
+        })
+
+    we.processed = True
+    db.commit()
+    return success({"ok": True, "outcome": outcome})

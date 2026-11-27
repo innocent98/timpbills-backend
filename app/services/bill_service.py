@@ -55,7 +55,7 @@ def _resolve_network_slug(network: str) -> str:
 
 from pydantic import TypeAdapter
 from redis.asyncio import Redis
-from redis.exceptions import RedisError
+from redis.exceptions import RedisError, WatchError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
@@ -90,8 +90,6 @@ from app.integrations.vtpass.schemas import (
 )
 from app.services.delivered_items import DELIVERABLE_SERVICES, extract_delivered_items
 from app.services.gift_card_service import (
-    GIFT_CARD_FAILURE_STATUSES,
-    GiftCardFinaliser,
     GiftCardLockUnavailable,
     GiftCardPurchaseInProgress,
     GiftCardService,
@@ -1268,10 +1266,22 @@ class BillService:
             )
         finally:
             try:
-                if await self._redis.get(lock_key) == lock_token:
-                    await self._redis.delete(lock_key)
+                await self._release_lock(lock_key, lock_token)
             except RedisError as exc:
                 log.warning("gift card purchase lock release failed: %s", type(exc).__name__)
+
+    async def _release_lock(self, key: str, token: str) -> None:
+        """Atomic compare-and-delete (WATCH/MULTI): never frees another
+        holder's lock, even if ours expired between the check and delete."""
+        async with self._redis.pipeline(transaction=True) as pipe:
+            try:
+                await pipe.watch(key)
+                if await pipe.get(key) == token:
+                    pipe.multi()
+                    pipe.delete(key)
+                    await pipe.execute()
+            except WatchError:
+                pass
 
     async def _purchase_gift_card_locked(
         self,
@@ -1542,20 +1552,14 @@ class BillService:
         terminal state — calling this on an already-final tx raises
         InvalidStateTransition via TransactionService.transition."""
         if tx.type is TransactionType.gift_card and result.status != BillDeliveryStatus.pending:
-            # A final Sogo outcome (webhook / reconcile / requery). The sync
-            # purchase path only ever yields pending and is handled below.
-            sogo_status = str((result.raw or {}).get("sogo_status") or "").lower()
-            if result.status == BillDeliveryStatus.delivered:
-                sogo_status = "completed"
-            elif sogo_status not in GIFT_CARD_FAILURE_STATUSES:
-                sogo_status = "failed"
-            GiftCardFinaliser(
-                db=self._db, tx_service=self._tx, wallet=self._wallet, bill_service=self
-            ).apply_sogo_status(
-                tx,
-                sogo_status,
-                sogo_reference=result.transaction_id or None,
-                source="provider_result",
+            # Sogo outcomes only arrive through GiftCardFinaliser.apply_sogo_status
+            # (Sogo webhook / reconcile / admin). A generic provider result must
+            # never finalise a gift card tx.
+            tx.meta = {**(tx.meta or {}), "needs_ops_review": True}
+            self._db.commit()
+            log.error(
+                "gift card: non-Sogo provider result ignored tx=%s status=%s",
+                tx.reference, result.status.value,
             )
             return BillResult(tx=tx, response=result)
         if (

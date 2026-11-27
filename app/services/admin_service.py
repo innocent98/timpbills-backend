@@ -762,7 +762,12 @@ class AdminService:
         """Mirror of _reconcile_bills for a single tx: requery → re-lock →
         skip-if-terminal → apply_provider_result. Returns the resulting
         status string."""
+        from app.db.models._enums import TransactionType as _TxType
         from app.services.bill_service import _TX_FINAL_STATES
+
+        if tx.type is _TxType.gift_card:
+            # Gift cards are Sogo's, never VTPass's: never requery VTPass.
+            return tx.status.value
 
         result = await bill_provider.requery(request_id=tx.reference)
 

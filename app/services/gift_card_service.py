@@ -246,6 +246,33 @@ class GiftCardService:
             raise GiftCardLimitExceeded("daily_amount")
 
 
+def find_gift_card_tx(
+    db: Session, *, idempotency_key: str | None, sogo_reference: str | None
+) -> Transaction | None:
+    """Find a gift card tx by ``meta.sogo_idempotency_key``, else
+    ``meta.sogo_reference``. Python-side scan over this type's recent rows so
+    it behaves the same on SQLite (tests) and Postgres."""
+    for field, value in (
+        ("sogo_idempotency_key", idempotency_key),
+        ("sogo_reference", sogo_reference),
+    ):
+        if not value:
+            continue
+        found = (
+            db.execute(
+                select(Transaction).where(
+                    Transaction.type == TransactionType.gift_card,
+                    Transaction.meta[field].as_string() == str(value),
+                )
+            )
+            .scalars()
+            .first()
+        )
+        if found is not None:
+            return found
+    return None
+
+
 class GiftCardFinaliser:
     """Applies Sogo outcomes to a gift card tx (spec 5.6, 5.7).
 
@@ -253,7 +280,7 @@ class GiftCardFinaliser:
     (``with_for_update`` + ``populate_existing``) and reassigns ``tx.meta``
     rather than mutating it. ``transition`` commits, which releases the lock."""
 
-    def __init__(self, db: Session, tx_service, wallet, bill_service=None) -> None:
+    def __init__(self, db: Session, tx_service, wallet, bill_service) -> None:
         self._db = db
         self._tx = tx_service
         self._wallet = wallet
@@ -264,9 +291,21 @@ class GiftCardFinaliser:
         self._db.commit()
         log.error(
             "gift card ops review: sogo status %s on tx %s (tx=%s) source=%s",
-            status, tx.reference, tx.status.value, source,
+            status,
+            tx.reference,
+            tx.status.value,
+            source,
         )
         return "ops_review"
+
+    def _has_refund(self, tx: Transaction) -> bool:
+        """Same lookup as ``TransactionService.create_refund``."""
+        rows = self._db.execute(
+            select(Transaction.meta)
+            .where(Transaction.user_id == tx.user_id)
+            .where(Transaction.type == TransactionType.refund)
+        ).scalars()
+        return any((m or {}).get("original_reference") == tx.reference for m in rows)
 
     def apply_sogo_status(
         self, tx: Transaction, status: str, *, sogo_reference: str | None, source: str
@@ -300,7 +339,8 @@ class GiftCardFinaliser:
                 update["sogo_reference"] = sogo_reference
             tx.meta = {**meta, **update}
             self._tx.transition(
-                tx, to_status=TransactionStatus.success,
+                tx,
+                to_status=TransactionStatus.success,
                 reason=f"sogo_completed:{source}",
             )
             self._enqueue_fetch(tx.reference)
@@ -309,6 +349,20 @@ class GiftCardFinaliser:
         if status in GIFT_CARD_FAILURE_STATUSES:
             if tx.status is TransactionStatus.success:
                 return self._flag_ops_review(tx, status, source)
+            if tx.status is TransactionStatus.failed and not self._has_refund(tx):
+                # A crash between the failed commit and the refund leaves no
+                # refund row; _refund_and_credit is idempotent, so heal it.
+                from app.services.bill_service import (
+                    _CUSTOMER_FAILURE_REASON,
+                    _safe_notify_failure_refund,
+                )
+
+                reason = f"sogo_{status}:{source}"
+                self._bill._refund_and_credit(tx, amount=tx.amount, reason=reason)
+                _safe_notify_failure_refund(
+                    db=self._db, tx=tx, amount=tx.amount, reason=_CUSTOMER_FAILURE_REASON
+                )
+                return "refund_healed"
             if final:
                 return "already_processed"
             from app.services.bill_service import (
@@ -325,8 +379,8 @@ class GiftCardFinaliser:
             )
             return "refunded"
 
-        log.warning("gift card: unknown sogo status for tx %s source=%s", tx.reference, source)
-        return "ignored"
+        # Unknown status: never guess a refund. Hold for ops.
+        return self._flag_ops_review(tx, status or "unknown", source)
 
     @staticmethod
     def _enqueue_fetch(reference: str) -> None:
@@ -339,7 +393,8 @@ class GiftCardFinaliser:
         except Exception as exc:  # noqa: BLE001
             log.error(
                 "gift card: code fetch enqueue failed tx=%s err=%s",
-                reference, type(exc).__name__,
+                reference,
+                type(exc).__name__,
             )
 
     def store_codes(self, tx: Transaction, raw_codes: list) -> bool:
@@ -383,5 +438,6 @@ class GiftCardFinaliser:
         except Exception as exc:  # noqa: BLE001
             log.error(
                 "notify: gift card delivered dispatch failed tx=%s err=%s",
-                tx.reference, type(exc).__name__,
+                tx.reference,
+                type(exc).__name__,
             )
