@@ -721,7 +721,17 @@ async def sogo_webhook(
         db.flush()
     except IntegrityError:
         db.rollback()
-        return success({"ok": True, "deduped": True})
+        existing = db.execute(
+            select(WebhookEvent).where(
+                WebhookEvent.provider == "sogo",
+                WebhookEvent.provider_event_id == str(event_id),
+            )
+        ).scalar_one_or_none()
+        if existing is None or existing.processed:
+            return success({"ok": True, "deduped": True})
+        # An earlier delivery committed the event (a transition commits) but
+        # never finished, e.g. a 422 on the refund credit. Reprocess it.
+        we = existing
 
     found = find_gift_card_tx(
         db,

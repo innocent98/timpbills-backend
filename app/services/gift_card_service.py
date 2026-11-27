@@ -250,8 +250,8 @@ def find_gift_card_tx(
     db: Session, *, idempotency_key: str | None, sogo_reference: str | None
 ) -> Transaction | None:
     """Find a gift card tx by ``meta.sogo_idempotency_key``, else
-    ``meta.sogo_reference``. Python-side scan over this type's recent rows so
-    it behaves the same on SQLite (tests) and Postgres."""
+    ``meta.sogo_reference``. JSON element
+    comparison that behaves the same on SQLite (tests) and Postgres."""
     for field, value in (
         ("sogo_idempotency_key", idempotency_key),
         ("sogo_reference", sogo_reference),
@@ -396,6 +396,17 @@ class GiftCardFinaliser:
                 reference,
                 type(exc).__name__,
             )
+
+    def store_codes(self, tx: Transaction, raw_codes: list) -> bool:
+        return GiftCardCodeStore(self._db).store_codes(tx, raw_codes)
+
+
+class GiftCardCodeStore:
+    """Writes fetched codes onto a gift card tx. Needs no wallet or refund
+    machinery, so the code-fetch task uses it directly."""
+
+    def __init__(self, db: Session) -> None:
+        self._db = db
 
     def store_codes(self, tx: Transaction, raw_codes: list) -> bool:
         """First write wins. Returns False (leaving ``pending``) when nothing

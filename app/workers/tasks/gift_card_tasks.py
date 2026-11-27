@@ -15,9 +15,7 @@ from app.db.models._enums import TransactionType
 from app.db.models.transaction import Transaction
 from app.db.session import SessionLocal
 from app.integrations.sogo.errors import SogoNotFound, SogoPermanentError, SogoTemporaryError
-from app.services.gift_card_service import GiftCardFinaliser, normalise_sogo_status
-from app.services.transaction_service import TransactionService
-from app.services.wallet_service import WalletService
+from app.services.gift_card_service import GiftCardCodeStore, normalise_sogo_status
 from app.workers.celery_app import celery_app
 
 POLL_THROTTLE_SECONDS = 10
@@ -78,12 +76,7 @@ async def fetch_gift_card_codes_impl(db: Session, reference: str, sogo, redis) -
     if (tx.meta or {}).get("codes_status") != "pending":
         db.rollback()
         return "skipped"
-    finaliser = GiftCardFinaliser(
-        db=db,
-        tx_service=TransactionService(db=db),
-        wallet=WalletService(db=db),
-        bill_service=None,  # store_codes never refunds
-    )
+    finaliser = GiftCardCodeStore(db)
     stored = finaliser.store_codes(tx, stx.gift_card_codes)
     if not stored:
         db.rollback()

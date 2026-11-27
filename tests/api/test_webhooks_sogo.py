@@ -219,3 +219,87 @@ async def test_stored_raw_has_no_codes(client, db_session, enqueued):
     ev = db_session.query(WebhookEvent).filter_by(provider="sogo").one()
     assert "SECRET-CODE-9999" not in json.dumps(ev.raw)
     assert "4321" not in json.dumps(ev.raw)
+
+
+async def _balance(db, user):
+    db.expire_all()
+    return db.query(Wallet).filter_by(user_id=user.id).one().balance
+
+
+@pytest.mark.asyncio
+async def test_kyc_cap_422_then_same_event_retry_refunds_once(client, db_session, monkeypatch):
+    from app.services.wallet_service import KycCapExceeded, WalletService
+
+    user, tx = await _seed_tx(client, db_session)
+    real_credit = WalletService.credit
+    state = {"fail": True}
+
+    def credit(self, *a, **kw):
+        if state["fail"]:
+            raise KycCapExceeded("cap")
+        return real_credit(self, *a, **kw)
+
+    monkeypatch.setattr(WalletService, "credit", credit)
+    body = _body("transaction.failed", eid="evt-cap")
+    r = await _post(client, body)
+    assert r.status_code == 422
+    assert _refunds_count(db_session) == 0
+    state["fail"] = False
+    r = await _post(client, body)
+    assert r.status_code == 200
+    assert r.json()["data"]["outcome"] == "refund_healed"
+    assert _refunds_count(db_session) == 1
+    assert await _balance(db_session, user) == Decimal("1000.00") + PRICE
+    ev = db_session.query(WebhookEvent).filter_by(provider_event_id="evt-cap").one()
+    assert ev.processed is True
+    r = await _post(client, body)
+    assert r.json()["data"]["deduped"] is True
+    assert _refunds_count(db_session) == 1
+
+
+def _refunds_count(db):
+    db.expire_all()
+    return len(_refunds(db))
+
+
+@pytest.mark.asyncio
+async def test_heal_via_webhook_failed_without_refund(client, db_session):
+    user, tx = await _seed_tx(client, db_session)
+    from app.services.transaction_service import TransactionService
+
+    TransactionService(db=db_session).transition(
+        tx, to_status=TransactionStatus.failed, reason="crash"
+    )
+    assert _refunds_count(db_session) == 0
+    r = await _post(client, _body("transaction.cancelled"))
+    assert r.json()["data"]["outcome"] == "refund_healed"
+    assert _refunds_count(db_session) == 1
+    assert await _balance(db_session, user) == Decimal("1000.00") + PRICE
+
+
+@pytest.mark.asyncio
+async def test_invalid_state_transition_race_returns_200(client, db_session, monkeypatch):
+    from app.services.gift_card_service import GiftCardFinaliser
+    from app.services.transaction_service import InvalidStateTransition
+
+    await _seed_tx(client, db_session)
+
+    def boom(self, *a, **kw):
+        raise InvalidStateTransition("race")
+
+    monkeypatch.setattr(GiftCardFinaliser, "apply_sogo_status", boom)
+    r = await _post(client, _body())
+    assert r.status_code == 200
+    assert r.json()["data"]["outcome"] == "already_processed"
+    ev = db_session.query(WebhookEvent).filter_by(provider="sogo").one()
+    assert ev.processed is True
+
+
+@pytest.mark.asyncio
+async def test_unknown_event_type_ignored(client, db_session):
+    _, tx = await _seed_tx(client, db_session)
+    r = await _post(client, _body("transaction.created"))
+    assert r.status_code == 200
+    assert r.json()["data"]["note"] == "ignored_event"
+    db_session.expire_all()
+    assert db_session.get(Transaction, tx.id).status is TransactionStatus.processing
