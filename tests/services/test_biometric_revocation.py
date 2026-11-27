@@ -244,3 +244,51 @@ async def test_logout_endpoint_deletes_key(client, db_session):
     r = await client.post("/api/v1/auth/logout", headers=headers)
     assert r.status_code == 204, r.text
     assert not _has_key(db_session, u.id)
+
+
+@pytest.mark.asyncio
+async def test_logout_keeps_key_when_login_flag_on(client, db_session, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "AUTH_BIOMETRIC_ENABLED", True)
+    monkeypatch.setattr(settings, "AUTH_BIOMETRIC_LOGIN_ENABLED", True)
+    u = _user(db_session)
+    headers = {"Authorization": f"Bearer {create_access_token(subject=str(u.id))}"}
+    r = await client.post("/api/v1/auth/logout", headers=headers)
+    assert r.status_code == 204, r.text
+    assert _has_key(db_session, u.id)
+
+
+@pytest.mark.asyncio
+async def test_logout_deletes_key_when_login_flag_off(client, db_session, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "AUTH_BIOMETRIC_ENABLED", True)
+    monkeypatch.setattr(settings, "AUTH_BIOMETRIC_LOGIN_ENABLED", False)
+    u = _user(db_session)
+    headers = {"Authorization": f"Bearer {create_access_token(subject=str(u.id))}"}
+    r = await client.post("/api/v1/auth/logout", headers=headers)
+    assert r.status_code == 204, r.text
+    assert not _has_key(db_session, u.id)
+
+
+@pytest.mark.asyncio
+async def test_admin_email_change_deletes_key(db_session, store):
+    u = _user(db_session)
+    await AdminService(db=db_session).update_user(
+        user_id=str(u.id), patch={"email": f"new_{uuid.uuid4().hex[:8]}@test.co"},
+        actor=type("A", (), {"id": uuid.uuid4(), "email": "a@x.co"})(),
+        token_store=store,
+    )
+    assert not _has_key(db_session, u.id)
+
+
+@pytest.mark.asyncio
+async def test_admin_same_email_keeps_key(db_session, store):
+    u = _user(db_session)
+    await AdminService(db=db_session).update_user(
+        user_id=str(u.id), patch={"email": u.email},
+        actor=type("A", (), {"id": uuid.uuid4(), "email": "a@x.co"})(),
+        token_store=store,
+    )
+    assert _has_key(db_session, u.id)

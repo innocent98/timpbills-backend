@@ -469,13 +469,18 @@ async def logout(
                 jti=refresh_payload["jti"],
             )
 
-    # Logout is a session reset: the device key must not outlive it. Runs
-    # after both token revocations and never changes logout's outcome.
+    # Logout is a session reset: the device key must not outlive it, unless
+    # passwordless biometric sign in is on (the key then survives sign out so
+    # the user can come back with a fingerprint). Runs after both token
+    # revocations and never changes logout's outcome.
+    keep_key = bool(
+        settings.AUTH_BIOMETRIC_ENABLED and settings.AUTH_BIOMETRIC_LOGIN_ENABLED
+    )
     try:
         biometric_user_id = UUID(str(claims.get("sub")))
     except (TypeError, ValueError):
         biometric_user_id = None  # no parseable sub: nothing to clear
-    if biometric_user_id is not None:
+    if biometric_user_id is not None and not keep_key:
         try:
             delete_biometric_key(db, biometric_user_id)
             db.commit()

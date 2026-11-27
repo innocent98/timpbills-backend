@@ -612,6 +612,9 @@ class AdminService:
                     raise ValueError("EMAIL_ALREADY_IN_USE")
                 user.email = new_email
                 user.email_verified = False
+                # The email is the account's identity anchor for biometric
+                # sign in: a changed email must not keep a device key.
+                delete_biometric_key(self._db, user.id)
                 changed.append("email")
 
         if patch.get("phone") is not None:
