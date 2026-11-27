@@ -129,34 +129,31 @@ async def _unlock_challenge_bucket(request: Request, req: BiometricUnlockChallen
     set_refresh_sub(request, req.refresh_token)
 
 
-async def _stash_login_owner(
-    request: Request, svc: BiometricService, key_id: UUID, device_id: str
+async def _bio_login_bucket(
+    request: Request,
+    svc: BiometricService = Depends(get_biometric_service),
 ) -> None:
     """Stash the owner of a DB-confirmed key_id + device_id pair for
-    ``bio_login_key``. Never raises: an unknown pair just leaves the IP bucket
-    in effect (the service answers 404 with the normal envelope). Skips the
-    lookup entirely while either kill switch is off."""
+    ``bio_login_key``, shared by login/challenge and login. Never raises: an
+    unknown pair, or a body that does not parse, just leaves the IP bucket in
+    effect (the route's own body model then answers 422 or 404 with the normal
+    envelope). Reads the raw JSON body instead of declaring a body model, so
+    the route's model is the only one that validates (a second declared model
+    would repeat every 422 error). Skips the lookup while either kill switch
+    is off."""
     if not (settings.AUTH_BIOMETRIC_ENABLED and settings.AUTH_BIOMETRIC_LOGIN_ENABLED):
+        return
+    try:
+        body = await request.json()
+        key_id = UUID(str(body["key_id"]))
+        device_id = body["device_id"]
+    except (ValueError, KeyError, TypeError):
+        return
+    if not isinstance(device_id, str):
         return
     row = svc.resolve_login_key(key_id=key_id, device_id=device_id)
     if row is not None:
         request.state.bio_login_sub = str(row.user_id)
-
-
-async def _bio_login_challenge_bucket(
-    request: Request,
-    req: BiometricLoginChallengeRequest,
-    svc: BiometricService = Depends(get_biometric_service),
-) -> None:
-    await _stash_login_owner(request, svc, req.key_id, req.device_id)
-
-
-async def _bio_login_bucket(
-    request: Request,
-    req: BiometricLoginRequest,
-    svc: BiometricService = Depends(get_biometric_service),
-) -> None:
-    await _stash_login_owner(request, svc, req.key_id, req.device_id)
 
 
 def _send_sign_in_alert(user: User, row: BiometricKey, biometric_type: str) -> None:
@@ -227,7 +224,7 @@ async def unlock_challenge(
 async def login_challenge(
     request: Request,
     req: BiometricLoginChallengeRequest,
-    _bucket: None = Depends(_bio_login_challenge_bucket),
+    _bucket: None = Depends(_bio_login_bucket),
     svc: BiometricService = Depends(get_biometric_service),
 ):
     _login_enabled()

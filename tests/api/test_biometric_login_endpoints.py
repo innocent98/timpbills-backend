@@ -406,3 +406,5 @@ async def test_login_challenge_422_does_not_mention_login_fields(client):
     assert r.status_code == 422
     text = r.text.lower()
     assert "nonce" not in text and "signature" not in text
+    details = r.json()["error"]["details"]
+    assert len(details) == 1 and details[0]["loc"] == ["body", "key_id"]
