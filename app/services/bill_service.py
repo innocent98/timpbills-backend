@@ -29,7 +29,7 @@ Invariants this service owns:
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
-from uuid import UUID
+from uuid import UUID, uuid4
 
 # 9mobile is referred to as 'etisalat' on VTPass for historical reasons
 # (the rebrand happened after VTPass slugged it). Mobile clients send the
@@ -55,7 +55,7 @@ def _resolve_network_slug(network: str) -> str:
 
 from pydantic import TypeAdapter
 from redis.asyncio import Redis
-from redis.exceptions import RedisError
+from redis.exceptions import RedisError, WatchError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
@@ -65,6 +65,8 @@ from app.core.logger import log
 from app.db.models._enums import TransactionStatus, TransactionType
 from app.db.models.payment import Payment, PaymentStatus
 from app.db.models.transaction import Transaction
+from app.db.models.user import User
+from app.integrations.sogo.errors import SogoPermanentError, SogoTemporaryError
 from app.integrations.vtpass.base import (
     BillProvider,
     ProviderPermanentFailure,
@@ -87,6 +89,12 @@ from app.integrations.vtpass.schemas import (
     SmartcardValidation,
 )
 from app.services.delivered_items import DELIVERABLE_SERVICES, extract_delivered_items
+from app.services.gift_card_service import (
+    GiftCardLockUnavailable,
+    GiftCardPurchaseInProgress,
+    GiftCardService,
+    sogo_idempotency_key,
+)
 from app.services.notification_service import (
     NotificationEvent,
     build_bill_context,
@@ -255,12 +263,14 @@ class BillService:
         wallet_svc: WalletService,
         provider: BillProvider,
         redis: Redis,
+        sogo=None,
     ) -> None:
         self._db = db
         self._tx = tx_svc
         self._wallet = wallet_svc
         self._provider = provider
         self._redis = redis
+        self._sogo = sogo
         # Optional per-request hook called with tx.reference right after the
         # tx row exists. The bills endpoints use it to stamp the reference on
         # the idempotency sentinel, so a crash after the debit still leaves a
@@ -1219,6 +1229,151 @@ class BillService:
             ),
         )
 
+    async def purchase_gift_card(
+        self,
+        *,
+        user: User,
+        product_id: int,
+        country_code: str,
+        amount: Decimal,
+        quantity: int,
+        expected_amount: Decimal,
+    ) -> BillResult:
+        """Buy gift cards from Sogo with the wallet. Product, amount, live
+        price and velocity limits are all checked BEFORE a transaction row
+        exists. Codes arrive later (webhook / reconcile); this call only
+        places the order and leaves the tx ``processing``."""
+        from app.integrations.sogo.factory import select_sogo_client
+
+        sogo = self._sogo or select_sogo_client()
+        gc = GiftCardService(db=self._db, redis=self._redis, sogo=sogo)
+        # Serialise per user so two concurrent purchases cannot both pass the
+        # read-then-act velocity check. Fail closed: gift cards are a fraud target.
+        lock_key = f"gift_card:purchase_lock:{user.id}"
+        lock_token = uuid4().hex
+        try:
+            acquired = await self._redis.set(lock_key, lock_token, nx=True, ex=120)
+        except RedisError as exc:
+            log.error("gift card purchase lock unavailable: %s", type(exc).__name__)
+            raise GiftCardLockUnavailable() from exc
+        if not acquired:
+            raise GiftCardPurchaseInProgress()
+        try:
+            return await self._purchase_gift_card_locked(
+                gc=gc, sogo=sogo, user=user, product_id=product_id,
+                country_code=country_code, amount=amount, quantity=quantity,
+                expected_amount=expected_amount,
+            )
+        finally:
+            try:
+                await self._release_lock(lock_key, lock_token)
+            except RedisError as exc:
+                log.warning("gift card purchase lock release failed: %s", type(exc).__name__)
+
+    async def _release_lock(self, key: str, token: str) -> None:
+        """Atomic compare-and-delete (WATCH/MULTI): never frees another
+        holder's lock, even if ours expired between the check and delete."""
+        async with self._redis.pipeline(transaction=True) as pipe:
+            try:
+                await pipe.watch(key)
+                if await pipe.get(key) == token:
+                    pipe.multi()
+                    pipe.delete(key)
+                    await pipe.execute()
+            except WatchError:
+                pass
+
+    async def _purchase_gift_card_locked(
+        self,
+        *,
+        gc: GiftCardService,
+        sogo,
+        user: User,
+        product_id: int,
+        country_code: str,
+        amount: Decimal,
+        quantity: int,
+        expected_amount: Decimal,
+    ) -> BillResult:
+        product = await gc.get_product(product_id, country_code)
+        # Cheap limits first (account age, daily count, already over the daily
+        # amount) so a blocked user never costs a live Sogo calculate.
+        gc.check_velocity(user, Decimal("0.00"))
+        price = await gc.quote(product_id, country_code, amount, quantity, live=True)
+        if price.total != expected_amount:
+            raise PriceChanged(current_amount=price.total)
+        gc.check_velocity(user, price.total)
+
+        country_name = country_code.upper()
+        try:
+            for c in await gc.list_countries():
+                if c.code.upper() == country_code.upper():
+                    country_name = c.name
+                    break
+        except (SogoTemporaryError, SogoPermanentError):
+            pass  # cosmetic only; fall back to the code
+
+        total, fee = price.total, price.fee
+        provider_cost = total - fee
+        meta: dict = {
+            "service_id": "gift_card",
+            "provider": "sogo",
+            "product_id": product.id,
+            "brand": product.brand,
+            "product_name": product.name,
+            "country_code": country_code.upper(),
+            "country_name": country_name,
+            "currency": product.currency,
+            "face_amount": str(amount.quantize(Decimal("0.01"))),
+            "quantity": quantity,
+            "unit_price_ngn": str(price.unit_price_ngn),
+            "logo_url": product.logo_url,
+            "redeem_instructions": product.redeem_instructions,
+        }
+
+        async def _provider_fn(reference: str) -> BillPurchaseResponse:
+            key = sogo_idempotency_key(reference)
+            # Persist the key BEFORE the call: a crash mid-call must leave
+            # it findable for the webhook and reconcile.
+            row = self._db.execute(
+                select(Transaction).where(Transaction.reference == reference)
+            ).scalar_one()
+            row.meta = {**(row.meta or {}), "sogo_idempotency_key": key}
+            self._db.commit()
+            try:
+                stx = await sogo.buy(
+                    product_id=product_id,
+                    amount=amount,
+                    quantity=quantity,
+                    expected_amount_ngn=provider_cost,
+                    idempotency_key=key,
+                )
+            except SogoPermanentError as exc:
+                if exc.code == "insufficient_funds":
+                    log.error("sogo float exhausted: buy refused insufficient_funds tx=%s", reference)
+                raise ProviderPermanentFailure(f"sogo:{exc.code}") from exc
+            except SogoTemporaryError as exc:
+                raise ProviderTemporaryFailure(f"sogo:{exc.code}") from exc
+            return BillPurchaseResponse(
+                request_id=reference,
+                transaction_id=stx.reference,
+                status=BillDeliveryStatus.pending,
+                code="sogo_processing",
+                requested_amount_ngn=provider_cost,
+                delivered_amount_ngn=Decimal("0.00"),
+                description=f"sogo:{stx.status}",
+                raw={"sogo_status": stx.status},
+            )
+
+        return await self._execute_bill(
+            user_id=user.id,
+            tx_type=TransactionType.gift_card,
+            amount=total,
+            fee=fee,
+            meta=meta,
+            provider_fn=_provider_fn,
+        )
+
     # ── Orchestration internals ─────────────────────────────────────────
 
     async def _execute_bill(
@@ -1396,6 +1551,17 @@ class BillService:
         Assumes the caller has already verified the tx is not yet in a
         terminal state — calling this on an already-final tx raises
         InvalidStateTransition via TransactionService.transition."""
+        if tx.type is TransactionType.gift_card and result.status != BillDeliveryStatus.pending:
+            # Sogo outcomes only arrive through GiftCardFinaliser.apply_sogo_status
+            # (Sogo webhook / reconcile / admin). A generic provider result must
+            # never finalise a gift card tx.
+            tx.meta = {**(tx.meta or {}), "needs_ops_review": True}
+            self._db.commit()
+            log.error(
+                "gift card: non-Sogo provider result ignored tx=%s status=%s",
+                tx.reference, result.status.value,
+            )
+            return BillResult(tx=tx, response=result)
         if (
             tx.type is TransactionType.international_airtime
             and result.status == BillDeliveryStatus.delivered
@@ -1467,6 +1633,19 @@ class BillService:
             # for the cap path. attempt_credit itself is idempotent on the
             # referee_user_id row (status != pending → early return).
             _maybe_credit_referral(db=self._db, tx=tx, amount=amount)
+            return BillResult(tx=tx, response=result)
+
+        if tx.type is TransactionType.gift_card and result.status == BillDeliveryStatus.pending:
+            # Sogo accepted the order. Money is held; the webhook or the
+            # gift card reconcile owns completion. Every Sogo status maps to
+            # pending here; other statuses are delegated in a later task.
+            tx.meta = {
+                **(tx.meta or {}),
+                "sogo_reference": result.transaction_id,
+                "sogo_acknowledged": True,
+                "sogo_status": (result.raw or {}).get("sogo_status", "processing"),
+            }
+            self._db.flush()
             return BillResult(tx=tx, response=result)
 
         if result.status == BillDeliveryStatus.pending:

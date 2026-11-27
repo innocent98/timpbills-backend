@@ -1,0 +1,54 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Sogo client) by scripts/capture_gift_cards.py. Not a Sogo sandbox or live capture. Tokens, PINs, signatures, gift card codes and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/bills/gift-cards/products?country_code=US",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "products": [
+          {
+            "id": 18270,
+            "name": "Amazon US Gift Card",
+            "brand": "Amazon",
+            "country_code": "US",
+            "currency": "USD",
+            "logo_url": null,
+            "denomination_type": "fixed",
+            "fixed_amounts": [
+              "10.00",
+              "25.00",
+              "50.00",
+              "100.00"
+            ],
+            "min_amount": null,
+            "max_amount": null,
+            "redeem_instructions": "Redeem at amazon.com/redeem"
+          },
+          {
+            "id": 18271,
+            "name": "Steam US Gift Card",
+            "brand": "Steam",
+            "country_code": "US",
+            "currency": "USD",
+            "logo_url": null,
+            "denomination_type": "range",
+            "fixed_amounts": [],
+            "min_amount": "5.00",
+            "max_amount": "500.00",
+            "redeem_instructions": null
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "1e3873ff181845fba1188319d0e0174e"
+    }
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Sogo client) by scripts/capture_gift_cards.py. Not a Sogo sandbox or live capture. Tokens, PINs, signatures, gift card codes and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/transactions/202611271805TMPc9e5e1WGKHHEPD3Y",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "202611271805TMPc9e5e1WGKHHEPD3Y",
+        "type": "gift_card",
+        "status": "failed",
+        "amount": "16340.00",
+        "fee": "0.00",
+        "currency": "NGN",
+        "created_at": "2026-11-27T17:05:55.104390Z",
+        "meta": {
+          "brand": "Amazon",
+          "currency": "USD",
+          "logo_url": null,
+          "provider": "sogo",
+          "quantity": 1,
+          "product_id": 18270,
+          "service_id": "gift_card",
+          "face_amount": "10.00",
+          "sogo_status": "failed",
+          "country_code": "US",
+          "country_name": "United States",
+          "product_name": "Amazon US Gift Card",
+          "sogo_reference": "SBXGCMHFY3LBW",
+          "unit_price_ngn": "16340.00",
+          "refunded_amount": "16340.00",
+          "refund_reference": "202611271805TMPRc9e5e1G2WXVFAQDW",
+          "sogo_acknowledged": true,
+          "redeem_instructions": "Redeem at amazon.com/redeem",
+          "sogo_idempotency_key": "e35eae98-5eac-5f78-8761-6ff75a81a45b"
+        }
+      },
+      "error": null,
+      "request_id": "9b718ab6f3a04bb1b9b5c98906851ea9"
+    }
+  }
+}

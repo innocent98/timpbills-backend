@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.core.logger import log
+
 DELIVERABLE_SERVICES = {"waec", "waec-registration", "jamb", "showmax"}
 
 
@@ -109,4 +111,62 @@ def extract_delivered_items(service_id: str, raw: dict) -> list[dict]:
     items = [i for i in found if i is not None]
     if not items:
         items = [i for i in _from_purchased_code(service_id, raw) if i is not None]
+    return items
+
+
+_GC_VALUE_KEYS = ("code", "card_code", "redemption_code", "card_number", "pin_code")
+_GC_SERIAL_KEYS = ("card_number", "serial", "serial_number")
+_GC_PIN_KEYS = ("pin", "card_pin", "pin_code")
+_GC_URL_KEYS = ("claim_url", "url", "redemption_url", "link")
+_GC_EXPIRY_KEYS = ("expiry", "expires_at", "expiry_date")
+
+
+def _first_clean(d: dict, keys: tuple[str, ...], skip: str | None = None) -> tuple[str | None, str | None]:
+    """First non-empty cleaned value among ``keys`` (excluding ``skip``),
+    with the key it came from."""
+    for key in keys:
+        if key == skip:
+            continue
+        cleaned = _clean(d.get(key))
+        if cleaned is not None:
+            return cleaned, key
+    return None, None
+
+
+def parse_gift_card_codes(raw: list) -> list[dict]:
+    """Normalise Sogo's ``gift_card_codes`` into delivered items.
+
+    Sogo's exact field names are unconfirmed, so each field accepts several
+    spellings. Elements with neither a value nor a url are dropped; only the
+    key names of a dropped element are logged, never a value."""
+    items: list[dict] = []
+    for element in raw if isinstance(raw, list) else []:
+        if isinstance(element, str):
+            text = _clean(element)
+            if text is not None:
+                items.append({"kind": "gift_card", "value": text})
+            continue
+        if not isinstance(element, dict):
+            log.warning("gift card code element skipped: type=%s", type(element).__name__)
+            continue
+        value, value_key = _first_clean(element, _GC_VALUE_KEYS)
+        serial, _ = _first_clean(element, _GC_SERIAL_KEYS, skip=value_key)
+        pin, _ = _first_clean(element, _GC_PIN_KEYS, skip=value_key)
+        url, _ = _first_clean(element, _GC_URL_KEYS)
+        expires_at, _ = _first_clean(element, _GC_EXPIRY_KEYS)
+        if value is None and url is None:
+            log.warning(
+                "gift card code element skipped: keys=%s", sorted(str(k) for k in element)
+            )
+            continue
+        items.append(
+            {
+                "kind": "gift_card",
+                "value": value,
+                "serial": serial,
+                "pin": pin,
+                "url": url,
+                "expires_at": expires_at,
+            }
+        )
     return items

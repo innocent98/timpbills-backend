@@ -16,6 +16,23 @@ GitHub task lists so progress is visible at a glance. Complements the SOPs
   the admin surface and grows as areas are worked. Treat unlisted modules as
   "not yet mapped here", not "not built".
 
+## 🟨 Gift cards on Sogo (built 2026-11-27, PR to `develop`), flag off
+
+Spec: `docs/superpowers/specs/2026-11-27-sogo-gift-cards-design.md`. SOP: `docs/sop/2026-11-27-gift-cards-sogo.md`.
+FE guide: `docs/fe-integration-guide-gift-cards.md`. Buy only; selling is out of scope (Sogo invite-only).
+
+- [x] Settings, `gift_card` tx type + migration, service flag `gift_card`
+- [x] Sogo client, fake, webhook signature (`app/integrations/sogo/`)
+- [x] Catalogue, pricing (markup env, default 0), quote, allow-lists
+- [x] Wallet purchase: live price check, velocity limits, per-user lock, uuid5 Idempotency-Key
+- [x] Finalise outcomes, store codes, refund-as-row with `refund_reference`, full admin masking
+- [x] Signed webhook `/webhooks/sogo`, dedupe with reprocess, VTPass guard
+- [x] Reconcile sweep with the 404 replay rule, pending-code sweep, admin requery
+- [x] Live captures of the local app with the FAKE Sogo client (35)
+- [ ] Sogo sandbox keys, staging env + webhook registration, sandbox captures
+- [ ] Code retrieval verified against live Sogo (sandbox cannot)
+- [ ] Production: Sogo KYB + Agent Tier, live keys, markup from Sogo margins
+
 ## 🟨 New VTPass services (backend Tasks 1 to 9 built, Task 9 awaits one real purchase), flags off
 
 Spec: `docs/superpowers/specs/2026-10-31-new-vtpass-services-design.md` in `timpbills-backend`.
@@ -203,6 +220,7 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
 
 ## Deferred follow-ups
 
+- [ ] Gift cards: encrypt delivered items at rest (all kinds); per-provider uniqueness of `webhook_events.provider_event_id`; card-funded purchase auto-resume
 - [ ] `_reconcile_bills` `.limit(50)` has no ordering; a large held backlog can starve other rows
 - [ ] `delivered after tx finalized` and held-tx ERRORs are log lines only; route to an ops alert and admin filter
 - [ ] Requery 4xx still ends in terminal `failed` with no refund after 5 attempts
