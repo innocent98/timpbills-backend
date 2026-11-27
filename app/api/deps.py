@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.logger import log
-from app.core.redis_keys import bio_pay_block_key
+from app.core.redis_keys import bio_pay_block_key, bsid_from_claims
 from app.core.security import decode_token
 from app.db.models.admin_user import AdminUser
 from app.db.models.user import User
@@ -351,6 +351,7 @@ def get_pin_service(
 async def require_pin_token(
     x_pin_token: str | None = Header(default=None, alias="X-Pin-Token"),
     user: User = Depends(get_current_user),
+    claims: dict = Depends(get_current_token_claims),
     redis: Redis = Depends(get_redis),
 ) -> str:
     if not x_pin_token:
@@ -371,8 +372,10 @@ async def require_pin_token(
             detail={"code": "INVALID_PIN_TOKEN", "message": "PIN token scope mismatch"},
         )
     # A token minted before a biometric sign in must not approve the first
-    # payment after it: the PIN has to be entered again (clears the block).
-    if await redis.exists(bio_pay_block_key(user.id)):
+    # payment after it: the PIN has to be entered again in THIS session (the
+    # bearer's bsid claim; a session without one is never blocked).
+    bsid = bsid_from_claims(claims)
+    if bsid and await redis.exists(bio_pay_block_key(user.id, bsid)):
         raise HTTPException(
             status_code=403,
             detail={

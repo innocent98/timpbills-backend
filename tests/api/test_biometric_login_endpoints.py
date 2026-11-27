@@ -322,7 +322,11 @@ async def test_verify_pin_required_403(client, db_session):
     from app.services.biometric_crypto import build_message
 
     user, key, kid, h = await _enrolled(client, db_session)
-    await client._fake_redis.set(f"bio_pay_block:{user.id}", "1", ex=3600)
+    bsid = "a" * 32
+    await client._fake_redis.set(f"bio_pay_block:{user.id}:{bsid}", "1", ex=3600)
+    h = {
+        "Authorization": f"Bearer {create_access_token(subject=str(user.id), extra={'bsid': bsid})}"
+    }
     r = await client.post(f"{B}/challenge", headers=h, json={"purpose": "pay", "device_id": DEV})
     nonce = r.json()["data"]["nonce"]
     r = await client.post(
@@ -417,3 +421,193 @@ async def test_deeply_nested_text_plain_body_is_not_a_500(client):
         f"{B}/login/challenge", content=body, headers={"Content-Type": "text/plain"}
     )
     assert r.status_code in (400, 422), r.status_code
+
+
+# --- First-payment PIN block is bound to the biometric sign-in session (bsid) ---
+
+FUND = {"amount": "5000.00"}
+
+
+def _bearer(tokens: dict) -> dict:
+    return {"Authorization": f"Bearer {tokens['access_token']}"}
+
+
+async def _bio_session(client, key, kid) -> dict:
+    r = await client.post(f"{B}/login", json=await _login_body(client, key, kid))
+    assert r.status_code == 200, r.text
+    return r.json()["data"]["tokens"]
+
+
+async def _password_session(client, user) -> dict:
+    r = await client.post("/api/v1/auth/login", json={"phone": user.phone, "password": "Secret1!"})
+    assert r.status_code == 200, r.text
+    return r.json()["data"]["tokens"]
+
+
+async def _pay_verify(client, key, user, headers):
+    from app.services.biometric_crypto import build_message
+
+    r = await client.post(
+        f"{B}/challenge", headers=headers, json={"purpose": "pay", "device_id": DEV}
+    )
+    nonce = r.json()["data"]["nonce"]
+    return await client.post(
+        f"{B}/verify",
+        headers=headers,
+        json={
+            "device_id": DEV,
+            "nonce": nonce,
+            "signature": key.sign(
+                build_message(purpose="pay", nonce=nonce, user_id=str(user.id), device_id=DEV)
+            ),
+        },
+    )
+
+
+async def _fund(client, headers, pin_token):
+    return await client.post(
+        "/api/v1/wallet/fund",
+        json=FUND,
+        headers={**headers, "X-Pin-Token": pin_token, "Idempotency-Key": str(uuid4())},
+    )
+
+
+@pytest.mark.asyncio
+async def test_pin_in_other_session_does_not_clear_block(client, db_session):
+    user, key, kid, _ = await _enrolled(client, db_session)
+    a = await _bio_session(client, key, kid)
+    b = await _password_session(client, user)
+    old_pin_token = await _pin_verify(client, _bearer(a))  # minted in A, cleared below
+    # Re-arm A's block (the PIN above cleared it) by logging in biometrically again.
+    a = await _bio_session(client, key, kid)
+    b_pin_token = await _pin_verify(client, _bearer(b))  # PIN typed in session B
+
+    r = await _pay_verify(client, key, user, _bearer(a))
+    assert r.status_code == 403, r.text
+    assert r.json()["error"]["code"] == "PIN_REQUIRED"
+    r = await _fund(client, _bearer(a), old_pin_token)
+    assert r.status_code == 403 and r.json()["error"]["code"] == "PIN_REQUIRED"
+    r = await _fund(client, _bearer(a), b_pin_token)
+    assert r.status_code == 403 and r.json()["error"]["code"] == "PIN_REQUIRED"
+
+
+@pytest.mark.asyncio
+async def test_pin_in_same_session_clears_block(client, db_session):
+    user, key, kid, _ = await _enrolled(client, db_session)
+    a = await _bio_session(client, key, kid)
+    r = await _pay_verify(client, key, user, _bearer(a))
+    assert r.status_code == 403 and r.json()["error"]["code"] == "PIN_REQUIRED"
+    await _pin_verify(client, _bearer(a))
+    r = await _pay_verify(client, key, user, _bearer(a))
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.asyncio
+async def test_bsid_survives_refresh_rotation(client, db_session):
+    from app.core.security import decode_token
+
+    user, key, kid, _ = await _enrolled(client, db_session)
+    a = await _bio_session(client, key, kid)
+    bsid = decode_token(a["access_token"])["bsid"]
+    r = await client.post("/api/v1/auth/refresh", json={"refresh_token": a["refresh_token"]})
+    assert r.status_code == 200, r.text
+    rotated = r.json()["data"]
+    assert decode_token(rotated["access_token"])["bsid"] == bsid
+    assert decode_token(rotated["refresh_token"])["bsid"] == bsid
+
+    r = await _pay_verify(client, key, user, _bearer(rotated))
+    assert r.status_code == 403 and r.json()["error"]["code"] == "PIN_REQUIRED"
+    await _pin_verify(client, _bearer(rotated))
+    r = await _pay_verify(client, key, user, _bearer(rotated))
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.asyncio
+async def test_bsid_survives_pin_login_and_unlock_rotation(client, db_session, monkeypatch):
+    from app.core.security import decode_token
+    from app.services.biometric_crypto import build_message
+
+    monkeypatch.setattr(settings, "AUTH_PIN_LOGIN_ENABLED", True)
+    user, key, kid, _ = await _enrolled(client, db_session)
+    a = await _bio_session(client, key, kid)
+    bsid = decode_token(a["access_token"])["bsid"]
+
+    # Unlock rotation (biometric): same bsid, block still applies.
+    r = await client.post(
+        f"{B}/unlock/challenge", json={"device_id": DEV, "refresh_token": a["refresh_token"]}
+    )
+    assert r.status_code == 200, r.text
+    nonce = r.json()["data"]["nonce"]
+    r = await client.post(
+        f"{B}/unlock",
+        json={
+            "refresh_token": a["refresh_token"],
+            "device_id": DEV,
+            "nonce": nonce,
+            "signature": key.sign(
+                build_message(purpose="unlock", nonce=nonce, user_id=str(user.id), device_id=DEV)
+            ),
+        },
+    )
+    assert r.status_code == 200, r.text
+    unlocked = r.json()["data"]["tokens"]
+    assert decode_token(unlocked["access_token"])["bsid"] == bsid
+    assert decode_token(unlocked["refresh_token"])["bsid"] == bsid
+    r = await _pay_verify(client, key, user, _bearer(unlocked))
+    assert r.status_code == 403 and r.json()["error"]["code"] == "PIN_REQUIRED"
+
+    # PIN-login rotation: same bsid, and the PIN clears that session's block.
+    r = await client.post(
+        "/api/v1/auth/pin-login",
+        json={"refresh_token": unlocked["refresh_token"], "pin": PIN},
+    )
+    assert r.status_code == 200, r.text
+    data = r.json()["data"]["tokens"]
+    assert decode_token(data["access_token"])["bsid"] == bsid
+    assert decode_token(data["refresh_token"])["bsid"] == bsid
+    assert await client._fake_redis.exists(f"bio_pay_block:{user.id}:{bsid}") == 0
+
+
+@pytest.mark.asyncio
+async def test_password_session_never_blocked(client, db_session):
+    user, key, kid, _ = await _enrolled(client, db_session)
+    await _bio_session(client, key, kid)  # a blocked biometric session exists
+    b = await _password_session(client, user)
+    token = await _pin_verify(client, _bearer(b))
+    # Another password session, with a pin_token minted earlier.
+    r = await _fund(client, _bearer(b), token)
+    assert r.status_code == 200, r.text
+    from app.core.security import decode_token
+
+    assert "bsid" not in decode_token(b["access_token"])
+
+
+@pytest.mark.asyncio
+async def test_pin_login_clears_only_its_bsid(client, db_session, monkeypatch):
+    from app.core.security import decode_token
+
+    monkeypatch.setattr(settings, "AUTH_PIN_LOGIN_ENABLED", True)
+    user, key, kid, _ = await _enrolled(client, db_session)
+    a = await _bio_session(client, key, kid)
+    a2 = await _bio_session(client, key, kid)  # a second biometric session
+    b = await _password_session(client, user)
+    bsid_a = decode_token(a["access_token"])["bsid"]
+    bsid_a2 = decode_token(a2["access_token"])["bsid"]
+    assert bsid_a != bsid_a2
+
+    # pin-login with the password session's refresh clears nothing.
+    r = await client.post(
+        "/api/v1/auth/pin-login", json={"refresh_token": b["refresh_token"], "pin": PIN}
+    )
+    assert r.status_code == 200, r.text
+    rd = client._fake_redis
+    assert await rd.exists(f"bio_pay_block:{user.id}:{bsid_a}") == 1
+    assert await rd.exists(f"bio_pay_block:{user.id}:{bsid_a2}") == 1
+
+    # pin-login with A's refresh clears only A's key.
+    r = await client.post(
+        "/api/v1/auth/pin-login", json={"refresh_token": a["refresh_token"], "pin": PIN}
+    )
+    assert r.status_code == 200, r.text
+    assert await rd.exists(f"bio_pay_block:{user.id}:{bsid_a}") == 0
+    assert await rd.exists(f"bio_pay_block:{user.id}:{bsid_a2}") == 1

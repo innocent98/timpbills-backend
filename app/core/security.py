@@ -96,8 +96,11 @@ def create_refresh_token(
     jti: str,
     expires_in: timedelta = timedelta(days=30),
     issued_at: datetime | None = None,
+    bsid: str | None = None,
 ) -> str:
-    """``issued_at`` lets a caller date the token explicitly (used when a
+    """``bsid`` marks a biometric sign-in session and is copied on every rotation.
+
+    ``issued_at`` lets a caller date the token explicitly (used when a
     session is re-minted in the same second as a revocation stamp)."""
     iat = issued_at or datetime.now(tz=UTC)
     to_encode = {
@@ -107,6 +110,8 @@ def create_refresh_token(
         "iat": iat,
         "exp": iat + expires_in,
     }
+    if bsid:
+        to_encode["bsid"] = bsid
     return jwt.encode(to_encode, settings.SECRET_KEY, algorithm="HS256")
 
 

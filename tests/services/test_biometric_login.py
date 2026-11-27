@@ -148,7 +148,9 @@ async def test_login_happy_path_issues_saved_pair(svc, auth, store, user, fake_r
     assert await store.is_valid(user_id=str(user.id), jti=jti) is True
     assert row is not None and row.last_login_at is not None
     assert svc.get_key(user_id=user.id).last_used_at is not None
-    ttl = await fake_redis.ttl(f"bio_pay_block:{user.id}")
+    bsid = decode_token(resp.tokens.access_token)["bsid"]
+    assert decode_token(resp.tokens.refresh_token)["bsid"] == bsid
+    ttl = await fake_redis.ttl(f"bio_pay_block:{user.id}:{bsid}")
     assert ttl > 29 * 86400
 
 
@@ -256,8 +258,8 @@ async def test_concurrent_reenrol_after_verify_revokes_new_jti(
     real = auth.login_gates
     captured = {}
 
-    async def gates(u):
-        resp, jti = await real(u)
+    async def gates(u, *a):
+        resp, jti = await real(u, *a)
         captured["jti"] = jti
         await _enroll(svc, user, FakeDeviceKey())  # re-enrol mid flow
         return resp, jti
@@ -277,8 +279,8 @@ async def test_tokens_revoked_at_moved_after_save_revokes_new_jti(
     real = auth.login_gates
     captured = {}
 
-    async def gates(u):
-        resp, jti = await real(u)
+    async def gates(u, *a):
+        resp, jti = await real(u, *a)
         captured["jti"] = jti
         db_session.query(User).filter(User.id == user.id).update(
             {"tokens_revoked_at": datetime.now(UTC) + timedelta(seconds=5)}
@@ -347,7 +349,7 @@ async def test_bad_signatures_do_not_touch_pin_counter(svc, auth, store, user, f
 async def test_bad_signature_issues_no_tokens_and_no_block(svc, auth, store, user, fake_redis):
     key, kid = await _enrolled(svc, user)
     await _bad_login(svc, auth, store, key, kid)
-    assert await fake_redis.exists(f"bio_pay_block:{user.id}") == 0
+    assert [k async for k in fake_redis.scan_iter(match="bio_pay_block:*")] == []
     assert svc.get_key(user_id=user.id).last_login_at is None
 
 
@@ -384,7 +386,7 @@ async def test_deleted_user_account_disabled(svc, auth, store, user, db_session)
 
 
 @pytest.mark.asyncio
-async def test_unverified_email_routes_next_action_no_tokens_but_sets_block(
+async def test_unverified_email_routes_next_action_no_tokens_and_no_block(
     svc, db_session, auth, store, fake_redis
 ):
     user = _make_user(db_session, email_verified=False)
@@ -393,8 +395,8 @@ async def test_unverified_email_routes_next_action_no_tokens_but_sets_block(
     assert resp.next_action == "email_verification_required"
     assert resp.tokens is None
     assert row is None
-    # Signature verified, so the block is set for the later verify flow's tokens.
-    assert await fake_redis.exists(f"bio_pay_block:{user.id}") == 1
+    # Gate-routed: no tokens carry a bsid, so no block is left behind.
+    assert [k async for k in fake_redis.scan_iter(match="bio_pay_block:*")] == []
     assert svc.get_key(user_id=user.id).last_login_at is None
 
 
@@ -450,7 +452,8 @@ async def test_l10_stale_key_enrolled_before_revocation_deleted(svc, auth, store
 @pytest.mark.asyncio
 async def test_pay_blocked_until_pin(svc, auth, store, pin, user):
     key, kid = await _enrolled(svc, user)
-    await _login(svc, auth, store, key, kid)
+    resp, _ = await _login(svc, auth, store, key, kid)
+    bsid = decode_token(resp.tokens.access_token)["bsid"]
 
     async def pay():
         nonce = await svc.create_challenge(user_id=user.id, device_id=DEV_A, purpose="pay")
@@ -458,23 +461,26 @@ async def test_pay_blocked_until_pin(svc, auth, store, pin, user):
             build_message(purpose="pay", nonce=nonce, user_id=str(user.id), device_id=DEV_A)
         )
         return await svc.verify_for_payment(
-            user=user, device_id=DEV_A, nonce=nonce, signature_b64=sig
+            user=user, device_id=DEV_A, nonce=nonce, signature_b64=sig, bsid=bsid
         )
 
     with pytest.raises(PinRequired):
         await pay()
-    await pin.verify_async(user_id=user.id, pin=PIN)
+    await pin.verify_async(user_id=user.id, pin=PIN, bsid=bsid)
     assert await pay()
 
 
 @pytest.mark.asyncio
 async def test_pin_required_does_not_burn_nonce(svc, auth, store, user, fake_redis):
     key, kid = await _enrolled(svc, user)
-    await _login(svc, auth, store, key, kid)
+    resp, _ = await _login(svc, auth, store, key, kid)
+    bsid = decode_token(resp.tokens.access_token)["bsid"]
     nonce = await svc.create_challenge(user_id=user.id, device_id=DEV_A, purpose="pay")
     sig = key.sign(build_message(purpose="pay", nonce=nonce, user_id=str(user.id), device_id=DEV_A))
     with pytest.raises(PinRequired):
-        await svc.verify_for_payment(user=user, device_id=DEV_A, nonce=nonce, signature_b64=sig)
+        await svc.verify_for_payment(
+            user=user, device_id=DEV_A, nonce=nonce, signature_b64=sig, bsid=bsid
+        )
     assert await fake_redis.exists(f"bio_chal:{nonce}") == 1
 
 
@@ -482,9 +488,10 @@ async def test_pin_required_does_not_burn_nonce(svc, auth, store, user, fake_red
 async def test_pin_login_clears_pay_block(svc, auth, store, pin, user, fake_redis):
     key, kid = await _enrolled(svc, user)
     resp, _ = await _login(svc, auth, store, key, kid)
-    assert await fake_redis.exists(f"bio_pay_block:{user.id}") == 1
+    bsid = decode_token(resp.tokens.access_token)["bsid"]
+    assert await fake_redis.exists(f"bio_pay_block:{user.id}:{bsid}") == 1
     await pin.pin_login(refresh_token=resp.tokens.refresh_token, pin=PIN, token_store=store)
-    assert await fake_redis.exists(f"bio_pay_block:{user.id}") == 0
+    assert await fake_redis.exists(f"bio_pay_block:{user.id}:{bsid}") == 0
 
 
 async def _refresh(user, store):
@@ -547,8 +554,8 @@ async def test_row_deleted_mid_flow_revokes_new_jti(
     real = auth.login_gates
     captured = {}
 
-    async def gates(u):
-        resp, jti = await real(u)
+    async def gates(u, *a):
+        resp, jti = await real(u, *a)
         captured["jti"] = jti
         delete_biometric_key(db_session, user.id)
         db_session.commit()
@@ -580,8 +587,8 @@ async def test_row_deleted_after_update_revokes_new_jti(
     real_gates = auth.login_gates
     captured = {}
 
-    async def gates(u):
-        resp, jti = await real_gates(u)
+    async def gates(u, *a):
+        resp, jti = await real_gates(u, *a)
         captured["jti"] = jti
         return resp, jti
 

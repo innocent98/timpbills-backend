@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.logger import log
-from app.core.redis_keys import bio_pay_block_key
+from app.core.redis_keys import bio_pay_block_key, bsid_from_claims
 from app.core.security import (
     create_access_token,
     create_refresh_token,
@@ -175,6 +175,7 @@ class PinService:
         user_id_str: str,
         old_jti: str,
         grace_pair: dict | None,
+        bsid: str | None = None,
     ) -> tuple[str, str]:
         # 9. Rotate refresh — mint + persist the new pair, THEN retire the
         # consumed jti (a failure mid-way must not burn the token). Same
@@ -183,11 +184,14 @@ class PinService:
             return grace_pair["access_token"], grace_pair["refresh_token"]
 
         new_jti = uuid4().hex
-        new_access = create_access_token(subject=user_id_str)
+        new_access = create_access_token(
+            subject=user_id_str, extra={"bsid": bsid} if bsid else None
+        )
         new_refresh = create_refresh_token(
             subject=user_id_str,
             jti=new_jti,
             expires_in=timedelta(days=REFRESH_TOKEN_TTL_DAYS),
+            bsid=bsid,
         )
         pair = await commit_rotation(
             token_store,
@@ -200,8 +204,12 @@ class PinService:
         )
         return pair["access_token"], pair["refresh_token"]
 
-    async def verify_async(self, *, user_id: UUID, pin: str) -> str:
+    async def verify_async(self, *, user_id: UUID, pin: str, bsid: str | None = None) -> str:
         """Verify the PIN and return the pin_token JWT.
+
+        ``bsid`` is the caller's own biometric session id (bearer claim); only
+        that session's first-payment block is cleared. A session without one
+        clears nothing.
 
         Raises InvalidPin, PinLocked, or PinNotSet.
         """
@@ -217,7 +225,8 @@ class PinService:
             raise InvalidPin()
 
         await self._redis.delete(self._attempts_key(user_id))
-        await self._redis.delete(bio_pay_block_key(user_id))
+        if bsid:
+            await self._redis.delete(bio_pay_block_key(user_id, bsid))
 
         # Transparent rehash: legacy bcrypt PIN → argon2id on next successful
         # verify. Same pattern as the login password rehash. New users set PINs
@@ -279,7 +288,9 @@ class PinService:
             raise InvalidPin()
 
         await self._redis.delete(self._attempts_key(user.id))
-        await self._redis.delete(bio_pay_block_key(user.id))
+        bsid = bsid_from_claims(payload)
+        if bsid:
+            await self._redis.delete(bio_pay_block_key(user.id, bsid))
 
         # 8. Transparent argon2 rehash on legacy bcrypt PINs.
         if pin_needs_rehash(user.pin_hash):
@@ -291,6 +302,7 @@ class PinService:
             user_id_str=user_id,
             old_jti=jti,
             grace_pair=grace_pair,
+            bsid=bsid,
         )
 
     async def change_pin(

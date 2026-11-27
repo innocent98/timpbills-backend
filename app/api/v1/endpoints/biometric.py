@@ -9,6 +9,7 @@ from slowapi.util import get_remote_address
 from app.api.deps import (
     get_auth_service,
     get_biometric_service,
+    get_current_token_claims,
     get_current_user,
     get_token_store,
 )
@@ -22,6 +23,7 @@ from app.core.limiter import (
     pin_login_key,
     set_refresh_sub,
 )
+from app.core.redis_keys import bsid_from_claims
 from app.core.security import create_bio_not_me_token
 from app.db.models.biometric_key import BiometricKey
 from app.db.models.user import User
@@ -407,11 +409,13 @@ async def verify(
     request: Request,
     req: BiometricVerifyRequest,
     user: User = Depends(get_current_user),
+    claims: dict = Depends(get_current_token_claims),
     svc: BiometricService = Depends(get_biometric_service),
 ):
     _enabled()
     try:
         token = await svc.verify_for_payment(
+            bsid=bsid_from_claims(claims),
             user=user,
             device_id=req.device_id,
             nonce=req.nonce,

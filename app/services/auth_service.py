@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 
 from app.core.config import settings
 from app.core.logger import log
+from app.core.redis_keys import bsid_from_claims
 from app.core.security import (
     create_access_token,
     create_refresh_token,
@@ -137,11 +138,19 @@ def _short_display_name(full_name: str) -> str:
     return f"{first} {last_initial}."
 
 
-def _issue_token_pair(user_id: str) -> tuple[AuthTokens, str]:
-    """Return (AuthTokens, jti) so callers can persist the jti."""
+def _issue_token_pair(user_id: str, bsid: str | None = None) -> tuple[AuthTokens, str]:
+    """Return (AuthTokens, jti) so callers can persist the jti.
+
+    ``bsid`` (biometric sign-in session id) is stamped on both tokens."""
     jti = uuid4().hex
-    access = create_access_token(subject=user_id, expires_in=_ACCESS_EXPIRE)
-    refresh = create_refresh_token(subject=user_id, jti=jti, expires_in=_REFRESH_EXPIRE)
+    access = create_access_token(
+        subject=user_id,
+        expires_in=_ACCESS_EXPIRE,
+        extra={"bsid": bsid} if bsid else None,
+    )
+    refresh = create_refresh_token(
+        subject=user_id, jti=jti, expires_in=_REFRESH_EXPIRE, bsid=bsid
+    )
     tokens = AuthTokens(
         access_token=access,
         refresh_token=refresh,
@@ -918,10 +927,13 @@ class AuthService:
         response, _jti = await self.login_gates(user)
         return response
 
-    async def login_gates(self, user: User) -> tuple[LoginResponse, str | None]:
+    async def login_gates(
+        self, user: User, bsid: str | None = None
+    ) -> tuple[LoginResponse, str | None]:
         """Email -> phone -> pin gates, then token issue. Shared by password
         login and biometric login. Returns the refresh ``jti`` when tokens
-        were issued and saved, else ``None`` (a gate routed elsewhere)."""
+        were issued and saved, else ``None`` (a gate routed elsewhere).
+        ``bsid`` is set only by biometric login and stamped on the pair."""
         from app.core.security import create_pin_setup_token
 
         # Gate evaluation: email → phone → pin.
@@ -976,7 +988,7 @@ class AuthService:
                 None,
             )
 
-        tokens, jti = _issue_token_pair(str(user.id))
+        tokens, jti = _issue_token_pair(str(user.id), bsid)
         await self._tokens.save(
             user_id=str(user.id),
             jti=jti,
@@ -1052,7 +1064,7 @@ class AuthService:
 
         user = self._load_user_or_raise(user_uuid, payload)
 
-        new_tokens, new_jti = _issue_token_pair(str(user.id))
+        new_tokens, new_jti = _issue_token_pair(str(user.id), bsid_from_claims(payload))
         # Save the new pair BEFORE revoking the old jti (see commit_rotation):
         # a failure here must not burn the caller's only valid token.
         pair = await commit_rotation(
