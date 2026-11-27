@@ -1,0 +1,27 @@
+{
+  "_note": "Captured live by scripts/capture_biometric_login.py. Tokens trimmed to 12 chars, phone/email/name/user id and PIN replaced by placeholders; nonces, signatures, keys, key ids and device ids are verbatim (single use, throwaway).",
+  "request": {
+    "method": "POST",
+    "path": "/auth/biometric/login/challenge",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "key_id": "f2edf23e-37f7-4001-8022-e4cf06034cd6",
+      "device_id": "bio_capture_device_a_0001"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "nonce": "gmJMvoCtRLZc0ycWzUtV8wLGYxwFsV4Y_8xTrRlwyZ8",
+        "expires_in": 60
+      },
+      "error": null,
+      "request_id": "a82a5b1229a24654ada1346e574a9c56"
+    }
+  },
+  "_how": "users.email_verified set to false in Postgres, restored afterwards. The email OTP goes to a fake provider."
+}

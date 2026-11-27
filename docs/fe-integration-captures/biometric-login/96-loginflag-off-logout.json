@@ -1,0 +1,18 @@
+{
+  "_note": "Captured live by scripts/capture_biometric_login.py. Tokens trimmed to 12 chars, phone/email/name/user id and PIN replaced by placeholders; nonces, signatures, keys, key ids and device ids are verbatim (single use, throwaway).",
+  "request": {
+    "method": "POST",
+    "path": "/auth/logout",
+    "headers": {
+      "Content-Type": "application/json",
+      "Authorization": "Bearer eyJhbGciOiJI..."
+    },
+    "body": {
+      "refresh_token": "eyJhbGciOiJI..."
+    }
+  },
+  "response": {
+    "status": 204,
+    "body": null
+  }
+}

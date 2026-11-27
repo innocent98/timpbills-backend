@@ -1,0 +1,24 @@
+{
+  "_note": "Captured live by scripts/capture_biometric_login.py. Tokens trimmed to 12 chars, phone/email/name/user id and PIN replaced by placeholders; nonces, signatures, keys, key ids and device ids are verbatim (single use, throwaway).",
+  "request": {
+    "method": "GET",
+    "path": "/auth/me",
+    "headers": {
+      "Authorization": "Bearer eyJhbGciOiJI..."
+    },
+    "body": null
+  },
+  "response": {
+    "status": 401,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "TOKEN_REVOKED",
+        "message": "Token has been revoked",
+        "details": null
+      },
+      "request_id": "2d0772c9339c49769d41d89a42929e26"
+    }
+  }
+}

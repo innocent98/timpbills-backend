@@ -1,0 +1,37 @@
+{
+  "_note": "Captured live by scripts/capture_biometric_login.py. Tokens trimmed to 12 chars, phone/email/name/user id and PIN replaced by placeholders; nonces, signatures, keys, key ids and device ids are verbatim (single use, throwaway).",
+  "request": {
+    "method": "GET",
+    "path": "/auth/me",
+    "headers": {
+      "Authorization": "Bearer eyJhbGciOiJI..."
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "user_id": "00000000-0000-0000-0000-000000000000",
+        "email": "user@example.com",
+        "phone": "+2340000000000",
+        "full_name": "Test User",
+        "email_verified": true,
+        "phone_verified": true,
+        "pin_set": true,
+        "kyc_level": 1,
+        "date_of_birth": null,
+        "gender": null,
+        "address": null,
+        "avatar_url": null,
+        "biometric_available": true,
+        "biometric_enabled": true,
+        "biometric_device_id": "bio_capture_device_a_0001",
+        "biometric_login_available": true
+      },
+      "error": null,
+      "request_id": "914787c3c801452eab17299b29b9c248"
+    }
+  }
+}

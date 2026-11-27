@@ -11,7 +11,7 @@ GitHub task lists so progress is visible at a glance. Complements the SOPs
 
 ## Snapshot
 
-- Modules mapped: 4 (Admin console API, Wallet funding, Session resilience, Phase 2 biometric backend)
+- Modules mapped: 5 (Admin console API, Wallet funding, Session resilience, Phase 2 biometric backend, Passwordless biometric sign in)
 - This file is NOT yet a complete map of the whole backend - it is seeded from
   the admin surface and grows as areas are worked. Treat unlisted modules as
   "not yet mapped here", not "not built".
@@ -69,6 +69,41 @@ SOP: `docs/sop/2026-11-01-vtpass-ambiguous-refund.md`. Captures: `docs/captures/
 - [x] ERROR log for a delivery after a refund
 - [ ] Merged to `develop`, staged, released to production
 - [ ] VTPass confirms the `015` bound and the meaning of `083` on `/api/pay`
+
+## 🟨 Passwordless biometric sign in - backend complete, device smoke pending (branch `feature/biometric-passwordless-login`, 2026-11-27)
+
+Spec: `docs/specs/2026-11-27-biometric-passwordless-login.md` (`timp` workspace). SOP: `docs/sop/2026-11-27-biometric-passwordless-login.md`. FE guide: `docs/fe-integration-guide-biometric-login.md` (101 live captures, `docs/fe-integration-captures/biometric-login/`). Flag `AUTH_BIOMETRIC_LOGIN_ENABLED` defaults off. PR to `develop` not merged.
+
+Backend (commits `1490a78..212cec0` plus docs):
+- [x] **B1** `key_id`, `enrolled_at`, `last_login_at` (migration `202611270001`), flag, status GET, `key_id` on enroll and unlock (`fe64deb`)
+- [x] **B2** Login service: v2 signed message, same gates as `/auth/login`, 5-failure pause, 30 day inactivity, L10 re-checks, `bio_pay_block` (`78273d1..bb0e66d`)
+- [x] **B3** `login/challenge` and `login` endpoints, verified-pair rate limits, `PIN_REQUIRED` on `/verify`, `/me.biometric_login_available` (`dbbd358`)
+- [x] **B4** `BIOMETRIC_SIGN_IN` alert (push, email) and "This was not me" endpoint (`591a02e`, `c5d21a2`)
+- [x] **B5** Logout keeps the key when the flag is on; admin email change revokes (`212cec0`)
+- [x] **B6** Live captures, FE guide, SOP, checklist (this entry)
+- [ ] Opus whole-diff review and final-wave minors (see SOP follow-ups)
+- [ ] Merge to `develop` (alembic head conflict risk with `feature/sogo-gift-cards`: ours is `202611270001` on `202610310100`)
+- [ ] Staging: flag on, check `MARKETING_BASE_URL` and CORS for the not-me page
+- [ ] Production: flag on, only after device smoke
+
+Mobile (`timpbills`, branch `feature/biometric-passwordless-login`; tasks in progress, see the mobile plan):
+- [x] M1 prefs, install marker, session service keeps the key
+- [x] M2 repository, DTOs, controller `signIn`
+- [x] M3 login screen button, dead-session card button
+- [ ] M4 sign-out sheet choice, enrol warning, `PIN_REQUIRED` handling, re-enrol copy
+- [ ] Swap repository test bodies for the live captures
+
+Marketing (`timpbills-marketing`, branch `feature/biometric-not-me-page`):
+- [x] "This was not me" page (`163e71d`)
+- [ ] Production env `NEXT_PUBLIC_API_BASE` set to `https://api.timpbills.com/api/v1`
+
+Device smoke (required before production, none done yet):
+- [ ] iPhone Face ID: enrol, sign out, biometric sign in
+- [ ] Android fingerprint: same
+- [ ] Add a fingerprint or face, confirm the button is hidden and the note shows
+- [ ] Password reset on another device, confirm the 404 path
+- [ ] Reinstall requires password
+- [ ] Alert push and email received; "This was not me" link works end to end
 
 ## Wallet funding (`/api/v1/wallet`) - in progress
 

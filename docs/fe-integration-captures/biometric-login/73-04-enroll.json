@@ -1,0 +1,32 @@
+{
+  "_note": "Captured live by scripts/capture_biometric_login.py. Tokens trimmed to 12 chars, phone/email/name/user id and PIN replaced by placeholders; nonces, signatures, keys, key ids and device ids are verbatim (single use, throwaway).",
+  "request": {
+    "method": "POST",
+    "path": "/auth/biometric/enroll",
+    "headers": {
+      "Content-Type": "application/json",
+      "Authorization": "Bearer eyJhbGciOiJI..."
+    },
+    "body": {
+      "device_id": "bio_capture_device_b_0002",
+      "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEw1+rpBAykecHrD3FWCGhO5Pv3E6SX2fyJ5OKXP7qadzpEv84gz1Z9ZlSuTioZlNCyEjeH7+rPi4BUaNYVhOd5A==",
+      "platform": "ios",
+      "biometric_type": "face_id",
+      "pin": "0000",
+      "nonce": "QspMmYgSs3nuDFpDJDjoPlJtzSXGTYv4NjuHLm6fzVE",
+      "signature": "MEYCIQCnK9J/QkMiWpfSEbNn+STRYWzBQmvVTV9XTGm16VUNPQIhANToWMgUU7pqRv/YQaguRmPo618X+HiHJoGcHwCeO6b3"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "enabled": true,
+        "key_id": "db182730-4faa-4a74-a59f-969274acf785"
+      },
+      "error": null,
+      "request_id": "375d7830b914464185c29b5cdaabe292"
+    }
+  }
+}

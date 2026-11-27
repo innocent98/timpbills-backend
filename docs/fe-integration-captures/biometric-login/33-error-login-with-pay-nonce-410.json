@@ -1,0 +1,30 @@
+{
+  "_note": "Captured live by scripts/capture_biometric_login.py. Tokens trimmed to 12 chars, phone/email/name/user id and PIN replaced by placeholders; nonces, signatures, keys, key ids and device ids are verbatim (single use, throwaway).",
+  "request": {
+    "method": "POST",
+    "path": "/auth/biometric/login",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "key_id": "f2edf23e-37f7-4001-8022-e4cf06034cd6",
+      "device_id": "bio_capture_device_a_0001",
+      "nonce": "Lg9NZI5CX2if3AhwPyH1IdaKgYI_DLNo4-9ACfYUU7k",
+      "signature": "MEQCIFOluH8wnUfu0ORv4PCE6OHGJvlRTo+QDVLcTkUFT5kkAiAlTBeZophc3ci2wf641dgTRguQinsDm4ka2mBdwHBAVw==",
+      "biometric_type": "face_id"
+    }
+  },
+  "response": {
+    "status": 410,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "CHALLENGE_EXPIRED",
+        "message": "Biometric challenge expired or already used",
+        "details": null
+      },
+      "request_id": "cf6aab99f90246aaa545433828dfeaa8"
+    }
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "_note": "Captured live by scripts/capture_biometric_login.py. Tokens trimmed to 12 chars, phone/email/name/user id and PIN replaced by placeholders; nonces, signatures, keys, key ids and device ids are verbatim (single use, throwaway).",
+  "request": {
+    "method": "POST",
+    "path": "/auth/biometric/not-me",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "token": "eyJhbGciOiJI..."
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "message": "Done. We signed you out everywhere and turned off biometric sign in. Reset your password from the app to get back in."
+      },
+      "error": null,
+      "request_id": "c33375a8932a472589203c35555ec240"
+    }
+  },
+  "_how": "Token minted in the script with create_bio_not_me_token (the real one only exists inside the email, which goes to a fake provider); the endpoint call itself is real HTTP."
+}

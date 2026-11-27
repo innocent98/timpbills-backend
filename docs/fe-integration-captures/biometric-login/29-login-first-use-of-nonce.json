@@ -1,0 +1,39 @@
+{
+  "_note": "Captured live by scripts/capture_biometric_login.py. Tokens trimmed to 12 chars, phone/email/name/user id and PIN replaced by placeholders; nonces, signatures, keys, key ids and device ids are verbatim (single use, throwaway).",
+  "request": {
+    "method": "POST",
+    "path": "/auth/biometric/login",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "key_id": "f2edf23e-37f7-4001-8022-e4cf06034cd6",
+      "device_id": "bio_capture_device_a_0001",
+      "nonce": "bjE7557903S1skZ51olpDntD5u-V3hJ1kGOz2w9TENI",
+      "signature": "MEUCIQCTvwDXtxNT/6GLSRrJiqV6gTBazQlHnPFqHZWs3lmNcwIgRBiv6aUgeXxcawWbHwtfirfJAyJOnVwxDN5gpFDsXqg=",
+      "biometric_type": "face_id"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "next_action": "tokens_issued",
+        "pin_set": true,
+        "email": "user@example.com",
+        "tokens": {
+          "access_token": "eyJhbGciOiJI...",
+          "refresh_token": "eyJhbGciOiJI...",
+          "expires_in": 604800
+        },
+        "pin_setup_token": null,
+        "phone_otp_sent": null,
+        "email_otp_sent": null,
+        "key_id": "f2edf23e-37f7-4001-8022-e4cf06034cd6"
+      },
+      "error": null,
+      "request_id": "1c9c410984a542ef93b0a39450153f77"
+    }
+  }
+}

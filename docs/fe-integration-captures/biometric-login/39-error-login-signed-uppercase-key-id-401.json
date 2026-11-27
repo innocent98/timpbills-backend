@@ -1,0 +1,30 @@
+{
+  "_note": "Captured live by scripts/capture_biometric_login.py. Tokens trimmed to 12 chars, phone/email/name/user id and PIN replaced by placeholders; nonces, signatures, keys, key ids and device ids are verbatim (single use, throwaway).",
+  "request": {
+    "method": "POST",
+    "path": "/auth/biometric/login",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "key_id": "f2edf23e-37f7-4001-8022-e4cf06034cd6",
+      "device_id": "bio_capture_device_a_0001",
+      "nonce": "u2RLXc_KaaUXdrpDZyZkttYQgzdNSQhsAzNbTKM2B-E",
+      "signature": "MEUCIQDWMg+0Yc1zmtiZTs32rrNMCG3AvcxW9vs5vPK+lj5vNgIgHEWODirtd3nPY+15bJb+s27gCohvVMBOtrjFwUdDxDQ=",
+      "biometric_type": "face_id"
+    }
+  },
+  "response": {
+    "status": 401,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "BIOMETRIC_INVALID_SIGNATURE",
+        "message": "Biometric verification failed",
+        "details": null
+      },
+      "request_id": "7b4dd0ea3c164dad95ad3dde273f89a2"
+    }
+  }
+}

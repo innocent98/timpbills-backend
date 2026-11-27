@@ -1,0 +1,31 @@
+{
+  "_note": "Captured live by scripts/capture_biometric_login.py. Tokens trimmed to 12 chars, phone/email/name/user id and PIN replaced by placeholders; nonces, signatures, keys, key ids and device ids are verbatim (single use, throwaway).",
+  "request": {
+    "method": "POST",
+    "path": "/auth/biometric/login",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "key_id": "f2edf23e-37f7-4001-8022-e4cf06034cd6",
+      "device_id": "bio_capture_device_a_0001",
+      "nonce": "l6o43DyO9ywPsa7_S_05nAWQME6wl_sT7_sJeMJKgKA",
+      "signature": "MEUCIGK4EMa9eNOPW9pZ/6RQbbRckEdtWiZfvzg4PVk2nXCXAiEA0tHKrcx56AdpzKJ+A+gqPBND6K2HcpmIlTp1r7x9igo=",
+      "biometric_type": "face_id"
+    }
+  },
+  "response": {
+    "status": 401,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "BIOMETRIC_INVALID_SIGNATURE",
+        "message": "Biometric verification failed",
+        "details": null
+      },
+      "request_id": "dfe3a20197764cb3bbf11d05dc82940d"
+    }
+  },
+  "_how": "Five real bad signatures; the limiter buckets were cleared halfway because challenge + login share a 10 per minute bucket."
+}
