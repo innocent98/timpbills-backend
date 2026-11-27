@@ -114,3 +114,26 @@ async def test_requery_gift_card_404_is_read_only(admin_ctx, login_admin):
     assert get_fake_sogo().buy_calls == []
     db.expire_all()
     assert db.query(Transaction).filter_by(type=TransactionType.refund).count() == 0
+
+
+@pytest.mark.asyncio
+async def test_requery_gift_card_refund_over_kyc_cap_is_not_500(
+    admin_ctx, login_admin, monkeypatch
+):
+    from app.services.wallet_service import KycCapExceeded, WalletService
+
+    client, db, _ = admin_ctx
+    csrf = await login_admin()
+    tx = _seed(db, {"sogo_reference": "SBX3"})
+    get_fake_sogo().set_transaction("SBX3", SogoTransaction(reference="SBX3", status="failed"))
+
+    def boom(self, *a, **k):
+        raise KycCapExceeded("cap")
+
+    monkeypatch.setattr(WalletService, "credit", boom)
+    r = await _requery(client, csrf, tx)
+    assert r.status_code == 200, r.text
+    assert r.json()["data"]["status"] == "processing"
+    db.expire_all()
+    assert db.query(Transaction).filter_by(type=TransactionType.refund).count() == 0
+    assert db.query(Transaction).filter_by(id=tx.id).one().status is TransactionStatus.processing

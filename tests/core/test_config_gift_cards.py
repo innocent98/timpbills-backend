@@ -30,3 +30,22 @@ def test_defaults():
     assert f["GIFT_CARD_MIN_ACCOUNT_AGE_HOURS"].default == 24
     assert f["GIFT_CARD_MAX_QUANTITY"].default == 5
     assert f["BILL_GIFT_CARDS_ENABLED"].default is False
+
+
+import pytest
+from pydantic import ValidationError
+
+
+@pytest.mark.parametrize("bad", ["-1", "-0.01", "100.01", "250"])
+def test_markup_percent_out_of_range_rejected(bad):
+    from app.core.config import Settings
+
+    with pytest.raises(ValidationError):
+        Settings(GIFT_CARD_MARKUP_PERCENT=bad)
+
+
+@pytest.mark.parametrize("ok", ["0", "2.5", "100"])
+def test_markup_percent_in_range_accepted(ok):
+    from app.core.config import Settings
+
+    assert Settings(GIFT_CARD_MARKUP_PERCENT=ok).GIFT_CARD_MARKUP_PERCENT == Decimal(ok)

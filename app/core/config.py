@@ -211,6 +211,14 @@ class Settings(BaseSettings):
     FCM_CREDENTIALS_JSON: str | None = None
     FCM_PROJECT_ID: str = "timpbills"
 
+    @field_validator("GIFT_CARD_MARKUP_PERCENT")
+    @classmethod
+    def _markup_percent_in_range(cls, v: Decimal) -> Decimal:
+        # Negative would sell below cost on every card; >100 is a typo.
+        if not (Decimal("0") <= v <= Decimal("100")):
+            raise ValueError("GIFT_CARD_MARKUP_PERCENT must be between 0 and 100")
+        return v
+
     @field_validator("FCM_CREDENTIALS_JSON", mode="before")
     @classmethod
     def validate_fcm_credentials_json(cls, v: Any) -> str | None:

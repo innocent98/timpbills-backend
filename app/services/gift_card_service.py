@@ -353,6 +353,10 @@ class GiftCardFinaliser:
             if final:
                 # Refunded locally but Sogo delivered: never move money on a guess.
                 return self._flag_ops_review(tx, status, source)
+            if self._has_refund(tx):
+                # Refunded by another path (e.g. a manual admin refund) while
+                # Sogo still delivered: never deliver on top of a refund.
+                return self._flag_ops_review(tx, status, source)
             update = {
                 "sogo_status": "completed",
                 "sogo_acknowledged": True,

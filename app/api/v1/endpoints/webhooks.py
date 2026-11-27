@@ -709,9 +709,11 @@ async def sogo_webhook(
     data = payload.get("data")
     data = data if isinstance(data, dict) else {}
 
+    # Namespaced: provider_event_id is globally unique across providers.
+    dedupe_id = f"sogo:{event_id}"
     we = WebhookEvent(
         provider="sogo",
-        provider_event_id=str(event_id),
+        provider_event_id=dedupe_id,
         event_type=event_type,
         raw=scrub_sogo_payload(payload),
         processed=False,
@@ -724,7 +726,7 @@ async def sogo_webhook(
         existing = db.execute(
             select(WebhookEvent).where(
                 WebhookEvent.provider == "sogo",
-                WebhookEvent.provider_event_id == str(event_id),
+                WebhookEvent.provider_event_id == dedupe_id,
             )
         ).scalar_one_or_none()
         if existing is None or existing.processed:
@@ -760,8 +762,24 @@ async def sogo_webhook(
             tx, status, sogo_reference=data.get("reference"), source="webhook"
         )
     except InvalidStateTransition as exc:
+        # Drop anything staged (a refund + credit without its transition must
+        # never be committed alongside `processed`), then re-load the event.
+        db.rollback()
         log.info("sogo webhook: race lost to concurrent finalizer event=%s: %s", event_id, exc)
         outcome = "already_processed"
+        we = db.execute(
+            select(WebhookEvent).where(
+                WebhookEvent.provider == "sogo",
+                WebhookEvent.provider_event_id == dedupe_id,
+            )
+        ).scalar_one_or_none() or WebhookEvent(
+            provider="sogo",
+            provider_event_id=dedupe_id,
+            event_type=event_type,
+            raw=scrub_sogo_payload(payload),
+            processed=False,
+        )
+        db.add(we)
     except KycCapExceeded as exc:
         db.rollback()
         log.warning(

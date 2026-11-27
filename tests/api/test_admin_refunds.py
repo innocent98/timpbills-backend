@@ -308,3 +308,27 @@ async def test_admin_refund_rejects_short_reason(admin_ctx, login_admin):
         headers={"X-CSRF-Token": csrf},
     )
     assert r.status_code == 422
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [TransactionStatus.pending, TransactionStatus.processing])
+async def test_admin_refund_rejects_in_flight_gift_card(admin_ctx, login_admin, status):
+    """I1: Sogo may still deliver; refund only after it reports failed."""
+    client, db, _redis = admin_ctx
+    csrf = await login_admin()
+    target = _seed_target_user(db, email="gc-target@e.co")
+    tx = _seed_failed_bill_tx(db, target.id)
+    tx.type = TransactionType.gift_card
+    tx.status = status
+    db.commit()
+
+    r = await client.post(
+        f"/api/v1/admin/refunds/{tx.reference}/trigger",
+        json={"reason": "Customer reported never received card"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert r.status_code == 409, r.text
+    assert r.json()["error"]["code"] == "GIFT_CARD_IN_FLIGHT"
+    assert db.query(Transaction).filter_by(type=TransactionType.refund).count() == 0
+    wallet = db.query(Wallet).filter(Wallet.user_id == target.id).one()
+    assert wallet.balance == Decimal("0.00")

@@ -252,7 +252,7 @@ async def test_kyc_cap_422_then_same_event_retry_refunds_once(client, db_session
     assert r.json()["data"]["outcome"] == "refunded"
     assert _refunds_count(db_session) == 1
     assert await _balance(db_session, user) == Decimal("1000.00") + PRICE
-    ev = db_session.query(WebhookEvent).filter_by(provider_event_id="evt-cap").one()
+    ev = db_session.query(WebhookEvent).filter_by(provider_event_id="sogo:evt-cap").one()
     assert ev.processed is True
     r = await _post(client, body)
     assert r.json()["data"]["deduped"] is True
@@ -305,3 +305,41 @@ async def test_unknown_event_type_ignored(client, db_session):
     assert r.json()["data"]["note"] == "ignored_event"
     db_session.expire_all()
     assert db_session.get(Transaction, tx.id).status is TransactionStatus.processing
+
+
+@pytest.mark.asyncio
+async def test_event_id_is_namespaced_against_other_providers(client, db_session, enqueued):
+    """m7: a Paystack-style id equal to the Sogo id must not swallow the event."""
+    from app.db.models.webhook_event import WebhookEvent
+
+    db_session.add(
+        WebhookEvent(provider="paystack", provider_event_id="evt-1", event_type="x", raw={})
+    )
+    db_session.commit()
+    await _seed_tx(client, db_session)
+    r = await _post(client, _body(eid="evt-1"))
+    assert r.status_code == 200
+    assert r.json()["data"].get("deduped") is not True
+    ev = db_session.query(WebhookEvent).filter_by(provider="sogo").one()
+    assert ev.provider_event_id == "sogo:evt-1"
+
+
+@pytest.mark.asyncio
+async def test_invalid_state_transition_rolls_back_staged_work(client, db_session, monkeypatch):
+    """m2: nothing staged before the race is committed with `processed`."""
+    from app.services.gift_card_service import GiftCardFinaliser
+    from app.services.transaction_service import InvalidStateTransition
+
+    user, tx = await _seed_tx(client, db_session)
+
+    def boom(self, tx, *a, **kw):
+        self._stage_refund(tx, "staged")
+        raise InvalidStateTransition("race")
+
+    monkeypatch.setattr(GiftCardFinaliser, "apply_sogo_status", boom)
+    r = await _post(client, _body())
+    assert r.status_code == 200
+    assert _refunds_count(db_session) == 0
+    assert await _balance(db_session, user) == Decimal("1000.00")
+    ev = db_session.query(WebhookEvent).filter_by(provider="sogo").one()
+    assert ev.processed is True

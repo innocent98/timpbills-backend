@@ -187,6 +187,23 @@ def test_refunded_after_success_goes_to_ops_review(db_session, enqueued):
     assert _balance(db_session, user) == Decimal("1000.00")
 
 
+def test_completed_after_refund_row_goes_to_ops_review(db_session, enqueued):
+    """I1: a refund exists (e.g. manual admin) while the tx is still processing."""
+    user, tx, fin = _setup(db_session)
+    TransactionService(db=db_session).create_refund(
+        original_tx=tx, amount=tx.amount, reason="admin_manual_refund: test"
+    )
+    db_session.commit()
+    assert (
+        fin.apply_sogo_status(tx, "completed", sogo_reference="SBXGC1", source="webhook")
+        == "ops_review"
+    )
+    assert tx.status is TransactionStatus.processing
+    assert tx.meta["needs_ops_review"] is True
+    assert tx.meta.get("codes_status") is None
+    assert enqueued == []
+
+
 def test_processing_holds_and_stores_ack(db_session):
     _, tx, fin = _setup(db_session)
     assert (

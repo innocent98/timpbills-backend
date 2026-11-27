@@ -832,9 +832,21 @@ class AdminService:
         fin = GiftCardFinaliser(
             self._db, bill_svc._tx, bill_svc._wallet, bill_svc
         )
-        fin.apply_sogo_status(
-            locked, stx.status, sogo_reference=stx.reference, source="admin"
-        )
+        from app.services.wallet_service import InsufficientBalance, KycCapExceeded
+
+        try:
+            fin.apply_sogo_status(
+                locked, stx.status, sogo_reference=stx.reference, source="admin"
+            )
+        except (KycCapExceeded, InsufficientBalance) as exc:
+            # The refund credit raised before committing: nothing landed. Leave
+            # the tx as it was; ops raises the cap and requeries again.
+            self._db.rollback()
+            log.warning(
+                "admin requery gift card: refund deferred ref=%s err=%s", reference, exc
+            )
+            self._db.expire(tx)
+            return tx.status.value
         if (
             locked.status is TransactionStatus.success
             and (locked.meta or {}).get("codes_status") == "pending"

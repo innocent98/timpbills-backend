@@ -185,10 +185,57 @@ async def test_replay_definitive_error_refunds_once(db_session):
 
 
 @pytest.mark.asyncio
-async def test_replay_400_422_any_code_refunds(db_session):
+@pytest.mark.parametrize(
+    "code,status",
+    [
+        ("weird_code", 400),
+        (None, 422),
+        ("idempotency_key_reused", 422),
+        ("duplicate_request", 400),
+        ("conflict", 422),
+    ],
+)
+async def test_replay_unlisted_400_422_holds(db_session, code, status):
+    """C1: only the explicit allow-list is a definitive rejection."""
     _, tx = _seed(db_session, age=timedelta(minutes=45))
-    await _run(db_session, _Down(buy_exc=SogoPermanentError("weird_code", 400)))
-    assert len(_refunds(db_session)) == 1
+    await _run(db_session, _Down(buy_exc=SogoPermanentError(code, status)))
+    db_session.expire_all()
+    assert tx.status is TransactionStatus.processing
+    assert _refunds(db_session) == []
+    assert tx.meta["sogo_replay_attempts"] == 1
+
+
+@pytest.mark.asyncio
+async def test_replay_permanent_unlisted_errors_flag_ops_after_5(db_session):
+    _, tx = _seed(db_session, age=timedelta(minutes=45))
+    sogo = _Down(buy_exc=SogoPermanentError("weird_code", 422))
+    for _ in range(5):
+        await _run(db_session, sogo)
+    db_session.expire_all()
+    assert tx.meta["needs_ops_review"] is True
+    assert tx.status is TransactionStatus.processing
+    assert _refunds(db_session) == []
+
+
+@pytest.mark.asyncio
+async def test_replay_rejected_after_concurrent_ack_holds(db_session):
+    """C1: the order is acknowledged between the replay call and the re-lock."""
+    _, tx = _seed(db_session, age=timedelta(minutes=45))
+    tx_id = tx.id
+
+    class _Racing(_Down):
+        async def buy(self, **kw):
+            db_session.query(Transaction).filter(Transaction.id == tx_id).update(
+                {"meta": {**tx.meta, "sogo_status": "processing", "sogo_reference": "SBXR"}}
+            )
+            db_session.commit()
+            raise SogoPermanentError("insufficient_funds", 422)
+
+    await _run(db_session, _Racing())
+    db_session.expire_all()
+    assert tx.status is TransactionStatus.processing
+    assert _refunds(db_session) == []
+    assert tx.meta["needs_ops_review"] is True
 
 
 @pytest.mark.asyncio
@@ -284,6 +331,102 @@ async def test_reconcile_kyc_cap_defers(db_session, monkeypatch):
     db_session.expire_all()
     assert tx.status is TransactionStatus.processing
     assert _refunds(db_session) == []
+
+
+@pytest.mark.asyncio
+async def test_reconcile_skips_ops_flagged_rows(db_session):
+    for _ in range(3):
+        _seed(db_session, meta={"sogo_reference": "SBXF", "needs_ops_review": True})
+    _, fresh = _seed(db_session, age=timedelta(minutes=45))
+    sogo = _Down(buy_result=SogoTransaction(reference="SBX9", status="processing"))
+    out = await _run(db_session, sogo)
+    assert out["checked"] == 1
+    assert len(sogo.buy_calls) == 1
+    db_session.expire_all()
+    assert fresh.meta["sogo_reference"] == "SBX9"
+
+
+@pytest.mark.asyncio
+async def test_reconcile_orders_oldest_first(db_session):
+    _, newer = _seed(db_session, age=timedelta(minutes=10), meta={"sogo_reference": "NEW"})
+    _, older = _seed(db_session, age=timedelta(hours=3), meta={"sogo_reference": "OLD"})
+    seen = []
+
+    class _Rec(FakeSogoClient):
+        async def get_transaction(self, key):
+            seen.append(key)
+            return SogoTransaction(reference=key, status="processing")
+
+    await _run(db_session, _Rec())
+    assert seen == ["OLD", "NEW"]
+
+
+@pytest.mark.asyncio
+async def test_reconcile_row_error_does_not_stop_sweep(db_session):
+    _, first = _seed(db_session, age=timedelta(hours=3), meta={"sogo_reference": "BAD"})
+    _, second = _seed(db_session, age=timedelta(hours=2), meta={"sogo_reference": "GOOD"})
+
+    class _Boom(FakeSogoClient):
+        async def get_transaction(self, key):
+            if key == "BAD":
+                raise RuntimeError("decode blew up")
+            return SogoTransaction(reference=key, status="completed")
+
+    out = await _run(db_session, _Boom())
+    assert out["errors"] == 1
+    db_session.expire_all()
+    assert second.status is TransactionStatus.success
+    assert first.status is TransactionStatus.processing
+
+
+@pytest.mark.asyncio
+async def test_reconcile_no_key_flags_ops_once(db_session):
+    _, tx = _seed(db_session, age=timedelta(minutes=45))
+    meta = {k: v for k, v in tx.meta.items() if k != "sogo_idempotency_key"}
+    db_session.query(Transaction).filter(Transaction.id == tx.id).update({"meta": meta})
+    db_session.commit()
+    out = await _run(db_session, FakeSogoClient())
+    db_session.expire_all()
+    assert out["escalated"] == 1
+    assert tx.meta["needs_ops_review"] is True
+    assert tx.status is TransactionStatus.processing
+    assert _refunds(db_session) == []
+    out = await _run(db_session, FakeSogoClient())
+    assert out["checked"] == 0  # flagged rows are not revisited
+
+
+@pytest.mark.asyncio
+async def test_pending_codes_sweep_row_error_isolated_and_ordered(db_session):
+    from app.workers.tasks.gift_card_tasks import fetch_pending_gift_card_codes_impl
+
+    _, bad = _seed(
+        db_session,
+        age=timedelta(hours=3),
+        status=TransactionStatus.success,
+        meta={"sogo_reference": "BAD", "codes_status": "pending"},
+    )
+    _, good = _seed(
+        db_session,
+        age=timedelta(hours=2),
+        status=TransactionStatus.success,
+        meta={"sogo_reference": "GOOD", "codes_status": "pending"},
+    )
+    seen = []
+
+    class _Boom(FakeSogoClient):
+        async def get_transaction(self, key):
+            seen.append(key)
+            if key == "BAD":
+                raise RuntimeError("decode blew up")
+            return SogoTransaction(
+                reference=key, status="completed", gift_card_codes=[{"code": "AB-1"}]
+            )
+
+    out = await fetch_pending_gift_card_codes_impl(db_session, _Boom(), _SyncRedis())
+    assert seen == ["BAD", "GOOD"]
+    assert out["errors"] == 1 and out["delivered"] == 1
+    db_session.expire_all()
+    assert good.meta["codes_status"] == "delivered"
 
 
 def test_gift_card_not_in_vtpass_sweep_set():

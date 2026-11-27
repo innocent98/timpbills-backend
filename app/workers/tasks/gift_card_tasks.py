@@ -8,7 +8,7 @@ from decimal import Decimal
 
 from redis import Redis as SyncRedis
 from redis.exceptions import RedisError
-from sqlalchemy import select
+from sqlalchemy import false, func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -165,22 +165,48 @@ def _lock(db: Session, tx_id) -> Transaction:
     ).scalar_one()
 
 
+_NEVER_DEFINITIVE_MARKERS = ("idempotency", "duplicate", "conflict")
+
+
+def _is_definitive_rejection(exc: SogoPermanentError) -> bool:
+    """Only an allow-listed code proves no order exists. An idempotency
+    mismatch, a duplicate, a bare 400/422 or a proxy error proves nothing."""
+    code = (exc.code or "").lower()
+    if not code or any(marker in code for marker in _NEVER_DEFINITIVE_MARKERS):
+        return False
+    return code in _DEFINITIVE_REPLAY_CODES
+
+
+def _not_ops_flagged():
+    # as_boolean (not as_string) so SQLite's 1/0 and Postgres's true/false agree.
+    return func.coalesce(Transaction.meta["needs_ops_review"].as_boolean(), false()).is_(false())
+
+
 async def reconcile_gift_cards_impl(db: Session, sogo) -> dict:
     cutoff = datetime.now(UTC) - timedelta(seconds=30)
     pending = (
         db.execute(
-            select(Transaction)
+            select(Transaction.id, Transaction.reference)
             .where(
                 Transaction.type == TransactionType.gift_card,
                 Transaction.status.in_([TransactionStatus.pending, TransactionStatus.processing]),
                 Transaction.created_at < cutoff,
+                _not_ops_flagged(),  # ops owns flagged rows; admin requery stays available
             )
+            .order_by(Transaction.created_at.asc())
             .limit(50)
         )
-        .scalars()
+        .tuples()
         .all()
     )
-    out = {"checked": len(pending), "settled": 0, "deferred": 0, "skipped": 0, "escalated": 0}
+    out = {
+        "checked": len(pending),
+        "settled": 0,
+        "deferred": 0,
+        "skipped": 0,
+        "escalated": 0,
+        "errors": 0,
+    }
     if not pending:
         return out
     tx_svc = TransactionService(db=db)
@@ -196,14 +222,21 @@ async def reconcile_gift_cards_impl(db: Session, sogo) -> dict:
             out["deferred"] += 1
             log.warning("reconcile_gift_cards: DEFERRED ref=%s err=%s", tx.reference, exc)
 
-    for row in pending:
+    async def handle(tx_id) -> None:
         # Never hold a row lock across a Sogo call.
         db.commit()
-        tx_id = row.id
+        row = db.get(Transaction, tx_id)
         meta = row.meta or {}
+        reference = row.reference
         key, ref = meta.get("sogo_idempotency_key"), meta.get("sogo_reference")
         if not (ref or key):
-            continue  # never reached Sogo; nothing to ask
+            # The key is committed before Sogo is ever called, so no key means
+            # Sogo never saw this order. Tell ops once; never auto-refund.
+            tx = _lock(db, tx_id)
+            if tx.status not in _FINAL_TX_STATES and _age(tx) >= _REPLAY_AFTER:
+                out["escalated"] += int(_flag_ops(db, tx, "no_key_never_sent"))
+                db.commit()
+            return
         not_found = False
         try:
             stx = await sogo.get_transaction(ref or key)
@@ -211,19 +244,19 @@ async def reconcile_gift_cards_impl(db: Session, sogo) -> dict:
             not_found = True
             stx = None
         except (SogoTemporaryError, SogoPermanentError) as exc:
-            log.warning("reconcile_gift_cards: lookup error ref=%s err=%s", row.reference, exc)
+            log.warning("reconcile_gift_cards: lookup error ref=%s err=%s", reference, exc)
             tx = _lock(db, tx_id)
             if tx.status not in _FINAL_TX_STATES and _age(tx) >= _HELD_ALERT_AFTER:
                 out["escalated"] += int(_flag_ops(db, tx, "lookup_error"))
-            continue
+            return
 
         tx = _lock(db, tx_id)
         if tx.status in _FINAL_TX_STATES:
             out["skipped"] += 1
-            continue
+            return
         if not not_found:
             apply(tx, stx.status, stx.reference)
-            continue
+            return
 
         # 404: never refund on it alone.
         meta = tx.meta or {}
@@ -235,10 +268,10 @@ async def reconcile_gift_cards_impl(db: Session, sogo) -> dict:
         ):
             if _age(tx) >= _HELD_ALERT_AFTER:
                 out["escalated"] += int(_flag_ops(db, tx, "sogo_404_held"))
-            continue
+            return
         if attempts >= _MAX_REPLAYS or _age(tx) >= _HELD_ALERT_AFTER:
             out["escalated"] += int(_flag_ops(db, tx, "replay_exhausted"))
-            continue
+            return
 
         # Replay with the SAME key and the body rebuilt from meta. Count the
         # attempt before the call so a crash mid-call still counts.
@@ -252,7 +285,7 @@ async def reconcile_gift_cards_impl(db: Session, sogo) -> dict:
             }
         except (KeyError, ValueError, ArithmeticError):
             out["escalated"] += int(_flag_ops(db, tx, "replay_body_unbuildable"))
-            continue
+            return
         attempts += 1
         tx.meta = {
             **meta,
@@ -265,17 +298,22 @@ async def reconcile_gift_cards_impl(db: Session, sogo) -> dict:
         try:
             returned = await sogo.buy(**body)
         except SogoPermanentError as exc:
-            if exc.code in _DEFINITIVE_REPLAY_CODES or exc.http_status in (400, 422):
-                reject_code = exc.code or str(exc.http_status)
+            if _is_definitive_rejection(exc):
+                reject_code = exc.code
             else:
-                log.warning("reconcile_gift_cards: replay refused ref=%s err=%s", tx.reference, exc)
+                log.warning(
+                    "reconcile_gift_cards: replay not definitive, holding ref=%s code=%s status=%s",
+                    reference,
+                    exc.code,
+                    exc.http_status,
+                )
         except SogoTemporaryError as exc:
-            log.warning("reconcile_gift_cards: replay temporary ref=%s err=%s", tx.reference, exc)
+            log.warning("reconcile_gift_cards: replay temporary ref=%s err=%s", reference, exc)
 
         tx = _lock(db, tx_id)
         if tx.status in _FINAL_TX_STATES:
             out["skipped"] += 1
-            continue
+            return
         if returned is not None:
             tx.meta = {
                 **(tx.meta or {}),
@@ -285,9 +323,28 @@ async def reconcile_gift_cards_impl(db: Session, sogo) -> dict:
             db.flush()
             apply(tx, returned.status, returned.reference)
         elif reject_code is not None:
+            if _is_acknowledged(tx.meta or {}):
+                # Sogo accepted the order while our replay was rejected: a refund
+                # could pay twice. Ops decides.
+                out["escalated"] += int(
+                    _flag_ops(db, tx, f"replay_rejected_after_ack:{reject_code}")
+                )
+                db.commit()
+                return
             apply(tx, "failed", None, reason=f"sogo_replay_rejected:{reject_code}")
         elif attempts >= _MAX_REPLAYS:
             out["escalated"] += int(_flag_ops(db, tx, "replay_exhausted"))
+
+    for tx_id, reference in pending:
+        try:
+            await handle(tx_id)
+            db.commit()
+        except Exception as exc:  # noqa: BLE001 - one bad row must not stop the sweep
+            db.rollback()
+            out["errors"] += 1
+            log.warning(
+                "reconcile_gift_cards: row failed ref=%s err=%s", reference, type(exc).__name__
+            )
     db.commit()
     return out
 
@@ -315,29 +372,46 @@ async def fetch_pending_gift_card_codes_impl(db: Session, sogo, redis) -> dict:
                 Transaction.status == TransactionStatus.success,
                 Transaction.meta["codes_status"].as_string() == "pending",
             )
+            .order_by(Transaction.created_at.asc())
             .limit(50)
         )
         .scalars()
         .all()
     )
-    out = {"checked": len(refs), "delivered": 0, "ops_review": 0}
+    out = {"checked": len(refs), "delivered": 0, "ops_review": 0, "errors": 0}
     for reference in refs:
-        db.commit()
-        tx = _lock(db, db.execute(
-            select(Transaction.id).where(Transaction.reference == reference)
-        ).scalar_one())
-        if (tx.meta or {}).get("codes_status") != "pending":
-            db.rollback()
-            continue
-        if _age(tx) >= _CODES_OPS_AFTER:
-            tx.meta = {**(tx.meta or {}), "codes_status": "ops_review", "needs_ops_review": True}
+        try:
             db.commit()
-            log.error("gift card codes still pending after 24h ref=%s", reference)
-            out["ops_review"] += 1
-            continue
-        db.rollback()
-        if await fetch_gift_card_codes_impl(db, reference, sogo, redis) == "delivered":
-            out["delivered"] += 1
+            tx = _lock(
+                db,
+                db.execute(
+                    select(Transaction.id).where(Transaction.reference == reference)
+                ).scalar_one(),
+            )
+            if (tx.meta or {}).get("codes_status") != "pending":
+                db.rollback()
+                continue
+            if _age(tx) >= _CODES_OPS_AFTER:
+                tx.meta = {
+                    **(tx.meta or {}),
+                    "codes_status": "ops_review",
+                    "needs_ops_review": True,
+                }
+                db.commit()
+                log.error("gift card codes still pending after 24h ref=%s", reference)
+                out["ops_review"] += 1
+                continue
+            db.rollback()
+            if await fetch_gift_card_codes_impl(db, reference, sogo, redis) == "delivered":
+                out["delivered"] += 1
+        except Exception as exc:  # noqa: BLE001 - one bad row must not stop the sweep
+            db.rollback()
+            out["errors"] += 1
+            log.warning(
+                "fetch_pending_gift_card_codes: row failed ref=%s err=%s",
+                reference,
+                type(exc).__name__,
+            )
     return out
 
 
