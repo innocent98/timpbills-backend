@@ -408,3 +408,12 @@ async def test_login_challenge_422_does_not_mention_login_fields(client):
     assert "nonce" not in text and "signature" not in text
     details = r.json()["error"]["details"]
     assert len(details) == 1 and details[0]["loc"] == ["body", "key_id"]
+
+
+@pytest.mark.asyncio
+async def test_deeply_nested_text_plain_body_is_not_a_500(client):
+    body = "[" * 300_000 + "]" * 300_000
+    r = await client.post(
+        f"{B}/login/challenge", content=body, headers={"Content-Type": "text/plain"}
+    )
+    assert r.status_code in (400, 422), r.status_code

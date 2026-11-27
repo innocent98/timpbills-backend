@@ -147,7 +147,8 @@ async def _bio_login_bucket(
         body = await request.json()
         key_id = UUID(str(body["key_id"]))
         device_id = body["device_id"]
-    except (ValueError, KeyError, TypeError):
+    except Exception:  # noqa: BLE001 - a rate-limit key helper must never raise
+        # (e.g. RecursionError on a deeply nested text/plain body FastAPI never parsed).
         return
     if not isinstance(device_id, str):
         return

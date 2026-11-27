@@ -285,6 +285,10 @@ The block lasts up to 30 days or until the first successful `/auth/pin/verify` o
 (wallet funding, bill payments, and the rest). The server enforces the block on `X-Pin-Token` routes too: a
 `pin_token` minted BEFORE the biometric sign in is refused with 403 `PIN_REQUIRED` until the PIN is entered again.
 A garbage or expired token is still 401 `INVALID_PIN_TOKEN`, checked first.
+
+A biometric attempt that comes back gate-routed (for example email verification required) still sets the
+first-payment block, so after the user finishes signing in the first payment may get 403 `PIN_REQUIRED`;
+the app handles it with the PIN keypad.
 Only a PIN check clears it: a second biometric sign in sets it again. Bad login signatures never count
 against the PIN (capture [43]: PIN still verifies after three bad signatures).
 
