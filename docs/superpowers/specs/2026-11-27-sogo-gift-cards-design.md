@@ -1,7 +1,7 @@
 # Gift cards (buy) on Sogo: design
 
-Date: 2026-11-27. Status: built from the lead's brief (Adebayo's decisions of 2026-11-27);
-calls marked **(mine)** are open to correction while reading.
+Date: 2026-11-27. Status: **approved by Adebayo 2026-11-27** ("Yes, keep them", relayed by
+the lead), including the calls marked **(mine)** and the 404 replay rule in 5.7.
 Repos: `timpbills-backend` (PR to `develop`), `timpbills` (commits on `main`, not pushed),
 `timpbills-marketing` (admin label, only if needed).
 Provider docs: https://developer.sogo.africa/ (`/products/gift-cards/buy`, `/docs`), read 2026-11-27.
