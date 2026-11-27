@@ -171,7 +171,9 @@ def test_find_gift_card_tx_key_then_reference(db_session):
     tx.meta = {**tx.meta, "sogo_idempotency_key": "KEY-1"}
     db_session.commit()
     assert find_gift_card_tx(db_session, idempotency_key="KEY-1", sogo_reference=None).id == tx.id
-    assert find_gift_card_tx(db_session, idempotency_key="nope", sogo_reference="SBXGC1").id == tx.id
+    assert (
+        find_gift_card_tx(db_session, idempotency_key="nope", sogo_reference="SBXGC1").id == tx.id
+    )
     assert find_gift_card_tx(db_session, idempotency_key=None, sogo_reference="zzz") is None
 
 
