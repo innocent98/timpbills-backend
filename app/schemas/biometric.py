@@ -77,3 +77,7 @@ class BiometricLoginRequest(BaseModel):
 class BiometricLoginResponse(LoginResponse):
     # None when a verification gate routed the user elsewhere (no tokens issued).
     key_id: str | None = None
+
+
+class BiometricNotMeRequest(BaseModel):
+    token: str = Field(min_length=1, max_length=4096)

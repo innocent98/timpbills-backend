@@ -1,6 +1,8 @@
 import logging
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Request
+from loguru import logger
 from slowapi.util import get_remote_address
 
 from app.api.deps import (
@@ -19,6 +21,7 @@ from app.core.limiter import (
     pin_login_key,
     set_refresh_sub,
 )
+from app.core.security import create_bio_not_me_token
 from app.db.models.biometric_key import BiometricKey
 from app.db.models.user import User
 from app.schemas.auth import AuthTokens
@@ -29,6 +32,7 @@ from app.schemas.biometric import (
     BiometricLoginChallengeRequest,
     BiometricLoginRequest,
     BiometricLoginResponse,
+    BiometricNotMeRequest,
     BiometricStatusResponse,
     BiometricUnlockChallengeRequest,
     BiometricUnlockRequest,
@@ -45,11 +49,13 @@ from app.services.biometric_service import (
     BiometricPaused,
     BiometricService,
     ChallengeExpired,
+    InvalidBioNotMeToken,
     PinRequired,
 )
 from app.services.notification_service import (
     NotificationEvent,
     build_biometric_enabled_context,
+    build_biometric_sign_in_context,
 )
 from app.services.pin_service import (
     AccountDisabled,
@@ -105,6 +111,8 @@ def _raise_for(exc: Exception) -> None:
         _raise("BIOMETRIC_PAUSED")
     if isinstance(exc, PinRequired):
         _raise("PIN_REQUIRED")
+    if isinstance(exc, InvalidBioNotMeToken):
+        _raise("NOT_ME_LINK_INVALID")
     if isinstance(exc, BiometricLoginDisabled):
         _raise("BIOMETRIC_LOGIN_DISABLED")
     if isinstance(exc, InvalidBiometricSignature | InvalidPublicKey):
@@ -139,7 +147,23 @@ async def bio_login_bucket(
 
 
 def _send_sign_in_alert(user: User, row: BiometricKey, biometric_type: str) -> None:
-    """Security alert on biometric sign in. Filled in by the notification task."""
+    """Security alert on biometric sign in: push always, email only if the
+    address is verified. The email carries the single-use "This was not me"
+    link; the token travels in the URL fragment so it never reaches a server
+    log or Referer. Raises on enqueue failure (the caller logs, never fails
+    the login)."""
+    token = create_bio_not_me_token(user_id=str(user.id))
+    dispatch_delay(
+        user_id=str(user.id),
+        user_email=user.email if user.email_verified else "",
+        event=NotificationEvent.BIOMETRIC_SIGN_IN,
+        context=build_biometric_sign_in_context(
+            biometric_type=biometric_type,
+            platform=row.platform,
+            signed_in_at=datetime.now(UTC),
+            not_me_url=f"{settings.MARKETING_BASE_URL}/not-me#t={token}",
+        ),
+    )
 
 
 @router.post("/challenge")
@@ -232,17 +256,47 @@ async def login(
         )
     except Exception as exc:  # noqa: BLE001 - mapped below
         _raise_for(exc)
+    # Capture everything the response needs before the alert path touches the
+    # session, so a concurrent row delete cannot 500 after tokens were saved.
+    key_id_str = str(row.key_id) if row is not None else None
+    owner_id_str = str(row.user_id) if row is not None else None
     if row is not None:
         # Tokens were issued. A queue failure must never fail the sign in.
         try:
             user = svc.get_login_user(row)
             _send_sign_in_alert(user, row, req.biometric_type)
         except Exception as exc:  # noqa: BLE001
-            log.warning("biometric login: alert failed key=%s err=%s", row.key_id, exc)
+            logger.error(
+                "biometric sign-in alert enqueue failed",
+                user_id=owner_id_str,
+                error=str(exc),
+                metric="biometric_sign_in_alert_enqueue_failed",
+            )
     return success(
-        BiometricLoginResponse(
-            **response.model_dump(), key_id=str(row.key_id) if row is not None else None
-        ).model_dump(),
+        BiometricLoginResponse(**response.model_dump(), key_id=key_id_str).model_dump(),
+        request_id=_rid(request),
+    )
+
+
+@router.post("/not-me")
+@limiter.limit("5/minute", key_func=get_remote_address)
+async def not_me(
+    request: Request,
+    req: BiometricNotMeRequest,
+    svc: BiometricService = Depends(get_biometric_service),
+    token_store: TokenStore = Depends(get_token_store),
+):
+    """Public kill path behind the email "This was not me" link. Deliberately
+    not gated by the biometric flags and needs no bearer."""
+    try:
+        await svc.not_me(token=req.token, token_store=token_store)
+    except Exception as exc:  # noqa: BLE001 - mapped below
+        _raise_for(exc)
+    return success(
+        {
+            "message": "Done. We signed you out everywhere and turned off biometric "
+            "sign in. Reset your password from the app to get back in."
+        },
         request_id=_rid(request),
     )
 

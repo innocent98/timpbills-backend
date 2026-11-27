@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 
 from app.core.config import settings
-from app.core.security import decode_token
+from app.core.security import InvalidBioNotMeToken, decode_token, verify_bio_not_me_token
 from app.db.models.biometric_key import BiometricKey
 from app.db.models.user import User
 from app.services.biometric_crypto import (
@@ -53,6 +53,7 @@ __all__ = [
     "BiometricPaused",
     "BiometricService",
     "ChallengeExpired",
+    "InvalidBioNotMeToken",
     "InvalidBiometricSignature",
     "InvalidPublicKey",
     "PinLocked",
@@ -65,6 +66,7 @@ LOGIN_FAIL_LIMIT = 5
 LOGIN_FAIL_WINDOW_SECONDS = 1800
 LOGIN_PAUSE_SECONDS = 1800
 BIO_PAY_BLOCK_TTL_SECONDS = 30 * 86400
+NOT_ME_USED_TTL_SECONDS = 7 * 86400
 
 
 class ChallengeExpired(Exception):
@@ -525,3 +527,33 @@ class BiometricService:
         await self._redis.delete(self._fail_key(row_key_id))
         self._log("login", user_id, device_id, "success", key_id)
         return response, fresh
+
+    # ------------------------------------------------------------------
+    # "This was not me" (spec 6.7). A kill path: no flag checks, no bearer.
+    # ------------------------------------------------------------------
+
+    async def not_me(self, *, token: str, token_store: TokenStore) -> None:
+        """Consume a bio-not-me token: delete the user's biometric key and
+        sign them out everywhere. Raises InvalidBioNotMeToken for a bad,
+        expired, wrong-scope or already used token. A token for a user that
+        no longer exists succeeds without side effects (reveals nothing)."""
+        claims = verify_bio_not_me_token(token)
+        jti = claims["jti"]
+        # Atomic single use, claimed before any side effect.
+        claimed = await self._redis.set(
+            f"bio_not_me_used:{jti}", "1", nx=True, ex=NOT_ME_USED_TTL_SECONDS
+        )
+        if not claimed:
+            raise InvalidBioNotMeToken("already used")
+        try:
+            user_id = UUID(str(claims["sub"]))
+        except ValueError:
+            return
+        user = self._db.query(User).filter(User.id == user_id).first()
+        if user is None:
+            return
+        delete_biometric_key(self._db, user_id)
+        user.tokens_revoked_at = datetime.now(UTC)
+        self._db.commit()
+        await token_store.revoke_all(user_id=str(user_id))
+        self._log("not_me", user_id, None, "success")

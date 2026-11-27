@@ -148,3 +148,45 @@ def verify_pin_setup_token(token: str) -> dict[str, Any]:
     if claims.get("scope") != "pin_setup":
         raise InvalidPinSetupToken("wrong scope")
     return claims
+
+
+class InvalidBioNotMeToken(ValueError):
+    """Raised when a bio-not-me token fails validation."""
+
+
+_BIO_NOT_ME_SCOPE = "bio-not-me"
+
+
+def create_bio_not_me_token(
+    *,
+    user_id: str,
+    expires_in: timedelta = timedelta(days=7),
+) -> str:
+    """Single-use signed token for the "This was not me" email link.
+
+    Scope ``bio-not-me`` makes ``get_current_user`` reject it as a bearer;
+    the ``jti`` is claimed in Redis (SET NX) when the endpoint consumes it.
+    """
+    now = datetime.now(tz=UTC)
+    to_encode = {
+        "sub": user_id,
+        "scope": _BIO_NOT_ME_SCOPE,
+        "jti": uuid4().hex,
+        "iat": now,
+        "exp": now + expires_in,
+    }
+    return jwt.encode(to_encode, settings.SECRET_KEY, algorithm="HS256")
+
+
+def verify_bio_not_me_token(token: str) -> dict[str, Any]:
+    """Decode + validate a bio-not-me token. Raises InvalidBioNotMeToken on
+    any failure (signature, expiry, wrong scope, missing claims)."""
+    try:
+        claims = jwt.decode(token, settings.SECRET_KEY, algorithms=["HS256"])
+    except JWTError as exc:
+        raise InvalidBioNotMeToken(f"invalid token: {exc}") from exc
+    if claims.get("scope") != _BIO_NOT_ME_SCOPE:
+        raise InvalidBioNotMeToken("wrong scope")
+    if not claims.get("sub") or not claims.get("jti"):
+        raise InvalidBioNotMeToken("missing claims")
+    return claims

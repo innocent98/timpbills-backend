@@ -1,0 +1,22 @@
+{% extends "_layout.html" %}
+{% block body %}
+  <h2 style="color: #0F172A; font-size: 24px; font-weight: 700; margin: 0 0 12px;">New sign in to your Timpbills account</h2>
+  <p style="color: #475569; font-size: 15px; line-height: 1.6; margin: 0 0 24px;">
+    You signed in with {{ method }} on {{ device }} at {{ time }}.
+  </p>
+  <p style="color: #475569; font-size: 15px; line-height: 1.6; margin: 0 0 24px;">
+    If this was you, you do not need to do anything.
+  </p>
+  <p style="color: #475569; font-size: 15px; line-height: 1.6; margin: 0 0 24px;">
+    If this was not you, sign out everywhere and turn off biometric sign in now.
+  </p>
+  <p style="margin: 0 0 24px;">
+    <a href="{{ not_me_url }}" style="display: inline-block; background: #DC2626; color: #FFFFFF; font-size: 15px; font-weight: 600; text-decoration: none; padding: 12px 24px; border-radius: 8px;">This was not me</a>
+  </p>
+  <p style="color: #64748B; font-size: 13px; line-height: 1.6; margin: 0 0 12px;">
+    The link works once and expires in 7 days. After that, reset your password from the app to get back in.
+  </p>
+  <p style="color: #64748B; font-size: 13px; line-height: 1.6; margin: 0;">
+    Need help? Reply to this email.
+  </p>
+{% endblock %}
