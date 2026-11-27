@@ -22,10 +22,12 @@ transient email outage should never break the request that triggered
 the notification — the tx is already committed, money already moved.
 """
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from decimal import Decimal
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from app.core.logger import log
 from app.db.models.notification_log import NotificationChannel, NotificationLog
@@ -98,6 +100,9 @@ class NotificationEvent(str, Enum):
     # catch someone else enrolling their face/finger. Push always; email
     # only when the address is verified (caller passes "" otherwise).
     BIOMETRIC_ENABLED               = "biometric_enabled"
+    # Sent on every successful passwordless biometric sign in. The email
+    # carries the single-use "This was not me" link.
+    BIOMETRIC_SIGN_IN               = "biometric_sign_in"
 
 
 # ─── Notification categories (Sprint 5c · Task 5.2) ─────────────────────────
@@ -148,6 +153,7 @@ EVENT_CATEGORY: dict[NotificationEvent, NotificationCategory] = {
     NotificationEvent.dva_failed:                  NotificationCategory.transaction_alerts,
     NotificationEvent.account_deletion_requested:  NotificationCategory.transaction_alerts,
     NotificationEvent.BIOMETRIC_ENABLED:           NotificationCategory.security,
+    NotificationEvent.BIOMETRIC_SIGN_IN:           NotificationCategory.security,
 }
 
 
@@ -248,6 +254,7 @@ _EMAIL_TEMPLATES: dict[NotificationEvent, str | None] = {
     NotificationEvent.dva_failed:                  None,
     NotificationEvent.account_deletion_requested:  "account_deletion_requested",
     NotificationEvent.BIOMETRIC_ENABLED:           "biometric_enabled",
+    NotificationEvent.BIOMETRIC_SIGN_IN:           "biometric_sign_in",
 }
 
 
@@ -371,6 +378,13 @@ def _push_copy(event: NotificationEvent, ctx: dict[str, Any]) -> _PushCopy | Non
             title="Biometric sign in turned on",
             body=f"{ctx.get('method', '')} was turned on for your Timpbills account "
                  f"on {ctx.get('device', '')}. If this wasn't you, change your PIN now.",
+        )
+    if event is NotificationEvent.BIOMETRIC_SIGN_IN:
+        return _PushCopy(
+            title="New sign in",
+            body=f"You signed in with {ctx.get('method', '')} on {ctx.get('device', '')} "
+                 f"at {ctx.get('time', '')}. If this was not you, use the link in our "
+                 f"email to lock your account.",
         )
     return None
 
@@ -679,6 +693,8 @@ def _email_subject(event: NotificationEvent, ctx: dict[str, Any]) -> str:
         return "Your Timpbills account deletion request"
     if event is NotificationEvent.BIOMETRIC_ENABLED:
         return "Biometric sign in was turned on"
+    if event is NotificationEvent.BIOMETRIC_SIGN_IN:
+        return "New sign in to your Timpbills account"
     return "Timpbills notification"
 
 
@@ -859,6 +875,39 @@ def build_biometric_enabled_context(
     return {
         "method": _BIOMETRIC_METHOD_LABELS.get(biometric_type, "Biometric sign in"),
         "device": _BIOMETRIC_DEVICE_LABELS.get(platform, "a new device"),
+    }
+
+
+_BIOMETRIC_SIGN_IN_METHODS = {
+    "face_id": "Face ID",
+    "touch_id": "Touch ID",
+    "fingerprint": "fingerprint",
+    "face": "face unlock",
+}
+
+
+def build_biometric_sign_in_context(
+    *,
+    biometric_type: str,
+    platform: str,
+    signed_in_at: datetime,
+    not_me_url: str,
+) -> dict[str, Any]:
+    """Shape the context for biometric_sign_in. Time is shown in WAT
+    (Africa/Lagos), e.g. "27 Nov 2026, 5:30 PM WAT". No em/en dashes."""
+    if signed_in_at.tzinfo is None:
+        signed_in_at = signed_in_at.replace(tzinfo=UTC)
+    local = signed_in_at.astimezone(ZoneInfo("Africa/Lagos"))
+    hour = local.hour % 12 or 12
+    time_str = (
+        f"{local.strftime('%d %b %Y')}, {hour}:{local.minute:02d} "
+        f"{'AM' if local.hour < 12 else 'PM'} WAT"
+    )
+    return {
+        "method": _BIOMETRIC_SIGN_IN_METHODS.get(biometric_type, "biometric sign in"),
+        "device": _BIOMETRIC_DEVICE_LABELS.get(platform, "a new device"),
+        "time": time_str,
+        "not_me_url": not_me_url,
     }
 
 

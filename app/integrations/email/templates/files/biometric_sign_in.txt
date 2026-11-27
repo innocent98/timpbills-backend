@@ -1,0 +1,14 @@
+New sign in to your Timpbills account
+
+You signed in with {{ method }} on {{ device }} at {{ time }}.
+
+If this was you, you do not need to do anything.
+
+If this was not you, open this link to sign out everywhere and turn off biometric sign in:
+{{ not_me_url }}
+
+The link works once and expires in 7 days. After that, we recommend resetting your password from the app.
+
+Need help? Reply to this email.
+
+Timpbills.

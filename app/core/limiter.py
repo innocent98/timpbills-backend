@@ -70,6 +70,26 @@ async def pin_login_bucket(request: Request, req: PinLoginRequest) -> None:
     set_refresh_sub(request, req.refresh_token)
 
 
+def bio_login_key(request: Request) -> str:
+    """Rate-limit key for biometric login: the owner of a DB-CONFIRMED
+    ``key_id`` + ``device_id`` pair, else the client IP.
+
+    ``bio_login_bucket`` stashes ``bio_login_sub`` only after the pair matched
+    a stored key. Someone who knows just a ``key_id`` never reaches the
+    victim's per-user bucket: an unconfirmed pair falls back to their own IP.
+    """
+    sub = getattr(request.state, "bio_login_sub", None)
+    if sub:
+        return f"bio-login:{sub}"
+    return get_remote_address(request)
+
+
+def bio_login_unverified(request: Request) -> bool:
+    """``exempt_when`` for the per-user bucket: an unconfirmed pair has no user
+    bucket at all and is limited only by the 30/min IP bucket."""
+    return not getattr(request.state, "bio_login_sub", None)
+
+
 def build_limiter(storage_uri: str | None = None, key_prefix: str = "") -> Limiter:
     """Build the app limiter. Counters live in ``storage_uri`` (default: the
     shared Redis) rather than per-process memory, so N gunicorn workers

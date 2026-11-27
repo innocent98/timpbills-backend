@@ -896,7 +896,6 @@ class AuthService:
         blocks the send, ``phone_otp_sent=False`` is returned and mobile
         shows the existing-OTP countdown UI instead.
         """
-        from app.core.security import create_pin_setup_token
         from app.utils.phone import InvalidPhoneFormat, normalize_to_e164
 
         try:
@@ -916,6 +915,15 @@ class AuthService:
             user.password_hash = await hash_password_async(req.password)
             self._db.commit()
 
+        response, _jti = await self.login_gates(user)
+        return response
+
+    async def login_gates(self, user: User) -> tuple[LoginResponse, str | None]:
+        """Email -> phone -> pin gates, then token issue. Shared by password
+        login and biometric login. Returns the refresh ``jti`` when tokens
+        were issued and saved, else ``None`` (a gate routed elsewhere)."""
+        from app.core.security import create_pin_setup_token
+
         # Gate evaluation: email → phone → pin.
         if not user.email_verified:
             # Inline email-OTP send — symmetric with the phone gate below.
@@ -928,11 +936,14 @@ class AuthService:
             # shows the existing-OTP countdown instead of a "we just sent it"
             # toast); login never 500s on the send path.
             email_otp_sent = await self._mint_and_send_email_otp(user)
-            return LoginResponse(
-                next_action="email_verification_required",
-                pin_set=user.pin_hash is not None,
-                email=user.email,
-                email_otp_sent=email_otp_sent,
+            return (
+                LoginResponse(
+                    next_action="email_verification_required",
+                    pin_set=user.pin_hash is not None,
+                    email=user.email,
+                    email_otp_sent=email_otp_sent,
+                ),
+                None,
             )
 
         if not user.is_phone_verified:
@@ -944,19 +955,25 @@ class AuthService:
             # ``phone_otp_sent=False`` — mobile then shows the existing-OTP
             # countdown instead of a "we just sent it" toast.
             phone_otp_sent = await self._mint_and_send_phone_otp(user)
-            return LoginResponse(
-                next_action="phone_verification_required",
-                pin_set=user.pin_hash is not None,
-                email=user.email,
-                phone_otp_sent=phone_otp_sent,
+            return (
+                LoginResponse(
+                    next_action="phone_verification_required",
+                    pin_set=user.pin_hash is not None,
+                    email=user.email,
+                    phone_otp_sent=phone_otp_sent,
+                ),
+                None,
             )
 
         if user.pin_hash is None:
-            return LoginResponse(
-                next_action="pin_setup_required",
-                pin_set=False,
-                email=user.email,
-                pin_setup_token=create_pin_setup_token(user_id=str(user.id)),
+            return (
+                LoginResponse(
+                    next_action="pin_setup_required",
+                    pin_set=False,
+                    email=user.email,
+                    pin_setup_token=create_pin_setup_token(user_id=str(user.id)),
+                ),
+                None,
             )
 
         tokens, jti = _issue_token_pair(str(user.id))
@@ -965,11 +982,14 @@ class AuthService:
             jti=jti,
             ttl_seconds=REFRESH_TOKEN_TTL_SECONDS,
         )
-        return LoginResponse(
-            next_action="tokens_issued",
-            pin_set=True,
-            email=user.email,
-            tokens=tokens,
+        return (
+            LoginResponse(
+                next_action="tokens_issued",
+                pin_set=True,
+                email=user.email,
+                tokens=tokens,
+            ),
+            jti,
         )
 
     async def refresh(self, refresh_token: str) -> AuthTokens:

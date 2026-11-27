@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.logger import log
+from app.core.redis_keys import bio_pay_block_key
 from app.core.security import (
     create_access_token,
     create_refresh_token,
@@ -216,6 +217,7 @@ class PinService:
             raise InvalidPin()
 
         await self._redis.delete(self._attempts_key(user_id))
+        await self._redis.delete(bio_pay_block_key(user_id))
 
         # Transparent rehash: legacy bcrypt PIN → argon2id on next successful
         # verify. Same pattern as the login password rehash. New users set PINs
@@ -277,6 +279,7 @@ class PinService:
             raise InvalidPin()
 
         await self._redis.delete(self._attempts_key(user.id))
+        await self._redis.delete(bio_pay_block_key(user.id))
 
         # 8. Transparent argon2 rehash on legacy bcrypt PINs.
         if pin_needs_rehash(user.pin_hash):

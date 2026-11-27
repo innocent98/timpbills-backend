@@ -90,6 +90,9 @@ def _build_me_response(user: User, db: Session) -> UserResponse:
         biometric_available=settings.AUTH_BIOMETRIC_ENABLED,
         biometric_enabled=bio_row is not None,
         biometric_device_id=bio_row.device_id if bio_row is not None else None,
+        biometric_login_available=(
+            settings.AUTH_BIOMETRIC_ENABLED and settings.AUTH_BIOMETRIC_LOGIN_ENABLED
+        ),
     )
 
 _ERROR_MAP: dict[str, tuple[int, str]] = {
@@ -120,6 +123,11 @@ _ERROR_MAP: dict[str, tuple[int, str]] = {
     "BIOMETRIC_NOT_ENROLLED": (404, "Biometrics are not enrolled for this account"),
     "BIOMETRIC_INVALID_SIGNATURE": (401, "Biometric verification failed"),
     "CHALLENGE_EXPIRED": (410, "Biometric challenge expired or already used"),
+    # Passwordless biometric login.
+    "BIOMETRIC_LOGIN_DISABLED": (503, "Biometric sign in is temporarily disabled"),
+    "BIOMETRIC_PAUSED": (423, "Biometric sign in is paused for a short while"),
+    "NOT_ME_LINK_INVALID": (410, "This link has expired or was already used"),
+    "PIN_REQUIRED": (403, "Enter your PIN to approve your first payment after signing in"),
     # B11: /auth/pin/set scoped-token contract.
     "INVALID_PIN_SETUP_TOKEN": (401, "Invalid or expired pin_setup token"),
     "GATES_NOT_MET":           (400, "Email or phone verification not complete"),
@@ -461,13 +469,18 @@ async def logout(
                 jti=refresh_payload["jti"],
             )
 
-    # Logout is a session reset: the device key must not outlive it. Runs
-    # after both token revocations and never changes logout's outcome.
+    # Logout is a session reset: the device key must not outlive it, unless
+    # passwordless biometric sign in is on (the key then survives sign out so
+    # the user can come back with a fingerprint). Runs after both token
+    # revocations and never changes logout's outcome.
+    keep_key = bool(
+        settings.AUTH_BIOMETRIC_ENABLED and settings.AUTH_BIOMETRIC_LOGIN_ENABLED
+    )
     try:
         biometric_user_id = UUID(str(claims.get("sub")))
     except (TypeError, ValueError):
         biometric_user_id = None  # no parseable sub: nothing to clear
-    if biometric_user_id is not None:
+    if biometric_user_id is not None and not keep_key:
         try:
             delete_biometric_key(db, biometric_user_id)
             db.commit()

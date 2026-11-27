@@ -1,0 +1,26 @@
+{
+  "_note": "Captured live by scripts/capture_biometric_login.py. Tokens trimmed to 12 chars, phone/email/name/user id and PIN replaced by placeholders; key ids, device ids, nonces, signatures and public keys are PLACEHOLDER values that will not verify.",
+  "request": {
+    "method": "POST",
+    "path": "/auth/pin/verify",
+    "headers": {
+      "Content-Type": "application/json",
+      "Authorization": "Bearer eyJhbGciOiJI..."
+    },
+    "body": {
+      "pin": "0000"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "pin_token": "eyJhbGciOiJI...",
+        "expires_in": 300
+      },
+      "error": null,
+      "request_id": "065749266ba9450c9e1c798a6c1e9bae"
+    }
+  }
+}

@@ -82,3 +82,4 @@ class UserResponse(BaseModel):
     biometric_available: bool = False
     biometric_enabled: bool = False
     biometric_device_id: str | None = None
+    biometric_login_available: bool = False

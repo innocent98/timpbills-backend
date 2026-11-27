@@ -1,0 +1,26 @@
+{
+  "_note": "Captured live by scripts/capture_biometric_login.py. Tokens trimmed to 12 chars, phone/email/name/user id and PIN replaced by placeholders; key ids, device ids, nonces, signatures and public keys are PLACEHOLDER values that will not verify.",
+  "request": {
+    "method": "POST",
+    "path": "/auth/biometric/not-me",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "token": "not-a-token"
+    }
+  },
+  "response": {
+    "status": 410,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "NOT_ME_LINK_INVALID",
+        "message": "This link has expired or was already used",
+        "details": null
+      },
+      "request_id": "95edc737c9fb4d39987573d4af75c4ab"
+    }
+  }
+}
