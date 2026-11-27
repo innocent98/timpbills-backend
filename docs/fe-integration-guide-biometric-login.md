@@ -280,16 +280,28 @@ pay works as before.
    route as "open the PIN sheet", then retry the same call with the fresh token. A user who never signed in with
    biometrics never sees this code.
 
-The block lasts up to 30 days or until the first successful `/auth/pin/verify` or `/auth/pin-login`.
+**The PIN must be typed in the same signed-in session.** The block belongs to the biometric sign-in session, not to
+the user. The access and refresh tokens issued by `POST /auth/biometric/login` carry an extra claim `bsid`; refresh
+(`/auth/refresh`), `/auth/pin-login` and `/auth/biometric/unlock` copy it onto the new pair, so the session keeps
+its identity for as long as the app keeps rotating its refresh token. `/auth/biometric/verify` and every `X-Pin-Token`
+route check the block of the bearer token's own `bsid`; `/auth/pin/verify` clears only that session's block and
+`/auth/pin-login` clears only the block of the refresh token it is given. A PIN typed in ANY other session of the same
+user (another phone, a password sign in) clears nothing, and a `pin_token` minted in another session does not unblock
+this one. Sessions that were not started by a biometric sign in (password, OTP, PIN setup) have no `bsid` and are
+never blocked. Captures [112], [113] (PIN typed in session B, session A still gets 403 `PIN_REQUIRED`), [116]
+(still blocked after `/auth/refresh`), [117] and [119] (PIN in session A, then biometric pay 200), [120] (fund 200).
+The FE needs no new field: keep storing the rotated tokens, and on 403 `PIN_REQUIRED` open the PIN sheet and call
+`/auth/pin/verify` with the same session's access token.
+
+The block lasts up to 30 days or until the first successful `/auth/pin/verify` or `/auth/pin-login` of that session.
 `PIN_REQUIRED` (403) comes from `/auth/biometric/verify` **and from every route that needs an `X-Pin-Token`**
 (wallet funding, bill payments, and the rest). The server enforces the block on `X-Pin-Token` routes too: a
 `pin_token` minted BEFORE the biometric sign in is refused with 403 `PIN_REQUIRED` until the PIN is entered again.
 A garbage or expired token is still 401 `INVALID_PIN_TOKEN`, checked first.
 
-A biometric attempt that comes back gate-routed (for example email verification required) still sets the
-first-payment block, so after the user finishes signing in the first payment may get 403 `PIN_REQUIRED`;
-the app handles it with the PIN keypad.
-Only a PIN check clears it: a second biometric sign in sets it again. Bad login signatures never count
+A biometric attempt that comes back gate-routed (for example email verification required) issues no tokens and sets
+no block: the follow-on sign in is a password or OTP session, which is never blocked.
+Only a PIN check in the same session clears it: a second biometric sign in starts a new session with a new block. Bad login signatures never count
 against the PIN (capture [43]: PIN still verifies after three bad signatures).
 
 ## Errors the app must handle
@@ -512,6 +524,9 @@ account deletion, "This was not me", enrolling on another phone, 30 days without
 | Logout (flag off) deletes key | Live | [99], [100] |
 | `PIN_REQUIRED`, then `/pin/verify`, then biometric pay 200 | Live | [16], [18], [21] |
 | Old `pin_token` on `POST /wallet/fund` after a biometric sign in: 403 `PIN_REQUIRED`; after `/pin/verify` the same call 200 | Live (fake payment provider) | [17], [19] |
+| PIN typed in another session (password sign in) does not clear the biometric session's block: pay 403, fund with the other session's `pin_token` 403 | Live (fake payment provider) | [110], [112], [113] |
+| `bsid` survives `/auth/refresh` (still blocked after rotation); PIN in the same session clears it, pay 200, fund 200 | Live | [114], [116], [117], [119], [120] |
+| `bsid` survives `/auth/pin-login` and `/auth/biometric/unlock` rotation; `/auth/pin-login` clears only its own session's block | **Not captured**; backend tests only (`tests/api/test_biometric_login_endpoints.py`) | |
 | Same block on bill payment routes | **Not captured**; same dependency (`require_pin_token`), covered by a backend test on `/wallet/fund` only | |
 | Capture values redacted to placeholders at write time | Done by the script; placeholders do not verify | all |
 | Bad signatures do not touch PIN counter | Live | [43] |
