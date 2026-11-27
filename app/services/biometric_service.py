@@ -87,7 +87,7 @@ class PinRequired(Exception):
     """First money op after a biometric sign in must use the PIN (L4b)."""
 
 
-def _hash8(value) -> str:
+def _hash8(value: object) -> str:
     return hashlib.sha256(str(value).encode()).hexdigest()[:8]
 
 
@@ -117,7 +117,11 @@ class BiometricService:
 
     @staticmethod
     def _log(
-        event: str, user_id, device_id: str | None, outcome: str, key_id=None
+        event: str,
+        user_id: object,
+        device_id: str | None,
+        outcome: str,
+        key_id: object = None,
     ) -> None:
         # key_id and device_id are only ever logged as short hashes.
         logger.info(

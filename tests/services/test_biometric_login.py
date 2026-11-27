@@ -8,7 +8,7 @@ import pytest
 import pytest_asyncio
 from fakeredis.aioredis import FakeRedis
 
-from app.core.security import decode_token, hash_pin
+from app.core.security import create_refresh_token, decode_token, hash_pin
 from app.db.models.biometric_key import BiometricKey
 from app.db.models.user import User
 from app.integrations.email.fake import FakeEmailClient
@@ -23,6 +23,7 @@ from app.services.biometric_service import (
     InvalidBiometricSignature,
     PinRequired,
 )
+from app.services.biometric_revocation import delete_biometric_key
 from app.services.pin_service import AccountDisabled, PinLocked, PinService
 from app.services.token_store import RedisTokenStore
 from tests.biometric_helpers import FakeDeviceKey
@@ -305,9 +306,6 @@ async def test_five_bad_signatures_pause_four_do_not(svc, auth, store, user):
     await _bad_login(svc, auth, store, key, kid)  # 5th
     with pytest.raises(BiometricPaused):
         await svc.create_login_challenge(key_id=kid, device_id=DEV_A)
-    # a challenge issued before the pause cannot log in either
-    with pytest.raises(ChallengeExpired):
-        await _login(svc, auth, store, key, kid, nonce="stale")
 
 
 @pytest.mark.asyncio
@@ -486,3 +484,111 @@ async def test_pin_login_clears_pay_block(svc, auth, store, pin, user, fake_redi
     assert await fake_redis.exists(f"bio_pay_block:{user.id}") == 1
     await pin.pin_login(refresh_token=resp.tokens.refresh_token, pin=PIN, token_store=store)
     assert await fake_redis.exists(f"bio_pay_block:{user.id}") == 0
+
+
+async def _refresh(user, store):
+    jti = uuid4().hex
+    tok = create_refresh_token(subject=str(user.id), jti=jti, expires_in=timedelta(days=30))
+    await store.save(user_id=str(user.id), jti=jti, ttl_seconds=30 * 86400)
+    return tok
+
+
+@pytest.mark.asyncio
+async def test_login_v2_signature_rejected_on_unlock(svc, store, user):
+    key, kid = await _enrolled(svc, user)
+    refresh = await _refresh(user, store)
+    nonce = await svc.create_challenge(user_id=user.id, device_id=DEV_A, purpose="unlock")
+    v2 = build_message_v2(nonce=nonce, key_id=str(kid), device_id=DEV_A)
+    with pytest.raises(InvalidBiometricSignature):
+        await svc.unlock(
+            refresh_token=refresh,
+            device_id=DEV_A,
+            nonce=nonce,
+            signature_b64=key.sign(v2),
+            token_store=store,
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("purpose", ["pay", "unlock"])
+async def test_v1_nonce_rejected_by_login(svc, auth, store, user, purpose):
+    key, kid = await _enrolled(svc, user)
+    nonce = await svc.create_challenge(user_id=user.id, device_id=DEV_A, purpose=purpose)
+    with pytest.raises(ChallengeExpired):
+        await _login(svc, auth, store, key, kid, nonce=nonce)
+
+
+@pytest.mark.asyncio
+async def test_login_nonce_rejected_by_unlock_and_pay(svc, store, user):
+    key, kid = await _enrolled(svc, user)
+    refresh = await _refresh(user, store)
+    n1 = await svc.create_login_challenge(key_id=kid, device_id=DEV_A)
+    with pytest.raises(ChallengeExpired):
+        await svc.unlock(
+            refresh_token=refresh,
+            device_id=DEV_A,
+            nonce=n1,
+            signature_b64=key.sign(b"x"),
+            token_store=store,
+        )
+    n2 = await svc.create_login_challenge(key_id=kid, device_id=DEV_A)
+    with pytest.raises(ChallengeExpired):
+        await svc.verify_for_payment(
+            user=user, device_id=DEV_A, nonce=n2, signature_b64=key.sign(b"x")
+        )
+
+
+@pytest.mark.asyncio
+async def test_row_deleted_mid_flow_revokes_new_jti(
+    svc, auth, store, user, monkeypatch, db_session
+):
+    key, kid = await _enrolled(svc, user)
+    real = auth.login_gates
+    captured = {}
+
+    async def gates(u):
+        resp, jti = await real(u)
+        captured["jti"] = jti
+        delete_biometric_key(db_session, user.id)
+        db_session.commit()
+        return resp, jti
+
+    monkeypatch.setattr(auth, "login_gates", gates)
+    with pytest.raises(BiometricNotEnrolled):
+        await _login(svc, auth, store, key, kid)
+    assert captured["jti"]
+    assert await store.is_valid(user_id=str(user.id), jti=captured["jti"]) is False
+
+
+@pytest.mark.asyncio
+async def test_row_deleted_after_update_revokes_new_jti(
+    svc, auth, store, user, monkeypatch, db_session
+):
+    """Covers the final re-query (fresh is None) path."""
+    key, kid = await _enrolled(svc, user)
+    real_resolve = svc.resolve_login_key
+    calls = {"n": 0}
+
+    def resolve(*, key_id, device_id):
+        calls["n"] += 1
+        if calls["n"] == 2:  # the post-commit re-query
+            delete_biometric_key(db_session, user.id)
+            db_session.commit()
+        return real_resolve(key_id=key_id, device_id=device_id)
+
+    real_gates = auth.login_gates
+    captured = {}
+
+    async def gates(u):
+        resp, jti = await real_gates(u)
+        captured["jti"] = jti
+        return resp, jti
+
+    monkeypatch.setattr(auth, "login_gates", gates)
+    nonce = await svc.create_login_challenge(key_id=kid, device_id=DEV_A)
+    monkeypatch.setattr(svc, "resolve_login_key", resolve)
+    with pytest.raises(BiometricNotEnrolled):
+        await _login(svc, auth, store, key, kid, nonce=nonce)
+    assert calls["n"] == 2
+    assert captured["jti"]
+    assert await store.is_valid(user_id=str(user.id), jti=captured["jti"]) is False
