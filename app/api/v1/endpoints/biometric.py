@@ -7,7 +7,7 @@ from app.api.v1.endpoints.auth import _raise
 from app.core.config import settings
 from app.core.limiter import limiter, per_user_or_ip, pin_login_key, set_refresh_sub
 from app.db.models.user import User
-from app.schemas.auth import AuthTokens, PinLoginResponse
+from app.schemas.auth import AuthTokens
 from app.schemas.biometric import (
     BiometricChallengeRequest,
     BiometricChallengeResponse,
@@ -15,7 +15,9 @@ from app.schemas.biometric import (
     BiometricStatusResponse,
     BiometricUnlockChallengeRequest,
     BiometricUnlockRequest,
+    BiometricUnlockResponse,
     BiometricVerifyRequest,
+    DeviceId,
 )
 from app.schemas.pin import VerifyPinResponse
 from app.services.biometric_crypto import InvalidBiometricSignature, InvalidPublicKey
@@ -135,7 +137,7 @@ async def enroll(
 ):
     _enabled()
     try:
-        await svc.enroll(
+        row = await svc.enroll(
             user=user,
             device_id=req.device_id,
             public_key_b64=req.public_key,
@@ -160,7 +162,27 @@ async def enroll(
     except Exception as exc:  # noqa: BLE001
         log.warning("biometric enroll: alert enqueue failed user=%s err=%s", user.id, exc)
     return success(
-        BiometricStatusResponse(enabled=True).model_dump(), request_id=_rid(request)
+        BiometricStatusResponse(enabled=True, key_id=str(row.key_id)).model_dump(),
+        request_id=_rid(request),
+    )
+
+
+@router.get("")
+@limiter.limit("10/minute", key_func=per_user_or_ip)
+async def status(
+    request: Request,
+    device_id: DeviceId,
+    user: User = Depends(get_current_user),
+    svc: BiometricService = Depends(get_biometric_service),
+):
+    _enabled()
+    has_row = svc.get_key(user_id=user.id) is not None
+    key_id = svc.status_for_device(user_id=user.id, device_id=device_id)
+    return success(
+        BiometricStatusResponse(
+            enabled=has_row, key_id=str(key_id) if key_id is not None else None
+        ).model_dump(),
+        request_id=_rid(request),
     )
 
 
@@ -175,7 +197,7 @@ async def unlock(
 ):
     _enabled()
     try:
-        access, refresh = await svc.unlock(
+        access, refresh, key_id = await svc.unlock(
             refresh_token=req.refresh_token,
             device_id=req.device_id,
             nonce=req.nonce,
@@ -185,7 +207,8 @@ async def unlock(
     except Exception as exc:  # noqa: BLE001 - mapped below
         _raise_for(exc)
     return success(
-        PinLoginResponse(
+        BiometricUnlockResponse(
+            key_id=str(key_id),
             tokens=AuthTokens(
                 access_token=access,
                 refresh_token=refresh,

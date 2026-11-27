@@ -285,6 +285,10 @@ class Settings(BaseSettings):
     AUTH_PIN_LOGIN_ENABLED: bool = True
     # Kill switch for /auth/biometric/* (Face ID / fingerprint unlock + pay).
     AUTH_BIOMETRIC_ENABLED: bool = True
+    # Kill switch for passwordless biometric sign in. Needs AUTH_BIOMETRIC_ENABLED too.
+    AUTH_BIOMETRIC_LOGIN_ENABLED: bool = False
+    BIOMETRIC_LOGIN_INACTIVITY_DAYS: int = 30
+    MARKETING_BASE_URL: str = "https://timpbills.com"
     """Master switch for /auth/pin-login. Disable to temporarily force
     all users back to phone+password login."""
 

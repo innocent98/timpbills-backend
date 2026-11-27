@@ -2,6 +2,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
 
+from app.schemas.auth import PinLoginResponse
+
 DeviceId = Annotated[
     str, StringConstraints(min_length=16, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
 ]
@@ -51,3 +53,8 @@ class BiometricVerifyRequest(BaseModel):
 
 class BiometricStatusResponse(BaseModel):
     enabled: bool
+    key_id: str | None = None
+
+
+class BiometricUnlockResponse(PinLoginResponse):
+    key_id: str

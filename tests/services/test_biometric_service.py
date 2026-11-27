@@ -116,7 +116,7 @@ async def test_enroll_then_unlock_happy_path(svc, store, user, db_session):
     await _enroll(svc, user, key)
     refresh, jti = await _refresh_for(user, store)
 
-    access, new_refresh = await _unlock(svc, store, user, key, refresh)
+    access, new_refresh, _ = await _unlock(svc, store, user, key, refresh)
 
     assert decode_token(access)["sub"] == str(user.id)
     new_payload = decode_token(new_refresh)
@@ -170,7 +170,7 @@ async def test_second_device_replaces_first(svc, store, user):
         await _unlock(svc, store, user, key_a, refresh, device=DEV_A)
 
     refresh2, _ = await _refresh_for(user, store)
-    access, _ = await _unlock(svc, store, user, key_b, refresh2, device=DEV_B)
+    access, _, _ = await _unlock(svc, store, user, key_b, refresh2, device=DEV_B)
     assert access
 
 
@@ -284,7 +284,7 @@ async def test_unlock_replayed_refresh_revokes_all(svc, store, fake_redis, user,
     key = FakeDeviceKey()
     await _enroll(svc, user, key)
     refresh, jti = await _refresh_for(user, store)
-    _, new_refresh = await _unlock(svc, store, user, key, refresh)
+    _, new_refresh, _ = await _unlock(svc, store, user, key, refresh)
     new_jti = decode_token(new_refresh)["jti"]
     await fake_redis.delete(f"refresh_grace:{user.id}:{jti}")  # outside grace window
 
@@ -396,3 +396,32 @@ async def test_verify_propagates_non_stale_db_errors(
     with pytest.raises(OperationalError):
         await svc.verify_for_payment(
             user=user, device_id=DEV_A, nonce=nonce, signature_b64=sig)
+
+
+@pytest.mark.asyncio
+async def test_enroll_sets_new_key_id_each_time(svc, user):
+    first = await _enroll(svc, user, FakeDeviceKey())
+    first_id, first_at = first.key_id, first.enrolled_at
+    assert first_id is not None and first_at is not None
+    second = await _enroll(svc, user, FakeDeviceKey())
+    assert second.key_id != first_id
+    assert second.enrolled_at >= first_at
+    assert second.last_login_at is None
+
+
+@pytest.mark.asyncio
+async def test_unlock_returns_key_id(svc, store, user):
+    key = FakeDeviceKey()
+    row = await _enroll(svc, user, key)
+    refresh, _ = await _refresh_for(user, store)
+    result = await _unlock(svc, store, user, key, refresh)
+    assert len(result) == 3
+    assert result[2] == row.key_id
+
+
+@pytest.mark.asyncio
+async def test_status_for_device(svc, user):
+    assert svc.status_for_device(user_id=user.id, device_id=DEV_A) is None
+    row = await _enroll(svc, user, FakeDeviceKey())
+    assert svc.status_for_device(user_id=user.id, device_id=DEV_A) == row.key_id
+    assert svc.status_for_device(user_id=user.id, device_id=DEV_B) is None

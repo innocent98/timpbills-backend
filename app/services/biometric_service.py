@@ -8,6 +8,7 @@ attempt counter; PIN lockout blocks every biometric path.
 import base64
 import json
 import secrets
+import uuid
 from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
@@ -165,13 +166,17 @@ class BiometricService:
         row = self.get_key(user_id=user.id)
         if row is None:
             row = BiometricKey(user_id=user.id, device_id=device_id,
-                               public_key=canonical, platform=platform)
+                               public_key=canonical, platform=platform,
+                               key_id=uuid.uuid4(), enrolled_at=datetime.now(UTC))
             self._db.add(row)
         else:
             row.device_id = device_id
             row.public_key = canonical
             row.platform = platform
             row.last_used_at = None
+            row.last_login_at = None
+            row.key_id = uuid.uuid4()
+            row.enrolled_at = datetime.now(UTC)
         self._db.commit()
         self._db.refresh(row)
         self._log("enroll", user.id, device_id, "success")
@@ -223,7 +228,7 @@ class BiometricService:
         nonce: str,
         signature_b64: str,
         token_store: TokenStore,
-    ) -> tuple[str, str]:
+    ) -> tuple[str, str, UUID]:
         payload, uid, jti, grace = await self._pin.verify_refresh_for_login(
             refresh_token=refresh_token, token_store=token_store
         )
@@ -233,9 +238,21 @@ class BiometricService:
             event="unlock", purpose="unlock", user=user, device_id=device_id,
             nonce=nonce, signature_b64=signature_b64,
         )
-        return await self._pin.rotate_after_login(
+        row = self.get_key(user_id=user.id)
+        if row is None:  # revoked between verify and read: fail closed
+            raise BiometricNotEnrolled()
+        key_id = row.key_id
+        access, refresh = await self._pin.rotate_after_login(
             token_store=token_store, user_id_str=uid, old_jti=jti, grace_pair=grace
         )
+        return access, refresh, key_id
+
+    def status_for_device(self, *, user_id: UUID, device_id: str) -> UUID | None:
+        """key_id when this device holds the user's biometric row, else None."""
+        row = self.get_key(user_id=user_id)
+        if row is None or row.device_id != device_id:
+            return None
+        return row.key_id
 
     async def verify_for_payment(
         self, *, user: User, device_id: str, nonce: str, signature_b64: str

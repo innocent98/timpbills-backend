@@ -90,6 +90,9 @@ def _build_me_response(user: User, db: Session) -> UserResponse:
         biometric_available=settings.AUTH_BIOMETRIC_ENABLED,
         biometric_enabled=bio_row is not None,
         biometric_device_id=bio_row.device_id if bio_row is not None else None,
+        biometric_login_available=(
+            settings.AUTH_BIOMETRIC_ENABLED and settings.AUTH_BIOMETRIC_LOGIN_ENABLED
+        ),
     )
 
 _ERROR_MAP: dict[str, tuple[int, str]] = {
