@@ -78,4 +78,6 @@ Adebayo wants gift cards in the app. Sogo is Nigerian, prices and settles in nai
 - Ask Sogo: buy brand list, margins, wallet top-up method, the `gift_card_codes` element shape, buy error codes (price too high, out of stock), webhook retry policy.
 - Card-funded purchase with auto-resume (v1 is wallet only).
 - Encryption at rest for every delivered item (WAEC PINs included).
-- `webhook_events.provider_event_id` is unique across providers, not per provider.
+- `webhook_events.provider_event_id` is unique across providers; Sogo ids are now prefixed `sogo:` to avoid collisions.
+- No admin path refunds a gift card stuck in `processing` (manual refund returns 409 `GIFT_CARD_IN_FLIGHT` by design); ops waits for Sogo `failed` or requeries. Decide whether ops needs a guarded force-fail.
+- A sweep row that fails on every run is logged at WARNING only; consider flagging it for ops after N failures.
