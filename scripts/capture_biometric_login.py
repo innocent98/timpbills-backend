@@ -24,10 +24,12 @@ Everything is real HTTP, with these exceptions (each is labelled in the capture
   and wrong-scope tokens are crafted with the same secret.
 * Flag-off rows restart uvicorn with the flag off.
 
-Captures are redacted: JWTs keep their first 12 chars + "...", the seeded
-phone/email/name/user id are replaced with placeholders, the PIN is "0000".
-Nonces, signatures, public keys, key ids and device ids are verbatim
-(single use / throwaway).
+Captures are redacted at write time: JWTs keep their first 12 chars + "...",
+the seeded phone/email/name/user id are replaced with placeholders, the PIN is
+"0000". key_id becomes a labelled placeholder UUID (stable per real value, so
+the same key reads the same across files), device_id PLACEHOLDER_device_id_<n>,
+nonce PLACEHOLDER_nonce_<n>, signature PLACEHOLDER_signature, public_key
+PLACEHOLDER_public_key. The placeholders will not verify against anything.
 """
 from __future__ import annotations
 
@@ -113,8 +115,42 @@ def reset_limiter() -> None:
 
 
 # ------------------------------------------------------------------- redaction
+_UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+_ZERO_KEY = "00000000-0000-4000-8000-000000000000"  # deliberate "unknown key" sentinel
+_key_map: dict[str, str] = {}
+_device_map: dict[str, str] = {}
+_nonce_map: dict[str, str] = {}
+
+
+def _key_placeholder(real: str) -> str:
+    low = real.lower()
+    if low not in _key_map:
+        _key_map[low] = f"00000000-0000-4000-8000-{len(_key_map) + 10:012x}"
+    ph = _key_map[low]
+    return ph.upper() if real != low else ph
+
+
+def _device_placeholder(real: str) -> str:
+    if real not in _device_map:
+        _device_map[real] = f"PLACEHOLDER_device_id_{len(_device_map) + 1}"
+    return _device_map[real]
+
+
+def _nonce_placeholder(real: str) -> str:
+    if real not in _nonce_map:
+        _nonce_map[real] = f"PLACEHOLDER_nonce_{len(_nonce_map) + 1}"
+    return _nonce_map[real]
+
+
+def _is_real_nonce(v: str) -> bool:
+    return len(v) >= 40 and set(v) != {"x"} and not v.startswith("not-a-real")
+
+
 def _redact_str(s: str) -> str:
     s = _JWT.sub(lambda m: m.group(0)[:12] + "...", s)
+    # Real ids can also sit inside paths and messages: replace known values.
+    for real, ph in sorted(_device_map.items(), key=lambda kv: -len(kv[0])):
+        s = s.replace(real, ph)
     for real, fake in ((PHONE, "+2340000000000"), ("dev@timpbills.test", "user@example.com"),
                        ("Dev Tester", "Test User"), (_user_id, "00000000-0000-0000-0000-000000000000")):
         if real:
@@ -130,6 +166,16 @@ def _redact(obj, key: str = ""):
     if isinstance(obj, str):
         if key == "pin":
             return "0000"
+        if key == "signature" and len(obj) >= 40:
+            return "PLACEHOLDER_signature"
+        if key == "public_key" and len(obj) >= 40:
+            return "PLACEHOLDER_public_key"
+        if key == "nonce" and _is_real_nonce(obj):
+            return _nonce_placeholder(obj)
+        if key == "key_id" and _UUID.match(obj) and obj.lower() != _ZERO_KEY:
+            return _key_placeholder(obj)
+        if key == "device_id" and obj.startswith("bio_capture_device_"):
+            return _device_placeholder(obj)
         return _redact_str(obj)
     return obj
 
@@ -149,9 +195,9 @@ def record(name, method, path, headers, body, resp: httpx.Response) -> httpx.Res
         resp_body = resp.text
     cap = {
         "_note": ("Captured live by scripts/capture_biometric_login.py. Tokens trimmed to 12 chars, "
-                  "phone/email/name/user id and PIN replaced by placeholders; nonces, signatures, "
-                  "keys, key ids and device ids are verbatim (single use, throwaway)."),
-        "request": {"method": method, "path": path, "headers": _redact(headers), "body": _redact(body)},
+                  "phone/email/name/user id and PIN replaced by placeholders; key ids, device ids, "
+                  "nonces, signatures and public keys are PLACEHOLDER values that will not verify."),
+        "request": {"method": method, "path": _redact_str(path), "headers": _redact(headers), "body": _redact(body)},
         "response": {"status": resp.status_code, "body": _redact(resp_body)},
     }
     if _how:
@@ -160,7 +206,7 @@ def record(name, method, path, headers, body, resp: httpx.Response) -> httpx.Res
         cap["response"]["headers"] = {"Retry-After": resp.headers["retry-after"]}
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / f"{_counter:02d}-{name}.json").write_text(json.dumps(cap, indent=2) + "\n")
-    print(f"{_counter:02d} {name}: {method} {path} -> {resp.status_code}")
+    print(f"{_counter:02d} {name}: {method} {_redact_str(path)} -> {resp.status_code}")
     return resp
 
 
@@ -329,6 +375,20 @@ def pay_verify(name_prefix: str, phone: Phone) -> httpx.Response:
                 body={"device_id": phone.device_id, "nonce": n, "signature": phone.sign_v1("pay", n)})
 
 
+def fund(name: str, pin_token: str) -> httpx.Response:
+    global _idem
+    _idem += 1
+    headers = {"Authorization": f"Bearer {S.access}", "X-Pin-Token": pin_token,
+               "Idempotency-Key": f"00000000-0000-4000-8000-9{_idem:011d}",
+               "Content-Type": "application/json"}
+    body = {"amount": "5000.00"}
+    resp = httpx.post(f"{BASE}/wallet/fund", headers=headers, json=body, timeout=20)
+    return record(name, "POST", "/wallet/fund", {**headers, "X-Pin-Token": "<pin_token>"}, body, resp)
+
+
+_idem = 0
+
+
 def me(name: str) -> httpx.Response:
     return call(name, "GET", "/auth/me", token=S.access)
 
@@ -339,6 +399,7 @@ def main() -> None:
     for old in OUT.glob("*.json") if OUT.exists() else []:
         old.unlink()
     a, b = Phone(DEVICE_A), Phone(DEVICE_B)
+    _device_placeholder(DEVICE_A), _device_placeholder(DEVICE_B)
 
     # Resolve the seeded user id first (needed for v1 signing and redaction).
     start_server()
@@ -355,6 +416,9 @@ def main() -> None:
     call("status-this-device", "GET", f"/auth/biometric?device_id={a.device_id}", token=S.access)
     call("status-other-device", "GET", f"/auth/biometric?device_id={b.device_id}", token=S.access)
     me("me-after-enroll")
+    # A money-ops PIN token minted BEFORE the biometric sign in (used below).
+    old_pin_token = call("pin-verify-before-logout", "POST", "/auth/pin/verify",
+                         token=S.access, body={"pin": PIN}).json()["data"]["pin_token"]
     # Warm path for comparison: /unlock returns PinLoginResponse + key_id.
     uc = call("unlock-challenge", "POST", "/auth/biometric/unlock/challenge",
               body={"device_id": a.device_id, "refresh_token": S.refresh})
@@ -371,7 +435,14 @@ def main() -> None:
 
     # First payment after a biometric sign in needs the PIN.
     pay_verify("pay-before-pin", a)
-    call("pin-verify", "POST", "/auth/pin/verify", token=S.access, body={"pin": PIN})
+    # Server side enforcement: a PIN token minted before the sign in is refused on money routes.
+    how("The pin_token was minted by /auth/pin/verify before the biometric sign in (pin-verify-before-logout).")
+    fund("error-fund-old-pin-token-403-pin-required", old_pin_token)
+    how("")
+    new_pin = call("pin-verify", "POST", "/auth/pin/verify", token=S.access, body={"pin": PIN})
+    how("Fake payment provider (FORCE_FAKE_PROVIDERS=true); the authorization_url is not a real checkout.")
+    fund("fund-after-pin-verify-200", new_pin.json()["data"]["pin_token"])
+    how("")
     pay_verify("pay-after-pin", a)
 
     # Sign out and in again: the key survives.
@@ -538,6 +609,9 @@ def main() -> None:
          body={"refresh_token": S.refresh})
     login_challenge("error-notme-challenge-key-deleted-404", b.key_id, b.device_id)
     # Password sign in still works after not-me (the link does not lock the password).
+    # JWT iat has one second resolution and revocation compares with <=, so a token
+    # minted in the same second as the revoke is itself dead. Wait it out.
+    time.sleep(1.2)
     password_login("notme-password-login-still-works")
     me("notme-me-after-password-login-biometric-off")
 

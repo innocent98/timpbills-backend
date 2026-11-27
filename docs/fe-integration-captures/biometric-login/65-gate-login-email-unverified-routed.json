@@ -1,0 +1,36 @@
+{
+  "_note": "Captured live by scripts/capture_biometric_login.py. Tokens trimmed to 12 chars, phone/email/name/user id and PIN replaced by placeholders; key ids, device ids, nonces, signatures and public keys are PLACEHOLDER values that will not verify.",
+  "request": {
+    "method": "POST",
+    "path": "/auth/biometric/login",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "key_id": "00000000-0000-4000-8000-00000000000a",
+      "device_id": "PLACEHOLDER_device_id_1",
+      "nonce": "PLACEHOLDER_nonce_18",
+      "signature": "PLACEHOLDER_signature",
+      "biometric_type": "face_id"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "next_action": "email_verification_required",
+        "pin_set": true,
+        "email": "user@example.com",
+        "tokens": null,
+        "pin_setup_token": null,
+        "phone_otp_sent": null,
+        "email_otp_sent": true,
+        "key_id": null
+      },
+      "error": null,
+      "request_id": "ad765c7552254eb49abdf2c61c401a51"
+    }
+  },
+  "_how": "users.email_verified set to false in Postgres, restored afterwards. The email OTP goes to a fake provider."
+}

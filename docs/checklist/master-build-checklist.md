@@ -72,7 +72,7 @@ SOP: `docs/sop/2026-11-01-vtpass-ambiguous-refund.md`. Captures: `docs/captures/
 
 ## 🟨 Passwordless biometric sign in - backend complete, device smoke pending (branch `feature/biometric-passwordless-login`, 2026-11-27)
 
-Spec: `docs/specs/2026-11-27-biometric-passwordless-login.md` (`timp` workspace). SOP: `docs/sop/2026-11-27-biometric-passwordless-login.md`. FE guide: `docs/fe-integration-guide-biometric-login.md` (101 live captures, `docs/fe-integration-captures/biometric-login/`). Flag `AUTH_BIOMETRIC_LOGIN_ENABLED` defaults off. PR to `develop` not merged.
+Spec: `docs/specs/2026-11-27-biometric-passwordless-login.md` (`timp` workspace). SOP: `docs/sop/2026-11-27-biometric-passwordless-login.md`. FE guide: `docs/fe-integration-guide-biometric-login.md` (104 live captures, redacted to placeholders, `docs/fe-integration-captures/biometric-login/`). Flag `AUTH_BIOMETRIC_LOGIN_ENABLED` defaults off. PR to `develop` not merged.
 
 Backend (commits `1490a78..212cec0` plus docs):
 - [x] **B1** `key_id`, `enrolled_at`, `last_login_at` (migration `202611270001`), flag, status GET, `key_id` on enroll and unlock (`fe64deb`)
@@ -81,17 +81,18 @@ Backend (commits `1490a78..212cec0` plus docs):
 - [x] **B4** `BIOMETRIC_SIGN_IN` alert (push, email) and "This was not me" endpoint (`591a02e`, `c5d21a2`)
 - [x] **B5** Logout keeps the key when the flag is on; admin email change revokes (`212cec0`)
 - [x] **B6** Live captures, FE guide, SOP, checklist (this entry)
-- [ ] Opus whole-diff review and final-wave minors (see SOP follow-ups)
-- [ ] Merge to `develop` (alembic head conflict risk with `feature/sogo-gift-cards`: ours is `202611270001` on `202610310100`)
-- [ ] Staging: flag on, check `MARKETING_BASE_URL` and CORS for the not-me page
+- [x] Opus whole-diff review; fix wave 2026-11-27: `require_pin_token` enforces the first-payment PIN on every money route, block set before the gate-routed return, `_expire_row` scoped, atomic pause counter, per-route limiter body (`14b6ea3`, `9cb1ca3`), captures re-run and redacted
+- [ ] Ruling on known limitation I2 (a PIN on another session clears the block): session-bound claim or accept (SOP follow-ups)
+- [ ] Merge to `develop` (alembic head conflict with `feature/sogo-gift-cards` `202611270100_add_gift_card_tx_type.py`, both on `202610310100`: whichever merges second re-parents `down_revision`)
+- [ ] Staging: flag on; set `MARKETING_BASE_URL` to the staging marketing origin (default would link to prod), CORS must include the final marketing origin
 - [ ] Production: flag on, only after device smoke
 
 Mobile (`timpbills`, branch `feature/biometric-passwordless-login`; tasks in progress, see the mobile plan):
 - [x] M1 prefs, install marker, session service keeps the key
 - [x] M2 repository, DTOs, controller `signIn`
 - [x] M3 login screen button, dead-session card button
-- [ ] M4 sign-out sheet choice, enrol warning, `PIN_REQUIRED` handling, re-enrol copy
-- [ ] Swap repository test bodies for the live captures
+- [x] M4 sign-out sheet choice, enrol warning, `PIN_REQUIRED` handling, re-enrol copy (committed on the mobile branch)
+- [ ] Follow-up: swap repository test bodies for the new redacted live captures (placeholders replace ids and signatures)
 
 Marketing (`timpbills-marketing`, branch `feature/biometric-not-me-page`):
 - [x] "This was not me" page (`163e71d`)

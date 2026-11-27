@@ -1,5 +1,5 @@
 {
-  "_note": "Captured live by scripts/capture_biometric_login.py. Tokens trimmed to 12 chars, phone/email/name/user id and PIN replaced by placeholders; nonces, signatures, keys, key ids and device ids are verbatim (single use, throwaway).",
+  "_note": "Captured live by scripts/capture_biometric_login.py. Tokens trimmed to 12 chars, phone/email/name/user id and PIN replaced by placeholders; key ids, device ids, nonces, signatures and public keys are PLACEHOLDER values that will not verify.",
   "request": {
     "method": "GET",
     "path": "/auth/me",
@@ -31,7 +31,7 @@
         "biometric_login_available": true
       },
       "error": null,
-      "request_id": "66be64927a3444deb0025ae7b6a9d36c"
+      "request_id": "c25d71a21498427991916edd8f1ca12d"
     }
   }
 }

@@ -6,10 +6,12 @@ number and no password, even after the session expired or after a deliberate sig
 Two public endpoints (`POST /auth/biometric/login/challenge`, `POST /auth/biometric/login`),
 a status call (`GET /auth/biometric?device_id=`), a `key_id` on every enrolled key, a security
 alert with a single use "This was not me" link (`POST /auth/biometric/not-me`), and the
-first-payment-needs-PIN rule (`403 PIN_REQUIRED` on `/auth/biometric/verify`).
+first-payment-needs-PIN rule (`403 PIN_REQUIRED` on `/auth/biometric/verify` and on every `X-Pin-Token` money route).
 Branch `feature/biometric-passwordless-login`, commits `1490a78..212cec0` (plan `1490a78`;
 B1 `fe64deb`; B2 `78273d1`, `bb0e66d`; B3 `dbbd358`; B4 `591a02e`, `c5d21a2`; B5 `212cec0`),
 plus the captures, guide, this SOP and the checklist. PR to `develop` (not merged at time of writing).
+Final-review fix wave: `14b6ea3` (PIN enforcement on money routes, M-a, atomic counter, `_expire_row`, copy, config, format),
+the follow-up commit "read raw body in login rate-limit dependency", then a formatting/capture/docs commit (re-captured with redaction).
 Spec: `docs/specs/2026-11-27-biometric-passwordless-login.md` in the `timp` workspace
 (approved by Adebayo 2026-11-27, Opus security review folded in). FE contract:
 `docs/fe-integration-guide-biometric-login.md`. Builds on `docs/sop/2026-10-13-biometric-backend.md`.
@@ -37,13 +39,17 @@ a biometric happened) and never expiring refresh tokens (breaks "sign out ends t
 - **Inactivity expiry.** 30 days since `max(enrolled_at, last_used_at, last_login_at)` deletes the row on the next
   attempt (`404 BIOMETRIC_NOT_ENROLLED`). `BIOMETRIC_LOGIN_INACTIVITY_DAYS`.
 - **First payment needs the PIN.** Login sets `bio_pay_block:{user_id}` (30 days); `/auth/biometric/verify` returns
-  `403 PIN_REQUIRED` while it exists; `/auth/pin/verify` and `/auth/pin-login` clear it. Reason: the device key accepts
+  `403 PIN_REQUIRED` while it exists; `/auth/pin/verify` and `/auth/pin-login` clear it. **Fix wave:** `require_pin_token`
+  (`app/api/deps.py`, now async) also returns `403 PIN_REQUIRED` while the block exists, after the scope/sub check (garbage tokens keep
+  `401 INVALID_PIN_TOKEN`). Without this a `pin_token` minted before the sign in (5 min TTL) approved the first payment. The block is set
+  right after the signature verifies, so a gate routed login (verify email or phone first) has it too. Key format lives in
+  `app/core/redis_keys.py` (`bio_pay_block_key`), used by deps, `biometric_service.py` and `pin_service.py`. Reason: the device key accepts
   any face or finger enrolled on the phone, so on a shared phone another person could otherwise sign in and pay.
 - **Defence in depth (L10).** Reject a key with `enrolled_at <= users.tokens_revoked_at`; after saving the new refresh jti,
   a conditional `UPDATE ... WHERE id AND key_id AND public_key` (0 rows: revoke the jti) and a re-read of
   `tokens_revoked_at` (moved: revoke the jti).
 - **Rate limits.** `login/challenge` + `login` share 10/min under `bio-login:{user_id}`, applied only to a DB confirmed
-  `key_id` + `device_id` pair (`app/api/v1/endpoints/biometric.py: bio_login_bucket`, `app/core/limiter.py`), else only the
+  `key_id` + `device_id` pair (`app/api/v1/endpoints/biometric.py: _bio_login_bucket`, which reads the raw JSON body so a 422 is not duplicated or polluted with the other route's fields; `app/core/limiter.py`), else only the
   30/min per IP bucket applies; so knowing a `key_id` alone burns only your own IP. `not-me` 5/min per IP.
 - **Alert and not-me.** Every success enqueues `BIOMETRIC_SIGN_IN` (always on `security` category, push, plus email
   if verified; enqueue failure never fails the login, logged at error with metric `biometric_sign_in_alert_enqueue_failed`).
@@ -61,7 +67,7 @@ Rulings taken during the build (from the SDD ledger):
   `BiometricService.login` would skip them.
 - Gates run AFTER signature verification, not before as spec 6.3 step 5 lists: no email OTP or gate information goes to an unsigned caller.
 - 10/min per-user bucket is exempt for unconfirmed pairs (`exempt_when`), so only 30/min per IP applies, as the spec says.
-- `ruff format --check` failures on untouched files pre-exist; `mypy` cannot run locally on py3.14 (CI step is continue-on-error).
+- `ruff format --check` failures on untouched files pre-exist (257 files at the time of the fix wave; the two biometric files are now formatted); `mypy` cannot run locally on py3.14 (CI step is continue-on-error).
 
 ## What's involved
 | Area | Path |
@@ -69,7 +75,7 @@ Rulings taken during the build (from the SDD ledger):
 | Migration | `alembic/versions/202611270001_biometric_login_key_id.py` (down_revision `202610310100`): `key_id` unique not null, `enrolled_at` not null, `last_login_at` nullable; backfills existing rows |
 | Model | `app/db/models/biometric_key.py` |
 | Crypto | `app/services/biometric_crypto.py` (`build_message_v2`) |
-| Service | `app/services/biometric_service.py` (`create_login_challenge`, `login`, `not_me`, `resolve_login_key`, `status_for_device`), `app/services/auth_service.py` (`login_gates`, unlock returns `key_id`), `app/services/pin_service.py` (`bio_pay_block_key`, clears on PIN success) |
+| Service | `app/services/biometric_service.py` (`create_login_challenge`, `login`, `not_me`, `resolve_login_key`, `status_for_device`), `app/services/auth_service.py` (`login_gates`, unlock returns `key_id`), `app/services/pin_service.py` (clears the block on PIN success), `app/core/redis_keys.py` (`bio_pay_block_key`), `app/api/deps.py` (`require_pin_token` block check) |
 | Endpoints, schemas | `app/api/v1/endpoints/biometric.py`, `app/schemas/biometric.py`, error map and `/auth/me` and logout in `app/api/v1/endpoints/auth.py` |
 | Rate limits | `app/core/limiter.py` (`bio_login_key`, `bio_login_unverified`) |
 | Token | `app/core/security.py` (`create_bio_not_me_token`, `verify_bio_not_me_token`) |
@@ -77,14 +83,14 @@ Rulings taken during the build (from the SDD ledger):
 | Admin | `app/services/admin_service.py`, `app/schemas/user_update.py` (email change revokes the key) |
 | Config | `AUTH_BIOMETRIC_LOGIN_ENABLED`, `BIOMETRIC_LOGIN_INACTIVITY_DAYS` in `app/core/config.py` |
 | Tests | `tests/services/test_biometric_login.py`, `tests/api/test_biometric_login_endpoints.py`, `tests/api/test_biometric_not_me.py`, `tests/services/test_biometric_revocation.py`, `tests/services/test_notification_biometric.py`, extensions to `test_biometric_api.py`, `test_biometric_service.py`, `test_biometric_crypto.py` |
-| Dev tool + captures | `scripts/capture_biometric_login.py`, `docs/fe-integration-captures/biometric-login/` (101 captures) |
+| Dev tool + captures | `scripts/capture_biometric_login.py`, `docs/fe-integration-captures/biometric-login/` (104 captures, ids and crypto values redacted to placeholders at write time) |
 
 New error codes (`_ERROR_MAP`): `BIOMETRIC_LOGIN_DISABLED` 503, `BIOMETRIC_PAUSED` 423, `NOT_ME_LINK_INVALID` 410, `PIN_REQUIRED` 403.
 
 ## Verification
-- Live: `scripts/capture_biometric_login.py` ran the protocol over HTTP against uvicorn, Postgres 15, Redis 7 (101 captures):
+- Live: `scripts/capture_biometric_login.py` ran the protocol over HTTP against uvicorn, Postgres 15, Redis 7 (104 captures):
   enroll with `key_id`, status (match and other device), `/me`, login challenge and login 200, logout then login again with the same key,
-  first payment `PIN_REQUIRED` then PIN then pay 200, every spec 6.3 error row (404, 403, 423 `PIN_LOCKED`, 423 `BIOMETRIC_PAUSED`
+  first payment `PIN_REQUIRED` then PIN then pay 200, an old `pin_token` on `/wallet/fund` refused with 403 `PIN_REQUIRED` then 200 after the PIN, every spec 6.3 error row (404, 403, 423 `PIN_LOCKED`, 423 `BIOMETRIC_PAUSED`
   via five real bad signatures, 429, 422, 410, 401, 503 both codes), gate routing (email), not-me 200, reuse 410, old tokens dead.
   The guide's verification table lists what was and was not live.
 - Not captured live: push and email delivery, real Secure Enclave or Keystore signing, the 30 day inactivity timer (state set by
@@ -92,8 +98,11 @@ New error codes (`_ERROR_MAP`): `BIOMETRIC_LOGIN_DISABLED` 503, `BIOMETRIC_PAUSE
   the script, phone and PIN gate routing, concurrency races (backend tests only).
 - Unit and API tests were run per task by the implementers (named files only); CI runs the full suite.
 - Surprises found live (no contradictions with the spec status codes): the 5th bad signature returns 401, and the pause shows from the next call;
-  a dead access token after logout or not-me returns 401 `TOKEN_REVOKED` (not `INVALID_TOKEN`); the 422 on `login/challenge` lists
-  errors for both request models.
+  a dead access token after logout or not-me returns 401 `TOKEN_REVOKED` (not `INVALID_TOKEN`); the 422 on `login/challenge` listed
+  errors for both request models (fixed in the fix wave); a password login in the same second as a not-me revoke gets a dead token
+  (JWT `iat` has one second resolution and revocation compares with `<=`; the script waits 1.2 s).
+- Fix wave tests (named files only): `tests/api/test_biometric_login_endpoints.py` (old token 403, unaffected user, single 422 error),
+  `tests/services/test_biometric_login.py` (gate routed login sets the block, `_expire_row` scope, counter TTL), `test_biometric_not_me.py` (copy).
 
 ## Operate / roll back
 - **Turn on:** `AUTH_BIOMETRIC_LOGIN_ENABLED=true` (and `AUTH_BIOMETRIC_ENABLED=true`) and restart the API. **Turning it on changes logout
@@ -103,9 +112,11 @@ New error codes (`_ERROR_MAP`): `BIOMETRIC_LOGIN_DISABLED` 503, `BIOMETRIC_PAUSE
 - **Migration:** `alembic downgrade -1` drops `key_id`, `enrolled_at`, `last_login_at`; enrolled phones lose `key_id` and re-enrol. No incident rollback needs it.
 - **Alembic head conflict:** this migration is `202611270001` on `down_revision 202610310100`. If the gift-card branch
   (`feature/sogo-gift-cards`) also adds a migration on the same down_revision there will be two heads; whichever merges second
-  must re-parent (`alembic merge` or edit `down_revision`) and re-check one head before deploy.
-- **Env on staging and production:** `MARKETING_BASE_URL` must be correct (the link target); `BACKEND_CORS_ORIGINS` must include the marketing
-  origin (already needed for `/delete-account`); the marketing site reads `NEXT_PUBLIC_API_BASE` (production must be `https://api.timpbills.com/api/v1`).
+  must re-parent (`alembic merge` or edit `down_revision`) and re-check one head before deploy. **Confirmed:** `feature/sogo-gift-cards`
+  has `202611270100_add_gift_card_tx_type.py`, also on `202610310100`; whichever PR merges second re-parents its `down_revision`.
+- **Env on staging and production:** staging MUST set `MARKETING_BASE_URL` to the staging marketing origin: the default
+  `https://timpbills.com` would send staging alert links to production, where the token does not exist (410). `MARKETING_BASE_URL` must be correct (the link target); `BACKEND_CORS_ORIGINS` must include the FINAL marketing
+  origin, after any apex to www redirect (already needed for `/delete-account`); the marketing site reads `NEXT_PUBLIC_API_BASE` (production must be `https://api.timpbills.com/api/v1`).
 - **Ops signals:** warning log `alert=biometric_login_paused`; error log metric `biometric_sign_in_alert_enqueue_failed`.
 
 ## Follow-ups
@@ -114,9 +125,11 @@ From spec section 15 and the SDD ledger:
 - Admin "disable user" path must delete the key when it is built.
 - Stamp `tokens_revoked_at` in the refresh replay `revoke_all` paths (`auth_service.py`, `pin_service.py`); L10 covers biometric login only.
 - Alert on key revocation by password reset or phone change (silent today).
-- Deferred minors: `_expire_row` deletes by `user_id` not `id + key_id` (a concurrent enrol could lose its new row); the failure counter
-  INCR + EXPIRE is not atomic; a DB error after the token save leaves an undelivered live jti (wrap and revoke); a gate routed sign in does not
+- **Known limitation I2 (needs Adebayo's ruling before production flag-on):** `bio_pay_block` is per user, not per session. A PIN
+  entered on another device or session of the same user clears the block for the freshly signed-in biometric session too. Options:
+  (a) bind the block to the session with a claim on the token, or (b) accept it (the PIN holder is the owner by definition).
+- Deferred minors: a DB error after the token save leaves an undelivered live jti (wrap and revoke); a gate routed sign in does not
   clear `bio_login_fail`; the not-me token is not bound to a key or event (any unexpired alert email can wipe a later key, needs mailbox access, by design);
-  `biometric_service.py` and `biometric.py` need `ruff format` before the PR; mixed loguru and stdlib logging in `biometric.py`; the status route reads the key twice;
+  mixed loguru and stdlib logging in `biometric.py`; the status route reads the key twice;
   no test of the shared 10/min bucket spanning challenge and login; no status-route flag-off or unauthenticated tests.
 - Device smoke (iPhone Face ID, Android fingerprint) and `.well-known` / marketing hosting are required before production.

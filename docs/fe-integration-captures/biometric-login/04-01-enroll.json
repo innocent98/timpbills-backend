@@ -1,5 +1,5 @@
 {
-  "_note": "Captured live by scripts/capture_biometric_login.py. Tokens trimmed to 12 chars, phone/email/name/user id and PIN replaced by placeholders; nonces, signatures, keys, key ids and device ids are verbatim (single use, throwaway).",
+  "_note": "Captured live by scripts/capture_biometric_login.py. Tokens trimmed to 12 chars, phone/email/name/user id and PIN replaced by placeholders; key ids, device ids, nonces, signatures and public keys are PLACEHOLDER values that will not verify.",
   "request": {
     "method": "POST",
     "path": "/auth/biometric/enroll",
@@ -8,13 +8,13 @@
       "Authorization": "Bearer eyJhbGciOiJI..."
     },
     "body": {
-      "device_id": "bio_capture_device_a_0001",
-      "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEQpt0bcxi5Js3m6M3s0Rph/BhJowIBRQKwLi06dTHFyLK3KB8F/LWEHRo3lbUc2Xf54FRjnMJEJzRYYebiQnyog==",
+      "device_id": "PLACEHOLDER_device_id_1",
+      "public_key": "PLACEHOLDER_public_key",
       "platform": "ios",
       "biometric_type": "face_id",
       "pin": "0000",
-      "nonce": "DTC7wy-cO5a7WCKelGoA1RIJOWNRqItEj7vAOvS7lXY",
-      "signature": "MEUCIQCb521vAPkyvibfK8Oao2OskuUlBTocPk9TVSqQrRim2QIgEH83yeNbjz9Nv/Ey6gGZcLjVlq0IsGZB6b1zh6FTrrU="
+      "nonce": "PLACEHOLDER_nonce_1",
+      "signature": "PLACEHOLDER_signature"
     }
   },
   "response": {
@@ -23,10 +23,10 @@
       "success": true,
       "data": {
         "enabled": true,
-        "key_id": "f2edf23e-37f7-4001-8022-e4cf06034cd6"
+        "key_id": "00000000-0000-4000-8000-00000000000a"
       },
       "error": null,
-      "request_id": "4200a0a08eb148a796d6adba445768a4"
+      "request_id": "79f8293c6f634f8e8a39c8e293ccad5b"
     }
   }
 }

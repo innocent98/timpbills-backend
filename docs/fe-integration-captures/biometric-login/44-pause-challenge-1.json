@@ -1,0 +1,27 @@
+{
+  "_note": "Captured live by scripts/capture_biometric_login.py. Tokens trimmed to 12 chars, phone/email/name/user id and PIN replaced by placeholders; key ids, device ids, nonces, signatures and public keys are PLACEHOLDER values that will not verify.",
+  "request": {
+    "method": "POST",
+    "path": "/auth/biometric/login/challenge",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "key_id": "00000000-0000-4000-8000-00000000000a",
+      "device_id": "PLACEHOLDER_device_id_1"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "nonce": "PLACEHOLDER_nonce_12",
+        "expires_in": 60
+      },
+      "error": null,
+      "request_id": "91c5b963d67945a784730953fe9a60cb"
+    }
+  },
+  "_how": "Five real bad signatures; the limiter buckets were cleared halfway because challenge + login share a 10 per minute bucket."
+}
