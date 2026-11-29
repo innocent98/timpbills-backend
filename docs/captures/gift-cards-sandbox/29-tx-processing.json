@@ -1,0 +1,49 @@
+{
+  "captured_at": "2026-11-29T23:21:50Z",
+  "env": "staging (Sogo sandbox)",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/transactions/202611300020TMPfc201eTV1K7AVQRT",
+    "headers": [
+      "Authorization: Bearer <access token placeholder>"
+    ],
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "202611300020TMPfc201eTV1K7AVQRT",
+        "type": "gift_card",
+        "status": "success",
+        "amount": "95499.99",
+        "fee": "0.00",
+        "currency": "NGN",
+        "created_at": "2026-11-29T23:20:40.926172Z",
+        "meta": {
+          "brand": "American Express",
+          "currency": "USD",
+          "logo_url": "https://sogo.africa/api/gift-cards/image/f4116079-ab0e-48e8-bc53-526780a5207a.png",
+          "provider": "sogo",
+          "quantity": 3,
+          "product_id": 18712,
+          "service_id": "gift_card",
+          "face_amount": "19.41",
+          "sogo_status": "completed",
+          "codes_status": "pending",
+          "country_code": "US",
+          "country_name": "United States",
+          "product_name": "American Express® Virtual Reward Card (6 Month Expiration) US",
+          "sogo_reference": "SBXPAAZFUQRBMA6",
+          "unit_price_ngn": "31833.33",
+          "sogo_acknowledged": true,
+          "redeem_instructions": "Redemption Instructions:\nRedeem Online, In-Store, Save to Digital Wallet: amexrewardcard.com/using-your-card (How to Use)",
+          "sogo_idempotency_key": "41eb6fda-292e-51b9-a239-b27defc38f24"
+        }
+      },
+      "error": null,
+      "request_id": "c6bc41eadb824c37a82107a2af850352"
+    }
+  }
+}

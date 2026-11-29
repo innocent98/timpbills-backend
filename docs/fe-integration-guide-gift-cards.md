@@ -10,7 +10,7 @@ Status: **merged to `develop` and live on staging with the real Sogo sandbox (fl
 >
 > Placeholders: tokens, PINs, signatures, JWTs and every gift card code field are replaced (for example `PLACEHOLDER-GIFTCARD-CODE-0001`); the test user is `user@example.com` / `+2340000000000`. The fake Sogo references (`SBXGC...`) and idempotency keys are fake values and safe.
 
-## Real Sogo sandbox on staging (2026-11-30) [S-01]..[S-23]
+## Real Sogo sandbox on staging (2026-11-30) [S-01]..[S-32]
 Read this section first: it corrects the fake-Sogo sections below where they differ.
 
 **Catalogue is real and large.** `GET /bills/gift-cards/countries` returned 153 countries, now with flags [S-02]:
@@ -27,7 +27,7 @@ Read this section first: it corrects the fake-Sogo sections below where they dif
 * `search=amazon` [S-04] returned only `Amazon US` (`id` 5, range `5.00` to `100.00`).
 * Names are Sogo's and can be untidy, for example `"American Express® Virtual Reward Card (12 Month Expiration) US US"`. Show `brand` as the title and `name` as the subtitle, and let long names wrap.
 
-**Naira rates differ per product, even in the same currency.** Quotes for a $10 card [S-05] and others on the same day: Amazon US `"15604.50"`, ASOS US `"16995.00"`, Amex 12 month `"15450.00"`, Amex 6 month `"17149.50"`. **Never compute the naira price on the device; always show the quote's `total`.** [S-05] verbatim:
+**The naira price is not a fixed rate per dollar: it depends on the product AND the amount.** Captured quotes fit `amount x 1560.45 + a product fee or discount`: Amazon US $10 `"15604.50"` (no fee); Amex 6 month $10 `"17149.50"`, $20 `"32754.00"`, $47.29 `"75338.68"` (each exactly ₦1,560.45 per dollar plus ₦1,545) [S-27]; Amex 12 month $10 `"15450.00"`, $20 `"30900.00"` (1% under) [S-25]; ASOS US $10 `"16995.00"`. Sogo does not publish this formula and it can change. **Never compute or extrapolate the naira price on the device; quote every amount and quantity change and show the quote's `total`.** [S-05] verbatim:
 ```json
 {"success":true,"data":{"unit_price_ngn":"15604.50","cost_ngn":"15604.50","fee":"0.00","total":"15604.50","quantity":1,"amount":"10.00","currency":"USD"},"error":null,"request_id":"6d66e01339634b28b0c630490263e334"}
 ```
@@ -69,7 +69,15 @@ Purchase errors, real [S-18]..[S-22]:
 
 `INSUFFICIENT_BALANCE` is checked after the price: a stale `expected_amount` gets `PRICE_CHANGED` first even when the wallet is short [S-19].
 
-**Sandbox test outcomes (for QA, not for the app).** Sogo decides the sandbox result from the last 4 digits of `expected_amount_ngn` **including the kobo**: `40000.05` reads as `…0005` and **completed** [S-15]; it is not `…0000`. A refund needs a total ending in `00.00` (for example ₦30,900.00, Amex 12 month at $20) and "stays processing" one ending in `99.99` (for example ₦81,099.99, Amex 6 month at $47.29). Those two were **not captured** yet: the test wallet ran out (see verification table).
+**Sandbox test outcomes did NOT trigger (for QA, not for the app).** Sogo documents that the sandbox outcome follows the last 4 digits of `expected_amount_ngn` (`0000` refunded, `9999` stays processing, else completed). Three real purchases all **completed**, and Sogo's webhooks [S-32] show it received exactly the amounts we sent:
+
+| Purchase | `expected_amount_ngn` Sogo received | Documented outcome under some reading of "last 4 digits" | Actual | Capture |
+|---|---|---|---|---|
+| Amex 12 month $25.89 x 1 | `40000.05` | refunded if the whole-naira part counts (`0000`) | completed | [S-12], [S-15] |
+| Amex 12 month $20 x 1 | `30900` | refunded if kobo counts (`3090000`) | completed | [S-26], [S-30] |
+| Amex 6 month $19.41 x 3 | `95499.99` | stays processing if the written digits count (`…9999`) | completed | [S-28], [S-29] |
+
+Each reading predicts a non-completed outcome for at least one row, so the sandbox did not apply its simulation to these buys. **The refund and stays-processing paths are therefore NOT verified against Sogo**; they rest on the fake-Sogo webhook captures below ([29]..[31]). Asked of Sogo (see SOP follow-ups). Quantity 3 [S-28] returned `"quantity": 3` and a single transaction for the whole cart.
 
 ## What the feature is
 Users buy a foreign gift card (Amazon US, Steam, and so on) with their naira wallet. The user picks a country, a brand, and a face value (in the card's currency); the app shows the naira price; the user confirms with their PIN. The purchase is **asynchronous**: the buy call returns `processing`, and the transaction later becomes `success` (card bought) or `failed` (money refunded). After `success`, the code arrives a little later on the same transaction.
@@ -282,7 +290,8 @@ A = app capture with FAKE Sogo; W = signed webhook posted to the running app; **
 | Real quotes (rates per product), quote errors | **S [S-05]..[S-11]** |
 | Real purchase `processing`, replay same `request_id`, Sogo webhook to `success` in about 1.5 s | **S [S-12]..[S-15], [S-23]** |
 | `INSUFFICIENT_BALANCE`, `PRICE_CHANGED` with `current_amount`, missing PIN token, missing idempotency key, idempotency conflict | **S [S-18]..[S-22]** |
-| Real refund (`…00.00` total) and stays-processing (`…99.99` total) | N: test wallet empty after the first buy; amounts identified, not run |
+| Real refund and stays-processing outcomes | N: three buys built to trigger them all completed [S-26]..[S-32]; Sogo's sandbox simulation did not apply. Refund path covered only by W [29]-[31] |
+| Quantity 3 in one purchase | **S [S-28], [S-29]** (one transaction, `quantity: 3`; codes not deliverable in sandbox) |
 | Real `gift_card_codes` field names, `delivered` | N: impossible in sandbox (webhook has no codes [S-23], GET always 404); first live purchase only |
 | `GIFT_CARD_PURCHASE_IN_PROGRESS`, `TX_IN_FLIGHT`, `WALLET_SPEND_LOCKED`, `GIFT_CARD_PROVIDER_UNAVAILABLE` | N (code) |
 | Polling cadence | N (suggestion, not measured) |

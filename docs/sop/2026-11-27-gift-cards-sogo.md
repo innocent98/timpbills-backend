@@ -67,7 +67,7 @@ Adebayo wants gift cards in the app. Sogo is Nigerian, prices and settles in nai
 
 ## Operate / roll back
 - **Enable on staging:** set `BILL_GIFT_CARDS_ENABLED=true`, `SOGO_BASE_URL=https://sandbox.sogo.africa/v1`, `SOGO_SECRET_KEY=sogo_sk_test_...` and `SOGO_WEBHOOK_SECRET=...` in `.env.staging`, encrypt (handoff section 5), PR to develop.
-- **Register the webhook:** add `https://staging-api.timpbills.com/api/v1/webhooks/sogo` in the Sogo sandbox dashboard. Sandbox outcomes follow the last 4 digits of `expected_amount_ngn` **including the kobo** (verified 2026-11-30: ₦40,000.05 completed): a total ending `00.00` refunds, `99.99` stays processing, anything else completes. Done for staging 2026-11-29 (#52).
+- **Register the webhook:** add `https://staging-api.timpbills.com/api/v1/webhooks/sogo` in the Sogo sandbox dashboard. Done for staging 2026-11-29 (#52). Sogo documents sandbox outcomes from the last 4 digits of `expected_amount_ngn` (0000 refunds, 9999 stays processing), **but on 2026-11-30 it did not apply to our buys**: 40000.05, 30900 and 95499.99 all completed (see the update below).
 - **Production:** needs Sogo KYC tiers 2 and 3, KYB and a paid Agent Tier, then live keys, the live webhook URL and `GIFT_CARD_MARKUP_PERCENT` from Sogo's margins.
 - **Kill switch:** remove the flag line (the tile hides through `/bills/services`). In-flight txs still finish through the webhook and sweeps, which do not check the flag.
 - **Roll back code:** revert the PR. The enum value stays (it is harmless).
@@ -75,7 +75,7 @@ Adebayo wants gift cards in the app. Sogo is Nigerian, prices and settles in nai
 
 ## Follow-ups
 - ~~Captures against the Sogo sandbox~~ done 2026-11-30 (see update below); refund and stays-processing still to run.
-- Ask Sogo: buy brand list, margins, wallet top-up method, the `gift_card_codes` element shape, buy error codes (price too high, out of stock), webhook retry policy.
+- Ask Sogo: why the sandbox outcome digits did not trigger for 40000.05, 30900 and 95499.99 (all completed), and how to simulate refunded and processing. Also: buy brand list, margins, wallet top-up method, the `gift_card_codes` element shape, buy error codes (price too high, out of stock), webhook retry policy.
 - Card-funded purchase with auto-resume (v1 is wallet only).
 - Encryption at rest for every delivered item (WAEC PINs included).
 - `webhook_events.provider_event_id` is unique across providers; Sogo ids are now prefixed `sogo:` to avoid collisions.
@@ -92,7 +92,7 @@ Adebayo wants gift cards in the app. Sogo is Nigerian, prices and settles in nai
 
 **Learned:**
 - Sogo sandbox rate limit is **10 requests a minute** (`x-ratelimit-limit: 10`). The catalogue cache keeps normal use under it, but an empty catalogue is not cached.
-- Naira rates differ per product (Amazon US ₦1,560.45 per dollar, ASOS ₦1,699.50, Amex 12 month ₦1,545).
+- Pricing is `amount x 1560.45` plus a per-product fee or discount (Amex 6 month +₦1,545; Amex 12 month 1% under), so the naira price is not a fixed rate per dollar. The app must quote every change.
 - Sogo's real webhook carries no codes. With `GET /transactions` 404 in sandbox, `codes_status` can never reach `delivered` on staging: every sandbox success ends in `ops_review` after 24 h. Code delivery is verifiable only on the first live purchase.
 
-**Not done:** the refund (`…00.00`) and stays-processing (`…99.99`) sandbox runs; the test wallet was down to ₦324.96 after the first buy.
+**Outcome simulation did not trigger:** after Adebayo funded ₦200k, two more buys were built to hit the documented sandbox outcomes: ₦30,900 (refund if kobo counts) and 3 x $19.41 = ₦95,499.99 (stays processing). Both completed; Sogo's webhooks show it received those exact amounts (`docs/captures/gift-cards-sandbox/32-sogo-webhooks-all-raw.json`). The real refund and processing paths stay unverified against Sogo. Staging test wallet left at ₦73,924.97; the three sandbox gift card rows will go to `ops_review` after 24 h (expected: codes are never deliverable in sandbox).
