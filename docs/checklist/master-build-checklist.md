@@ -32,7 +32,7 @@ FE guide: `docs/fe-integration-guide-gift-cards.md`. Buy only; selling is out of
 - [x] Sogo sandbox keys, staging env + webhook registration (#52, 2026-11-29)
 - [x] Catalogue parser fixed for Sogo's real shape (#53 `cc3d666`, 2026-11-30)
 - [x] Sandbox captures on staging: catalogue, quotes, purchase to success via real webhook, purchase errors (`docs/captures/gift-cards-sandbox/`, 2026-11-30)
-- [ ] Sandbox refund (`…00.00`) and stays-processing (`…99.99`) runs (need ~₦112k in the test wallet)
+- [ ] Sandbox refund and stays-processing outcomes: tried 2026-11-30, Sogo's simulation did not trigger (3 buys all completed); waiting on Sogo's answer
 - [ ] Code retrieval verified against live Sogo (sandbox cannot: webhook has no codes, GET always 404; confirmed 2026-11-30)
 - [ ] Production: Sogo KYB + Agent Tier, live keys, markup from Sogo margins
 

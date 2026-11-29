@@ -1,0 +1,25 @@
+{
+  "captured_at": "2026-11-29T23:17:59Z",
+  "env": "staging (Sogo sandbox)",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/wallet",
+    "headers": [
+      "Authorization: Bearer <access token placeholder>"
+    ],
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "balance": "200324.96",
+        "balance_cap": "900000000000.00",
+        "currency": "NGN"
+      },
+      "error": null,
+      "request_id": "f7badaad6ae443d5bd0d2681e0f7a8da"
+    }
+  }
+}
