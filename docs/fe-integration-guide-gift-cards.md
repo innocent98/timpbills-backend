@@ -1,13 +1,75 @@
 # FE Integration Guide: gift cards (Sogo)
 
-Status: **backend built on `feature/sogo-gift-cards`, flag `BILL_GIFT_CARDS_ENABLED` off by default. Every body below is copied from a real HTTP response of the local app run by `scripts/capture_gift_cards.py`, with the FAKE Sogo client, 2026-11-27.**
+Status: **merged to `develop` and live on staging with the real Sogo sandbox (flag on in staging only).** Two sets of captures back this guide: the original app captures against a FAKE Sogo (2026-11-27, `docs/captures/gift-cards/`, cited `[NN]`), and **real Sogo sandbox captures against staging (2026-11-30, `docs/captures/gift-cards-sandbox/`, cited `[S-NN]`)**. Where they differ, the `[S-NN]` sandbox capture wins: see "Real Sogo sandbox on staging" first.
 
 > Trust levels, read first.
 > 1. **App capture (fake Sogo)**: our routes, envelopes, error bodies and `meta` shapes, from the running app (uvicorn, scratch Postgres and Redis, `FORCE_FAKE_PROVIDERS`). Files: `docs/captures/gift-cards/NN-name.json`, referenced as `[NN]`. **These are not Sogo sandbox or live captures.** No Sogo keys exist. Catalogue content (countries, products, rates, brands) is the fake's; the real catalogue will differ.
 > 2. **Webhook capture**: the Sogo webhook was posted to the running app with a body shaped like Sogo's documented event and signed with a scratch secret. Our handler's behaviour is real; Sogo's real payloads are not captured.
-> 3. **NOT captured**: marked inline, with where the claim comes from. The big one: **code delivery (`delivered_items` populated) was never exercised live.** See "Code delivery".
+> 3. **Sogo sandbox capture `[S-NN]`**: the deployed staging API (`https://staging-api.timpbills.com/api/v1`) talking to the real Sogo sandbox, with a real staging test account, 2026-11-30. Request bodies and response bodies are copied verbatim; the access token and `X-Pin-Token` are replaced by placeholders in the files. `[S-16]` is trimmed to the gift card row. `[S-23]` is Sogo's real webhook body as stored in the staging DB.
+> 4. **NOT captured**: marked inline, with where the claim comes from. The big one: **code delivery (`delivered_items` populated) was never exercised live.** See "Code delivery".
 >
 > Placeholders: tokens, PINs, signatures, JWTs and every gift card code field are replaced (for example `PLACEHOLDER-GIFTCARD-CODE-0001`); the test user is `user@example.com` / `+2340000000000`. The fake Sogo references (`SBXGC...`) and idempotency keys are fake values and safe.
+
+## Real Sogo sandbox on staging (2026-11-30) [S-01]..[S-23]
+Read this section first: it corrects the fake-Sogo sections below where they differ.
+
+**Catalogue is real and large.** `GET /bills/gift-cards/countries` returned 153 countries, now with flags [S-02]:
+```json
+[{"code":"AF","name":"Afghanistan","flag_url":"https://s3.amazonaws.com/rld-flags/af.svg"},{"code":"AL","name":"Albania","flag_url":"https://s3.amazonaws.com/rld-flags/al.svg"}]
+```
+`GET /bills/gift-cards/products?country_code=US` returned 84 products (46 fixed, 38 range) [S-03]. A fixed one and a range one, verbatim:
+```json
+{"id":1,"name":"1-800-PetSupplies","brand":"1-800-PetSupplies","country_code":"US","currency":"USD","logo_url":"https://sogo.africa/api/gift-cards/image/e405dfd6-d2fa-4fee-83e7-83aa5b013e42.png","denomination_type":"fixed","fixed_amounts":["25.00","50.00"],"min_amount":null,"max_amount":null,"redeem_instructions":"This card is redeemable for merchandise on www.1-800-petsupplies.com"}
+{"id":18272,"name":"ASOS US","brand":"ASOS","country_code":"US","currency":"USD","logo_url":"https://sogo.africa/api/gift-cards/image/3224fc13-bc96-486b-a354-c53ded219d3d.png","denomination_type":"range","fixed_amounts":[],"min_amount":"5.00","max_amount":"100.00","redeem_instructions":"Enter this URL to redeem your gift card https://my.asos.com/my-account/gift-cards-and-vouchers/add/card"}
+```
+* Real products have a `logo_url` and `redeem_instructions` (the fake had `null`s). Still handle `null`.
+* `fixed_amounts` can be long: Apple US (`id` 21) has 35 values from `"2.00"` to `"100.00"` [S-03]. Do not render them as one row of chips; use a wrapping grid or a picker.
+* `search=amazon` [S-04] returned only `Amazon US` (`id` 5, range `5.00` to `100.00`).
+* Names are Sogo's and can be untidy, for example `"American Express® Virtual Reward Card (12 Month Expiration) US US"`. Show `brand` as the title and `name` as the subtitle, and let long names wrap.
+
+**Naira rates differ per product, even in the same currency.** Quotes for a $10 card [S-05] and others on the same day: Amazon US `"15604.50"`, ASOS US `"16995.00"`, Amex 12 month `"15450.00"`, Amex 6 month `"17149.50"`. **Never compute the naira price on the device; always show the quote's `total`.** [S-05] verbatim:
+```json
+{"success":true,"data":{"unit_price_ngn":"15604.50","cost_ngn":"15604.50","fee":"0.00","total":"15604.50","quantity":1,"amount":"10.00","currency":"USD"},"error":null,"request_id":"6d66e01339634b28b0c630490263e334"}
+```
+Fixed Apple US, `amount "25"`, `quantity 2` [S-06]: `unit_price_ngn "39976.88"`, `total "79953.76"`. Quote errors [S-07]..[S-10] match the table below exactly, except that the out-of-range message is different from the not-a-denomination one:
+
+| Case | HTTP | `error.code` | `error.message` (verbatim) | Capture |
+|---|---|---|---|---|
+| Amount not one of `fixed_amounts` | 422 | `INVALID_GIFT_CARD_AMOUNT` | `This amount is not available for this gift card.` | [S-07] |
+| Amount outside `min_amount`..`max_amount` | 422 | `INVALID_GIFT_CARD_AMOUNT` | `This amount is outside the range for this gift card.` | [S-08] |
+| Unknown product | 400 | `UNKNOWN_GIFT_CARD_PRODUCT` | `unknown gift card product 999999` | [S-09] |
+| Quantity 6 | 422 | `VALIDATION_ERROR` | `Validation failed` (`details[0].msg`: `Value error, quantity must be at most 5`) | [S-10] |
+
+**Purchase, real end to end.** Request [S-12] (`Idempotency-Key` and `X-Pin-Token` headers):
+```json
+{"product_id":20563,"country_code":"US","amount":"25.89","quantity":1,"expected_amount":"40000.05"}
+```
+Response, HTTP 200:
+```json
+{"success":true,"data":{"reference":"202611300002TMPfc201eKMZ9FVZ7XF","status":"processing","amount":"40000.05","quantity":1},"error":null,"request_id":"8bc920792eb14e628e8d6f142cb46ee5"}
+```
+* **Sogo's webhook arrived about 1.5 seconds later** (Sogo `created_at` 23:02:29, our webhook row 23:02:30.8 UTC). The very first `GET /transactions/{reference}` after the buy already showed `success` [S-14]. Do not show a long "buying" screen as if it were normal; poll quickly at first (see cadence).
+* Replay with the same key and body [S-13] returned the same body with the **same `request_id`** (`8bc920792eb14e628e8d6f142cb46ee5`), confirming the replay trap below.
+
+Transaction after Sogo's `transaction.completed` webhook [S-15], verbatim:
+```json
+{"success":true,"data":{"reference":"202611300002TMPfc201eKMZ9FVZ7XF","type":"gift_card","status":"success","amount":"40000.05","fee":"0.00","currency":"NGN","created_at":"2026-11-29T23:02:29.246296Z","meta":{"brand":"American Express","currency":"USD","logo_url":"https://sogo.africa/api/gift-cards/image/8ef7d7d4-871b-4c51-9eec-90ebadb8661d.png","provider":"sogo","quantity":1,"product_id":20563,"service_id":"gift_card","face_amount":"25.89","sogo_status":"completed","codes_status":"pending","country_code":"US","country_name":"United States","product_name":"American Express® Virtual Reward Card (12 Month Expiration) US US","sogo_reference":"SBX7F7TIN0FVL8P","unit_price_ngn":"40000.05","sogo_acknowledged":true,"redeem_instructions":"To redeem, use virtually anywhere American Express Cards are accepted  (for mobile payment and/or digital wallet services) In the United States, U.S. Virgin Islands and Puerto Rico.","sogo_idempotency_key":"a8ae42dd-2e84-5422-a3c0-06be7db23c63"}},"error":null,"request_id":"f5027d70f28c49bdb0407b7f5aea6fff"}
+```
+`codes_status` stayed `"pending"` for the whole capture (polled every 15 seconds for 2 minutes). **In the sandbox it can never become `delivered`:** Sogo's real webhook [S-23] carries no codes (only status, amount, reference, idempotency key), and codes come only from Sogo's `GET /transactions/{reference}`, which Sogo documents as "always returns 404 in sandbox". So on staging every successful purchase shows "Your code is on its way" and then `ops_review` after 24 hours. **The `delivered` state and the `delivered_items` shape can only be verified on the first live purchase.**
+
+Purchase errors, real [S-18]..[S-22]:
+
+| Case | HTTP | `error.code`: `message` (verbatim) | `details` | Capture |
+|---|---|---|---|---|
+| Wallet too low | 402 | `INSUFFICIENT_BALANCE`: `Wallet balance is not enough for this purchase` | `null` | [S-18] |
+| `expected_amount` differs from the live price | 409 | `PRICE_CHANGED`: `The price has changed. Please review the new price.` | `{"current_amount": "7802.25"}` | [S-19] |
+| No `X-Pin-Token` | 401 | `PIN_TOKEN_REQUIRED`: `Missing X-Pin-Token` | `null` | [S-20] |
+| No `Idempotency-Key` | 400 | `IDEMPOTENCY_KEY_REQUIRED`: `Idempotency-Key header required for this endpoint` | `null` | [S-21] |
+| Key reused with a different body | 409 | `IDEMPOTENCY_CONFLICT`: `Idempotency key reused with different request` | `null` | [S-22] |
+
+`INSUFFICIENT_BALANCE` is checked after the price: a stale `expected_amount` gets `PRICE_CHANGED` first even when the wallet is short [S-19].
+
+**Sandbox test outcomes (for QA, not for the app).** Sogo decides the sandbox result from the last 4 digits of `expected_amount_ngn` **including the kobo**: `40000.05` reads as `…0005` and **completed** [S-15]; it is not `…0000`. A refund needs a total ending in `00.00` (for example ₦30,900.00, Amex 12 month at $20) and "stays processing" one ending in `99.99` (for example ₦81,099.99, Amex 6 month at $47.29). Those two were **not captured** yet: the test wallet ran out (see verification table).
 
 ## What the feature is
 Users buy a foreign gift card (Amazon US, Steam, and so on) with their naira wallet. The user picks a country, a brand, and a face value (in the card's currency); the app shows the naira price; the user confirms with their PIN. The purchase is **asynchronous**: the buy call returns `processing`, and the transaction later becomes `success` (card bought) or `failed` (money refunded). After `success`, the code arrives a little later on the same transaction.
@@ -111,7 +173,7 @@ Purchase errors:
 NOT captured, from code (`app/api/v1/endpoints/gift_cards.py`): 
 * `409 GIFT_CARD_PURCHASE_IN_PROGRESS` (`Another gift card purchase is in progress. Try again in a moment.`): a second purchase while one is being created.
 * `409 TX_IN_FLIGHT`: same key retried while the first is still processing (shape as in the new-services guide).
-* `402 INSUFFICIENT_BALANCE` (`Wallet balance is not enough for this purchase`), `423 WALLET_SPEND_LOCKED`.
+* `423 WALLET_SPEND_LOCKED`. (`402 INSUFFICIENT_BALANCE` is now captured: [S-18].)
 * `503 GIFT_CARD_PROVIDER_UNAVAILABLE` (`Gift cards are temporarily unavailable. Try again shortly.`): Sogo catalogue or price lookup failed; no money moved.
 
 ## Transaction: `GET /transactions/{reference}`
@@ -199,7 +261,7 @@ The transaction is found by `data.idempotency_key` first (our `meta.sogo_idempot
 * No dashes in any user-facing copy.
 
 ## Verification table
-A = app capture with FAKE Sogo; W = signed webhook posted to the running app; N = NOT verified live (source named).
+A = app capture with FAKE Sogo; W = signed webhook posted to the running app; **S = staging with the real Sogo sandbox, 2026-11-30**; N = NOT verified live (source named).
 
 | Behaviour | Status |
 |---|---|
@@ -216,6 +278,11 @@ A = app capture with FAKE Sogo; W = signed webhook posted to the running app; N 
 | `transaction.refunded`, `transaction.cancelled`, completed-after-failed (ops review) | N (code and tests) |
 | Code fetch, `delivered_items` populated, `codes_status: "delivered"`, push | N: no worker ran, Sogo sandbox GET always 404, fake not primable from outside; item shape from `tests/services/test_delivered_items.py` |
 | `codes_status: "ops_review"` after 24 hours | N (code, `fetch_pending_gift_card_codes_impl`) |
-| Real Sogo catalogue, rates, buy latency, real webhook payload and `gift_card_codes` field names | N: no Sogo keys; the real client was not exercised |
-| `GIFT_CARD_PURCHASE_IN_PROGRESS`, `TX_IN_FLIGHT`, `INSUFFICIENT_BALANCE`, `WALLET_SPEND_LOCKED`, `GIFT_CARD_PROVIDER_UNAVAILABLE` | N (code) |
+| Real Sogo catalogue (countries with flags, 84 US products, logos, redeem text), search | **S [S-02]..[S-04]** (after the parser fix, PR #53) |
+| Real quotes (rates per product), quote errors | **S [S-05]..[S-11]** |
+| Real purchase `processing`, replay same `request_id`, Sogo webhook to `success` in about 1.5 s | **S [S-12]..[S-15], [S-23]** |
+| `INSUFFICIENT_BALANCE`, `PRICE_CHANGED` with `current_amount`, missing PIN token, missing idempotency key, idempotency conflict | **S [S-18]..[S-22]** |
+| Real refund (`…00.00` total) and stays-processing (`…99.99` total) | N: test wallet empty after the first buy; amounts identified, not run |
+| Real `gift_card_codes` field names, `delivered` | N: impossible in sandbox (webhook has no codes [S-23], GET always 404); first live purchase only |
+| `GIFT_CARD_PURCHASE_IN_PROGRESS`, `TX_IN_FLIGHT`, `WALLET_SPEND_LOCKED`, `GIFT_CARD_PROVIDER_UNAVAILABLE` | N (code) |
 | Polling cadence | N (suggestion, not measured) |

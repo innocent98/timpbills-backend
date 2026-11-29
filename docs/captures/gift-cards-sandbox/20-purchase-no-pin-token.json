@@ -1,0 +1,32 @@
+{
+  "captured_at": "2026-11-29T23:06:23Z",
+  "env": "staging (Sogo sandbox)",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/bills/gift-cards",
+    "headers": [
+      "Authorization: Bearer <access token placeholder>",
+      "Idempotency-Key: ad1d7412-055e-423b-8b05-655ec57739ed"
+    ],
+    "body": {
+      "product_id": 5,
+      "country_code": "US",
+      "amount": "10",
+      "quantity": 1,
+      "expected_amount": "15604.50"
+    }
+  },
+  "response": {
+    "status": 401,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "PIN_TOKEN_REQUIRED",
+        "message": "Missing X-Pin-Token",
+        "details": null
+      },
+      "request_id": "35130300bb9a4164828050eb92c082c4"
+    }
+  }
+}
