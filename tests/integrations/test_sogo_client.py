@@ -219,6 +219,79 @@ async def test_products_parse_fixed_and_range_and_skip_bad(sogo):
 
 
 @pytest.mark.asyncio
+async def test_products_parse_sogo_sandbox_shape(sogo):
+    """Shapes copied from the Sogo sandbox (2026-11-29, trimmed): ``currency_code``,
+    ``logo_urls`` list, ``redeem_instruction`` object, uppercase types."""
+    body = {
+        "status": "success",
+        "data": [
+            {
+                "product_id": 1,
+                "product_name": "1-800-PetSupplies",
+                "global": False,
+                "denomination_type": "FIXED",
+                "min_recipient_denomination": None,
+                "max_recipient_denomination": None,
+                "fixed_recipient_denominations": [25, 50],
+                "currency_code": "USD",
+                "brand_name": "1-800-PetSupplies",
+                "category_name": "Shopping",
+                "logo_urls": ["https://sogo.africa/api/gift-cards/image/a.png"],
+                "country_code": "US",
+                "country_flag_url": "https://s3.amazonaws.com/rld-flags/us.svg",
+                "redeem_instruction": {"concise": "Redeem online.", "verbose": "Long terms."},
+            },
+            {
+                "product_id": 18272,
+                "product_name": "ASOS US",
+                "denomination_type": "RANGE",
+                "min_recipient_denomination": "5.0000",
+                "max_recipient_denomination": "100.0000",
+                "fixed_recipient_denominations": [],
+                "currency_code": "USD",
+                "brand_name": "ASOS",
+                "logo_urls": [],
+                "country_code": "US",
+                "redeem_instruction": {"concise": "Enter this URL to redeem."},
+            },
+        ],
+    }
+    p, _ = _patch(get=_resp(body))
+    with p:
+        products = await sogo.list_products(country_code="US", search=None)
+    assert [x.id for x in products] == [1, 18272]
+    pet, asos = products
+    assert pet.currency == "USD" and pet.denomination_type == "fixed"
+    assert pet.fixed_amounts == [Decimal("25"), Decimal("50")]
+    assert pet.logo_url == "https://sogo.africa/api/gift-cards/image/a.png"
+    assert pet.redeem_instructions == "Redeem online."
+    assert asos.denomination_type == "range"
+    assert (asos.min_amount, asos.max_amount) == (Decimal("5"), Decimal("100"))
+    assert asos.logo_url is None
+    assert asos.redeem_instructions == "Enter this URL to redeem."
+
+
+@pytest.mark.asyncio
+async def test_countries_parse_sogo_sandbox_shape(sogo):
+    body = {
+        "status": "success",
+        "data": [
+            {
+                "country_code": "AF",
+                "country_name": "Afghanistan",
+                "country_flag_url": "https://s3.amazonaws.com/rld-flags/af.svg",
+                "currency_code": "USD",
+            }
+        ],
+    }
+    p, _ = _patch(get=_resp(body))
+    with p:
+        cs = await sogo.list_countries()
+    assert (cs[0].code, cs[0].name) == ("AF", "Afghanistan")
+    assert cs[0].flag_url == "https://s3.amazonaws.com/rld-flags/af.svg"
+
+
+@pytest.mark.asyncio
 async def test_products_accept_top_level_list(sogo):
     body = [
         {

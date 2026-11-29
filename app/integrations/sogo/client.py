@@ -106,8 +106,32 @@ def _parse_country(raw: Any) -> SogoCountry | None:
     return SogoCountry(
         code=str(code).upper(),
         name=str(name),
-        flag_url=_first(raw, "flag_url", "flag"),
+        flag_url=_first(raw, "flag_url", "flag", "country_flag_url"),
     )
+
+
+def _logo(raw: dict) -> str | None:
+    """A single logo URL. The Sogo sandbox sends ``logo_urls`` as a list."""
+    logo = _first(raw, "logo", "logo_url", "image", "image_url")
+    if logo is None:
+        urls = raw.get("logo_urls")
+        if isinstance(urls, list):
+            logo = next((u for u in urls if isinstance(u, str) and u), None)
+    return logo if isinstance(logo, str) and logo else None
+
+
+def _redeem_text(raw: dict) -> str | None:
+    """Plain redeem text. The Sogo sandbox sends ``redeem_instruction`` as an
+    object with ``concise`` (always) and ``verbose`` (sometimes, long legal
+    terms); the short one is what the app shows."""
+    text = _first(raw, "redeem_instructions", "redemption_instructions", "instructions")
+    if text is None:
+        obj = raw.get("redeem_instruction")
+        if isinstance(obj, dict):
+            text = _first(obj, "concise", "verbose")
+        elif isinstance(obj, str):
+            text = obj
+    return text if isinstance(text, str) and text.strip() else None
 
 
 def _parse_product(raw: Any) -> SogoProduct | None:
@@ -138,7 +162,7 @@ def _parse_product(raw: Any) -> SogoProduct | None:
         country = raw["country"].get("code")
     if not country:
         return skip("country_code") or None
-    currency = _first(raw, "currency", "recipient_currency")
+    currency = _first(raw, "currency", "recipient_currency", "currency_code")
     if not currency:
         return skip("currency") or None
 
@@ -158,14 +182,12 @@ def _parse_product(raw: Any) -> SogoProduct | None:
         brand=str(brand),
         country_code=str(country).upper(),
         currency=str(currency).upper(),
-        logo_url=_first(raw, "logo", "logo_url", "image", "image_url"),
+        logo_url=_logo(raw),
         denomination_type=dtype,
         fixed_amounts=fixed if dtype == "fixed" else [],
         min_amount=min_a if dtype == "range" else None,
         max_amount=max_a if dtype == "range" else None,
-        redeem_instructions=_first(
-            raw, "redeem_instructions", "redemption_instructions", "instructions"
-        ),
+        redeem_instructions=_redeem_text(raw),
     )
 
 
