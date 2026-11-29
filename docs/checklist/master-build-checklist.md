@@ -29,8 +29,11 @@ FE guide: `docs/fe-integration-guide-gift-cards.md`. Buy only; selling is out of
 - [x] Signed webhook `/webhooks/sogo`, dedupe with reprocess, VTPass guard
 - [x] Reconcile sweep with the 404 replay rule, pending-code sweep, admin requery
 - [x] Live captures of the local app with the FAKE Sogo client (35)
-- [ ] Sogo sandbox keys, staging env + webhook registration, sandbox captures
-- [ ] Code retrieval verified against live Sogo (sandbox cannot)
+- [x] Sogo sandbox keys, staging env + webhook registration (#52, 2026-11-29)
+- [x] Catalogue parser fixed for Sogo's real shape (#53 `cc3d666`, 2026-11-30)
+- [x] Sandbox captures on staging: catalogue, quotes, purchase to success via real webhook, purchase errors (`docs/captures/gift-cards-sandbox/`, 2026-11-30)
+- [ ] Sandbox refund (`…00.00`) and stays-processing (`…99.99`) runs (need ~₦112k in the test wallet)
+- [ ] Code retrieval verified against live Sogo (sandbox cannot: webhook has no codes, GET always 404; confirmed 2026-11-30)
 - [ ] Production: Sogo KYB + Agent Tier, live keys, markup from Sogo margins
 
 ## ✅ New VTPass services: released to production 2026-11-18 (#45, `0b33a6f`)

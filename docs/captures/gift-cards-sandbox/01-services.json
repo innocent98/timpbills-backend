@@ -1,0 +1,28 @@
+{
+  "captured_at": "2026-11-29T22:57:02Z",
+  "env": "staging (Sogo sandbox)",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/bills/services",
+    "headers": [
+      "Authorization: Bearer <access token placeholder>"
+    ],
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "enabled": [
+          "showmax",
+          "waec",
+          "jamb",
+          "gift_card"
+        ]
+      },
+      "error": null,
+      "request_id": "c30fdbda658842a8aa63066ff17aaf11"
+    }
+  }
+}

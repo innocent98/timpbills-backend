@@ -67,17 +67,32 @@ Adebayo wants gift cards in the app. Sogo is Nigerian, prices and settles in nai
 
 ## Operate / roll back
 - **Enable on staging:** set `BILL_GIFT_CARDS_ENABLED=true`, `SOGO_BASE_URL=https://sandbox.sogo.africa/v1`, `SOGO_SECRET_KEY=sogo_sk_test_...` and `SOGO_WEBHOOK_SECRET=...` in `.env.staging`, encrypt (handoff section 5), PR to develop.
-- **Register the webhook:** add `https://staging-api.timpbills.com/api/v1/webhooks/sogo` in the Sogo sandbox dashboard. Sandbox outcomes follow the last 4 digits of `expected_amount_ngn`: 0000 refunds, 9999 stays processing, anything else completes.
+- **Register the webhook:** add `https://staging-api.timpbills.com/api/v1/webhooks/sogo` in the Sogo sandbox dashboard. Sandbox outcomes follow the last 4 digits of `expected_amount_ngn` **including the kobo** (verified 2026-11-30: ₦40,000.05 completed): a total ending `00.00` refunds, `99.99` stays processing, anything else completes. Done for staging 2026-11-29 (#52).
 - **Production:** needs Sogo KYC tiers 2 and 3, KYB and a paid Agent Tier, then live keys, the live webhook URL and `GIFT_CARD_MARKUP_PERCENT` from Sogo's margins.
 - **Kill switch:** remove the flag line (the tile hides through `/bills/services`). In-flight txs still finish through the webhook and sweeps, which do not check the flag.
 - **Roll back code:** revert the PR. The enum value stays (it is harmless).
 - **Ops:** search `needs_ops_review` on gift_card txs. Admin requery on a gift card reads Sogo and never replays or refunds on a 404. A manual refund uses the existing admin trigger.
 
 ## Follow-ups
-- Captures against the Sogo sandbox once keys exist. Replace the tolerant parsers with Sogo's real shapes.
+- ~~Captures against the Sogo sandbox~~ done 2026-11-30 (see update below); refund and stays-processing still to run.
 - Ask Sogo: buy brand list, margins, wallet top-up method, the `gift_card_codes` element shape, buy error codes (price too high, out of stock), webhook retry policy.
 - Card-funded purchase with auto-resume (v1 is wallet only).
 - Encryption at rest for every delivered item (WAEC PINs included).
 - `webhook_events.provider_event_id` is unique across providers; Sogo ids are now prefixed `sogo:` to avoid collisions.
 - No admin path refunds a gift card stuck in `processing` (manual refund returns 409 `GIFT_CARD_IN_FLIGHT` by design); ops waits for Sogo `failed` or requeries. Decide whether ops needs a guarded force-fail.
 - A sweep row that fails on every run is logged at WARNING only; consider flagging it for ops after N failures.
+
+## Update 2026-11-30: real Sogo sandbox on staging
+
+**What shipped:** #52 (sandbox keys and webhook secret on staging), [#53](https://github.com/innocent98/timpbills-backend/pull/53) `cc3d666` (catalogue parser fix), and sandbox captures `docs/captures/gift-cards-sandbox/` with the FE guide section "Real Sogo sandbox on staging".
+
+**Why #53:** staging showed 0 products in every country. The real product body names the currency `currency_code`, which the guessed parser did not read, so every product was skipped. Logos (`logo_urls`, a list), redeem text (`redeem_instruction.concise`) and country flags (`country_flag_url`) were also unread. Fix in `app/integrations/sogo/client.py` (`_logo`, `_redeem_text`, extra keys); tests from the captured bodies in `tests/integrations/test_sogo_client.py`.
+
+**Verified on staging (real sandbox):** 153 countries, 84 US products, quotes and their errors, a real purchase going `processing` to `success` through Sogo's signed webhook in about 1.5 s, idempotent replay, and the purchase errors (`INSUFFICIENT_BALANCE`, `PRICE_CHANGED`, missing PIN token or key, key conflict).
+
+**Learned:**
+- Sogo sandbox rate limit is **10 requests a minute** (`x-ratelimit-limit: 10`). The catalogue cache keeps normal use under it, but an empty catalogue is not cached.
+- Naira rates differ per product (Amazon US ₦1,560.45 per dollar, ASOS ₦1,699.50, Amex 12 month ₦1,545).
+- Sogo's real webhook carries no codes. With `GET /transactions` 404 in sandbox, `codes_status` can never reach `delivered` on staging: every sandbox success ends in `ops_review` after 24 h. Code delivery is verifiable only on the first live purchase.
+
+**Not done:** the refund (`…00.00`) and stays-processing (`…99.99`) sandbox runs; the test wallet was down to ₦324.96 after the first buy.

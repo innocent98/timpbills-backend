@@ -1,0 +1,33 @@
+{
+  "captured_at": "2026-11-29T23:06:25Z",
+  "env": "staging (Sogo sandbox)",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/bills/gift-cards",
+    "headers": [
+      "Authorization: Bearer <access token placeholder>",
+      "Idempotency-Key: 1e655545-380e-4e75-9999-662daad03291",
+      "X-Pin-Token: <pin_token placeholder>"
+    ],
+    "body": {
+      "product_id": 5,
+      "country_code": "US",
+      "amount": "10",
+      "quantity": 1,
+      "expected_amount": "15604.50"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "IDEMPOTENCY_CONFLICT",
+        "message": "Idempotency key reused with different request",
+        "details": null
+      },
+      "request_id": "ecd4e3aeb10a4fe7a1f7768096a61a0e"
+    }
+  }
+}

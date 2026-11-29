@@ -1,0 +1,34 @@
+{
+  "captured_at": "2026-11-29T23:02:19Z",
+  "env": "staging (Sogo sandbox)",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/bills/gift-cards/quote",
+    "headers": [
+      "Authorization: Bearer <access token placeholder>"
+    ],
+    "body": {
+      "product_id": 20563,
+      "country_code": "US",
+      "amount": "25.89",
+      "quantity": 1
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "unit_price_ngn": "40000.05",
+        "cost_ngn": "40000.05",
+        "fee": "0.00",
+        "total": "40000.05",
+        "quantity": 1,
+        "amount": "25.89",
+        "currency": "USD"
+      },
+      "error": null,
+      "request_id": "1432db94f5c74ed3944ccacf934171b1"
+    }
+  }
+}
