@@ -10,11 +10,56 @@ notification_logs, webhook_events.raw, idempotency cache or admin APIs.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from app.core.logger import log
 
 DELIVERABLE_SERVICES = {"waec", "waec-registration", "jamb", "showmax"}
+
+
+_TOKEN_PREFIX = re.compile(r"^\s*token\s*:?\s*", re.IGNORECASE)
+
+
+def normalize_meter_token(value: Any) -> str:
+    """Strip VTPass's ``"Token : "`` label (any spacing / case) and trim.
+
+    The sandbox returns ``"Token : 26362054405982757802"``; the app and the
+    notifications want the bare token. Anything else is returned trimmed."""
+    if value is None:
+        return ""
+    return _TOKEN_PREFIX.sub("", str(value)).strip()
+
+
+def extract_electricity_token_units(raw: dict) -> tuple[str | None, str | None]:
+    """Pull ``(token, units)`` out of an electricity provider response.
+
+    ``raw`` has two shapes: the sync client lifts ``token`` / ``units`` to the
+    top level, while a webhook / requery / reconcile result carries the whole
+    VTPass envelope (``content.transactions.{token, units}``, captured in the
+    2026-08-15 sandbox run). ``purchased_code`` / ``mainToken`` are tolerated
+    fallbacks that have NOT been seen in a captured electricity payload.
+    The token is returned prefix-stripped; either value is None when absent."""
+    raw = raw or {}
+    content = raw.get("content")
+    txn = content.get("transactions") if isinstance(content, dict) else None
+    txn = txn if isinstance(txn, dict) else {}
+    token = None
+    for source, key in (
+        (raw, "token"), (txn, "token"), (raw, "mainToken"),
+        (txn, "mainToken"), (raw, "purchased_code"), (txn, "purchased_code"),
+    ):
+        cleaned = normalize_meter_token(source.get(key))
+        if cleaned:
+            token = cleaned
+            break
+    units = None
+    for source, key in ((raw, "units"), (txn, "units")):
+        text = _clean(source.get(key))
+        if text:
+            units = text
+            break
+    return token, units
 
 
 def _clean(value: Any) -> str | None:
