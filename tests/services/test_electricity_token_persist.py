@@ -79,6 +79,11 @@ def test_extract_purchased_code_fallback():
     assert extract_electricity_token_units(raw) == (DIGITS, None)
 
 
+def test_extract_fallback_ignores_free_text():
+    raw = {"purchased_code": "Token : 1234 Units : 79.9 kWh", "content": {}}
+    assert extract_electricity_token_units(raw) == (None, None)
+
+
 def test_extract_nothing():
     assert extract_electricity_token_units(_envelope(token=None, units=None)) == (None, None)
     assert extract_electricity_token_units({}) == (None, None)

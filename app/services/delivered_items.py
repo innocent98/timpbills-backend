@@ -50,6 +50,10 @@ def extract_electricity_token_units(raw: dict) -> tuple[str | None, str | None]:
         (txn, "mainToken"), (raw, "purchased_code"), (txn, "purchased_code"),
     ):
         cleaned = normalize_meter_token(source.get(key))
+        # The fallback keys are unverified for electricity: accept them only
+        # when they look like a token, never a combined free-text string.
+        if key != "token" and not re.fullmatch(r"[\d\- ]+", cleaned):
+            continue
         if cleaned:
             token = cleaned
             break
