@@ -88,7 +88,11 @@ from app.integrations.vtpass.schemas import (
     ServiceCatalog,
     SmartcardValidation,
 )
-from app.services.delivered_items import DELIVERABLE_SERVICES, extract_delivered_items
+from app.services.delivered_items import (
+    DELIVERABLE_SERVICES,
+    extract_delivered_items,
+    extract_electricity_token_units,
+)
 from app.services.gift_card_service import (
     GiftCardLockUnavailable,
     GiftCardPurchaseInProgress,
@@ -527,13 +531,12 @@ class BillService:
         # updates, so both writers now serialize on the same row lock.
         if result.response.status == BillDeliveryStatus.delivered:
             raw = result.response.raw or {}
-            token = raw.get("token")
-            units = raw.get("units")
+            token, units = extract_electricity_token_units(raw)
             patch: dict[str, str] = {}
             if token:
-                patch["token"] = str(token)
+                patch["token"] = token
             if units:
-                patch["units"] = str(units)
+                patch["units"] = units
             if patch:
                 # Sprint 4 B29 (B-I2 follow-up): `SELECT ... FOR UPDATE`
                 # locks the DB row, but SQLAlchemy's identity map will
@@ -1577,6 +1580,7 @@ class BillService:
             _persist_delivered_items(
                 tx, result, partial=result.delivered_amount_ngn < provider_amount,
             )
+            _persist_electricity_token(tx, result)
             if result.delivered_amount_ngn < provider_amount:
                 # Partial — refund the difference and annotate the tx.
                 shortfall = provider_amount - result.delivered_amount_ngn
@@ -1766,6 +1770,28 @@ def _safe_amount(value: object) -> Decimal | None:
         return None
 
 
+def _persist_electricity_token(tx: Transaction, result: BillPurchaseResponse) -> None:
+    """Store the meter token + kWh units on ``tx.meta`` for electricity.
+
+    The sync purchase writes them in its own post-processor; a purchase that
+    came back pending and is finalised by the webhook / requery / reconcile
+    lands here, which used to write neither. First write wins: a value
+    already on the row is never replaced (a later requery carries the same
+    token). Runs under the caller's tx row lock, reassigns ``tx.meta`` as a
+    new dict, and never logs the token."""
+    if tx.type is not TransactionType.electricity or tx.status in _TX_FINAL_STATES:
+        return
+    meta = tx.meta or {}
+    token, units = extract_electricity_token_units(result.raw or {})
+    update: dict[str, str] = {}
+    if token and not meta.get("token"):
+        update["token"] = token
+    if units and not meta.get("units"):
+        update["units"] = units
+    if update:
+        tx.meta = {**meta, **update}
+
+
 def _persist_delivered_items(
     tx: Transaction,
     result: BillPurchaseResponse,
@@ -1951,8 +1977,9 @@ def _notify_bill_success(
     Branches on ``tx.type``:
       * ``electricity`` dispatches the electricity_token_delivered event
         with token + units pulled from ``result.raw`` (the provider
-        response is authoritative — ``tx.meta["token"]`` is persisted
-        AFTER this dispatch in ``BillService.purchase_electricity``).
+        response is authoritative; ``raw`` is either the sync client's
+        lifted keys or a webhook / requery envelope, and the token is
+        stripped of VTPass's "Token : " label either way).
       * everything else dispatches the generic bill_success event.
     """
     from app.db.models.user import User
@@ -1979,8 +2006,8 @@ def _notify_bill_success(
             build_electricity_token_context,
         )
         raw = result.raw or {}
-        token = str(raw.get("token") or "")
-        units = str(raw.get("units") or "") or None
+        token, units = extract_electricity_token_units(raw)
+        token = token or ""
         # Skip electricity-specific dispatch when the provider came back
         # delivered but without a token (malformed upstream response).
         # Falling through to bill_success is better than a broken email.

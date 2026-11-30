@@ -47,6 +47,7 @@ from app.integrations.vtpass.schemas import (
     ServiceCatalogEntry,
     SmartcardValidation,
 )
+from app.services.delivered_items import normalize_meter_token
 
 # VTPass response code buckets. Source:
 # https://vtpass.com/documentation/response-codes/
@@ -414,7 +415,8 @@ class VTPassClient(BillProvider):
             if token is not None or units is not None:
                 merged_raw = dict(response.raw)
                 if token is not None:
-                    merged_raw["token"] = token
+                    # VTPass sends "Token : <digits>"; keep the bare token.
+                    merged_raw["token"] = normalize_meter_token(token)
                 if units is not None:
                     merged_raw["units"] = units
                 response = response.model_copy(update={"raw": merged_raw})
