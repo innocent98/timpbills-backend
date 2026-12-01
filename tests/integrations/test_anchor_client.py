@@ -261,3 +261,27 @@ async def test_unreadable_2xx_transfer_is_unavailable_not_success(make_client):
     c = make_client(lambda r: httpx.Response(201, json={"data": {}}))
     with pytest.raises(AnchorUnavailable):
         await c.create_book_transfer(**BOOK_KW)
+
+
+async def test_path_segments_are_escaped(make_client):
+    seen = []
+
+    def handler(req):
+        seen.append(req.url.raw_path.decode())
+        return httpx.Response(404, json={"errors": []})
+
+    c = make_client(handler)
+    assert await c.get_transfer_by_reference("a/b?c#d") is None
+    with pytest.raises(AnchorError):
+        await c.get_balance("x/y?z#w")
+    assert seen[0] == "/api/v1/transfers/by-reference/a%2Fb%3Fc%23d"
+    assert seen[1] == "/api/v1/accounts/balance/x%2Fy%3Fz%23w"
+
+
+async def test_duplicate_detection_is_case_insensitive(make_client):
+    body = {
+        "errors": [{"title": "Bad Request", "status": "400", "detail": "Reference ALREADY EXISTS"}]
+    }
+    c = make_client(lambda r: httpx.Response(400, json=body))
+    with pytest.raises(AnchorDuplicateReference):
+        await c.create_book_transfer(**BOOK_KW)

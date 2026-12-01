@@ -9,6 +9,7 @@ The x-anchor-key header and request/response bodies are never logged.
 
 import asyncio
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -104,7 +105,7 @@ class AnchorClient:
     async def list_org_accounts(self, account_type: str | None = None) -> list[OrgAccount]:
         path = "/api/v1/accounts"
         if account_type:
-            path += f"?accountType={account_type}"
+            path += f"?accountType={quote(account_type, safe='')}"
         body = await self._request("GET", path)
         items = body.get("data")
         if not isinstance(items, list):
@@ -117,7 +118,7 @@ class AnchorClient:
         return out
 
     async def get_balance(self, account_id: str) -> Balance:
-        body = await self._request("GET", f"/api/v1/accounts/balance/{account_id}")
+        body = await self._request("GET", f"/api/v1/accounts/balance/{quote(account_id, safe='')}")
         d: Any = body.get("data")
         try:
             return Balance(
@@ -159,7 +160,9 @@ class AnchorClient:
 
     async def get_transfer_by_reference(self, reference: str) -> TransferResult | None:
         try:
-            body = await self._request("GET", f"/api/v1/transfers/by-reference/{reference}")
+            body = await self._request(
+                "GET", f"/api/v1/transfers/by-reference/{quote(reference, safe='')}"
+            )
         except AnchorError as exc:
             if exc.status == 404 and not isinstance(exc, AnchorUnavailable):
                 return None
@@ -203,6 +206,6 @@ class AnchorClient:
         detail = _error_detail(r)
         if status in _UNAVAILABLE_STATUSES:
             raise AnchorUnavailable(status, detail)
-        if status == 400 and "already exists" in detail:
+        if status == 400 and "already exists" in detail.lower():
             raise AnchorDuplicateReference(status, detail)
         raise AnchorError(status, detail)
