@@ -153,6 +153,16 @@ class Settings(BaseSettings):
     GIFT_CARD_MAX_PER_TX_NGN: Decimal = Decimal("200000")
     GIFT_CARD_DAILY_LIMIT_NGN: Decimal = Decimal("300000")
     GIFT_CARD_DAILY_MAX_COUNT: int = 5
+
+    # ── Anchor BaaS + PII encryption ─────────────────────────────────────
+    ANCHOR_BASE_URL: str = "https://api.sandbox.getanchor.co"
+    ANCHOR_API_KEY: str | None = None
+    ANCHOR_WEBHOOK_SECRET: str | None = None
+    ANCHOR_ENABLED: bool = False
+    # Key ring for BVN/NIN encryption: "k1:<base64 32 bytes>,k2:<...>".
+    PII_ENCRYPTION_KEYS: str | None = None
+    PII_ACTIVE_KEY_ID: str = "k1"
+    PII_BLIND_INDEX_KEY: str | None = None
     GIFT_CARD_MIN_ACCOUNT_AGE_HOURS: int = 24
     GIFT_CARD_MAX_QUANTITY: int = 5
 

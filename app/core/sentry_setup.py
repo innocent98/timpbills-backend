@@ -35,6 +35,8 @@ _REDACT_SUBSTRINGS = (
     "otp",
     "delivered_items",  # PINs / vouchers; a bare `value` key is too common to match
     "voucher",
+    "anchor_key",
+    "x-anchor",
     "purchased_code",
     "extras",
 )
