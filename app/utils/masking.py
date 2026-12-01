@@ -114,13 +114,24 @@ def scrub_sogo_payload(payload: dict) -> dict:
 _TOKEN_SPLIT = re.compile(r"[^A-Za-z0-9]+|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 
 
+_NIN_SUFFIXES = frozenset({"", "number", "no", "num", "id"})
+
+
+def _is_nin_token(token: str) -> bool:
+    """``nin``, ``nin`` + digits, or ``nin`` + number/no/num/id. Not ``ninety``."""
+    if not token.startswith("nin"):
+        return False
+    rest = token[3:]
+    return rest in _NIN_SUFFIXES or rest.isdigit()
+
+
 def _is_identity_key(key: Any) -> bool:
     """True for BVN/NIN-like keys. Matches on whole tokens (split on
     non-alphanumerics and camelCase boundaries), never substrings, so
     ``running`` and ``terminal`` survive while ``bvn``, ``customerNin``,
     ``bvn_number`` and ``bvnnumber`` do not."""
     tokens = [t.lower() for t in _TOKEN_SPLIT.split(str(key)) if t]
-    return any(t == "nin" or t.startswith("bvn") for t in tokens)
+    return any(t.startswith("bvn") or _is_nin_token(t) for t in tokens)
 
 
 def _strip_identity(node: Any) -> Any:

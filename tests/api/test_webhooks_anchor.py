@@ -173,3 +173,106 @@ async def test_signature_over_raw_bytes_with_odd_whitespace(client, db_session):
     r = await _post(client, body)
     assert r.status_code == 200
     assert len(_rows(db_session)) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "key,survives",
+    [
+        ("ninNumber", False),
+        ("ninnumber", False),
+        ("nin2", False),
+        ("ninNo", False),
+        ("nin_id", False),
+        ("NIN", False),
+        ("bvnnumber", False),
+        ("ninety", True),
+        ("ninja", True),
+        ("running", True),
+        ("terminal", True),
+    ],
+)
+async def test_identity_key_matrix(client, db_session, key, survives):
+    payload = {"id": f"k-{key}", "type": "x", "attributes": {key: "v", "list": [{key: "v"}]}}
+    assert (await _post(client, _json(payload))).status_code == 200
+    (row,) = _rows(db_session)
+    attrs = row.raw["attributes"]
+    assert (key in attrs) is survives
+    assert (key in attrs["list"][0]) is survives
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "body",
+    [
+        b'{"id": NaN, "type": "x"}',
+        b'{"id": "a", "v": Infinity}',
+        b'{"id": "a", "v": -Infinity}',
+        b"[" * 100000 + b"]" * 100000,
+        b'{"id": true, "type": "x"}',
+        b'{"id": {"a": 1}, "type": "x"}',
+        b'{"id": [1], "type": "x"}',
+        b'{"id": "   ", "type": "x"}',
+        b'{"id": 0, "type": "x"}',
+    ],
+)
+async def test_hostile_inputs_400(client, db_session, body):
+    r = await _post(client, body)
+    assert r.status_code == 400
+    assert r.json()["error"]["code"] == "MALFORMED_WEBHOOK"
+    assert _rows(db_session) == []
+
+
+@pytest.mark.asyncio
+async def test_deeply_nested_object_400(client, db_session):
+    body = b'{"id": "d", "x": ' + b'{"a": ' * 100000 + b"1" + b"}" * 100000 + b"}"
+    r = await _post(client, body)
+    assert r.status_code == 400
+    assert _rows(db_session) == []
+
+
+@pytest.mark.asyncio
+async def test_non_str_type_does_not_crash(client, db_session):
+    r = await _post(client, _json({"id": "t-1", "type": {"a": 1}}))
+    assert r.status_code == 200
+    (row,) = _rows(db_session)
+    assert row.event_type == ""
+
+
+@pytest.mark.asyncio
+async def test_int_id_accepted(client, db_session):
+    assert (await _post(client, _json({"id": 12345, "type": "x"}))).status_code == 200
+    assert _rows(db_session)[0].provider_event_id == "anchor:12345"
+
+
+@pytest.mark.asyncio
+async def test_unhandled_type_stays_unprocessed(client, db_session):
+    assert (await _post(client, _json(BARE_EVENT))).status_code == 200
+    assert _rows(db_session)[0].processed is False
+
+
+@pytest.mark.asyncio
+async def test_handler_success_marks_processed(client, db_session, monkeypatch):
+    from app.api.v1.endpoints import webhooks
+
+    calls = []
+    monkeypatch.setitem(
+        webhooks.ANCHOR_EVENT_HANDLERS, "nip.inbound.completed", lambda db, p: calls.append(p)
+    )
+    assert (await _post(client, _json(BARE_EVENT))).status_code == 200
+    assert len(calls) == 1
+    assert _rows(db_session)[0].processed is True
+
+
+@pytest.mark.asyncio
+async def test_handler_failure_still_200_unprocessed(client, db_session, monkeypatch):
+    from app.api.v1.endpoints import webhooks
+
+    def boom(db, p):
+        raise RuntimeError("handler exploded")
+
+    monkeypatch.setitem(webhooks.ANCHOR_EVENT_HANDLERS, "nip.inbound.completed", boom)
+    r = await _post(client, _json(BARE_EVENT))
+    assert r.status_code == 200
+    (row,) = _rows(db_session)
+    assert row.processed is False
