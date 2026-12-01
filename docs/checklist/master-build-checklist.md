@@ -16,6 +16,20 @@ GitHub task lists so progress is visible at a glance. Complements the SOPs
   the admin surface and grows as areas are worked. Treat unlisted modules as
   "not yet mapped here", not "not built".
 
+## 🟨 Anchor BaaS wallet, phase 1 foundations (PR to `develop` opened 2026-12-02)
+
+Spec: `timp/docs/specs/2026-12-01-anchor-baas-design.md`. Plan: `docs/superpowers/plans/2026-12-01-anchor-phase1-foundations.md`. SOP (draft): `docs/sop/2026-12-01-anchor-phase1-foundations.md`. No FE guide (no app-facing endpoint).
+Phases: 1 foundations, 2 accounts, 3 money in + reconcile, 4 bills/refunds on book transfers, 5 Timpbills-to-Timpbills, 6 bank transfers out, 7 migration + cut-over.
+
+- [x] PII encryption: AES-GCM key ring, blind index, Sentry redaction
+- [x] Anchor client, fake, factory (GET retries only, failed transfer is a result, duplicate reference error)
+- [x] Lookup-before-send book transfer helper (`safe_send`)
+- [x] Signed webhook receiver `/webhooks/anchor` with dedupe and identity scrub
+- [ ] PR merged, CI green on the head
+- [ ] Staging: webhook registered in Anchor sandbox dashboard, `ANCHOR_WEBHOOK_SECRET`, `PII_ENCRYPTION_KEYS`, `PII_BLIND_INDEX_KEY` in `.env.staging.enc`
+- [ ] First real sandbox event captured, matched signature form noted, unmatched forms removed
+- [ ] Phase 2 and later (see spec section 10)
+
 ## 🟨 Gift cards on Sogo (merged to `develop` 2026-11-27, #47 `474b432`), flag off
 
 Spec: `docs/superpowers/specs/2026-11-27-sogo-gift-cards-design.md`. SOP: `docs/sop/2026-11-27-gift-cards-sogo.md`.
