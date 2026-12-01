@@ -145,4 +145,5 @@ def _strip_identity(node: Any) -> Any:
 def scrub_anchor_payload(payload: dict) -> dict:
     """Copy of an Anchor webhook body that is safe to persist: any key whose
     tokens include ``bvn``/``nin`` removed at every depth."""
-    return _strip_identity(payload)
+    scrubbed: dict = _strip_identity(payload)
+    return scrubbed
