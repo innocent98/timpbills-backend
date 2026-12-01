@@ -54,4 +54,8 @@ Timpbills has no banking licence. Anchor holds one real account per user and is 
 - Webhook has no app-level body size cap (same as Sogo, Paystack): confirm nginx `client_max_body_size`.
 - `shutdown_http()` for the Anchor client exists but is not registered anywhere (same as Sogo's); wire both into app shutdown.
 - Settings secrets are plain `str`, not `SecretStr` (project-wide).
+- **Probe before phase 2 calls the helper:** `GET /transfers/by-reference/<unknown>` has no capture, so "404 means absent" is assumed (the client and the fake both return None). `send_book_transfer_safely` does this lookup before every first send. If Anchor answers 400 or an empty 200 instead, every transfer would fail safe (no money moves) but would break. Capture it in the sandbox and add it to the captures folder.
+- A transfer found by reference whose amount differs from the request raises `AnchorReferenceConflict` (a reused base reference must never be reported as this payout). An "already exists" answer whose lookup finds nothing is an unknown outcome (`AnchorUnavailable`), never a plain rejection.
+- BVN and NIN share one blind-index key with no domain prefix: equal digit strings give the same index, so never put both in one column.
+- Event ids have no length bound (unbounded column); only reachable with a valid signature.
 - Task 5 steps 2 to 5: register the staging URL in the Anchor dashboard, set `ANCHOR_WEBHOOK_SECRET`, `PII_ENCRYPTION_KEYS`, `PII_BLIND_INDEX_KEY` in `.env.staging`, capture the first real event, remove the unmatched signature forms, finalize this SOP.
