@@ -9,6 +9,7 @@ real values the user must be able to read back.
 from __future__ import annotations
 
 import copy
+import re
 from typing import Any
 
 _MASK = "****"
@@ -108,3 +109,29 @@ def scrub_sogo_payload(payload: dict) -> dict:
     """Copy of a Sogo body that is safe to persist: ``gift_card_codes`` (and
     any other secret key) removed wherever it appears."""
     return _strip(payload)
+
+
+_TOKEN_SPLIT = re.compile(r"[^A-Za-z0-9]+|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
+
+
+def _is_identity_key(key: Any) -> bool:
+    """True for BVN/NIN-like keys. Matches on whole tokens (split on
+    non-alphanumerics and camelCase boundaries), never substrings, so
+    ``running`` and ``terminal`` survive while ``bvn``, ``customerNin``,
+    ``bvn_number`` and ``bvnnumber`` do not."""
+    tokens = [t.lower() for t in _TOKEN_SPLIT.split(str(key)) if t]
+    return any(t == "nin" or t.startswith("bvn") for t in tokens)
+
+
+def _strip_identity(node: Any) -> Any:
+    if isinstance(node, dict):
+        return {k: _strip_identity(v) for k, v in node.items() if not _is_identity_key(k)}
+    if isinstance(node, list):
+        return [_strip_identity(v) for v in node]
+    return node
+
+
+def scrub_anchor_payload(payload: dict) -> dict:
+    """Copy of an Anchor webhook body that is safe to persist: any key whose
+    tokens include ``bvn``/``nin`` removed at every depth."""
+    return _strip_identity(payload)

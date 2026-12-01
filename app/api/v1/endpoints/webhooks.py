@@ -9,6 +9,7 @@
    for wallet_funding we must NOT refund — the user was never debited.
 """
 import json
+from collections.abc import Callable
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
@@ -35,6 +36,7 @@ from app.db.models.payment import Payment, PaymentStatus
 from app.db.models.transaction import Transaction
 from app.db.models.virtual_account import VirtualAccount
 from app.db.models.webhook_event import WebhookEvent
+from app.integrations.anchor.signature import verify_anchor_signature
 from app.integrations.paystack.base import PaymentProvider
 from app.integrations.sogo.signature import verify_sogo_signature
 from app.integrations.vtpass.client import translate_response as vtpass_translate
@@ -53,7 +55,7 @@ from app.services.notification_service import (
 )
 from app.services.transaction_service import InvalidStateTransition, TransactionService
 from app.services.wallet_service import KycCapExceeded, OverCapPolicy, WalletService
-from app.utils.masking import scrub_sogo_payload, scrub_vtpass_payload
+from app.utils.masking import scrub_anchor_payload, scrub_sogo_payload, scrub_vtpass_payload
 from app.utils.responses import success
 from app.workers.tasks.notification_tasks import dispatch_delay
 
@@ -797,3 +799,81 @@ async def sogo_webhook(
     we.processed = True
     db.commit()
     return success({"ok": True, "outcome": outcome})
+
+
+# Later phases register handlers here, keyed by Anchor event type (e.g.
+# "nip.inbound.completed"). Each takes (db, payload). Empty in phase 1:
+# unknown types are stored and acknowledged.
+ANCHOR_EVENT_HANDLERS: dict[str, Callable[[Session, dict], None]] = {}
+
+
+def _anchor_dispatch(db: Session, event_type: str, payload: dict) -> None:
+    handler = ANCHOR_EVENT_HANDLERS.get(event_type)
+    if handler is None:
+        return
+    try:
+        handler(db, payload)
+    except Exception:
+        # The event row is already committed, so the delivery is recorded.
+        # Never turn a handler failure into a non-200 (Anchor would retry a
+        # delivery we have already stored). Log the type only, never the body.
+        db.rollback()
+        log.exception("anchor webhook: handler failed type=%s", event_type)
+
+
+@router.post("/anchor", response_model=None)
+@limiter.limit("60/minute")
+async def anchor_webhook(
+    request: Request,
+    x_anchor_signature: str | None = Header(default=None, alias="x-anchor-signature"),
+    db: Session = Depends(get_db),
+):
+    secret = settings.ANCHOR_WEBHOOK_SECRET
+    if not secret:
+        log.error("anchor webhook: server misconfigured: secret not set")
+        return JSONResponse(status_code=500, content={"error": "not_configured"})
+
+    # Signature is over the RAW bytes, before any JSON parsing or DB access.
+    raw_body = await request.body()
+    form = verify_anchor_signature(raw_body, x_anchor_signature, secret)
+    if form is None:
+        raise HTTPException(status_code=401, detail={
+            "code": "INVALID_SIGNATURE", "message": "Bad or missing x-anchor-signature header",
+        })
+    try:
+        payload = json.loads(raw_body)
+    except ValueError:
+        payload = None
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail={
+            "code": "MALFORMED_WEBHOOK", "message": "Body is not a JSON object",
+        })
+
+    # Anchor sends both bare ({"id","type",...}) and wrapped ({"data":{...}}).
+    data = payload.get("data")
+    data = data if isinstance(data, dict) else {}
+    event_id = payload.get("id") or data.get("id")
+    event_type = str(payload.get("type") or data.get("type") or "")
+    if not event_id:
+        raise HTTPException(status_code=400, detail={
+            "code": "MALFORMED_WEBHOOK", "message": "Missing event id",
+        })
+
+    log.info("anchor webhook: signature form=%s type=%s", form, event_type)
+
+    we = WebhookEvent(
+        provider="anchor",
+        provider_event_id=f"anchor:{event_id}",
+        event_type=event_type,
+        raw=scrub_anchor_payload(payload),
+        processed=False,
+    )
+    db.add(we)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        return success({"ok": True, "deduped": True})
+
+    _anchor_dispatch(db, event_type, payload)
+    return success({"ok": True})
