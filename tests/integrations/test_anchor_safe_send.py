@@ -1,0 +1,138 @@
+import pytest
+
+from app.integrations.anchor.errors import AnchorDuplicateReference, AnchorUnavailable
+from app.integrations.anchor.fake import FakeAnchorClient
+from app.integrations.anchor.safe_send import send_book_transfer_safely
+from app.integrations.anchor.schemas import TransferResult
+
+KW = {
+    "base_reference": "tx1",
+    "source_account_id": "a",
+    "destination_account_id": "b",
+    "amount_kobo": 100,
+    "reason": "t",
+}
+
+
+def _seed(f: FakeAnchorClient, ref: str, status: str, reason: str | None = None) -> None:
+    f._transfers[ref] = TransferResult(
+        id=f"seed-{ref}",
+        reference=ref,
+        status=status,
+        amount_kobo=100,
+        failure_reason=reason,
+        kind="BOOK",
+    )
+
+
+async def test_first_attempt_success():
+    f = FakeAnchorClient()
+    f.set_balance("a", 1000)
+    res = await send_book_transfer_safely(f, **KW)
+    assert res.status == "COMPLETED" and res.reference == "tx1-a1"
+
+
+async def test_timeout_then_found_returns_existing_no_second_send():
+    f = FakeAnchorClient()
+    f.set_balance("a", 1000)
+    f.fail_next(503, after_record=True)
+    res = await send_book_transfer_safely(f, **KW)
+    assert res.status == "COMPLETED" and res.reference == "tx1-a1"
+    assert list(f._transfers) == ["tx1-a1"]
+    assert (await f.get_balance("a")).available_kobo == 900
+
+
+async def test_timeout_and_absent_raises_unavailable():
+    f = FakeAnchorClient()
+    f.set_balance("a", 1000)
+    f.fail_next(503)
+    with pytest.raises(AnchorUnavailable):
+        await send_book_transfer_safely(f, **KW)
+    assert f._transfers == {}
+
+
+async def test_existing_pending_not_resent():
+    f = FakeAnchorClient()
+    f.set_balance("a", 1000)
+    _seed(f, "tx1-a1", "PENDING")
+    res = await send_book_transfer_safely(f, **KW)
+    assert res.status == "PENDING" and list(f._transfers) == ["tx1-a1"]
+
+
+async def test_existing_reversed_not_resent():
+    f = FakeAnchorClient()
+    f.set_balance("a", 1000)
+    _seed(f, "tx1-a1", "REVERSED")
+    res = await send_book_transfer_safely(f, **KW)
+    assert res.status == "REVERSED" and list(f._transfers) == ["tx1-a1"]
+
+
+@pytest.mark.parametrize(
+    "reason", ["INSUFFICIENT_BALANCE", "ACCOUNT_FROZEN", "ACCOUNT_FROZEN_DESTINATION"]
+)
+async def test_non_retryable_failure_not_retried(reason):
+    f = FakeAnchorClient()
+    f.set_balance("a", 1000)
+    _seed(f, "tx1-a1", "FAILED", reason)
+    res = await send_book_transfer_safely(f, **KW)
+    assert res.status == "FAILED" and res.failure_reason == reason
+    assert list(f._transfers) == ["tx1-a1"]
+
+
+async def test_insufficient_balance_not_retried():
+    f = FakeAnchorClient()
+    f.set_balance("a", 10)
+    res = await send_book_transfer_safely(f, **KW)
+    assert res.failure_reason == "INSUFFICIENT_BALANCE"
+    assert list(f._transfers) == ["tx1-a1"]
+
+
+async def test_duplicate_reference_resolves_by_lookup():
+    class RacyClient(FakeAnchorClient):
+        """Lookup misses once, then create hits a duplicate (concurrent sender)."""
+
+        def __init__(self) -> None:
+            super().__init__()
+            self._lookups = 0
+
+        async def get_transfer_by_reference(self, reference):
+            self._lookups += 1
+            if self._lookups == 1:
+                return None
+            return await super().get_transfer_by_reference(reference)
+
+        async def create_book_transfer(self, **kw):
+            _seed(self, kw["reference"], "COMPLETED")
+            return await super().create_book_transfer(**kw)
+
+    f = RacyClient()
+    f.set_balance("a", 1000)
+    res = await send_book_transfer_safely(f, **KW)
+    assert res.id == "seed-tx1-a1" and res.status == "COMPLETED"
+
+
+async def test_duplicate_but_lookup_none_raises_duplicate():
+    class Odd(FakeAnchorClient):
+        async def create_book_transfer(self, **kw):
+            raise AnchorDuplicateReference(400, "dup")
+
+    with pytest.raises(AnchorDuplicateReference):
+        await send_book_transfer_safely(Odd(), **KW)
+
+
+async def test_retryable_failure_uses_next_reference():
+    f = FakeAnchorClient()
+    f.set_balance("a", 1000)
+    _seed(f, "tx1-a1", "FAILED", "SOME_GENERIC_ERROR")
+    res = await send_book_transfer_safely(f, **KW)
+    assert res.reference == "tx1-a2" and res.status == "COMPLETED"
+
+
+async def test_all_attempts_failed_returns_last_failed_without_extra_send():
+    f = FakeAnchorClient()
+    f.set_balance("a", 1000)
+    for n in (1, 2, 3):
+        _seed(f, f"tx1-a{n}", "FAILED", "GENERIC")
+    res = await send_book_transfer_safely(f, **KW)
+    assert res.reference == "tx1-a3" and res.status == "FAILED"
+    assert len(f._transfers) == 3

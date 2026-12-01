@@ -63,3 +63,16 @@ def test_factory_real_in_prod_and_force_fake_rejected(monkeypatch):
     monkeypatch.setattr(settings, "FORCE_FAKE_PROVIDERS", True)
     with pytest.raises(factory.FakeAnchorInEligibleEnvError):
         factory.select_anchor_client()
+
+
+async def test_fail_next_after_record_records_then_raises():
+    f = FakeAnchorClient()
+    f.set_balance("a", 1000)
+    f.fail_next(503, after_record=True)
+    with pytest.raises(AnchorUnavailable):
+        await f.create_book_transfer(amount_kobo=100, reference="r9", **KW)
+    found = await f.get_transfer_by_reference("r9")
+    assert found is not None and found.status == "COMPLETED"
+    assert (await f.get_balance("a")).available_kobo == 900
+    # one-shot: next call is clean
+    assert (await f.get_balance("a")).available_kobo == 900

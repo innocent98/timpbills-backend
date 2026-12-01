@@ -14,11 +14,16 @@ class FakeAnchorClient:
         self._transfers: dict[str, TransferResult] = {}
         self._org_accounts: list[OrgAccount] = []
         self._fail_next: int | None = None
+        self._fail_after_record: bool = False
         self._seq = 0
 
     # ── test hooks ───────────────────────────────────────────────────────
-    def fail_next(self, status: int) -> None:
+    def fail_next(self, status: int, after_record: bool = False) -> None:
+        """Fail the next call. With after_record=True the next create_book_transfer
+        is recorded (and balances move) first, then raises: the request reached
+        Anchor but the caller saw a timeout/5xx. Other calls ignore the flag."""
         self._fail_next = status
+        self._fail_after_record = after_record
 
     def set_balance(self, account_id: str, kobo: int) -> None:
         self._balances[account_id] = kobo
@@ -27,7 +32,7 @@ class FakeAnchorClient:
         self._org_accounts.append(OrgAccount(id=account_id, account_type=account_type))
 
     def _maybe_fail(self) -> None:
-        if self._fail_next is not None:
+        if self._fail_next is not None and not self._fail_after_record:
             status, self._fail_next = self._fail_next, None
             if status in (502, 503, 504):
                 raise AnchorUnavailable(status, f"HTTP {status}")
@@ -52,7 +57,9 @@ class FakeAnchorClient:
         reference: str,
         reason: str,
     ) -> TransferResult:
-        self._maybe_fail()
+        deferred = self._fail_after_record and self._fail_next is not None
+        if not deferred:
+            self._maybe_fail()
         if reference in self._transfers:
             raise AnchorDuplicateReference(
                 400, f"Transfer with reference {reference} already exists"
@@ -75,6 +82,9 @@ class FakeAnchorClient:
                 self._balances.get(destination_account_id, 0) + amount_kobo
             )
         self._transfers[reference] = result
+        if deferred:
+            self._fail_after_record = False
+            self._maybe_fail()
         return result
 
     async def get_transfer_by_reference(self, reference: str) -> TransferResult | None:
