@@ -96,9 +96,9 @@ def decrypt_pii(token: str) -> str:
 
 def blind_index(value: str) -> str:
     """Keyed HMAC-SHA256 hex of the stripped value, for equality lookups."""
-    key = settings.PII_BLIND_INDEX_KEY
-    if not key or not key.strip():
+    key = (settings.PII_BLIND_INDEX_KEY or "").strip()
+    if not key:
         raise PiiCryptoNotConfigured("PII_BLIND_INDEX_KEY is not set")
-    if len(key.strip()) < _MIN_BLIND_KEY_CHARS:
+    if len(key) < _MIN_BLIND_KEY_CHARS:
         raise PiiCryptoNotConfigured("PII_BLIND_INDEX_KEY must be 32+ characters")
     return hmac.new(key.encode("utf-8"), value.strip().encode("utf-8"), hashlib.sha256).hexdigest()

@@ -144,3 +144,11 @@ def test_weak_blind_index_key_raises(monkeypatch, key):
     monkeypatch.setattr(settings, "PII_BLIND_INDEX_KEY", key)
     with pytest.raises(PiiCryptoNotConfigured):
         blind_index("x")
+
+
+def test_blind_index_key_whitespace_is_stripped(monkeypatch):
+    expected = blind_index("22222222200")
+    monkeypatch.setattr(settings, "PII_BLIND_INDEX_KEY", BLIND + "\n")
+    assert blind_index("22222222200") == expected
+    monkeypatch.setattr(settings, "PII_BLIND_INDEX_KEY", "  " + BLIND + " ")
+    assert blind_index("22222222200") == expected
