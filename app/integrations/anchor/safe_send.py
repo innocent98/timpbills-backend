@@ -8,7 +8,11 @@ attempt is only created when the previous one is provably FAILED and retryable.
 
 from typing import Protocol
 
-from app.integrations.anchor.errors import AnchorDuplicateReference, AnchorUnavailable
+from app.integrations.anchor.errors import (
+    AnchorDuplicateReference,
+    AnchorError,
+    AnchorUnavailable,
+)
 from app.integrations.anchor.schemas import TransferResult
 
 
@@ -44,6 +48,8 @@ async def send_book_transfer_safely(
     reason: str,
     max_attempts: int = 3,
 ) -> TransferResult:
+    if max_attempts < 1:
+        raise ValueError("max_attempts must be >= 1")
     last_failed: TransferResult | None = None
     for n in range(1, max_attempts + 1):
         reference = f"{base_reference}-a{n}"
@@ -63,7 +69,7 @@ async def send_book_transfer_safely(
         if existing.failure_reason in NON_RETRYABLE_REASONS:
             return existing
         last_failed = existing
-    assert last_failed is not None  # max_attempts >= 1
+    assert last_failed is not None  # loop ran at least once
     return last_failed
 
 
@@ -84,16 +90,22 @@ async def _create_or_resolve(
             amount_kobo=amount_kobo,
             reason=reason,
         )
-    except AnchorUnavailable:
-        # Outcome unknown: the request may have landed. Ask Anchor by reference.
-        # If the lookup itself is unavailable it propagates (caller leaves the
-        # tx processing for the reconciler). Absent => safe to report unavailable.
-        found = await client.get_transfer_by_reference(reference)
-        if found is None:
-            raise
-        return found
     except AnchorDuplicateReference:
         found = await client.get_transfer_by_reference(reference)
         if found is None:
             raise
         return found
+    except AnchorError as exc:
+        # Unknown outcome: transport trouble, 502/503/504 (AnchorUnavailable) or
+        # any other 5xx / 408 the request may have landed behind. Other 4xx
+        # (incl. 429) mean Anchor rejected the request: propagate as-is.
+        if not (isinstance(exc, AnchorUnavailable) or exc.status >= 500 or exc.status == 408):
+            raise
+        # Ask Anchor by reference. If the lookup itself is unavailable it
+        # propagates (caller leaves the tx processing for the reconciler).
+        found = await client.get_transfer_by_reference(reference)
+        if found is not None:
+            return found
+        if isinstance(exc, AnchorUnavailable):
+            raise
+        raise AnchorUnavailable(exc.status, exc.detail) from exc

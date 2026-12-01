@@ -1,6 +1,10 @@
 import pytest
 
-from app.integrations.anchor.errors import AnchorDuplicateReference, AnchorUnavailable
+from app.integrations.anchor.errors import (
+    AnchorDuplicateReference,
+    AnchorError,
+    AnchorUnavailable,
+)
 from app.integrations.anchor.fake import FakeAnchorClient
 from app.integrations.anchor.safe_send import send_book_transfer_safely
 from app.integrations.anchor.schemas import TransferResult
@@ -43,11 +47,20 @@ async def test_timeout_then_found_returns_existing_no_second_send():
 
 
 async def test_timeout_and_absent_raises_unavailable():
-    f = FakeAnchorClient()
+    class UnrecordedTimeout(FakeAnchorClient):
+        """Create times out WITHOUT reaching Anchor (nothing recorded)."""
+
+        creates = 0
+
+        async def create_book_transfer(self, **kw):
+            self.creates += 1
+            raise AnchorUnavailable(503, "HTTP 503")
+
+    f = UnrecordedTimeout()
     f.set_balance("a", 1000)
-    f.fail_next(503)
     with pytest.raises(AnchorUnavailable):
         await send_book_transfer_safely(f, **KW)
+    assert f.creates == 1
     assert f._transfers == {}
 
 
@@ -136,3 +149,78 @@ async def test_all_attempts_failed_returns_last_failed_without_extra_send():
     res = await send_book_transfer_safely(f, **KW)
     assert res.reference == "tx1-a3" and res.status == "FAILED"
     assert len(f._transfers) == 3
+
+
+async def test_timeout_on_second_attempt_resolved_by_lookup():
+    f = FakeAnchorClient()
+    f.set_balance("a", 1000)
+    _seed(f, "tx1-a1", "FAILED", "GENERIC")
+    f.fail_next(503, after_record=True)
+    res = await send_book_transfer_safely(f, **KW)
+    assert res.reference == "tx1-a2" and res.status == "COMPLETED"
+    assert sorted(f._transfers) == ["tx1-a1", "tx1-a2"]
+    assert (await f.get_balance("a")).available_kobo == 900
+
+
+async def test_duplicate_resolving_to_failed_goes_through_retry_logic():
+    class DupOnA1(FakeAnchorClient):
+        """-a1 is invisible to the first lookup, then create reports a duplicate
+        and the follow-up lookup returns a retryable FAILED transfer."""
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.hidden = True
+
+        async def get_transfer_by_reference(self, reference):
+            if reference == "tx1-a1" and self.hidden:
+                self.hidden = False
+                return None
+            return await super().get_transfer_by_reference(reference)
+
+        async def create_book_transfer(self, **kw):
+            if kw["reference"] == "tx1-a1":
+                raise AnchorDuplicateReference(400, "dup")
+            return await super().create_book_transfer(**kw)
+
+    f = DupOnA1()
+    f.set_balance("a", 1000)
+    _seed(f, "tx1-a1", "FAILED", "GENERIC")
+    res = await send_book_transfer_safely(f, **KW)
+    assert res.reference == "tx1-a2" and res.status == "COMPLETED"
+
+
+async def test_max_attempts_below_one_rejected():
+    with pytest.raises(ValueError):
+        await send_book_transfer_safely(FakeAnchorClient(), max_attempts=0, **KW)
+
+
+async def test_500_after_record_resolved_by_lookup_no_second_send():
+    f = FakeAnchorClient()
+    f.set_balance("a", 1000)
+    f.fail_next(500, after_record=True)
+    res = await send_book_transfer_safely(f, **KW)
+    assert res.reference == "tx1-a1" and res.status == "COMPLETED"
+    assert list(f._transfers) == ["tx1-a1"]
+    assert (await f.get_balance("a")).available_kobo == 900
+
+
+async def test_500_unrecorded_raises_unavailable_chained():
+    class Plain500(FakeAnchorClient):
+        async def create_book_transfer(self, **kw):
+            raise AnchorError(500, "HTTP 500")
+
+    f = Plain500()
+    with pytest.raises(AnchorUnavailable) as ei:
+        await send_book_transfer_safely(f, **KW)
+    assert isinstance(ei.value.__cause__, AnchorError)
+    assert f._transfers == {}
+
+
+async def test_422_propagates_as_plain_anchor_error():
+    class Reject(FakeAnchorClient):
+        async def create_book_transfer(self, **kw):
+            raise AnchorError(422, "bad")
+
+    with pytest.raises(AnchorError) as ei:
+        await send_book_transfer_safely(Reject(), **KW)
+    assert not isinstance(ei.value, AnchorUnavailable)

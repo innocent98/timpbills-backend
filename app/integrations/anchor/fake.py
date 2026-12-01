@@ -31,12 +31,16 @@ class FakeAnchorClient:
     def add_org_account(self, account_id: str, account_type: str) -> None:
         self._org_accounts.append(OrgAccount(id=account_id, account_type=account_type))
 
+    @staticmethod
+    def _raise_for(status: int) -> None:
+        if status in (502, 503, 504):
+            raise AnchorUnavailable(status, f"HTTP {status}")
+        raise AnchorError(status, f"HTTP {status}")
+
     def _maybe_fail(self) -> None:
         if self._fail_next is not None and not self._fail_after_record:
             status, self._fail_next = self._fail_next, None
-            if status in (502, 503, 504):
-                raise AnchorUnavailable(status, f"HTTP {status}")
-            raise AnchorError(status, f"HTTP {status}")
+            self._raise_for(status)
 
     # ── public API ───────────────────────────────────────────────────────
     async def list_org_accounts(self, account_type: str | None = None) -> list[OrgAccount]:
@@ -57,8 +61,12 @@ class FakeAnchorClient:
         reference: str,
         reason: str,
     ) -> TransferResult:
-        deferred = self._fail_after_record and self._fail_next is not None
-        if not deferred:
+        deferred_status: int | None = None
+        if self._fail_after_record and self._fail_next is not None:
+            # Consume the hook now so it is cleared even if we raise a duplicate.
+            deferred_status, self._fail_next = self._fail_next, None
+            self._fail_after_record = False
+        else:
             self._maybe_fail()
         if reference in self._transfers:
             raise AnchorDuplicateReference(
@@ -82,9 +90,8 @@ class FakeAnchorClient:
                 self._balances.get(destination_account_id, 0) + amount_kobo
             )
         self._transfers[reference] = result
-        if deferred:
-            self._fail_after_record = False
-            self._maybe_fail()
+        if deferred_status is not None:
+            self._raise_for(deferred_status)
         return result
 
     async def get_transfer_by_reference(self, reference: str) -> TransferResult | None:
