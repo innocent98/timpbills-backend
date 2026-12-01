@@ -15,7 +15,7 @@ from app.core.pii_crypto import (
 
 K1 = base64.b64encode(b"\x01" * 32).decode()
 K2 = base64.b64encode(b"\x02" * 32).decode()
-BLIND = "test-blind-index-key-not-real"
+BLIND = "test-blind-index-key-not-real-0123456789"
 
 
 @pytest.fixture(autouse=True)
@@ -72,10 +72,10 @@ def test_malformed_token_raises(bad):
         decrypt_pii(bad)
 
 
-def test_unknown_key_id_names_only_the_id():
+def test_unknown_key_id_does_not_echo_prefix():
     with pytest.raises(ValueError) as exc:
-        decrypt_pii("k9:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
-    assert "k9" in str(exc.value)
+        decrypt_pii("evil-prefix:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
+    assert "evil-prefix" not in str(exc.value)
     assert K1 not in str(exc.value)
 
 
@@ -92,7 +92,7 @@ def test_blind_index_stable_and_keyed(monkeypatch):
     assert a == blind_index("22222222200")
     assert len(a) == 64 and a != "22222222200"
     assert blind_index(" 222 ") == blind_index("222")
-    monkeypatch.setattr(settings, "PII_BLIND_INDEX_KEY", "another-key")
+    monkeypatch.setattr(settings, "PII_BLIND_INDEX_KEY", "another-blind-key-not-real-0123456789")
     assert blind_index("22222222200") != a
 
 
@@ -131,3 +131,16 @@ def test_bad_key_ring_raises(monkeypatch, ring):
 def test_module_exports():
     assert issubclass(PiiCryptoNotConfigured, RuntimeError)
     assert pii_crypto.encrypt_pii is encrypt_pii
+
+
+def test_duplicate_key_ids_raise(monkeypatch):
+    monkeypatch.setattr(settings, "PII_ENCRYPTION_KEYS", f"k1:{K1},k1:{K2}")
+    with pytest.raises(PiiCryptoNotConfigured):
+        encrypt_pii("x")
+
+
+@pytest.mark.parametrize("key", ["", "   ", "short-key", " " * 40])
+def test_weak_blind_index_key_raises(monkeypatch, key):
+    monkeypatch.setattr(settings, "PII_BLIND_INDEX_KEY", key)
+    with pytest.raises(PiiCryptoNotConfigured):
+        blind_index("x")

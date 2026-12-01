@@ -37,6 +37,8 @@ _REDACT_SUBSTRINGS = (
     "voucher",
     "anchor_key",
     "x-anchor",
+    "anchor_api",
+    "pii_",
     "purchased_code",
     "extras",
 )
