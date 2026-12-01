@@ -3,6 +3,7 @@ import pytest
 from app.integrations.anchor.errors import (
     AnchorDuplicateReference,
     AnchorError,
+    AnchorReferenceConflict,
     AnchorUnavailable,
 )
 from app.integrations.anchor.fake import FakeAnchorClient
@@ -124,13 +125,14 @@ async def test_duplicate_reference_resolves_by_lookup():
     assert res.id == "seed-tx1-a1" and res.status == "COMPLETED"
 
 
-async def test_duplicate_but_lookup_none_raises_duplicate():
+async def test_duplicate_but_lookup_none_is_unknown_outcome():
     class Odd(FakeAnchorClient):
         async def create_book_transfer(self, **kw):
             raise AnchorDuplicateReference(400, "dup")
 
-    with pytest.raises(AnchorDuplicateReference):
+    with pytest.raises(AnchorUnavailable) as ei:
         await send_book_transfer_safely(Odd(), **KW)
+    assert isinstance(ei.value.__cause__, AnchorDuplicateReference)
 
 
 async def test_retryable_failure_uses_next_reference():
@@ -224,3 +226,49 @@ async def test_422_propagates_as_plain_anchor_error():
     with pytest.raises(AnchorError) as ei:
         await send_book_transfer_safely(Reject(), **KW)
     assert not isinstance(ei.value, AnchorUnavailable)
+
+
+def _seed_other_amount(f: FakeAnchorClient, ref: str) -> None:
+    f._transfers[ref] = TransferResult(
+        id="other", reference=ref, status="COMPLETED", amount_kobo=999, kind="BOOK"
+    )
+
+
+async def test_prelookup_amount_mismatch_raises_conflict():
+    f = FakeAnchorClient()
+    _seed_other_amount(f, "tx1-a1")
+    with pytest.raises(AnchorReferenceConflict) as ei:
+        await send_book_transfer_safely(f, **KW)
+    assert "tx1-a1" in ei.value.detail
+
+
+async def test_post_timeout_lookup_amount_mismatch_raises_conflict():
+    class Timeout(FakeAnchorClient):
+        looked = 0
+
+        async def get_transfer_by_reference(self, reference):
+            self.looked += 1
+            return None if self.looked == 1 else await super().get_transfer_by_reference(reference)
+
+        async def create_book_transfer(self, **kw):
+            _seed_other_amount(self, kw["reference"])
+            raise AnchorUnavailable(503, "HTTP 503")
+
+    with pytest.raises(AnchorReferenceConflict):
+        await send_book_transfer_safely(Timeout(), **KW)
+
+
+async def test_duplicate_lookup_amount_mismatch_raises_conflict():
+    class Dup(FakeAnchorClient):
+        looked = 0
+
+        async def get_transfer_by_reference(self, reference):
+            self.looked += 1
+            return None if self.looked == 1 else await super().get_transfer_by_reference(reference)
+
+        async def create_book_transfer(self, **kw):
+            _seed_other_amount(self, kw["reference"])
+            raise AnchorDuplicateReference(400, "dup")
+
+    with pytest.raises(AnchorReferenceConflict):
+        await send_book_transfer_safely(Dup(), **KW)

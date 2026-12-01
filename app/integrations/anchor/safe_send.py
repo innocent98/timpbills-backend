@@ -11,6 +11,7 @@ from typing import Protocol
 from app.integrations.anchor.errors import (
     AnchorDuplicateReference,
     AnchorError,
+    AnchorReferenceConflict,
     AnchorUnavailable,
 )
 from app.integrations.anchor.schemas import TransferResult
@@ -38,6 +39,15 @@ NON_RETRYABLE_REASONS = frozenset(
 )
 
 
+def _owned(found: TransferResult, reference: str, amount_kobo: int) -> TransferResult:
+    """A transfer found by reference must match what we asked for; otherwise it
+    belongs to someone else and returning it would report a payout that never
+    happened for this request."""
+    if found.amount_kobo != amount_kobo:
+        raise AnchorReferenceConflict(0, f"reference {reference} exists with a different amount")
+    return found
+
+
 async def send_book_transfer_safely(
     client: _TransferClient,
     *,
@@ -54,7 +64,9 @@ async def send_book_transfer_safely(
     for n in range(1, max_attempts + 1):
         reference = f"{base_reference}-a{n}"
         existing = await client.get_transfer_by_reference(reference)
-        if existing is None:
+        if existing is not None:
+            existing = _owned(existing, reference, amount_kobo)
+        else:
             existing = await _create_or_resolve(
                 client,
                 reference=reference,
@@ -90,11 +102,13 @@ async def _create_or_resolve(
             amount_kobo=amount_kobo,
             reason=reason,
         )
-    except AnchorDuplicateReference:
+    except AnchorDuplicateReference as exc:
+        # A transfer with this reference exists; if we cannot see it the outcome
+        # is unknown, not a definite failure.
         found = await client.get_transfer_by_reference(reference)
         if found is None:
-            raise
-        return found
+            raise AnchorUnavailable(exc.status, exc.detail) from exc
+        return _owned(found, reference, amount_kobo)
     except AnchorError as exc:
         # Unknown outcome: transport trouble, 502/503/504 (AnchorUnavailable) or
         # any other 5xx / 408 the request may have landed behind. Other 4xx
@@ -105,7 +119,7 @@ async def _create_or_resolve(
         # propagates (caller leaves the tx processing for the reconciler).
         found = await client.get_transfer_by_reference(reference)
         if found is not None:
-            return found
+            return _owned(found, reference, amount_kobo)
         if isinstance(exc, AnchorUnavailable):
             raise
         raise AnchorUnavailable(exc.status, exc.detail) from exc

@@ -90,3 +90,9 @@ async def test_after_record_flag_cleared_even_on_duplicate():
     assert f._fail_after_record is False
     res = await f.create_book_transfer(amount_kobo=1, reference="r2", **KW)
     assert res.status == "COMPLETED"
+
+
+async def test_fail_next_404_on_lookup_returns_none():
+    f = FakeAnchorClient()
+    f.fail_next(404)
+    assert await f.get_transfer_by_reference("x") is None

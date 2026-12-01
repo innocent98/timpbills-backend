@@ -17,3 +17,8 @@ class AnchorUnavailable(AnchorError):
 
 class AnchorDuplicateReference(AnchorError):
     """400 whose detail says the reference already exists."""
+
+
+class AnchorReferenceConflict(AnchorError):
+    """A transfer exists under our reference but with a different amount, so it
+    is not ours. Never treat it as the result of this send."""

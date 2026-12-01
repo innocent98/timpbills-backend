@@ -95,5 +95,12 @@ class FakeAnchorClient:
         return result
 
     async def get_transfer_by_reference(self, reference: str) -> TransferResult | None:
-        self._maybe_fail()
+        try:
+            self._maybe_fail()
+        except AnchorUnavailable:
+            raise
+        except AnchorError as exc:
+            if exc.status != 404:  # real client maps a lookup 404 to None
+                raise
+            return None
         return self._transfers.get(reference)
