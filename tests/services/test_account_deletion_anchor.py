@@ -156,7 +156,7 @@ def test_no_freeze_when_flag_off_or_no_deposit_account(db_session):
     _run(db_session, "anonymize_deleted_accounts", stub, enabled=True)
     # flag-off user is retried now the flag is on; the no-deposit user is never frozen
     assert [c[0] for c in stub.calls] == [dep_off]
-    assert _acct(db_session, nodep.id).status == AnchorAccountStatus.awaiting_bvn
+    assert _acct(db_session, nodep.id).status == AnchorAccountStatus.frozen
 
 
 @pytest.mark.parametrize(
@@ -209,3 +209,51 @@ def test_purge_clears_only_expired_rows(db_session):
     lv = db_session.query(User).filter(User.id == live.id).one()
     assert lv.bvn_ciphertext == "enc-bvn" and lv.nin_bidx
     assert _acct(db_session, live.id).bvn_phone_ciphertext == "enc-phone"
+
+
+def test_inflight_row_without_deposit_is_frozen_and_rejection_cleared(db_session):
+    u = _user(db_session, deposit=None, status=AnchorAccountStatus.kyc_pending)
+    a = _acct(db_session, u.id)
+    a.rejection_reason = "bvn mismatch"
+    db_session.commit()
+    _run(db_session, "anonymize_deleted_accounts")
+    a = _acct(db_session, u.id)
+    assert a.status == AnchorAccountStatus.frozen
+    assert a.last_error == "account_closed"
+    assert a.rejection_reason is None
+
+
+async def test_sweep_skips_anonymised_inflight_row(db_session):
+    from contextlib import contextmanager
+
+    from app.workers.tasks.anchor_tasks import sweep_anchor_accounts_impl
+
+    u = _user(db_session, deposit=None, status=AnchorAccountStatus.kyc_pending)
+    a = _acct(db_session, u.id)
+    a.updated_at = datetime.now(UTC) - timedelta(seconds=300)
+    db_session.commit()
+    _run(db_session, "anonymize_deleted_accounts")
+    seen = []
+
+    class Rec:
+        async def advance(self, uid):
+            seen.append(uid)
+
+    @contextmanager
+    def scope():
+        yield db_session
+
+    await sweep_anchor_accounts_impl(db_session, scope, lambda s: Rec())
+    assert seen == []
+
+
+async def test_advance_noop_for_deleted_user(db_session):
+    from app.services.anchor_account_service import AnchorAccountService
+
+    class Boom:
+        def __getattr__(self, name):
+            raise AssertionError(f"anchor called: {name}")
+
+    u = _user(db_session, deposit=None, status=AnchorAccountStatus.customer_pending)
+    acct = await AnchorAccountService(db_session, Boom()).advance(u.id)
+    assert acct.status == AnchorAccountStatus.customer_pending

@@ -41,6 +41,12 @@ def _scrub_anchor_row(db: Session, user_id) -> None:
     if acct is not None:
         for col in _ANCHOR_PII_COLUMNS:
             setattr(acct, col, None)
+        acct.rejection_reason = None
+        if acct.deposit_account_id is None:
+            # No Anchor account to freeze: close the row so opening never
+            # resumes (advance and the sweep both ignore frozen).
+            acct.status = AnchorAccountStatus.frozen
+            acct.last_error = "account_closed"
 
 
 async def _freeze_then_close(client, deposit_account_id: str) -> None:

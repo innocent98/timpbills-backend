@@ -180,6 +180,12 @@ class AnchorAccountService:
 
     async def advance(self, user_id: UUID) -> AnchorAccount:
         acct = self._lock(user_id)
+        user = self._db.get(User, user_id)
+        if user is not None and (user.deleted_at is not None or user.anonymized_at is not None):
+            # Defence in depth: a closed or closing account never opens at Anchor.
+            self._db.commit()
+            self._db.refresh(acct)
+            return acct
         if acct.lease_until is not None and _aware(acct.lease_until) > _now():
             self._db.commit()  # another worker owns the row
             self._db.refresh(acct)
