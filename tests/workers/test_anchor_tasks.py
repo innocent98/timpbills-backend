@@ -41,3 +41,40 @@ async def test_open_account_loops_until_status_stops_changing(db_session, monkey
     status = await open_anchor_account_impl(db_session, u.id, FakeAnchorClient())
     assert status in {s.value for s in S}
     assert status != S.awaiting_bvn.value
+
+
+async def test_open_task_closes_shared_http_client(monkeypatch):
+    from app.workers.tasks import anchor_tasks
+
+    calls = []
+
+    async def fake_shutdown():
+        calls.append("closed")
+
+    async def boom(db, user_id, client):
+        raise RuntimeError("x")
+
+    monkeypatch.setattr(anchor_tasks, "shutdown_http", fake_shutdown)
+    monkeypatch.setattr(anchor_tasks, "open_anchor_account_impl", boom)
+    try:
+        await anchor_tasks._open_then_close(None, uuid4(), None)
+    except RuntimeError:
+        pass
+    assert calls == ["closed"]
+
+
+async def test_sweep_task_closes_shared_http_client(monkeypatch):
+    from app.workers.tasks import anchor_tasks
+
+    calls = []
+
+    async def fake_shutdown():
+        calls.append("closed")
+
+    async def ok(db, scope, service_for):
+        return 0
+
+    monkeypatch.setattr(anchor_tasks, "shutdown_http", fake_shutdown)
+    monkeypatch.setattr(anchor_tasks, "sweep_anchor_accounts_impl", ok)
+    assert await anchor_tasks._sweep_then_close(None, None, None) == 0
+    assert calls == ["closed"]

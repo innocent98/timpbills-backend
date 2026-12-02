@@ -74,3 +74,19 @@ async def test_sweep_limit_50(db_session):
     for _ in range(52):
         _row(db_session, S.kyc_pending, 300)
     assert len(await _run(db_session)) == 50
+
+
+async def test_sweep_picks_awaiting_bvn_only_when_bvn_stored(db_session):
+    lost = _row(db_session, S.awaiting_bvn, 300)
+    lost_user = db_session.get(User, lost.user_id)
+    lost_user.bvn_ciphertext = "k1:x"
+    db_session.commit()
+    _row(db_session, S.awaiting_bvn, 300)  # no BVN yet: nothing to do
+    fresh = _row(db_session, S.awaiting_bvn, 5)  # inside the staleness window
+    db_session.get(User, fresh.user_id).bvn_ciphertext = "k1:y"
+    leased = _row(
+        db_session, S.awaiting_bvn, 300, lease_until=datetime.now(UTC) + timedelta(minutes=5)
+    )
+    db_session.get(User, leased.user_id).bvn_ciphertext = "k1:z"
+    db_session.commit()
+    assert await _run(db_session) == [lost.user_id]

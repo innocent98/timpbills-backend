@@ -277,3 +277,122 @@ def test_start_ignores_profile_fields_when_flag_off(db_session):
     ref = _start(db_session, user, id_number=None)
     assert ref.startswith("KYC-BVN-")
     assert db_session.query(AnchorAccount).count() == 0
+
+
+async def test_second_pass_same_bvn_keeps_stored_identity(
+    db_session, flag_on, enqueued, monkeypatch
+):
+    user = _user(db_session)
+    ref1 = _start(db_session, user, address=ADDR)
+    ref2 = _start(db_session, user, address=ADDR)
+    _provider(monkeypatch, _result(id_number=BVN))
+    svc = KycService(db=db_session)
+    await svc.confirm_verification(reference_id=ref1)
+    db_session.refresh(user)
+    token = user.bvn_ciphertext
+    row = db_session.query(AnchorAccount).filter_by(user_id=user.id).one()
+    row.first_name = "Edited"
+    db_session.commit()
+    _provider(monkeypatch, _result(id_number=BVN, identity_first_name="Other"))
+    rec2 = await svc.confirm_verification(reference_id=ref2)
+    assert rec2.status == "success" and rec2.id_ciphertext is None
+    db_session.refresh(user)
+    db_session.refresh(row)
+    assert user.bvn_ciphertext == token
+    assert row.first_name == "Edited"
+    assert len(enqueued) == 1
+
+
+async def test_second_pass_different_bvn_fails_id_mismatch(
+    db_session, flag_on, enqueued, monkeypatch
+):
+    user = _user(db_session)
+    ref1 = _start(db_session, user, address=ADDR)
+    ref2 = _start(db_session, user, id_number=OTHER_BVN, address=ADDR)
+    svc = KycService(db=db_session)
+    _provider(monkeypatch, _result(id_number=BVN))
+    await svc.confirm_verification(reference_id=ref1)
+    db_session.refresh(user)
+    token = user.bvn_ciphertext
+    _provider(monkeypatch, _result(id_number=OTHER_BVN))
+    rec2 = await svc.confirm_verification(reference_id=ref2)
+    assert (rec2.status, rec2.failure_reason) == ("failed", "id_mismatch")
+    db_session.refresh(user)
+    assert user.bvn_ciphertext == token and user.bvn_bidx == blind_index(BVN)
+
+
+async def test_nin_second_pass_different_fails(db_session, flag_on, enqueued, monkeypatch):
+    user = _user(db_session, kyc=KycLevel.tier_2)
+    user.nin_ciphertext = encrypt_pii(NIN)
+    user.nin_bidx = blind_index(NIN)
+    db_session.commit()
+    ref = _start(db_session, user, vt="nin", id_number="33333333355")
+    _provider(monkeypatch, _result("nin", id_number="33333333355"))
+    rec = await KycService(db=db_session).confirm_verification(reference_id=ref)
+    assert rec.failure_reason == "id_mismatch"
+
+
+async def test_enqueue_happens_before_spend_lock_work(db_session, flag_on, enqueued, monkeypatch):
+    def boom(self, **kw):
+        raise RuntimeError("wallet down")
+
+    monkeypatch.setattr(
+        "app.services.wallet_service.WalletService.clear_spend_lock_if_within_cap", boom
+    )
+    user = _user(db_session)
+    ref = _start(db_session, user, address=ADDR)
+    _provider(monkeypatch, _result(id_number=BVN))
+    with pytest.raises(RuntimeError):
+        await KycService(db=db_session).confirm_verification(reference_id=ref)
+    assert enqueued == [((str(user.id),), {})]
+
+
+async def test_bvn_without_app_id_fails_closed_id_missing(db_session, enqueued, monkeypatch):
+    user = _user(db_session)
+    ref = _start(db_session, user, id_number=None)  # started before the flag
+    monkeypatch.setattr(settings, "ANCHOR_ENABLED", True)
+    _provider(monkeypatch, _result(id_number=BVN))
+    rec = await KycService(db=db_session).confirm_verification(reference_id=ref)
+    assert (rec.status, rec.failure_reason) == ("failed", "id_missing")
+    db_session.refresh(user)
+    assert user.bvn_ciphertext is None and user.kyc_level == KycLevel.tier_1
+    assert enqueued == []
+
+
+async def test_nin_in_use_checked_on_dojah_id_without_app_id(db_session, enqueued, monkeypatch):
+    other = _user(db_session)
+    other.nin_ciphertext = encrypt_pii(NIN)
+    other.nin_bidx = blind_index(NIN)
+    db_session.commit()
+    user = _user(db_session, kyc=KycLevel.tier_2)
+    ref = _start(db_session, user, vt="nin", id_number=None)
+    monkeypatch.setattr(settings, "ANCHOR_ENABLED", True)
+    _provider(monkeypatch, _result("nin", id_number=NIN, masked="•" * 9 + "44"))
+    rec = await KycService(db=db_session).confirm_verification(reference_id=ref)
+    assert (rec.status, rec.failure_reason) == ("failed", "nin_in_use")
+
+
+async def test_bidx_race_becomes_bvn_in_use(db_session, flag_on, enqueued, monkeypatch):
+    other = _user(db_session)
+    other.bvn_ciphertext = encrypt_pii(BVN)
+    other.bvn_bidx = blind_index(BVN)
+    db_session.commit()
+    user = _user(db_session)
+    ref = _start(db_session, user, address=ADDR)
+    _provider(monkeypatch, _result(id_number=BVN))
+    # Simulate the other user committing after our L4 check.
+    monkeypatch.setattr(KycService, "_in_use", lambda self, *a, **kw: None)
+    rec = await KycService(db=db_session).confirm_verification(reference_id=ref)
+    assert (rec.status, rec.failure_reason) == ("failed", "bvn_in_use")
+    db_session.refresh(user)
+    assert user.bvn_ciphertext is None and user.kyc_level == KycLevel.tier_1
+    assert enqueued == []
+
+
+async def test_fake_provider_echoes_started_bvn(db_session, flag_on, enqueued):
+    user = _user(db_session)
+    ref = _start(db_session, user, address=ADDR)  # real fake provider (FORCE_FAKE)
+    rec = await KycService(db=db_session).confirm_verification(reference_id=ref)
+    assert rec.status == "success"
+    db_session.refresh(user)
+    assert user.bvn_bidx == blind_index(BVN)

@@ -30,7 +30,8 @@ def _scrub_pii_inputs(errors: list[dict]) -> list[dict]:
     scrubbed = []
     for err in errors:
         value = err.get("input")
-        if "id_number" in err.get("loc", ()) or (
+        raw = isinstance(value, (str, bytes)) and "id_number" in str(value)
+        if raw or "id_number" in err.get("loc", ()) or (
             isinstance(value, dict) and "id_number" in value
         ):
             err = {k: v for k, v in err.items() if k != "input"}

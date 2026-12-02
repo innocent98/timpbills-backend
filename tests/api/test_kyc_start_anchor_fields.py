@@ -111,3 +111,16 @@ async def test_start_ignores_profile_fields_when_flag_off(client, db_session, mo
         headers=headers,
     )
     assert r.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_missing_field_422_does_not_echo_raw_body(client, db_session, monkeypatch):
+    monkeypatch.setattr(settings, "ANCHOR_ENABLED", True)
+    _, headers = await _seed_logged_in_user(client)
+    r = await client.post(
+        "/api/v1/kyc/verify/start",
+        content='{"id_number": "22222222211"',  # truncated JSON
+        headers={**headers, "content-type": "application/json"},
+    )
+    assert r.status_code == 422
+    assert "22222222211" not in r.text

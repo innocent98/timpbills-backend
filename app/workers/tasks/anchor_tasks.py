@@ -9,12 +9,14 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import or_
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.logger import log
 from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
+from app.db.models.user import User
 from app.db.session import SessionLocal
+from app.integrations.anchor.client import shutdown_http
 from app.services.anchor_account_service import AnchorAccountNotFound, AnchorAccountService
 from app.workers.celery_app import celery_app
 
@@ -36,13 +38,22 @@ async def open_anchor_account_impl(db: Session, user_id: UUID, client: Any) -> s
     return str(acct.status.value)
 
 
+async def _open_then_close(db: Session, user_id: UUID, client: Any) -> str:
+    """The shared httpx client is bound to one event loop, and every task run
+    gets a fresh `asyncio.run` loop, so close it before the loop ends."""
+    try:
+        return await open_anchor_account_impl(db, user_id, client)
+    finally:
+        await shutdown_http()
+
+
 @celery_app.task(name="app.workers.tasks.anchor_tasks.open_anchor_account")
 def open_anchor_account(user_id: str) -> str | None:
     from app.integrations.anchor.factory import select_anchor_client
 
     db = SessionLocal()
     try:
-        return asyncio.run(open_anchor_account_impl(db, UUID(user_id), select_anchor_client()))
+        return asyncio.run(_open_then_close(db, UUID(user_id), select_anchor_client()))
     except AnchorAccountNotFound:
         log.warning("open_anchor_account: no anchor account row user_id=%s", user_id)
         return None
@@ -74,7 +85,17 @@ async def sweep_anchor_accounts_impl(
     rows = (
         db.query(AnchorAccount.user_id)
         .filter(
-            AnchorAccount.status.in_(_SWEEP_STATUSES),
+            or_(
+                AnchorAccount.status.in_(_SWEEP_STATUSES),
+                # Verified but the enqueue was lost: the BVN is stored, the
+                # row never left awaiting_bvn.
+                and_(
+                    AnchorAccount.status == AnchorAccountStatus.awaiting_bvn,
+                    AnchorAccount.user_id.in_(
+                        select(User.id).where(User.bvn_ciphertext.isnot(None))
+                    ),
+                ),
+            ),
             AnchorAccount.updated_at < now - timedelta(seconds=_SWEEP_MIN_AGE_SECONDS),
             or_(AnchorAccount.next_attempt_at.is_(None), AnchorAccount.next_attempt_at <= now),
             or_(AnchorAccount.lease_until.is_(None), AnchorAccount.lease_until <= now),
@@ -84,6 +105,7 @@ async def sweep_anchor_accounts_impl(
         .all()
     )
     user_ids = [r[0] for r in rows]
+    db.rollback()  # end the read transaction; the loop uses its own sessions
     advanced = 0
     for user_id in user_ids:
         try:
@@ -93,6 +115,17 @@ async def sweep_anchor_accounts_impl(
         except Exception:
             log.exception("sweep_anchor_accounts: advance failed user_id=%s", user_id)
     return advanced
+
+
+async def _sweep_then_close(
+    db: Session,
+    session_scope: Callable[[], AbstractContextManager[Session]],
+    service_for: Callable[[Session], Any],
+) -> int:
+    try:
+        return await sweep_anchor_accounts_impl(db, session_scope, service_for)
+    finally:
+        await shutdown_http()
 
 
 @contextmanager
@@ -111,7 +144,5 @@ def sweep_anchor_accounts() -> int:
     client = select_anchor_client()
     with _session_scope() as db:
         return asyncio.run(
-            sweep_anchor_accounts_impl(
-                db, _session_scope, lambda s: AnchorAccountService(s, client)
-            )
+            _sweep_then_close(db, _session_scope, lambda s: AnchorAccountService(s, client))
         )

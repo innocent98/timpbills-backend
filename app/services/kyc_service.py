@@ -17,6 +17,7 @@ from datetime import date
 from uuid import UUID
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -26,10 +27,18 @@ from app.db.models.anchor_account import AnchorAccount
 from app.db.models.anchor_account import AnchorAccountStatus as AnchorStatus
 from app.db.models.kyc_record import KycRecord
 from app.db.models.user import KycLevel, User
-from app.integrations.dojah.factory import get_kyc_provider
+from app.integrations.dojah.factory import _is_fake_env, get_kyc_provider
+from app.integrations.dojah.fake import remember_id
 from app.integrations.dojah.schemas import KycVerificationResult
 from app.schemas.anchor_account import AddressIn
 from app.services.anchor_account_service import AnchorAccountService, map_gender, normalize_phone
+
+
+def _using_fake_provider() -> bool:
+    try:
+        return _is_fake_env()
+    except Exception:  # noqa: BLE001 - misconfig surfaces at confirm, not here
+        return False
 
 
 class KycTierPrecondition(Exception):
@@ -193,6 +202,8 @@ class KycService:
             id_ciphertext=encrypt_pii(id_number) if anchor and id_number else None,
         )
         self._db.add(record)
+        if anchor and id_number and _using_fake_provider():
+            remember_id(reference_id, id_number)
         if anchor and verification_type == "bvn":
             # Commits the user/record writes above together with the row.
             AnchorAccountService(self._db, None).ensure_row(
@@ -310,18 +321,15 @@ class KycService:
         )
         app_id = self._app_id(record)
         id_bidx: str | None = None
-        if failure_reason is None and app_id is not None and user is not None:
+        if failure_reason is None and user is not None:
             failure_reason = self._id_cross_check(
                 result=result, record=record, user=user, app_id=app_id,
             )
-            if failure_reason is None:
+            if failure_reason is None and app_id is not None:
                 id_bidx = blind_index(app_id)
 
         if failure_reason is not None:
-            record.status = "failed"
-            record.failure_reason = failure_reason
-            record.id_ciphertext = None  # a failed attempt keeps no PII
-            self._db.commit()
+            self._fail(record, failure_reason)
             if was_pending and user is not None:
                 _notify_kyc_verification_result(user=user, record=record)
             return record
@@ -341,10 +349,28 @@ class KycService:
         open_account = False
         if user is not None and app_id is not None and id_bidx is not None:
             open_account = self._store_verified_id(
-                result=result, record=record, user=user,
-                app_id=app_id, id_bidx=id_bidx,
+                result=result, record=record, user=user, id_bidx=id_bidx,
             )
-        self._db.commit()
+        try:
+            self._db.commit()
+        except IntegrityError:
+            # Lost a race on the unique bvn_bidx/nin_bidx: someone else stored
+            # the same ID between our check and our commit.
+            self._db.rollback()
+            record = self._db.execute(
+                select(KycRecord)
+                .where(KycRecord.provider_reference == reference_id)
+                .with_for_update()
+            ).scalar_one()
+            self._fail(record, f"{record.verification_type}_in_use")
+            user = self._db.get(User, record.user_id)
+            if was_pending and user is not None:
+                _notify_kyc_verification_result(user=user, record=record)
+            return record
+        # Queue the account opening first: nothing after the commit may raise
+        # before it, or a verified user would be left without an account job.
+        if open_account and user is not None:
+            self._enqueue_open_account(user.id)
         # Over-cap spend-lock unlock (DVA): a tier upgrade may now cover a
         # balance that landed over the old cap. Clear the lock iff the new
         # cap covers the balance; leave it locked otherwise. Never mutate the
@@ -354,9 +380,13 @@ class KycService:
             WalletService(db=self._db).clear_spend_lock_if_within_cap(user_id=user.id)
         if was_pending and user is not None:
             _notify_kyc_verification_result(user=user, record=record)
-        if open_account and user is not None:
-            self._enqueue_open_account(user.id)
         return record
+
+    def _fail(self, record: KycRecord, reason: str) -> None:
+        record.status = "failed"
+        record.failure_reason = reason
+        record.id_ciphertext = None  # a failed attempt keeps no PII
+        self._db.commit()
 
     @staticmethod
     def _app_id(record: KycRecord) -> str | None:
@@ -366,15 +396,24 @@ class KycService:
         return decrypt_pii(record.id_ciphertext)
 
     def _id_cross_check(
-        self, *, result: KycVerificationResult, record: KycRecord, user: User, app_id: str,
+        self, *, result: KycVerificationResult, record: KycRecord, user: User,
+        app_id: str | None,
     ) -> str | None:
         """L1: the app-sent ID must match Dojah's (full ID when present, else
         the last two digits of the masked ID). L4: no other user may already
-        hold the same ID."""
-        if result.id_number is not None:
-            matches = hmac.compare_digest(
-                app_id.encode(), result.id_number.get_secret_value().encode()
-            )
+        hold the ID (checked on both the app value and Dojah's own). An ID the
+        user already has stored may only be re-verified, never replaced.
+
+        With Anchor on, a BVN record with no app ID fails closed.
+        """
+        if not settings.ANCHOR_ENABLED and app_id is None:
+            return None
+        vt = record.verification_type
+        if app_id is None:
+            return "id_missing" if vt == "bvn" else self._in_use(result, vt, user, None)
+        dojah_id = result.id_number.get_secret_value() if result.id_number else None
+        if dojah_id is not None:
+            matches = hmac.compare_digest(app_id.encode(), dojah_id.encode())
         else:
             tail = "".join(ch for ch in result.masked_id if ch.isdigit())[-2:]
             matches = len(tail) == 2 and hmac.compare_digest(
@@ -382,22 +421,39 @@ class KycService:
             )
         if not matches:
             return "id_mismatch"
-        column = User.bvn_bidx if record.verification_type == "bvn" else User.nin_bidx
-        taken = self._db.execute(
-            select(User.id).where(column == blind_index(app_id), User.id != user.id)
-        ).first()
-        if taken is not None:
-            return f"{record.verification_type}_in_use"
+        stored = user.bvn_bidx if vt == "bvn" else user.nin_bidx
+        if stored and not hmac.compare_digest(stored, blind_index(app_id)):
+            return "id_mismatch"
+        return self._in_use(result, vt, user, app_id)
+
+    def _in_use(
+        self, result: KycVerificationResult, vt: str, user: User, app_id: str | None,
+    ) -> str | None:
+        column = User.bvn_bidx if vt == "bvn" else User.nin_bidx
+        ids = {app_id} if app_id else set()
+        if result.id_number is not None:
+            ids.add(result.id_number.get_secret_value())
+        for value in ids:
+            taken = self._db.execute(
+                select(User.id).where(column == blind_index(value), User.id != user.id)
+            ).first()
+            if taken is not None:
+                return f"{vt}_in_use"
         return None
 
     def _store_verified_id(
         self, *, result: KycVerificationResult, record: KycRecord, user: User,
-        app_id: str, id_bidx: str,
+        id_bidx: str,
     ) -> bool:
         """Move the verified ID from the record onto the user, encrypted, in the
         caller's transaction. Returns True when an Anchor account should open."""
         token = record.id_ciphertext
         record.id_ciphertext = None
+        stored = user.bvn_bidx if record.verification_type == "bvn" else user.nin_bidx
+        if stored:
+            # Same ID re-verified (the cross-check rejected any other): keep
+            # what is stored, including the Anchor row identity.
+            return False
         if record.verification_type == "nin":
             user.nin_ciphertext = token
             user.nin_bidx = id_bidx
