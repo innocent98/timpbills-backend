@@ -332,8 +332,9 @@ class AnchorClient:
                 and type(exc) is AnchorError
                 and "insufficient balance" in exc.detail.lower()
             ):
-                raise AnchorMasterUnfunded(exc.status, exc.detail) from None
-            raise
+                raise AnchorMasterUnfunded(exc.status, exc.detail.replace(bvn, "***")) from None
+            # Anchor might echo the submitted BVN in a detail: never let it escape.
+            raise type(exc)(exc.status, exc.detail.replace(bvn, "***")) from None
 
     async def create_deposit_account(self, customer_id: str) -> DepositAccount:
         payload = {

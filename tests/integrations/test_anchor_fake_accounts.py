@@ -141,3 +141,17 @@ async def test_master_unfunded_and_freeze_and_fail_next():
         await f.get_customer(c.id)
     with pytest.raises(AnchorError):
         await f.get_customer("missing")
+
+
+async def test_fake_returns_copies_not_stored_state():
+    f = FakeAnchorClient()
+    c = await f.create_customer(_input(1))
+    c.verification_status = "approved"
+    got = await f.get_customer(c.id)
+    assert got.verification_status == "unverified"
+    got.verification_status = "approved"
+    assert (await f.get_customer(c.id)).verification_status == "unverified"
+    await f.verify_customer_tier2(c.id, bvn="22222222201", date_of_birth=DOB, gender="Female")
+    acct = await f.create_deposit_account(c.id)
+    acct.status = "CLOSED"
+    assert f._accounts[acct.id].status == "ACTIVE"

@@ -467,3 +467,24 @@ async def test_bvn_never_in_logs(make_client, caplog, ok):
         except AnchorError as exc:
             assert BVN not in str(exc)
     assert BVN not in caplog.text
+
+
+async def test_verify_error_detail_echoing_bvn_is_scrubbed(make_client, caplog):
+    detail = f"Invalid BVN {BVN} for this customer"
+    with caplog.at_level(logging.DEBUG):
+        with pytest.raises(AnchorError) as ei:
+            await make_client(
+                lambda r: httpx.Response(400, json=_err(400, detail))
+            ).verify_customer_tier2(CUST, bvn=BVN, date_of_birth=date(1996, 3, 20), gender="Female")
+    assert BVN not in str(ei.value) and BVN not in ei.value.detail
+    assert "***" in ei.value.detail
+    assert ei.value.__cause__ is None and ei.value.__suppress_context__
+    assert BVN not in caplog.text
+
+
+async def test_verify_unavailable_detail_scrubbed_and_type_kept(make_client):
+    with pytest.raises(AnchorUnavailable) as ei:
+        await make_client(
+            lambda r: httpx.Response(503, json=_err(503, f"down {BVN}"))
+        ).verify_customer_tier2(CUST, bvn=BVN, date_of_birth=date(1996, 3, 20), gender="Female")
+    assert BVN not in str(ei.value)

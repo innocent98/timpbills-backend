@@ -161,7 +161,7 @@ class FakeAnchorClient:
         found = self._customers.get(customer_id)
         if found is None:
             raise AnchorError(404, "Customer not found")
-        return found
+        return found.model_copy()
 
     async def create_customer(self, c: CustomerInput) -> Customer:
         self._maybe_fail()
@@ -172,7 +172,7 @@ class FakeAnchorClient:
         cust = Customer(id=cid, verification_status="unverified")
         self._customers[cid] = cust
         self._customer_inputs[cid] = c
-        return cust
+        return cust.model_copy()
 
     async def get_customer(self, customer_id: str) -> Customer:
         self._maybe_fail()
@@ -238,7 +238,7 @@ class FakeAnchorClient:
         )
         self._accounts[acct.id] = acct
         self._account_customer[acct.id] = customer_id
-        return acct
+        return acct.model_copy()
 
     async def get_account_numbers(self, deposit_account_id: str) -> list[AccountNumber]:
         self._maybe_fail()
