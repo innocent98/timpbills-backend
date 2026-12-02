@@ -22,6 +22,7 @@ from app.core.security import (
     hash_password_async,
     hash_pin_async,
     password_needs_rehash,
+    token_issued_at_or_before,
     verify_password_async,
     verify_pin_async,
 )
@@ -1087,19 +1088,9 @@ class AuthService:
         # ``get_current_user`` checks this for access tokens; we mirror
         # it here so an old refresh issued before a password change
         # can't be exchanged for a fresh access pair.
-        # Note: uses ``<=`` rather than ``<`` so a same-second issue +
-        # change pair (which integer-truncates to the same epoch
-        # second) still revokes correctly. See the matching helper in
-        # ``app/api/deps.py``.
-        if user.tokens_revoked_at is not None:
-            iat = payload.get("iat")
-            if iat is not None:
-                # iat is unix seconds (int) when decoded by jose
-                revoked = user.tokens_revoked_at
-                if revoked.tzinfo is None:
-                    revoked = revoked.replace(tzinfo=UTC)
-                if int(iat) <= int(revoked.timestamp()):
-                    raise ValueError("INVALID_TOKEN")
+        # Shared millisecond-precision compare; see ``token_issued_at_or_before``.
+        if token_issued_at_or_before(payload, user.tokens_revoked_at):
+            raise ValueError("INVALID_TOKEN")
         return user
 
     async def set_pin(self, user_id: UUID, pin: str) -> None:

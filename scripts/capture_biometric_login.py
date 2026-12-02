@@ -659,9 +659,8 @@ def main() -> None:
          body={"refresh_token": S.refresh})
     login_challenge("error-notme-challenge-key-deleted-404", b.key_id, b.device_id)
     # Password sign in still works after not-me (the link does not lock the password).
-    # JWT iat has one second resolution and revocation compares with <=, so a token
-    # minted in the same second as the revoke is itself dead. Wait it out.
-    time.sleep(1.2)
+    # Tokens carry iat_ms and the revocation compare is millisecond-exact, so a sign in
+    # straight after the revoke is valid: no wait needed.
     password_login("notme-password-login-still-works")
     me("notme-me-after-password-login-biometric-off")
 

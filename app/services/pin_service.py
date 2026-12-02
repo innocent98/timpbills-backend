@@ -30,6 +30,7 @@ from app.core.security import (
     decode_token,
     hash_pin_async,
     pin_needs_rehash,
+    token_issued_at_or_before,
     verify_pin_async,
 )
 from app.db.models.user import User
@@ -163,14 +164,8 @@ class PinService:
         # 4. tokens_revoked_at check — same gate get_current_user enforces
         # on the access-token side. A refresh token whose iat predates the
         # "log me out everywhere" stamp must not be honoured.
-        if user.tokens_revoked_at is not None:
-            iat = payload.get("iat")
-            if iat is not None:
-                revoked = user.tokens_revoked_at
-                if revoked.tzinfo is None:
-                    revoked = revoked.replace(tzinfo=UTC)
-                if int(iat) <= int(revoked.timestamp()):
-                    raise InvalidPinLoginToken()
+        if token_issued_at_or_before(payload, user.tokens_revoked_at):
+            raise InvalidPinLoginToken()
 
     async def rotate_after_login(
         self,
@@ -368,28 +363,23 @@ class PinService:
             or not await token_store.is_valid(user_id=str(user.id), jti=jti)
         ):
             raise InvalidPinLoginToken()
-        if user.tokens_revoked_at is not None:
-            revoked = user.tokens_revoked_at
-            if revoked.tzinfo is None:
-                revoked = revoked.replace(tzinfo=UTC)
-            iat = payload.get("iat")
-            if iat is None or int(iat) <= int(revoked.timestamp()):
-                raise InvalidPinLoginToken()
+        if token_issued_at_or_before(payload, user.tokens_revoked_at):
+            raise InvalidPinLoginToken()
 
         await self._verify_old_pin(user, old_pin)
         user.pin_hash = await hash_pin_async(new_pin)  # type: ignore[assignment]
-        # The revocation gate compares integer-second ``iat`` with ``<=``.
-        # Stamp at whole-second precision and date the caller's NEW pair one
-        # second after the stamp, so it is newer than the stamp (not born
-        # revoked) while every token issued up to and including the stamp
-        # second is still revoked. No waiting in the request.
-        stamp = datetime.now(UTC).replace(microsecond=0)
+        # Stamp at full precision (the revocation compare is millisecond-exact,
+        # so truncating the stamp would leave tokens minted earlier in the same
+        # second alive) and date the caller's NEW pair one millisecond after it:
+        # newer than the stamp (not born revoked), every earlier token revoked,
+        # no waiting in the request.
+        stamp = datetime.now(UTC)
         user.tokens_revoked_at = stamp  # type: ignore[assignment]
         delete_biometric_key(self._db, user.id)
         self._db.commit()
         await token_store.revoke_all(user_id=str(user.id))
 
-        issued_at = stamp + timedelta(seconds=1)
+        issued_at = stamp + timedelta(milliseconds=1)
         new_jti = uuid4().hex
         access = create_access_token(
             subject=str(user.id), extra={"iat": issued_at}

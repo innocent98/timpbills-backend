@@ -13,7 +13,7 @@ from app.core.redis_keys import (
     bio_pay_ok_key,
     bsid_from_claims,
 )
-from app.core.security import decode_token
+from app.core.security import decode_token, token_issued_at_or_before
 from app.db.models.admin_user import AdminUser
 from app.db.models.user import User
 from app.db.session import SessionLocal
@@ -175,42 +175,6 @@ async def get_current_token_claims(
     return payload
 
 
-def _token_iat_predates_revocation(payload: dict, revoked_at) -> bool:
-    """Return True iff the JWT's ``iat`` is at-or-before the user's
-    ``tokens_revoked_at`` stamp.
-
-    Both values are normalised to integer unix-epoch seconds before
-    comparison. Python's datetime cmp would also work, but jose hands
-    us ``iat`` as either an int (newer jose) or a datetime (older
-    jose), so we normalise once and avoid the polymorphism.
-
-    The comparison is ``<=``, not ``<``: a token issued in the *same
-    wall-clock second* as the revocation stamp must be treated as
-    revoked. Otherwise a token minted in the same second as a password
-    change (e.g. by a clock-skewed mobile retry, or by a test like
-    ours where issue+change happen in microseconds) would slip
-    through with ``iat_unix == revoked_unix`` and ``iat < revoked``
-    being false."""
-    from datetime import UTC, datetime
-
-    if revoked_at is None:
-        return False
-    iat = payload.get("iat")
-    if iat is None:
-        # No iat claim — be defensive and reject so a token without
-        # provenance can't slip past a global revocation.
-        return True
-    if isinstance(iat, datetime):
-        iat_unix = int(iat.timestamp())
-    else:
-        iat_unix = int(iat)
-    revoked_at_aware = (
-        revoked_at if revoked_at.tzinfo is not None else revoked_at.replace(tzinfo=UTC)
-    )
-    revoked_unix = int(revoked_at_aware.timestamp())
-    return iat_unix <= revoked_unix
-
-
 async def get_current_user(
     payload: dict = Depends(get_current_token_claims),
     db: Session = Depends(get_db),
@@ -239,7 +203,7 @@ async def get_current_user(
     # whether or not the specific jti is in the blocklist. Catches
     # tokens that were issued before a password change and whose
     # access TTL hasn't yet expired on its own.
-    if _token_iat_predates_revocation(payload, user.tokens_revoked_at):
+    if token_issued_at_or_before(payload, user.tokens_revoked_at):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": "TOKEN_REVOKED", "message": "Token has been revoked"},
