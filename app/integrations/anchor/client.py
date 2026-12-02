@@ -8,18 +8,32 @@ The x-anchor-key header and request/response bodies are never logged.
 """
 
 import asyncio
-from typing import Any
+from datetime import date
+from typing import Any, Literal
 from urllib.parse import quote
 
 import httpx
 
 from app.core.config import settings
 from app.integrations.anchor.errors import (
+    AnchorBvnInUse,
     AnchorDuplicateReference,
+    AnchorEmailInUse,
     AnchorError,
+    AnchorKycAlreadySubmitted,
+    AnchorKycRequired,
+    AnchorMasterUnfunded,
     AnchorUnavailable,
 )
-from app.integrations.anchor.schemas import Balance, OrgAccount, TransferResult
+from app.integrations.anchor.schemas import (
+    AccountNumber,
+    Balance,
+    Customer,
+    CustomerInput,
+    DepositAccount,
+    OrgAccount,
+    TransferResult,
+)
 
 _TIMEOUT = 20.0
 _RETRY_BACKOFFS = (0.5, 1.0, 2.0)
@@ -90,6 +104,49 @@ def _parse_transfer(body: Any) -> TransferResult:
         amount_kobo=amount,
         failure_reason=reason if isinstance(reason, str) else None,
         kind=kind,  # type: ignore[arg-type]
+    )
+
+
+def _unreadable() -> AnchorUnavailable:
+    return AnchorUnavailable(200, "unreadable_response")
+
+
+def _first_str(source: Any, keys: tuple[str, ...]) -> str | None:
+    if isinstance(source, dict):
+        for key in keys:
+            val = source.get(key)
+            if isinstance(val, str) and val:
+                return val
+    return None
+
+
+def _parse_customer(body: Any) -> Customer:
+    """Read id + verification only. identificationLevel2 (full BVN) is never touched."""
+    data = body.get("data") if isinstance(body, dict) else None
+    attrs = data.get("attributes") if isinstance(data, dict) else None
+    if not isinstance(data, dict) or not isinstance(attrs, dict) or not data.get("id"):
+        raise _unreadable()
+    verification = attrs.get("verification")
+    if not isinstance(verification, dict):
+        raise _unreadable()
+    status = verification.get("status")
+    if not isinstance(status, str) or not status:
+        raise _unreadable()
+    level = verification.get("level")
+    keys = ("reason", "message", "detail")
+    detail = _first_str(verification, keys)
+    if detail is None:
+        items = verification.get("details")
+        for item in items if isinstance(items, list) else []:
+            if isinstance(item, dict) and item.get("status") not in (None, "approved"):
+                detail = _first_str(item, keys)
+                if detail:
+                    break
+    return Customer(
+        id=str(data["id"]),
+        verification_status=status,
+        verification_level=level if isinstance(level, str) else None,
+        detail=detail,
     )
 
 
@@ -169,6 +226,178 @@ class AnchorClient:
             raise
         return _parse_transfer(body)
 
+    # ── customers, KYC, deposit accounts ─────────────────────────────────
+    async def create_customer(self, c: CustomerInput) -> Customer:
+        full_name: dict[str, Any] = {"firstName": c.first_name, "lastName": c.last_name}
+        if c.middle_name:
+            full_name["middleName"] = c.middle_name
+        address: dict[str, Any] = {
+            "addressLine_1": c.address_line1,
+            "city": c.city,
+            "state": c.state,
+            "country": "NG",
+        }
+        if c.postal_code:
+            address["postalCode"] = c.postal_code
+        payload = {
+            "data": {
+                "type": "IndividualCustomer",
+                "attributes": {
+                    "fullName": full_name,
+                    "address": address,
+                    "email": c.email,
+                    "phoneNumber": c.phone_local,
+                    "metadata": {"timpbills_user_id": c.user_ref},
+                },
+            }
+        }
+        return _parse_customer(await self._request("POST", "/api/v1/customers", json=payload))
+
+    async def get_customer(self, customer_id: str) -> Customer:
+        body = await self._request("GET", f"/api/v1/customers/{quote(customer_id, safe='')}")
+        return _parse_customer(body)
+
+    async def find_customer(
+        self, email: str, user_ref: str, *, max_pages: int = 3, size: int = 100
+    ) -> Customer | None:
+        """Recover a customer after an unseen create. Anchor ignores email filters, so
+        page the list (newest first) and match email AND metadata.timpbills_user_id.
+        Only id, email and metadata are read from each row: rows carry full BVNs. The
+        returned status is "unknown"; call get_customer for the real one."""
+        wanted = email.strip().lower()
+        for page in range(max_pages):
+            body = await self._request("GET", f"/api/v1/customers?size={size}&page={page}")
+            rows = body.get("data")
+            if not isinstance(rows, list):
+                raise _unreadable()
+            for row in rows:
+                attrs = row.get("attributes") if isinstance(row, dict) else None
+                if not isinstance(attrs, dict) or not row.get("id"):
+                    continue
+                row_email = attrs.get("email")
+                meta = attrs.get("metadata")
+                if (
+                    isinstance(row_email, str)
+                    and row_email.strip().lower() == wanted
+                    and isinstance(meta, dict)
+                    and meta.get("timpbills_user_id") == user_ref
+                ):
+                    return Customer(id=str(row["id"]), verification_status="unknown")
+            if len(rows) < size:
+                break
+        return None
+
+    async def update_customer_phone(self, customer_id: str, phone_local: str) -> Customer:
+        payload = {
+            "data": {
+                "type": "IndividualCustomer",
+                "attributes": {"phoneNumber": phone_local},
+            }
+        }
+        body = await self._request(
+            "PUT", f"/api/v1/customers/update/{quote(customer_id, safe='')}", json=payload
+        )
+        return _parse_customer(body)
+
+    async def verify_customer_tier2(
+        self,
+        customer_id: str,
+        *,
+        bvn: str,
+        date_of_birth: date,
+        gender: Literal["Male", "Female"],
+    ) -> None:
+        payload = {
+            "data": {
+                "type": "Verification",
+                "attributes": {
+                    "level": "TIER_2",
+                    "level2": {
+                        "bvn": bvn,
+                        "dateOfBirth": date_of_birth.isoformat(),
+                        "gender": gender,
+                    },
+                },
+            }
+        }
+        try:
+            await self._request(
+                "POST",
+                f"/api/v1/customers/{quote(customer_id, safe='')}/verification/individual",
+                json=payload,
+            )
+        except AnchorError as exc:
+            if (
+                exc.status == 400
+                and type(exc) is AnchorError
+                and "insufficient balance" in exc.detail.lower()
+            ):
+                raise AnchorMasterUnfunded(exc.status, exc.detail) from None
+            raise
+
+    async def create_deposit_account(self, customer_id: str) -> DepositAccount:
+        payload = {
+            "data": {
+                "type": "DepositAccount",
+                "attributes": {"productName": "SAVINGS"},
+                "relationships": {
+                    "customer": {"data": {"type": "IndividualCustomer", "id": customer_id}}
+                },
+            }
+        }
+        body = await self._request("POST", "/api/v1/accounts", json=payload)
+        data = body.get("data")
+        attrs = data.get("attributes") if isinstance(data, dict) else None
+        if not isinstance(data, dict) or not isinstance(attrs, dict) or not data.get("id"):
+            raise _unreadable()
+        return DepositAccount(
+            id=str(data["id"]),
+            account_name=str(attrs.get("accountName") or ""),
+            status=str(attrs.get("status") or ""),
+        )
+
+    async def get_account_numbers(self, deposit_account_id: str) -> list[AccountNumber]:
+        body = await self._request(
+            "GET", f"/api/v1/account-numbers?AccountId={quote(deposit_account_id, safe='')}"
+        )
+        rows = body.get("data")
+        if not isinstance(rows, list):
+            raise _unreadable()
+        out: list[AccountNumber] = []
+        for row in rows:
+            attrs = row.get("attributes") if isinstance(row, dict) else None
+            bank = attrs.get("bank") if isinstance(attrs, dict) else None
+            if not isinstance(attrs, dict) or not isinstance(bank, dict):
+                raise _unreadable()
+            number, bank_name, bank_code = (
+                attrs.get("accountNumber"),
+                bank.get("name"),
+                bank.get("code"),
+            )
+            if not (number and bank_name and bank_code):
+                raise _unreadable()
+            out.append(
+                AccountNumber(
+                    account_number=str(number),
+                    account_name=str(attrs.get("name") or ""),
+                    bank_name=str(bank_name),
+                    bank_code=str(bank_code),
+                    status=str(attrs.get("status") or ""),
+                )
+            )
+        return out
+
+    async def freeze_account(self, deposit_account_id: str, reason: str) -> None:
+        payload = {
+            "data": {
+                "type": "DepositAccount",
+                "attributes": {"freezeReason": "OTHER", "freezeDescription": reason},
+            }
+        }
+        await self._request(
+            "POST", f"/api/v1/accounts/{quote(deposit_account_id, safe='')}/freeze", json=payload
+        )
+
     # ── transport ────────────────────────────────────────────────────────
     async def _request(
         self, method: str, path: str, json: dict[str, Any] | None = None
@@ -206,6 +435,19 @@ class AnchorClient:
         detail = _error_detail(r)
         if status in _UNAVAILABLE_STATUSES:
             raise AnchorUnavailable(status, detail)
-        if status == 400 and "already exists" in detail.lower():
-            raise AnchorDuplicateReference(status, detail)
+        low = detail.lower()
+        if status == 400:
+            # Customer messages say "already exist" (no s): match them first.
+            if "bvn already exist" in low:
+                raise AnchorBvnInUse(status, detail)
+            if "email already exist" in low:
+                raise AnchorEmailInUse(status, detail)
+            if "kyc information already submitted" in low:
+                raise AnchorKycAlreadySubmitted(status, detail)
+            if "does not meet the kyc requirements" in low:
+                raise AnchorKycRequired(status, detail)
+            if "already exists" in low:
+                raise AnchorDuplicateReference(status, detail)
+        if status == 412 and "has not completed the required kyc" in low:
+            raise AnchorKycRequired(status, detail)
         raise AnchorError(status, detail)
