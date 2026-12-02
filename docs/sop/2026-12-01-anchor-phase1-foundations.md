@@ -1,6 +1,6 @@
 # SOP: Anchor BaaS phase 1, foundations (2026-12-01)
 
-> DRAFT. Written when the PR opened. Steps 2 to 5 of plan Task 5 (staging secrets, webhook registration, the first real event, removing the unused signature forms) are not done yet and will update this doc.
+> Status: SHIPPED. Phase 1 merged as #57 (`9856ece`), staging env as #58 (`de69efd`), signature-form cleanup in the follow-up PR. Real money-event payloads are not captured yet (phase 3).
 
 ## What shipped
 Plumbing only, no user-visible change, no migration, no app-facing endpoint:
@@ -25,7 +25,7 @@ Timpbills has no banking licence. Anchor holds one real account per user and is 
 | 400 "already exists" (any case) raises `AnchorDuplicateReference`; callers look it up | Captures 32, 34 |
 | `send_book_transfer_safely`: reference `<base>-a<n>`; look up before every send; never send n+1 while n exists and is not FAILED; INSUFFICIENT_BALANCE, ACCOUNT_FROZEN, ACCOUNT_FROZEN_DESTINATION are not retried; after `max_attempts` retryable failures the last FAILED is returned | Plan Review Focus 1 to 3, spec 5.1 |
 | On a create that times out, returns 502/503/504, or any status 500 or above or 408: look the same reference up; return it if found, else raise `AnchorUnavailable` (outcome unknown, caller leaves the tx `processing`) | An unknown outcome must never be reported as a definite failure (automated security review caught the 500/408 gap). 429 and other 4xx stay plain `AnchorError` (request rejected) |
-| Webhook signature accepts three forms (`b64_of_hex`, `b64_of_raw`, `hex`), all `hmac.compare_digest`, over the exact raw body bytes, checked before any DB or JSON work; the matched form is logged | Anchor docs contradict themselves (prose vs all four code samples); step 4 of Task 5 removes the forms the first real event does not match |
+| Webhook signature: HMAC-SHA1 over the exact raw body, Base64 of the lowercase HEX digest (`b64_of_hex`), `hmac.compare_digest`, checked before any DB or JSON work; the matched form is logged | Anchor docs contradict themselves (prose vs all four code samples). Shipped accepting three forms; the first real staging event matched `b64_of_hex` only, so `b64_of_raw` and `hex` were removed in the follow-up PR |
 | Stored `webhook_events.raw` is scrubbed of identity keys by token (`bvn`, `bvn*`, `nin`, `nin<digits>`, `nin number/no/num/id`, camelCase aware), not by substring | "running", "terminal", "ninety" must survive |
 | Post-signature malformed input (NaN, deep nesting, non-scalar id) is a 400, not a 500 | Only the secret holder can send it, but it must not crash the route |
 | Response uses the project `success()` envelope like the Sogo route, not the plan's bare `{"ok": true}` | Consistency with `webhooks.py`; Anchor only needs a 200 |
@@ -54,8 +54,16 @@ Timpbills has no banking licence. Anchor holds one real account per user and is 
 - Webhook has no app-level body size cap (same as Sogo, Paystack): confirm nginx `client_max_body_size`.
 - `shutdown_http()` for the Anchor client exists but is not registered anywhere (same as Sogo's); wire both into app shutdown.
 - Settings secrets are plain `str`, not `SecretStr` (project-wide).
-- **Probe before phase 2 calls the helper:** `GET /transfers/by-reference/<unknown>` has no capture, so "404 means absent" is assumed (the client and the fake both return None). `send_book_transfer_safely` does this lookup before every first send. If Anchor answers 400 or an empty 200 instead, every transfer would fail safe (no money moves) but would break. Capture it in the sandbox and add it to the captures folder.
+- By-reference lookup of an unknown reference: PROBED 2026-12-02 in the sandbox, HTTP 404 `{"errors":[{"title":"Not Found","status":"404","detail":"Transfer was not found."}]}` (capture `docs/fe-integration-captures/anchor/02-sandbox-by-reference-unknown-404.json`). The client's "404 means absent" assumption holds.
 - A transfer found by reference whose amount differs from the request raises `AnchorReferenceConflict` (a reused base reference must never be reported as this payout). An "already exists" answer whose lookup finds nothing is an unknown outcome (`AnchorUnavailable`), never a plain rejection.
 - BVN and NIN share one blind-index key with no domain prefix: equal digit strings give the same index, so never put both in one column.
 - Event ids have no length bound (unbounded column); only reachable with a valid signature.
-- Task 5 steps 2 to 5: register the staging URL in the Anchor dashboard, set `ANCHOR_WEBHOOK_SECRET`, `PII_ENCRYPTION_KEYS`, `PII_BLIND_INDEX_KEY` in `.env.staging`, capture the first real event, remove the unmatched signature forms, finalize this SOP.
+- Phase 3 must add (spec): sender IP allow-list (observed Anchor sender 18.133.55.102) and confirming every money event by fetching the resource from the Anchor API before crediting.
+
+## Staging evidence (2026-12-02)
+- Staging env (#58) carries `ANCHOR_WEBHOOK_SECRET` (10 chars: Anchor caps webhook tokens at 5 to 10, user-chosen), `PII_ENCRYPTION_KEYS`, `PII_ACTIVE_KEY_ID`, `PII_BLIND_INDEX_KEY`. After deploy an unsigned POST returns 401.
+- First real delivery: the dashboard **Test** event `nip.transfer.initiated` at 09:07:04 UTC from **18.133.55.102** (observed sender IP). Log line: `anchor webhook: signature form=b64_of_hex`, response 200, one `webhook_events` row (`processed=false`, no handler). Capture: `docs/fe-integration-captures/anchor/01-dashboard-test-event-nip-transfer-initiated.json`. It is a TEST event with placeholder ids, not a real transfer.
+- Payload traps seen: wrapped `{"data":{...},"included":[]}` envelope; `attributes.createdAt` is an ARRAY `[y,m,d,h,mi,s,nanos]`, not an ISO string; relationships include `anchorFee`.
+- Retries: none observed (single delivery, 200 first time).
+- Real transfer events did NOT arrive: a Master to probe-account ₦1 book transfer (transfer `1796201728381201-anc_trsf`) and the dashboard Simulate Transfer into Master produced no delivery. Likely `book.transfer.*` is not in the subscribed events and funding Master does not emit inbound events. Real `nip.inbound.completed` / `book.transfer.*` payloads are captured in phase 3.
+- No FE guide: there is no app-facing endpoint in this phase.

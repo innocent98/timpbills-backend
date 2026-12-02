@@ -16,18 +16,21 @@ GitHub task lists so progress is visible at a glance. Complements the SOPs
   the admin surface and grows as areas are worked. Treat unlisted modules as
   "not yet mapped here", not "not built".
 
-## 🟨 Anchor BaaS wallet, phase 1 foundations (PR to `develop` opened 2026-12-02)
+## ✅ Anchor BaaS wallet, phase 1 foundations (merged 2026-12-02: #57 `9856ece`, env #58 `de69efd`)
 
-Spec: `timp/docs/specs/2026-12-01-anchor-baas-design.md`. Plan: `docs/superpowers/plans/2026-12-01-anchor-phase1-foundations.md`. SOP (draft): `docs/sop/2026-12-01-anchor-phase1-foundations.md`. No FE guide (no app-facing endpoint).
+Spec: `timp/docs/specs/2026-12-01-anchor-baas-design.md`. Plan: `docs/superpowers/plans/2026-12-01-anchor-phase1-foundations.md`. SOP: `docs/sop/2026-12-01-anchor-phase1-foundations.md`. No FE guide (no app-facing endpoint).
 Phases: 1 foundations, 2 accounts, 3 money in + reconcile, 4 bills/refunds on book transfers, 5 Timpbills-to-Timpbills, 6 bank transfers out, 7 migration + cut-over.
 
 - [x] PII encryption: AES-GCM key ring, blind index, Sentry redaction
 - [x] Anchor client, fake, factory (GET retries only, failed transfer is a result, duplicate reference error)
 - [x] Lookup-before-send book transfer helper (`safe_send`)
 - [x] Signed webhook receiver `/webhooks/anchor` with dedupe and identity scrub
-- [ ] PR merged, CI green on the head
-- [ ] Staging: webhook registered in Anchor sandbox dashboard, `ANCHOR_WEBHOOK_SECRET`, `PII_ENCRYPTION_KEYS`, `PII_BLIND_INDEX_KEY` in `.env.staging.enc`
-- [ ] First real sandbox event captured, matched signature form noted, unmatched forms removed
+- [x] PR #57 merged, CI green
+- [x] Staging: webhook registered in Anchor sandbox, secret + PII keys in `.env.staging.enc` (#58)
+- [x] First delivery (dashboard Test event) captured; form `b64_of_hex` matched; `b64_of_raw`/`hex` removed (follow-up PR)
+- [x] By-reference 404 shape probed (sandbox)
+- [ ] Real money-event payloads (`nip.inbound.completed`, `book.transfer.*`) not yet captured: book.transfer.* likely unsubscribed; do in phase 3
+- [ ] Phase 3 hardening from spec: sender IP allow-list (18.133.55.102) + confirm money events via Anchor API fetch before crediting
 - [ ] Phase 2 and later (see spec section 10)
 
 ## 🟨 Gift cards on Sogo (merged to `develop` 2026-11-27, #47 `474b432`), flag off

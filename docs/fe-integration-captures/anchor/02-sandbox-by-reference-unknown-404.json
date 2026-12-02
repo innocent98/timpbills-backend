@@ -1,0 +1,8 @@
+{
+  "label": "Sandbox probe 2026-12-02: GET /api/v1/transfers/by-reference/<reference Anchor has never seen>",
+  "request": "GET https://api.sandbox.getanchor.co/api/v1/transfers/by-reference/probe-never-existed-20261202 (x-anchor-key header omitted)",
+  "response_status": 404,
+  "response_content_type": "application/json",
+  "response_body": {"errors": [{"title": "Not Found", "status": "404", "detail": "Transfer was not found."}]},
+  "meaning": "AnchorClient.get_transfer_by_reference returns None on 404, so send_book_transfer_safely's 'absent' path is confirmed."
+}
