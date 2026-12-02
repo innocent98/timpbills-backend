@@ -159,7 +159,7 @@ Event `anchor_account_opened`, push data `{"event": "anchor_account_opened", "re
 - `bvn_in_use` comes as a 200 KYC result, not an error: handle it in the KYC result screen.
 - Never show or log the full BVN; never store it beyond the current BVN step.
 
-**Dojah sandbox note (staging only).** Typing Dojah's sandbox test BVN gives a canned identity whose own BVN is a different number (last 4 differ). The selfie passes, then our BVN cross-check returns `id_mismatch`. This is the sandbox, not the app: production Dojah returns the record for the BVN typed. Until the backend adds a staging-only way past it, the staging journey stops at `id_mismatch`.
+**Dojah sandbox note (staging only).** Typing Dojah's sandbox test BVN gives a canned identity whose own BVN is a different number (last 4 differ). The selfie passes, then our BVN cross-check returns `id_mismatch`. This is the sandbox, not the app: production Dojah returns the record for the BVN typed. The backend fix is PR #64: a staging-only setting (`DOJAH_SANDBOX_BVN_ALIASES`) that accepts the sandbox's returned BVN for the test BVN. **It is invisible to the app:** no request, response, field or error changes, and production refuses to start with it. Until it is merged and set on staging, the staging journey stops at `id_mismatch`. With it, only one staging user can pass with the test BVN; a second gets `bvn_in_use`.
 
 ## 9. Verification table
 | Behaviour | Status | Source |
