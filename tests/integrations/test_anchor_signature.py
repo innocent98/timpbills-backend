@@ -1,4 +1,4 @@
-"""Anchor webhook signature verification (HMAC-SHA1, three accepted encodings)."""
+"""Anchor webhook signature verification (HMAC-SHA1, Base64 of the hex digest)."""
 
 import base64
 import hashlib
@@ -26,12 +26,13 @@ def test_b64_of_hex_form():
     assert verify_anchor_signature(BODY, _b64_of_hex(), SECRET) == "b64_of_hex"
 
 
-def test_b64_of_raw_form():
-    assert verify_anchor_signature(BODY, _b64_of_raw(), SECRET) == "b64_of_raw"
+def test_b64_of_raw_form_rejected():
+    # Removed after the first real staging event matched b64_of_hex only.
+    assert verify_anchor_signature(BODY, _b64_of_raw(), SECRET) is None
 
 
-def test_hex_form():
-    assert verify_anchor_signature(BODY, _digest().hexdigest(), SECRET) == "hex"
+def test_plain_hex_form_rejected():
+    assert verify_anchor_signature(BODY, _digest().hexdigest(), SECRET) is None
 
 
 def test_wrong_secret():
@@ -51,6 +52,7 @@ def test_overlong_header():
 def test_empty_secret_never_verifies():
     assert verify_anchor_signature(BODY, _b64_of_hex(secret=""), "") is None
     assert verify_anchor_signature(BODY, _digest(secret="").hexdigest(), "") is None
+    assert verify_anchor_signature(BODY, _b64_of_raw(secret=""), "") is None
 
 
 def test_tampered_body():
