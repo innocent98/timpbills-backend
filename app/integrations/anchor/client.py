@@ -357,6 +357,27 @@ class AnchorClient:
             status=str(attrs.get("status") or ""),
         )
 
+    async def list_customer_deposit_accounts(self, customer_id: str) -> list[DepositAccount]:
+        body = await self._request(
+            "GET", f"/api/v1/accounts?customerId={quote(customer_id, safe='')}"
+        )
+        rows = body.get("data")
+        if not isinstance(rows, list):
+            raise _unreadable()
+        out: list[DepositAccount] = []
+        for row in rows:
+            attrs = row.get("attributes") if isinstance(row, dict) else None
+            if not isinstance(row, dict) or not isinstance(attrs, dict) or not row.get("id"):
+                raise _unreadable()
+            out.append(
+                DepositAccount(
+                    id=str(row["id"]),
+                    account_name=str(attrs.get("accountName") or ""),
+                    status=str(attrs.get("status") or ""),
+                )
+            )
+        return out
+
     async def get_account_numbers(self, deposit_account_id: str) -> list[AccountNumber]:
         body = await self._request(
             "GET", f"/api/v1/account-numbers?AccountId={quote(deposit_account_id, safe='')}"

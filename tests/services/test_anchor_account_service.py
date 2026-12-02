@@ -415,3 +415,30 @@ def test_notification_event_registered_and_copy():
     for s in (copy.title, copy.body, _email_subject(e, ctx), html, text):
         assert "—" not in s and "–" not in s
     assert "2614785318" in html and "2614785318" in text
+
+
+class _AccountLandsThenTimesOut(FakeAnchorClient):
+    def __init__(self):
+        super().__init__()
+        self.armed = True
+
+    async def create_deposit_account(self, customer_id):
+        acct = await super().create_deposit_account(customer_id)
+        if self.armed:
+            self.armed = False
+            raise AnchorUnavailable(504, "HTTP 504")
+        return acct
+
+
+def test_deposit_create_timeout_then_retry_reuses_existing_account(db_session, dispatched):
+    user = _user(db_session)
+    fake = _AccountLandsThenTimesOut()
+    svc = AnchorAccountService(db_session, fake)
+    svc.ensure_row(user, address=ADDR, gender=None)
+    assert _adv(svc, user).status == S.account_pending
+    assert len(fake._accounts) == 1
+    assert _adv(svc, user).status == S.active
+    row = _row(db_session, user)
+    assert len(fake._accounts) == 1
+    assert row.deposit_account_id == next(iter(fake._accounts))
+    assert len(dispatched) == 1

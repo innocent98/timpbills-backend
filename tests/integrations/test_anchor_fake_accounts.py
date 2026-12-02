@@ -155,3 +155,14 @@ async def test_fake_returns_copies_not_stored_state():
     acct = await f.create_deposit_account(c.id)
     acct.status = "CLOSED"
     assert f._accounts[acct.id].status == "ACTIVE"
+
+
+async def test_list_customer_deposit_accounts():
+    fake = FakeAnchorClient()
+    a = await fake.create_customer(_input(1))
+    b = await fake.create_customer(_input(2))
+    await fake.verify_customer_tier2(a.id, bvn="22222222211", date_of_birth=DOB, gender="Male")
+    assert await fake.list_customer_deposit_accounts(a.id) == []
+    acct = await fake.create_deposit_account(a.id)
+    assert [x.id for x in await fake.list_customer_deposit_accounts(a.id)] == [acct.id]
+    assert await fake.list_customer_deposit_accounts(b.id) == []

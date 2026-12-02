@@ -275,6 +275,59 @@ async def test_create_account_202_cap60(make_client):
     }
 
 
+async def test_list_customer_accounts_cap25(make_client):
+    seen = {}
+
+    def handler(request):
+        seen["url"] = str(request.url)
+        return httpx.Response(
+            200,
+            json={
+                "data": [
+                    {
+                        "id": ACCT,
+                        "type": "DepositAccount",
+                        "attributes": {
+                            "accountName": "Two1 Phase",
+                            "accountNumber": "******4122",
+                            "frozen": True,
+                            "status": "ACTIVE",
+                        },
+                        "relationships": {
+                            "customer": {"data": {"id": CUST, "type": "IndividualCustomer"}}
+                        },
+                    }
+                ],
+                "meta": {"pagination": {"total": 1}},
+            },
+        )
+
+    rows = await make_client(handler).list_customer_deposit_accounts(CUST)
+    assert seen["url"] == f"https://anchor.test/api/v1/accounts?customerId={CUST}"
+    assert [(r.id, r.account_name, r.status) for r in rows] == [(ACCT, "Two1 Phase", "ACTIVE")]
+
+
+async def test_list_customer_accounts_empty_cap26(make_client):
+    def handler(request):
+        return httpx.Response(200, json={"data": [], "meta": {"pagination": {"total": 0}}})
+
+    assert await make_client(handler).list_customer_deposit_accounts(CUST) == []
+
+
+async def test_list_customer_accounts_is_retried_and_unreadable_raises(make_client):
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        if len(calls) == 1:
+            return httpx.Response(503, json={})
+        return httpx.Response(200, json={"data": "nope"})
+
+    with pytest.raises(AnchorUnavailable):
+        await make_client(handler).list_customer_deposit_accounts(CUST)
+    assert len(calls) >= 2
+
+
 def _numbers_body(rows):
     return {"data": rows, "meta": {"pagination": {"totalPages": 1, "number": 0, "size": 20}}}
 

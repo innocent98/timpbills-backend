@@ -240,6 +240,12 @@ class FakeAnchorClient:
         self._account_customer[acct.id] = customer_id
         return acct.model_copy()
 
+    async def list_customer_deposit_accounts(self, customer_id: str) -> list[DepositAccount]:
+        self._maybe_fail()
+        return [
+            a for a in self._accounts.values() if self._account_customer.get(a.id) == customer_id
+        ]
+
     async def get_account_numbers(self, deposit_account_id: str) -> list[AccountNumber]:
         self._maybe_fail()
         acct = self._accounts.get(deposit_account_id)

@@ -385,7 +385,12 @@ class AnchorAccountService:
         error: str | None = None
         kyc_required = False
         try:
-            deposit = await self._client.create_deposit_account(customer_id)
+            # A create that timed out may still have landed: reuse any existing
+            # account for this customer before creating another.
+            existing = await self._client.list_customer_deposit_accounts(customer_id)
+            deposit = existing[0] if existing else None
+            if deposit is None:
+                deposit = await self._client.create_deposit_account(customer_id)
         except AnchorKycRequired:
             kyc_required = True
         except AnchorError as exc:
