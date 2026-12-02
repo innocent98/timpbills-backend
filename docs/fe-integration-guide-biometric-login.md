@@ -293,7 +293,12 @@ blocked only by the per-user block described below (gate-routed attempts, or key
 The FE needs no new field: keep storing the rotated tokens, and on 403 `PIN_REQUIRED` open the PIN sheet and call
 `/auth/pin/verify` with the same session's access token.
 
-The block lasts up to 30 days or until the first successful `/auth/pin/verify` or `/auth/pin-login` of that session.
+The block lasts for the whole life of the session, however often the app refreshes its tokens, until the first successful
+`/auth/pin/verify`, `/auth/pin-login` or `/auth/biometric/enroll` (enrol takes the PIN too) **in that session** (changed 2026-12-02:
+it used to lapse after 30 days). Live: [126] a fresh biometric session gets 403 `PIN_REQUIRED`; [128] re-enrol with the PIN in the same
+session; [130] biometric pay 200 straight after, no second PIN. The PIN confirmation itself lasts 30 days: a session that has not typed
+the PIN for 30 days gets one more 403 `PIN_REQUIRED`. **FE action:** nothing new. Keep handling 403 `PIN_REQUIRED` everywhere by
+opening the PIN sheet; never treat it as a dead session, and do not skip the PIN sheet because the user "already typed it" earlier.
 `PIN_REQUIRED` (403) comes from `/auth/biometric/verify` **and from every route that needs an `X-Pin-Token`**
 (wallet funding, bill payments, and the rest). The server enforces the block on `X-Pin-Token` routes too: a
 `pin_token` minted BEFORE the biometric sign in is refused with 403 `PIN_REQUIRED` until the PIN is entered again.
@@ -449,6 +454,15 @@ Request `{"token": "<jwt from the link>"}`. 200, capture [87]:
 Effects, all verified live in the captures after it: the biometric key is deleted ([91] the challenge now returns 404),
 every session is signed out (the old access token returns 401 `TOKEN_REVOKED` [89], the old refresh token returns 401
 `INVALID_TOKEN` [90]), the password still works ([92]) and `/auth/me` then shows `biometric_enabled: false` ([93]).
+A sign in straight after any "sign out everywhere" (not-me, password change or reset, PIN change) is valid at once: before
+2026-12-02 a sign in in the same wall-clock second got a token that was already dead (401 `TOKEN_REVOKED` on the next call).
+Live: [131] not-me 200, then [132] password sign in sent with no wait 200, and [133] `/auth/me` with that token 200.
+**FE action:** none. Do not add a delay or retry loop after a revoke.
+
+A refresh, `/auth/pin-login` or biometric unlock that is in flight while the account is signed out everywhere now fails with
+the path's normal invalid-token error (401 `INVALID_TOKEN` on `/auth/refresh`, the existing `/auth/pin-login` and unlock
+error) instead of returning a pair that survives the revoke. Same codes and bodies as today, so the existing "session
+ended, sign in again" handling applies. (Backend tests only: the interleaving cannot be produced reliably over HTTP.)
 
 Capture [89]:
 
@@ -552,5 +566,10 @@ account deletion, "This was not me", enrolling on another phone, 30 days without
 | Not-me with the real token from a delivered email | **Not captured** (email to fake provider; link format from code) | |
 | Push and email delivery of the sign-in alert | **Not captured** (fake providers; worker not run) | |
 | Real Secure Enclave or Keystore signing, biometric prompt, key invalidation on a new fingerprint | **Not captured**; needs a real device (the script uses a software P-256 key) | |
-| 30 day `bio_pay_block` expiry; `/auth/pin-login` clearing the block | **Not captured** (the `/auth/pin/verify` clear is captured) | |
+| Block survives with no Redis key at all (fail closed, 2026-12-02) | Live | [126] |
+| Enrol with the PIN lifts this session's block (2026-12-02) | Live | [128], [130] |
+| 30 day PIN-confirmation expiry; `/auth/pin-login` lifting the block | **Not captured** (tests only; the `/auth/pin/verify` path is captured) | |
+| Sign in straight after a not-me revoke works (2026-12-02) | Live, no wait between the calls | [131], [132], [133] |
+| Same-second login after password change, reset, PIN change, admin phone change | Backend tests only (`tests/api/test_subsecond_revocation.py`) | |
+| Refresh / pin-login / unlock racing a revoke fails with the existing invalid-token error | Backend tests only (`tests/services/test_rotation_revoke_race.py`); not reproducible over HTTP | |
 | Concurrency races (re-enrol or revoke during login) | **Not captured**, backend tests only | |

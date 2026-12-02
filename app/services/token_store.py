@@ -159,3 +159,21 @@ async def load_grace_pair(
     if not await store.is_valid(user_id=user_id, jti=new_jti):
         return None
     return pair
+
+
+async def revoked_since_rotation(
+    db, user, revoked_before, token_store: TokenStore, *, new_jti: str
+) -> bool:
+    """Re-read ``user.tokens_revoked_at`` after a rotation was saved.
+
+    A revoke stamps the user row (commit) before it clears the refresh keyspace.
+    If the stamp moved while this rotation was validating and saving, the new pair
+    may postdate the stamp and sit in the keyspace after ``revoke_all``: retire its
+    jti and return True so the caller refuses to hand the pair out. If the re-read
+    still shows the old stamp, any later stamp committed after the save, so the pair
+    was minted first and the millisecond compare revokes it."""
+    db.refresh(user)  # fresh SELECT, never the identity-map value
+    if user.tokens_revoked_at == revoked_before:
+        return False
+    await token_store.revoke(user_id=str(user.id), jti=new_jti)
+    return True

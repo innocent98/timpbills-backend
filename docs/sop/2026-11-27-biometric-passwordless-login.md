@@ -47,6 +47,8 @@ a biometric happened) and never expiring refresh tokens (breaks "sign out ends t
   any face or finger enrolled on the phone, so on a shared phone another person could otherwise sign in and pay.
 - **Bound to the sign-in session (I2 fix, `7979f4e`).** See the section below: the block key is
   `bio_pay_block:{user_id}:{bsid}`, so the text above reads per session, not per user.
+- **Fail closed (2026-12-02).** The bound block is now the ABSENCE of `bio_pay_ok:{user_id}:{bsid}`, set by a PIN in that session
+  (including enrol). See "Known gaps closed" at the end; the key names above are historical.
 - **Defence in depth (L10).** Reject a key with `enrolled_at <= users.tokens_revoked_at`; after saving the new refresh jti,
   a conditional `UPDATE ... WHERE id AND key_id AND public_key` (0 rows: revoke the jti) and a re-read of
   `tokens_revoked_at` (moved: revoke the jti).
@@ -101,8 +103,8 @@ New error codes (`_ERROR_MAP`): `BIOMETRIC_LOGIN_DISABLED` 503, `BIOMETRIC_PAUSE
 - Unit and API tests were run per task by the implementers (named files only); CI runs the full suite.
 - Surprises found live (no contradictions with the spec status codes): the 5th bad signature returns 401, and the pause shows from the next call;
   a dead access token after logout or not-me returns 401 `TOKEN_REVOKED` (not `INVALID_TOKEN`); the 422 on `login/challenge` listed
-  errors for both request models (fixed in the fix wave); a password login in the same second as a not-me revoke gets a dead token
-  (JWT `iat` has one second resolution and revocation compares with `<=`; the script waits 1.2 s).
+  errors for both request models (fixed in the fix wave); a password login in the same second as a not-me revoke got a dead token
+  (JWT `iat` has one second resolution and revocation compared with `<=`). Fixed 2026-12-02 (millisecond `iat_ms`, see below); the script no longer waits.
 - Fix wave tests (named files only): `tests/api/test_biometric_login_endpoints.py` (old token 403, unaffected user, single 422 error),
   `tests/services/test_biometric_login.py` (gate routed login sets the block, `_expire_row` scope, counter TTL), `test_biometric_not_me.py` (copy).
 
@@ -162,7 +164,44 @@ biometric session is checked against the unbound per-user key only: a legacy `bi
 `bio_pay_block:{uid}:{bsid}` keys expire after 30 days.
 
 **Follow-ups.**
-- `enroll`'s PIN check does not clear the caller's own bound block, so a biometric session that enrols is asked for the PIN again at its first payment (friction only).
-- The unbound block (gate-routed path) is cleared by a PIN in any session of the user: a narrow residual, by design of the controller ruling.
-- The 30 day block TTL can expire while a rotated session lives on, after which that session can pay by biometric without a PIN (predates this change; consider tying the block TTL to session life or refreshing it on rotation).
+- ~~`enroll`'s PIN check does not clear the caller's own bound block~~ closed 2026-12-02 (see "Known gaps closed" below).
+- The unbound block (gate-routed path) is cleared by a PIN in any session of the user: a narrow residual, by design of the controller ruling. Still open (2026-12-02: not cheap, see below).
+- ~~The 30 day block TTL can expire while a rotated session lives on~~ closed 2026-12-02: the bound block now fails closed (see below).
 - `/auth/pin-login` and unlock `bsid` propagation are covered by tests only, not captured live.
+
+## Known gaps closed (2026-12-02)
+Branch `fix/biometric-known-gaps` (from `develop` `7152d30`), PR to `develop`. Commits `dcffaca`, `519110b`, `eb86413`, `d4e1c7e`, plus a docs commit.
+Ledger: `timp/docs/ledgers/2026-12-02-biometric-known-gaps/`. No migration, no config change.
+
+**What shipped.**
+| Gap | Problem | Fix |
+|---|---|---|
+| Block TTL vs rotated session | `bio_pay_block:{uid}:{bsid}` lived 30 days from sign in, but rotation keeps a session alive indefinitely, so an old session lost its block and paid by biometric without a PIN. Any Redis eviction or flush did the same. | **Fail closed.** A session whose bearer carries `bsid` is blocked UNLESS `bio_pay_ok:{uid}:{bsid}` exists. A successful PIN in that session (`/auth/pin/verify`, `/auth/pin-login`, `/auth/biometric/enroll`) sets the marker with the refresh lifetime (30 days). Login no longer writes a bound key. Any lost key now costs one extra PIN prompt, never a skipped one. Rejected: TTL = refresh lifetime plus `EXPIRE` on every rotation (still presence-based, so a missed rotation path or eviction fails open). |
+| Enroll did not clear its own block | Enrol needs the PIN, yet the session was asked for it again at the first payment. | `/auth/biometric/enroll` passes the bearer's `bsid` to `verify_async`, which sets only that session's marker. |
+| Same-second revoke | A password login in the same second as a not-me revoke (or any revoke) got 401 `TOKEN_REVOKED`: `iat` is whole seconds and the compare is `<=`. | Every access and refresh token also carries `iat_ms` (int ms, from the token's final `iat`). One helper `token_issued_at_or_before(payload, revoked_at)` in `app/core/security.py` replaces all four compare sites (`deps.get_current_user`, `AuthService` refresh, `PinService.check_not_revoked`, `PinService.change_pin`): ms `<=` when `iat_ms` is present (same ms still revoked), whole-second `<=` for tokens minted before the deploy. Tokens without `iat` are now rejected everywhere (none are minted). PIN change stamps at full precision and dates its own new pair 1 ms later (the old whole-second stamp would let a token minted later in that second survive under the ms compare). |
+| Rotation racing a revoke (found in the Opus review) | The ms compare made a real race reliable: `/auth/refresh`, `/auth/pin-login` or unlock checks the stamp, a revoke commits its stamp and runs `revoke_all`, then the rotation saves a new pair dated after the stamp, which would survive "sign out everywhere". The old second compare hid most of these by accident. | `revoked_since_rotation` (`app/services/token_store.py`): after `commit_rotation`, `db.refresh(user)` re-reads `tokens_revoked_at`; if it moved since the check, the new jti is revoked and the request fails with the path's existing invalid-token error. Sound because every revoker commits the stamp before `revoke_all`: a stamp the re-read misses was committed after the save, so the pair predates it and the compare revokes it. No row lock (would hold the user row across the argon2 PIN check). |
+
+**Files.** `app/core/redis_keys.py` (`bio_pay_ok_key`; `bio_pay_block_key` removed, unbound key kept), `app/api/deps.py` (`require_pin_token`, access gate),
+`app/services/biometric_service.py` (login, `_verify_with_key` check, enroll, unlock), `app/services/pin_service.py` (`_mark_bio_pay_ok`, `rotate_after_login`, `change_pin`),
+`app/services/auth_service.py` (refresh), `app/core/security.py` (`iat_ms`, helper), `app/services/token_store.py` (`revoked_since_rotation`),
+`app/api/v1/endpoints/biometric.py` (enroll reads the bearer claims), `scripts/capture_biometric_login.py` (`CAPTURE_ONLY=known-gaps`, no sleep after not-me).
+
+**Verification.** TDD, RED first for each gap. New tests: `tests/core/test_token_issued_at_or_before.py` (10), `tests/api/test_subsecond_revocation.py`
+(password change, password reset, PIN change, admin phone change, not-me: a token right after the revoke works, one before is dead; account deletion at
+helper level because the user is deactivated; wiring tests for each compare site), `tests/services/test_rotation_revoke_race.py` (refresh, pin-login,
+unlock, stamp injected between check and save, no timing), plus fail-closed and enrol cases in `test_biometric_pin_block_session.py` and
+`test_biometric_login_endpoints.py`. Named files only locally (142 to 210 per set); CI runs the full suite. Opus review: 0 Critical, 1 Important (the
+race, fixed in `d4e1c7e`). Live: `CAPTURE_ONLY=known-gaps` against uvicorn, Postgres 16, Redis 7 (captures 121 to 133): biometric session 403
+`PIN_REQUIRED` with no Redis key, re-enrol with PIN in the same session, then biometric pay 200; not-me then an immediate password login and `/auth/me` 200.
+
+**Operate / roll back.** Deploys with `develop`, no config. Prod flag is off, so no prod `bsid` sessions exist. Staging biometric sessions are asked for the
+PIN once more (no marker yet); old `bio_pay_block:{uid}:{bsid}` keys expire within 30 days. Tokens minted before the deploy have no `iat_ms` and keep the
+whole-second compare until they expire. The ms compare assumes the worker that stamps and the worker that mints share a clock (true on the single VPS;
+across hosts, more than 1 ms of skew would let a pre-stamp token survive). Roll back by reverting the four commits; a revert puts the presence-based
+block back, so staging sessions that have only a marker would pay without a PIN until their next sign in: revert only with the flag off.
+
+**Follow-ups.**
+- Unbound block residual stays open: binding the gate-routed follow-on session needs the OTP / PIN-setup flow to carry a `bsid` into the shared
+  password-login issuance. Narrow path (biometric-enrolled user whose email or phone is unverified at sign-in time).
+- `scripts/capture_credential_change_revocation.py` still sleeps 1.2 s before its post-revoke login (harmless, can go).
+- A biometric session older than 30 days since its last PIN is asked for the PIN once more (by design of fail closed).

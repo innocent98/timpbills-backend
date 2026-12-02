@@ -24,8 +24,8 @@ from sqlalchemy.orm.exc import StaleDataError
 
 from app.core.config import settings
 from app.core.redis_keys import (
-    bio_pay_block_key,
     bio_pay_block_unbound_key,
+    bio_pay_ok_key,
     bsid_from_claims,
 )
 from app.core.security import InvalidBioNotMeToken, decode_token, verify_bio_not_me_token
@@ -202,8 +202,11 @@ class BiometricService:
         pin: str,
         nonce: str,
         signature_b64: str,
+        bsid: str | None = None,
     ) -> BiometricKey:
-        await self._pin.verify_async(user_id=user.id, pin=pin)
+        # The PIN typed here is a PIN check in the caller's own session, so it
+        # also lifts that session's first-payment block (and only that one).
+        await self._pin.verify_async(user_id=user.id, pin=pin, bsid=bsid)
         canonical = _canonical_public_key_b64(public_key_b64)  # InvalidPublicKey
         try:
             stored = await self._consume(
@@ -261,8 +264,10 @@ class BiometricService:
         if await self._pin.is_locked(user.id):
             self._log(event, user.id, device_id, "pin_locked")
             raise PinLocked()
-        if check_pay_block and await self._redis.exists(
-            bio_pay_block_key(user.id, bsid) if bsid else bio_pay_block_unbound_key(user.id)
+        if check_pay_block and (
+            not await self._redis.exists(bio_pay_ok_key(user.id, bsid))
+            if bsid
+            else await self._redis.exists(bio_pay_block_unbound_key(user.id))
         ):
             self._log(event, user.id, device_id, "pin_required")
             raise PinRequired()
@@ -311,6 +316,7 @@ class BiometricService:
         )
         user = self._pin.load_active_user(uid)
         self._pin.check_not_revoked(user, payload)
+        revoked_before = user.tokens_revoked_at
         await self._verify_with_key(
             event="unlock",
             purpose="unlock",
@@ -328,6 +334,8 @@ class BiometricService:
             user_id_str=uid,
             old_jti=jti,
             grace_pair=grace,
+            user=user,
+            revoked_before=revoked_before,
             bsid=bsid_from_claims(payload),
         )
         return access, refresh, key_id
@@ -525,12 +533,11 @@ class BiometricService:
             self._log("login", user.id, device_id, "bad_signature", key_id)
             raise
 
-        # Signature verified: the first payment after this sign in needs the PIN,
-        # in THIS session only (bound to a fresh bsid stamped on the issued pair).
+        # Signature verified: mint a fresh bsid for the issued pair. The session is
+        # blocked from paying until a PIN is typed in it (no key to set: a bsid
+        # without a bio_pay_ok marker is blocked).
         user_id = user.id
         bsid = secrets.token_hex(16)
-        block_key = bio_pay_block_key(user_id, bsid)
-        await self._redis.set(block_key, "1", ex=BIO_PAY_BLOCK_TTL_SECONDS)
 
         # 7. Same gates + token issue as /auth/login.
         row_pk, row_key_id, row_public_key = row.id, row.key_id, row.public_key
@@ -540,7 +547,6 @@ class BiometricService:
             # No tokens carry this bsid. The follow-on OTP / pin-setup session
             # has none either, yet the device key still exists: use the
             # unbound per-user block so its first biometric pay needs the PIN.
-            await self._redis.delete(block_key)
             await self._redis.set(
                 bio_pay_block_unbound_key(user_id), "1", ex=BIO_PAY_BLOCK_TTL_SECONDS
             )
@@ -549,7 +555,6 @@ class BiometricService:
 
         async def _abort(outcome: str) -> None:
             await token_store.revoke(user_id=str(user_id), jti=jti)
-            await self._redis.delete(block_key)
             self._log("login", user_id, device_id, outcome, key_id)
             raise BiometricNotEnrolled()
 

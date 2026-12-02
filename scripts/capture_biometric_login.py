@@ -266,8 +266,9 @@ def reset_dev_user() -> None:
         db.close()
     for pat in (f"pin_attempts:{_user_id}", f"pin_locked:{_user_id}"):
         _R.delete(pat)
-    for k in _R.scan_iter(f"bio_pay_block:{_user_id}:*"):
-        _R.delete(k)
+    for pat in (f"bio_pay_block:{_user_id}*", f"bio_pay_ok:{_user_id}:*"):
+        for k in _R.scan_iter(pat):
+            _R.delete(k)
     for k in list(_R.scan_iter("bio_login_*")) + list(_R.scan_iter("bio_not_me_used:*")):
         _R.delete(k)
     reset_limiter()
@@ -441,10 +442,51 @@ def pin_block_session() -> None:
     reset_dev_user()
 
 
+def known_gaps() -> None:
+    """2026-12-02 known-gap fixes, live.
+
+    Run alone with ``CAPTURE_ONLY=known-gaps``: keeps the existing captures and
+    appends files numbered from 121. (1) A biometric session is blocked with no
+    Redis key at all (fail closed), and enrolling with the PIN in that session
+    lifts its own block. (2) A password sign in straight after a "This was not
+    me" revoke is valid (no wait).
+    """
+    global _counter, _user_id
+    from app.core.security import create_bio_not_me_token
+
+    _counter = 120
+    a = Phone(DEVICE_A)
+    _device_placeholder(DEVICE_A)
+    start_server()
+    _user_id = ""
+    reset_dev_user()
+    password_login()
+    enroll(a, "kg-enroll")
+    full_login("kg-a-login", a)
+    pay_verify("error-kg-a-pay-before-pin-403", a)
+    # Re-enrol in the same session: the PIN typed here lifts this session's block.
+    enroll(a, "kg-a-reenroll-with-pin")
+    pay_verify("kg-a-pay-after-enroll-200", a)
+    # Not-me revoke, then a password sign in with no wait.
+    how("Token minted in the script with create_bio_not_me_token (the real one only exists inside the "
+        "email, which goes to a fake provider); the endpoint call itself is real HTTP.")
+    call("kg-notme-success", "POST", "/auth/biometric/not-me",
+         body={"token": create_bio_not_me_token(user_id=_user_id)})
+    how("Sent immediately after the not-me call, no sleep: usually the same wall-clock second.")
+    password_login("kg-password-login-right-after-notme")
+    me("kg-me-right-after-notme-200")
+    how("")
+    stop_server()
+    reset_dev_user()
+
+
 def main() -> None:
     global _user_id
     if os.environ.get("CAPTURE_ONLY") == "pin-block-session":
         pin_block_session()
+        return
+    if os.environ.get("CAPTURE_ONLY") == "known-gaps":
+        known_gaps()
         return
     for old in OUT.glob("*.json") if OUT.exists() else []:
         old.unlink()
@@ -659,9 +701,8 @@ def main() -> None:
          body={"refresh_token": S.refresh})
     login_challenge("error-notme-challenge-key-deleted-404", b.key_id, b.device_id)
     # Password sign in still works after not-me (the link does not lock the password).
-    # JWT iat has one second resolution and revocation compares with <=, so a token
-    # minted in the same second as the revoke is itself dead. Wait it out.
-    time.sleep(1.2)
+    # Tokens carry iat_ms and the revocation compare is millisecond-exact, so a sign in
+    # straight after the revoke is valid: no wait needed.
     password_login("notme-password-login-still-works")
     me("notme-me-after-password-login-biometric-off")
 

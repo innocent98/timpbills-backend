@@ -150,8 +150,8 @@ async def test_login_happy_path_issues_saved_pair(svc, auth, store, user, fake_r
     assert svc.get_key(user_id=user.id).last_used_at is not None
     bsid = decode_token(resp.tokens.access_token)["bsid"]
     assert decode_token(resp.tokens.refresh_token)["bsid"] == bsid
-    ttl = await fake_redis.ttl(f"bio_pay_block:{user.id}:{bsid}")
-    assert ttl > 29 * 86400
+    # Fail closed: login sets no per-session key; the bsid alone means "blocked".
+    assert [k async for k in fake_redis.scan_iter(match="bio_pay_*")] == []
 
 
 @pytest.mark.asyncio
@@ -487,13 +487,13 @@ async def test_pin_required_does_not_burn_nonce(svc, auth, store, user, fake_red
 
 
 @pytest.mark.asyncio
-async def test_pin_login_clears_pay_block(svc, auth, store, pin, user, fake_redis):
+async def test_pin_login_sets_session_ok_marker(svc, auth, store, pin, user, fake_redis):
     key, kid = await _enrolled(svc, user)
     resp, _ = await _login(svc, auth, store, key, kid)
     bsid = decode_token(resp.tokens.access_token)["bsid"]
-    assert await fake_redis.exists(f"bio_pay_block:{user.id}:{bsid}") == 1
+    assert await fake_redis.exists(f"bio_pay_ok:{user.id}:{bsid}") == 0
     await pin.pin_login(refresh_token=resp.tokens.refresh_token, pin=PIN, token_store=store)
-    assert await fake_redis.exists(f"bio_pay_block:{user.id}:{bsid}") == 0
+    assert await fake_redis.exists(f"bio_pay_ok:{user.id}:{bsid}") == 1
 
 
 async def _refresh(user, store):

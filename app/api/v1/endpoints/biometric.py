@@ -318,11 +318,13 @@ async def enroll(
     req: BiometricEnrollRequest,
     user: User = Depends(get_current_user),
     svc: BiometricService = Depends(get_biometric_service),
+    claims: dict = Depends(get_current_token_claims),
 ):
     _enabled()
     try:
         row = await svc.enroll(
             user=user,
+            bsid=bsid_from_claims(claims),
             device_id=req.device_id,
             public_key_b64=req.public_key,
             platform=req.platform,

@@ -69,6 +69,43 @@ async def verify_pin_async(pin: str, hashed: str) -> bool:
 
 # ── JWT ───────────────────────────────────────────────────────────────
 
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+
+
+def _epoch_ms(value: datetime | int | float) -> int:
+    """Whole milliseconds since the epoch, floored. Naive datetimes count as UTC.
+
+    Integer arithmetic on purpose: ``timestamp() * 1000`` can land one ms off."""
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=UTC)
+        return (value - _EPOCH) // timedelta(milliseconds=1)
+    return int(value * 1000)
+
+
+def token_issued_at_or_before(payload: dict[str, Any], revoked_at: datetime | None) -> bool:
+    """True when a token must be treated as revoked by a ``tokens_revoked_at`` stamp.
+
+    ``<=`` on purpose: a token minted in the same instant as the stamp is revoked.
+    Tokens carry ``iat_ms`` (ms since the epoch, from their own ``iat``), so a token
+    minted after the stamp inside the same wall-clock second is accepted. Tokens
+    minted before ``iat_ms`` existed fall back to integer-second ``<=``. A token with
+    no ``iat`` has no provenance and is rejected."""
+    if revoked_at is None:
+        return False
+    iat = payload.get("iat")
+    if iat is None:
+        return True
+    iat_ms = payload.get("iat_ms")
+    if isinstance(iat_ms, int) and not isinstance(iat_ms, bool):
+        return iat_ms <= _epoch_ms(revoked_at)
+    if isinstance(iat, datetime):
+        iat_s = int(iat.timestamp())
+    else:
+        iat_s = int(iat)
+    return iat_s <= _epoch_ms(revoked_at) // 1000
+
+
 def create_access_token(*, subject: str, extra: dict[str, Any] | None = None, expires_in: timedelta = timedelta(minutes=20)) -> str:
     """Issue an access token with a unique ``jti`` claim.
 
@@ -87,6 +124,7 @@ def create_access_token(*, subject: str, extra: dict[str, Any] | None = None, ex
     }
     if extra:
         to_encode.update(extra)
+    to_encode["iat_ms"] = _epoch_ms(to_encode["iat"])
     return jwt.encode(to_encode, settings.SECRET_KEY, algorithm="HS256")
 
 
@@ -110,6 +148,7 @@ def create_refresh_token(
         "iat": iat,
         "exp": iat + expires_in,
     }
+    to_encode["iat_ms"] = _epoch_ms(iat)
     if bsid:
         to_encode["bsid"] = bsid
     return jwt.encode(to_encode, settings.SECRET_KEY, algorithm="HS256")

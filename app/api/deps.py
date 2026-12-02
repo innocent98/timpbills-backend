@@ -9,11 +9,11 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.logger import log
 from app.core.redis_keys import (
-    bio_pay_block_key,
     bio_pay_block_unbound_key,
+    bio_pay_ok_key,
     bsid_from_claims,
 )
-from app.core.security import decode_token
+from app.core.security import decode_token, token_issued_at_or_before
 from app.db.models.admin_user import AdminUser
 from app.db.models.user import User
 from app.db.session import SessionLocal
@@ -175,42 +175,6 @@ async def get_current_token_claims(
     return payload
 
 
-def _token_iat_predates_revocation(payload: dict, revoked_at) -> bool:
-    """Return True iff the JWT's ``iat`` is at-or-before the user's
-    ``tokens_revoked_at`` stamp.
-
-    Both values are normalised to integer unix-epoch seconds before
-    comparison. Python's datetime cmp would also work, but jose hands
-    us ``iat`` as either an int (newer jose) or a datetime (older
-    jose), so we normalise once and avoid the polymorphism.
-
-    The comparison is ``<=``, not ``<``: a token issued in the *same
-    wall-clock second* as the revocation stamp must be treated as
-    revoked. Otherwise a token minted in the same second as a password
-    change (e.g. by a clock-skewed mobile retry, or by a test like
-    ours where issue+change happen in microseconds) would slip
-    through with ``iat_unix == revoked_unix`` and ``iat < revoked``
-    being false."""
-    from datetime import UTC, datetime
-
-    if revoked_at is None:
-        return False
-    iat = payload.get("iat")
-    if iat is None:
-        # No iat claim — be defensive and reject so a token without
-        # provenance can't slip past a global revocation.
-        return True
-    if isinstance(iat, datetime):
-        iat_unix = int(iat.timestamp())
-    else:
-        iat_unix = int(iat)
-    revoked_at_aware = (
-        revoked_at if revoked_at.tzinfo is not None else revoked_at.replace(tzinfo=UTC)
-    )
-    revoked_unix = int(revoked_at_aware.timestamp())
-    return iat_unix <= revoked_unix
-
-
 async def get_current_user(
     payload: dict = Depends(get_current_token_claims),
     db: Session = Depends(get_db),
@@ -239,7 +203,7 @@ async def get_current_user(
     # whether or not the specific jti is in the blocklist. Catches
     # tokens that were issued before a password change and whose
     # access TTL hasn't yet expired on its own.
-    if _token_iat_predates_revocation(payload, user.tokens_revoked_at):
+    if token_issued_at_or_before(payload, user.tokens_revoked_at):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": "TOKEN_REVOKED", "message": "Token has been revoked"},
@@ -375,12 +339,16 @@ async def require_pin_token(
             detail={"code": "INVALID_PIN_TOKEN", "message": "PIN token scope mismatch"},
         )
     # A token minted before a biometric sign in must not approve the first
-    # payment after it: the PIN has to be entered again in THIS session (the
-    # bearer's bsid claim; a session without one is checked against the
-    # unbound per-user block only).
+    # payment after it: the PIN has to be entered again in THIS session. A
+    # bearer with a bsid claim is blocked unless its own PIN-entered marker
+    # exists (fail closed); a session without one is checked against the
+    # unbound per-user block only.
     bsid = bsid_from_claims(claims)
-    block_key = bio_pay_block_key(user.id, bsid) if bsid else bio_pay_block_unbound_key(user.id)
-    if await redis.exists(block_key):
+    if bsid:
+        blocked = not await redis.exists(bio_pay_ok_key(user.id, bsid))
+    else:
+        blocked = bool(await redis.exists(bio_pay_block_unbound_key(user.id)))
+    if blocked:
         raise HTTPException(
             status_code=403,
             detail={
