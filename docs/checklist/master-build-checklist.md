@@ -120,6 +120,8 @@ Backend (commits `1490a78..212cec0` plus docs):
 - [x] **B6** Live captures, FE guide, SOP, checklist (this entry)
 - [x] Opus whole-diff review; fix wave 2026-11-27: `require_pin_token` enforces the first-payment PIN on every money route, block set before the gate-routed return, `_expire_row` scoped, atomic pause counter, per-route limiter body (`14b6ea3`, `9cb1ca3`), captures re-run and redacted
 - [x] I2 fixed: first-payment block bound to the biometric sign-in session (`bsid` claim, key `bio_pay_block:{uid}:{bsid}`), branch `fix/biometric-pin-block-session` (`7979f4e`)
+- [x] Known gaps closed 2026-12-02, branch `fix/biometric-known-gaps` (PR to `develop`): bound block fails closed (`bio_pay_ok:{uid}:{bsid}` marker, no 30 day lapse) (`dcffaca`); enrol lifts its own block (`519110b`); millisecond `iat_ms` revocation compare, same-second sign in after a revoke works (`eb86413`); rotation racing a revoke is refused (`d4e1c7e`); live captures 121 to 133
+- [ ] Unbound block residual (gate-routed follow-on session, cleared by a PIN in any session): parked, needs the OTP flow to carry a `bsid`
 - [ ] Merge to `develop` (alembic head conflict with `feature/sogo-gift-cards` `202611270100_add_gift_card_tx_type.py`, both on `202610310100`: whichever merges second re-parents `down_revision`)
 - [ ] Staging: flag on; set `MARKETING_BASE_URL` to the staging marketing origin (default would link to prod), CORS must include the final marketing origin
 - [ ] Production: flag on, only after device smoke
