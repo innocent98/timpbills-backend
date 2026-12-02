@@ -8,12 +8,18 @@ docs (https://docs.dojah.io/docs/technical-reference/get-verification-details),
 from typing import Any, Literal
 
 import httpx
+from pydantic import SecretStr
 from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
 from app.core.config import settings
 from app.integrations.dojah.schemas import KycVerificationResult
 
 _KycStatus = Literal["success", "pending", "failed"]
+
+
+def _str_or_none(value: Any) -> str | None:
+    text = str(value).strip() if value is not None else ""
+    return text or None
 
 
 def _is_retryable_dojah_error(exc: BaseException) -> bool:
@@ -164,4 +170,12 @@ class DojahClient:
             identity_name=identity_name,
             identity_dob=None,
             failure_reason=None,
+            id_number=SecretStr(id_str) if id_str else None,
+            identity_phone=_str_or_none(
+                gov_record.get("phone_number1") or gov_record.get("phone_number")
+            ),
+            identity_gender=_str_or_none(gov_record.get("gender")),
+            identity_first_name=_str_or_none(first_name),
+            identity_last_name=_str_or_none(last_name),
+            identity_middle_name=_str_or_none(gov_record.get("middle_name")),
         )

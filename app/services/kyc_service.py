@@ -11,6 +11,7 @@ race.
 Never persist raw PII: only `masked_id` (last 2 digits, from the provider
 result) lands on the record.
 """
+import hmac
 import secrets
 from datetime import date
 from uuid import UUID
@@ -18,11 +19,17 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.logger import log
+from app.core.pii_crypto import blind_index, decrypt_pii, encrypt_pii
+from app.db.models.anchor_account import AnchorAccount
+from app.db.models.anchor_account import AnchorAccountStatus as AnchorStatus
 from app.db.models.kyc_record import KycRecord
 from app.db.models.user import KycLevel, User
 from app.integrations.dojah.factory import get_kyc_provider
 from app.integrations.dojah.schemas import KycVerificationResult
+from app.schemas.anchor_account import AddressIn
+from app.services.anchor_account_service import AnchorAccountService, map_gender, normalize_phone
 
 
 class KycTierPrecondition(Exception):
@@ -32,6 +39,15 @@ class KycTierPrecondition(Exception):
 
 class DobRequired(Exception):
     """Neither the user record nor the request carries a date_of_birth."""
+
+
+class ProfileIncomplete(Exception):
+    """Anchor is enabled and the user still owes details (in order:
+    id_number, date_of_birth, gender, address) before BVN verification."""
+
+    def __init__(self, fields: list[str]) -> None:
+        super().__init__("profile_incomplete")
+        self.fields = fields
 
 
 class UnknownReference(Exception):
@@ -125,9 +141,17 @@ class KycService:
         user: User,
         verification_type: str,
         date_of_birth: date | None = None,
+        id_number: str | None = None,
+        gender: str | None = None,
+        address: AddressIn | None = None,
     ) -> str:
         """Tier-gate, resolve DOB, mint a reference, insert a pending
-        KycRecord. Returns the minted reference_id."""
+        KycRecord. Returns the minted reference_id.
+
+        With ANCHOR_ENABLED the app-sent BVN/NIN is kept encrypted on the
+        record (for the post-verification cross-check) and the profile the
+        Anchor account needs (DOB, gender, address) is collected here. With
+        the flag off those inputs are ignored entirely."""
         if verification_type not in _TIER_REQUIRED_FOR_START:
             raise ValueError(
                 f"unsupported verification_type: {verification_type!r}"
@@ -139,6 +163,16 @@ class KycService:
                 f"{verification_type} requires kyc_level={required_tier.value}, "
                 f"user is {user.kyc_level.value}"
             )
+
+        anchor = bool(settings.ANCHOR_ENABLED)
+        if anchor:
+            self._require_profile(
+                user=user, verification_type=verification_type,
+                date_of_birth=date_of_birth, id_number=id_number,
+                gender=gender, address=address,
+            )
+            if gender and not user.gender:
+                user.gender = gender.lower()
 
         if user.date_of_birth is None:
             if date_of_birth is None:
@@ -156,10 +190,39 @@ class KycService:
             status="pending",
             tier_before=user.kyc_level.numeric,
             masked_id=None,
+            id_ciphertext=encrypt_pii(id_number) if anchor and id_number else None,
         )
         self._db.add(record)
-        self._db.commit()
+        if anchor and verification_type == "bvn":
+            # Commits the user/record writes above together with the row.
+            AnchorAccountService(self._db, None).ensure_row(
+                user, address=address, gender=gender
+            )
+        else:
+            self._db.commit()
         return reference_id
+
+    def _require_profile(
+        self, *, user: User, verification_type: str, date_of_birth: date | None,
+        id_number: str | None, gender: str | None, address: AddressIn | None,
+    ) -> None:
+        if verification_type != "bvn":
+            return
+        row = self._db.execute(
+            select(AnchorAccount).where(AnchorAccount.user_id == user.id)
+        ).scalar_one_or_none()
+        missing: list[str] = []
+        if not id_number:
+            missing.append("id_number")
+        if user.date_of_birth is None and date_of_birth is None:
+            missing.append("date_of_birth")
+        if not (user.gender or (row is not None and row.gender)) and not gender:
+            missing.append("gender")
+        has_address = row is not None and row.address_line1 and row.city and row.state
+        if not has_address and address is None:
+            missing.append("address")
+        if missing:
+            raise ProfileIncomplete(missing)
 
     async def confirm_verification(
         self, *, reference_id: str, source: str = "api",
@@ -245,10 +308,19 @@ class KycService:
         failure_reason = self._first_failure_reason(
             result=result, record=record, user=user,
         )
+        app_id = self._app_id(record)
+        id_bidx: str | None = None
+        if failure_reason is None and app_id is not None and user is not None:
+            failure_reason = self._id_cross_check(
+                result=result, record=record, user=user, app_id=app_id,
+            )
+            if failure_reason is None:
+                id_bidx = blind_index(app_id)
 
         if failure_reason is not None:
             record.status = "failed"
             record.failure_reason = failure_reason
+            record.id_ciphertext = None  # a failed attempt keeps no PII
             self._db.commit()
             if was_pending and user is not None:
                 _notify_kyc_verification_result(user=user, record=record)
@@ -266,6 +338,12 @@ class KycService:
         upgraded = user is not None and next_tier.numeric > user.kyc_level.numeric
         if upgraded:
             user.kyc_level = next_tier
+        open_account = False
+        if user is not None and app_id is not None and id_bidx is not None:
+            open_account = self._store_verified_id(
+                result=result, record=record, user=user,
+                app_id=app_id, id_bidx=id_bidx,
+            )
         self._db.commit()
         # Over-cap spend-lock unlock (DVA): a tier upgrade may now cover a
         # balance that landed over the old cap. Clear the lock iff the new
@@ -276,7 +354,88 @@ class KycService:
             WalletService(db=self._db).clear_spend_lock_if_within_cap(user_id=user.id)
         if was_pending and user is not None:
             _notify_kyc_verification_result(user=user, record=record)
+        if open_account and user is not None:
+            self._enqueue_open_account(user.id)
         return record
+
+    @staticmethod
+    def _app_id(record: KycRecord) -> str | None:
+        """The BVN/NIN the app sent at start, decrypted for this check only."""
+        if not record.id_ciphertext:
+            return None
+        return decrypt_pii(record.id_ciphertext)
+
+    def _id_cross_check(
+        self, *, result: KycVerificationResult, record: KycRecord, user: User, app_id: str,
+    ) -> str | None:
+        """L1: the app-sent ID must match Dojah's (full ID when present, else
+        the last two digits of the masked ID). L4: no other user may already
+        hold the same ID."""
+        if result.id_number is not None:
+            matches = hmac.compare_digest(
+                app_id.encode(), result.id_number.get_secret_value().encode()
+            )
+        else:
+            tail = "".join(ch for ch in result.masked_id if ch.isdigit())[-2:]
+            matches = len(tail) == 2 and hmac.compare_digest(
+                app_id[-2:].encode(), tail.encode()
+            )
+        if not matches:
+            return "id_mismatch"
+        column = User.bvn_bidx if record.verification_type == "bvn" else User.nin_bidx
+        taken = self._db.execute(
+            select(User.id).where(column == blind_index(app_id), User.id != user.id)
+        ).first()
+        if taken is not None:
+            return f"{record.verification_type}_in_use"
+        return None
+
+    def _store_verified_id(
+        self, *, result: KycVerificationResult, record: KycRecord, user: User,
+        app_id: str, id_bidx: str,
+    ) -> bool:
+        """Move the verified ID from the record onto the user, encrypted, in the
+        caller's transaction. Returns True when an Anchor account should open."""
+        token = record.id_ciphertext
+        record.id_ciphertext = None
+        if record.verification_type == "nin":
+            user.nin_ciphertext = token
+            user.nin_bidx = id_bidx
+            return False
+        user.bvn_ciphertext = token
+        user.bvn_bidx = id_bidx
+        if not settings.ANCHOR_ENABLED:
+            return False
+        row = self._db.execute(
+            select(AnchorAccount).where(AnchorAccount.user_id == user.id)
+        ).scalar_one_or_none()
+        if row is None:
+            row = AnchorAccount(user_id=user.id, status=AnchorStatus.awaiting_bvn, attempts=0)
+            self._db.add(row)
+        # BVN-record identity: Anchor's tier 2 check compares against it.
+        row.first_name = result.identity_first_name or row.first_name
+        row.last_name = result.identity_last_name or row.last_name
+        row.middle_name = result.identity_middle_name or row.middle_name
+        row.gender = map_gender(result.identity_gender) or row.gender
+        if result.identity_phone:
+            phone = normalize_phone(result.identity_phone)
+            row.bvn_phone_ciphertext = encrypt_pii(phone)
+            row.bvn_phone_masked = f"{'•' * 7}{phone[-4:]}"
+        return True
+
+    @staticmethod
+    def _enqueue_open_account(user_id: UUID) -> None:
+        """Best effort: a broker hiccup must not fail a verification that has
+        already committed. The task carries the user id only, never the BVN."""
+        from app.workers.tasks.anchor_tasks import open_anchor_account  # noqa: PLC0415
+
+        try:
+            open_anchor_account.delay(str(user_id))
+        except Exception as exc:  # noqa: BLE001
+            log.error(
+                "kyc: could not enqueue open_anchor_account user_id=%s err=%s",
+                user_id, type(exc).__name__,
+            )
 
     @staticmethod
     def _first_failure_reason(
