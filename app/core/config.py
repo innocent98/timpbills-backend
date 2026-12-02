@@ -11,6 +11,11 @@ from pydantic_settings import BaseSettings
 # factory enforces; anything else (staging / preview / production / a typo)
 # must run against the real providers.
 FAKE_ELIGIBLE_ENVS = frozenset({"dev", "development", "test", "testing", "local"})
+# Where a staging-only sandbox BVN alias may load: an allow-list, so a
+# production deploy named "prod", "live" or anything else is refused.
+SANDBOX_ALIAS_ENVS = FAKE_ELIGIBLE_ENVS | {"staging"}
+DOJAH_PROD_HOST = "https://api.dojah.io"
+DOJAH_SANDBOX_HOST = "https://sandbox.dojah.io"
 
 
 _BVN = re.compile(r"\d{11}")
@@ -426,16 +431,30 @@ class Settings(BaseSettings):
         raw = self.DOJAH_SANDBOX_BVN_ALIASES
         if raw is None or not raw.get_secret_value().strip():
             return self
-        if self.ENVIRONMENT.strip().lower() == "production":
+        if self.ENVIRONMENT.strip().lower() not in SANDBOX_ALIAS_ENVS:
             raise ValueError(
-                "DOJAH_SANDBOX_BVN_ALIASES is not allowed in ENVIRONMENT='production'."
+                "DOJAH_SANDBOX_BVN_ALIASES is only allowed in ENVIRONMENT "
+                f"{sorted(SANDBOX_ALIAS_ENVS)}."
             )
-        if self.DOJAH_ENVIRONMENT.strip().lower() != "sandbox":
+        if self.dojah_base_url() != DOJAH_SANDBOX_HOST:
             raise ValueError(
-                "DOJAH_SANDBOX_BVN_ALIASES is only allowed when DOJAH_ENVIRONMENT='sandbox'."
+                "DOJAH_SANDBOX_BVN_ALIASES is only allowed when Dojah calls go to "
+                "the sandbox host (DOJAH_ENVIRONMENT='sandbox', default DOJAH_BASE_URL)."
             )
         _parse_bvn_aliases(raw.get_secret_value())
         return self
+
+    def dojah_base_url(self) -> str:
+        """The Dojah host every server-side call goes to. Sandbox keys
+        (``test_sk_...``) only work on the sandbox host and production keys on
+        the production host, so DOJAH_ENVIRONMENT picks it; a DOJAH_BASE_URL
+        other than the production default (a proxy, a pinned test host) still
+        overrides. Shared by the Dojah client and the sandbox alias gate."""
+        configured = (self.DOJAH_BASE_URL or "").rstrip("/")
+        if configured and configured != DOJAH_PROD_HOST:
+            return configured
+        env = (self.DOJAH_ENVIRONMENT or "sandbox").lower()
+        return DOJAH_SANDBOX_HOST if env == "sandbox" else DOJAH_PROD_HOST
 
     def dojah_sandbox_bvn_aliases(self) -> dict[str, str]:
         """typed BVN -> BVN Dojah's sandbox returns for it. Empty unless the
@@ -444,8 +463,8 @@ class Settings(BaseSettings):
         raw = self.DOJAH_SANDBOX_BVN_ALIASES
         if (
             raw is None
-            or self.ENVIRONMENT.strip().lower() == "production"
-            or self.DOJAH_ENVIRONMENT.strip().lower() != "sandbox"
+            or self.ENVIRONMENT.strip().lower() not in SANDBOX_ALIAS_ENVS
+            or self.dojah_base_url() != DOJAH_SANDBOX_HOST
         ):
             return {}
         return _parse_bvn_aliases(raw.get_secret_value())

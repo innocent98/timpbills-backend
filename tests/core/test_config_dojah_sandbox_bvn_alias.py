@@ -32,13 +32,38 @@ def _no_digits_in(err: ValidationError) -> None:
     assert TYPED not in text and RETURNED not in text
 
 
+@pytest.mark.parametrize("env", ["Production", " production ", "prod", "live", "preview"])
+def test_refused_outside_the_env_allow_list(env):
+    with pytest.raises(ValidationError, match="DOJAH_SANDBOX_BVN_ALIASES") as exc:
+        _make(ENVIRONMENT=env, DOJAH_ENVIRONMENT="sandbox", DOJAH_SANDBOX_BVN_ALIASES=PAIR)
+    _no_digits_in(exc.value)
+
+
+@pytest.mark.parametrize("url", ["https://proxy.internal", "https://api.dojah.io/v1"])
+def test_refused_when_base_url_overrides_the_sandbox_host(url):
+    with pytest.raises(ValidationError, match="DOJAH_SANDBOX_BVN_ALIASES"):
+        _make(
+            ENVIRONMENT="staging",
+            DOJAH_ENVIRONMENT="sandbox",
+            DOJAH_BASE_URL=url,
+            DOJAH_SANDBOX_BVN_ALIASES=PAIR,
+        )
+
+
+def test_refused_when_dojah_mode_has_stray_whitespace():
+    # The client does not strip, so " sandbox" would call the production host.
+    with pytest.raises(ValidationError, match="DOJAH_SANDBOX_BVN_ALIASES"):
+        _make(ENVIRONMENT="staging", DOJAH_ENVIRONMENT=" sandbox", DOJAH_SANDBOX_BVN_ALIASES=PAIR)
+
+
 def test_refused_in_production():
     with pytest.raises(ValidationError, match="DOJAH_SANDBOX_BVN_ALIASES") as exc:
         _make(ENVIRONMENT="production", DOJAH_ENVIRONMENT="sandbox", DOJAH_SANDBOX_BVN_ALIASES=PAIR)
     _no_digits_in(exc.value)
 
 
-@pytest.mark.parametrize("mode", ["production", "live", ""])
+# An empty mode means the sandbox host in the client too, so it is allowed.
+@pytest.mark.parametrize("mode", ["production", "live"])
 def test_refused_when_dojah_not_in_sandbox(mode):
     with pytest.raises(ValidationError, match="DOJAH_SANDBOX_BVN_ALIASES") as exc:
         _make(ENVIRONMENT="staging", DOJAH_ENVIRONMENT=mode, DOJAH_SANDBOX_BVN_ALIASES=PAIR)

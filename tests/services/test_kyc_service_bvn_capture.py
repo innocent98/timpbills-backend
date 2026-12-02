@@ -489,3 +489,32 @@ async def test_sandbox_alias_ignored_at_runtime_in_production(
     await KycService(db=db_session).confirm_verification(reference_id=ref)
     rec = db_session.query(KycRecord).filter_by(provider_reference=ref).one()
     assert rec.failure_reason == "id_mismatch"
+
+
+async def test_sandbox_alias_ignored_at_runtime_off_the_sandbox_host(
+    db_session, flag_on, enqueued, sandbox_alias, monkeypatch
+):
+    monkeypatch.setattr(settings, "DOJAH_ENVIRONMENT", "production")
+    user = _user(db_session)
+    ref = _start(db_session, user, id_number=SANDBOX_TYPED, address=ADDR)
+    _provider(monkeypatch, _result(id_number=SANDBOX_RETURNED))
+    await KycService(db=db_session).confirm_verification(reference_id=ref)
+    rec = db_session.query(KycRecord).filter_by(provider_reference=ref).one()
+    assert rec.failure_reason == "id_mismatch"
+
+
+async def test_sandbox_alias_reverification_keeps_identity_and_does_not_reopen(
+    db_session, flag_on, enqueued, sandbox_alias, monkeypatch
+):
+    user = _user(db_session)
+    ref = _start(db_session, user, id_number=SANDBOX_TYPED, address=ADDR)
+    ref2 = _start(db_session, user, id_number=SANDBOX_TYPED, address=ADDR)
+    _provider(monkeypatch, _result(id_number=SANDBOX_RETURNED))
+    await KycService(db=db_session).confirm_verification(reference_id=ref)
+    assert len(enqueued) == 1
+    await KycService(db=db_session).confirm_verification(reference_id=ref2)
+    rec2 = db_session.query(KycRecord).filter_by(provider_reference=ref2).one()
+    assert rec2.status == "success"
+    db_session.refresh(user)
+    assert user.bvn_bidx == blind_index(SANDBOX_RETURNED)
+    assert len(enqueued) == 1

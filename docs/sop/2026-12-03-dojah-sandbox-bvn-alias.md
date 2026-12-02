@@ -10,7 +10,8 @@ On the staging device run (2026-12-03) the selfie, liveness and face match all p
 | Piece | Where |
 |---|---|
 | Setting: `SecretStr`, comma-separated `typed:returned` pairs of 11-digit BVNs | `app/core/config.py` (`DOJAH_SANDBOX_BVN_ALIASES`, `_parse_bvn_aliases`) |
-| Startup refusal when `ENVIRONMENT=production` or `DOJAH_ENVIRONMENT` is not `sandbox`, and on any malformed pair | `Settings._refuse_sandbox_bvn_alias_outside_sandbox` |
+| Startup refusal unless `ENVIRONMENT` is in an allow-list (`staging` plus the dev/test names; so `production`, `prod`, `live` and any other name are refused) AND Dojah calls go to the sandbox host; also on any malformed pair | `Settings._refuse_sandbox_bvn_alias_outside_sandbox`, `SANDBOX_ALIAS_ENVS` |
+| One Dojah host resolver shared by the client and the gate, so the gate checks where calls really go (a `DOJAH_BASE_URL` override or a stray space in `DOJAH_ENVIRONMENT` cannot slip past) | `Settings.dojah_base_url()`, `app/integrations/dojah/client.py` `_resolve_base_url` |
 | Runtime re-check of both conditions (empty map otherwise) | `Settings.dojah_sandbox_bvn_aliases()` |
 | No echo of values in any settings error | `Settings.Config.hide_input_in_errors = True` (applies to every settings error, which also stops secrets such as API keys from being printed on a bad deploy) |
 | L1 accepts `alias[typed] == dojah_returned` for BVN only, after the normal exact match fails | `KycService._id_cross_check` |
@@ -21,9 +22,12 @@ Decisions:
 - **L3 and L4 unchanged.** L3 (BVN-record phone) already reads Dojah's phone; L4 checks both the typed and Dojah's BVN, so two staging users using the same test BVN collide on Dojah's BVN (`bvn_in_use`), as in production.
 - Rejected: hardcoding sandbox digits (they would ship to production code); skipping L1 on staging (would hide real mismatches); asking testers to type the returned BVN (the sandbox only looks up its own test numbers).
 
+- **One user per alias pair.** The returned BVN is stored, so a second staging user with the same test BVN gets `bvn_in_use` (L4), as in production. Use user 2 only after user 1 is done, or not at all.
+- Review: one Opus review of the diff; no critical or important findings; its minor findings (allow-list instead of a production deny check, gate on the resolved Dojah host, extra tests) are fixed.
+
 ## Verification
-- `tests/core/test_config_dojah_sandbox_bvn_alias.py`: refusal in production, refusal on non-sandbox Dojah, malformed values refused, no digits in errors or repr, unset is empty.
-- `tests/services/test_kyc_service_bvn_capture.py`: alias passes L1 and stores the returned BVN; a non-alias mismatch still fails; the alias needs the exact returned BVN; L4 uses the returned BVN; the alias is ignored at runtime in production.
+- `tests/core/test_config_dojah_sandbox_bvn_alias.py`: refusal in production and outside the env allow-list (`Production`, `prod`, `live`, `preview`), refusal on non-sandbox Dojah, a `DOJAH_BASE_URL` override or a stray space, malformed values refused, no digits in errors or repr, unset is empty.
+- `tests/services/test_kyc_service_bvn_capture.py`: alias passes L1 and stores the returned BVN; a non-alias mismatch still fails; the alias needs the exact returned BVN; L4 uses the returned BVN; re-verification keeps the stored identity and does not reopen the account; the alias is ignored at runtime in production and off the sandbox host.
 - Live: after the env line lands on staging, a device retry should reach `active` (record the result here).
 
 ## Operate / roll back
