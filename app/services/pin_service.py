@@ -20,8 +20,8 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.logger import log
 from app.core.redis_keys import (
-    bio_pay_block_key,
     bio_pay_block_unbound_key,
+    bio_pay_ok_key,
     bsid_from_claims,
 )
 from app.core.security import (
@@ -208,11 +208,18 @@ class PinService:
         )
         return pair["access_token"], pair["refresh_token"]
 
+    async def _mark_bio_pay_ok(self, user_id: UUID, bsid: str | None) -> None:
+        """A PIN was typed in this biometric session: lift its first-payment block."""
+        if bsid:
+            await self._redis.set(
+                bio_pay_ok_key(user_id, bsid), "1", ex=REFRESH_TOKEN_TTL_DAYS * 86400
+            )
+
     async def verify_async(self, *, user_id: UUID, pin: str, bsid: str | None = None) -> str:
         """Verify the PIN and return the pin_token JWT.
 
         ``bsid`` is the caller's own biometric session id (bearer claim); only
-        that session's first-payment block is cleared. Any successful PIN also
+        that session gets its PIN-entered marker. Any successful PIN also
         clears the unbound per-user block (gate-routed biometric sign in).
 
         Raises InvalidPin, PinLocked, or PinNotSet.
@@ -229,8 +236,7 @@ class PinService:
             raise InvalidPin()
 
         await self._redis.delete(self._attempts_key(user_id))
-        if bsid:
-            await self._redis.delete(bio_pay_block_key(user_id, bsid))
+        await self._mark_bio_pay_ok(user_id, bsid)
         await self._redis.delete(bio_pay_block_unbound_key(user_id))
 
         # Transparent rehash: legacy bcrypt PIN → argon2id on next successful
@@ -294,8 +300,7 @@ class PinService:
 
         await self._redis.delete(self._attempts_key(user.id))
         bsid = bsid_from_claims(payload)
-        if bsid:
-            await self._redis.delete(bio_pay_block_key(user.id, bsid))
+        await self._mark_bio_pay_ok(user.id, bsid)
         await self._redis.delete(bio_pay_block_unbound_key(user.id))
 
         # 8. Transparent argon2 rehash on legacy bcrypt PINs.
