@@ -1,0 +1,76 @@
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
+
+from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus as S
+from app.db.models.user import User
+from app.workers.tasks.anchor_tasks import sweep_anchor_accounts_impl
+
+
+class _Recorder:
+    def __init__(self):
+        self.ids = []
+
+    async def advance(self, user_id):
+        self.ids.append(user_id)
+
+
+def _row(db, status, age_s=300, **kw) -> AnchorAccount:
+    u = User(
+        email=f"{uuid4().hex[:8]}@t.co",
+        phone=f"+234{uuid4().int % 10**10:010d}",
+        full_name="Ada Obi",
+        password_hash="x",
+        email_verified=True,
+    )
+    db.add(u)
+    db.commit()
+    a = AnchorAccount(user_id=u.id, status=status, attempts=0, **kw)
+    db.add(a)
+    db.commit()
+    a.updated_at = datetime.now(UTC) - timedelta(seconds=age_s)
+    db.commit()
+    return a
+
+
+async def _run(db):
+    rec = _Recorder()
+
+    @contextmanager
+    def scope():
+        yield db
+
+    await sweep_anchor_accounts_impl(db, scope, lambda s: rec)
+    return rec.ids
+
+
+async def test_sweep_picks_stale_rows_only(db_session):
+    stale = _row(db_session, S.kyc_pending, 300)
+    _row(db_session, S.kyc_pending, 5)  # fresh
+    _row(db_session, S.active, 300)  # terminal
+    _row(db_session, S.phone_reverify, 300)  # not in list
+    _row(db_session, S.awaiting_bvn, 300)
+    assert await _run(db_session) == [stale.user_id]
+
+
+async def test_sweep_respects_next_attempt_at(db_session):
+    now = datetime.now(UTC)
+    _row(db_session, S.kyc_error, 300, next_attempt_at=now + timedelta(minutes=5))
+    due = _row(db_session, S.kyc_error, 300, next_attempt_at=now - timedelta(minutes=1))
+    nul = _row(db_session, S.account_pending, 300)
+    ids = await _run(db_session)
+    assert set(ids) == {due.user_id, nul.user_id}
+
+
+async def test_sweep_skips_leased_rows_and_orders_oldest_first(db_session):
+    now = datetime.now(UTC)
+    _row(db_session, S.number_pending, 300, lease_until=now + timedelta(seconds=60))
+    newer = _row(db_session, S.customer_pending, 120)
+    older = _row(db_session, S.number_pending, 900, lease_until=now - timedelta(seconds=5))
+    assert await _run(db_session) == [older.user_id, newer.user_id]
+
+
+async def test_sweep_limit_50(db_session):
+    for _ in range(52):
+        _row(db_session, S.kyc_pending, 300)
+    assert len(await _run(db_session)) == 50

@@ -75,6 +75,12 @@ celery_app.conf.beat_schedule = {
     # referee_cap_pending / clawback_pending rows. Cadence is daily
     # because each bucket is naturally a "tomorrow" problem (daily-cap
     # reset, KYC upgrade, refund-window settle).
+    # Anchor account opening: nudge rows whose KYC / account-number webhook was
+    # missed. Only calls AnchorAccountService.advance (lease-guarded).
+    "sweep-anchor-accounts-every-2min": {
+        "task": "app.workers.tasks.anchor_tasks.sweep_anchor_accounts",
+        "schedule": crontab(minute="*/2"),
+    },
     "sweep-referrals-nightly": {
         "task": "app.workers.tasks.referral_tasks.sweep_referrals",
         "schedule": crontab(hour=2, minute=15),  # 02:15 UTC

@@ -45,6 +45,7 @@ from app.integrations.vtpass.signature import (
     WebhookSecretNotConfigured,
     verify_vtpass_secret,
 )
+from app.services.anchor_events import EVENT_HANDLERS as ANCHOR_KYC_HANDLERS
 from app.services.bill_service import REFUNDABLE_ON_FAILURE, BillService
 from app.services.delivered_items import DELIVERABLE_SERVICES, extract_delivered_items
 from app.services.gift_card_service import GiftCardFinaliser, find_gift_card_tx
@@ -819,7 +820,7 @@ def _safe_log_value(value: str) -> str:
 # Later phases register handlers here, keyed by Anchor event type (e.g.
 # "nip.inbound.completed"). Each takes (db, payload). Empty in phase 1:
 # unknown types are stored and acknowledged.
-ANCHOR_EVENT_HANDLERS: dict[str, Callable[[Session, dict], None]] = {}
+ANCHOR_EVENT_HANDLERS: dict[str, Callable[[Session, dict], None]] = dict(ANCHOR_KYC_HANDLERS)
 
 
 def _anchor_dispatch(db: Session, we: WebhookEvent, event_type: str, payload: dict) -> None:
