@@ -202,8 +202,11 @@ class BiometricService:
         pin: str,
         nonce: str,
         signature_b64: str,
+        bsid: str | None = None,
     ) -> BiometricKey:
-        await self._pin.verify_async(user_id=user.id, pin=pin)
+        # The PIN typed here is a PIN check in the caller's own session, so it
+        # also lifts that session's first-payment block (and only that one).
+        await self._pin.verify_async(user_id=user.id, pin=pin, bsid=bsid)
         canonical = _canonical_public_key_b64(public_key_b64)  # InvalidPublicKey
         try:
             stored = await self._consume(

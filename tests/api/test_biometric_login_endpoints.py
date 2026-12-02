@@ -658,3 +658,65 @@ async def test_legacy_per_user_key_blocks_bsidless_session(client, db_session):
     await client._fake_redis.set(f"bio_pay_block:{user.id}", "1", ex=3600)
     r = await _pay_verify(client, key, user, h)
     assert r.status_code == 403 and r.json()["error"]["code"] == "PIN_REQUIRED"
+
+
+async def _enroll_in_session(client, user, headers, key, pin):
+    from app.services.biometric_crypto import build_message
+
+    r = await client.post(
+        f"{B}/challenge", headers=headers, json={"purpose": "enroll", "device_id": DEV}
+    )
+    nonce = r.json()["data"]["nonce"]
+    return await client.post(
+        f"{B}/enroll",
+        headers=headers,
+        json={
+            "device_id": DEV,
+            "public_key": key.public_b64,
+            "platform": "ios",
+            "biometric_type": "face_id",
+            "pin": pin,
+            "nonce": nonce,
+            "signature": key.sign(
+                build_message(purpose="enroll", nonce=nonce, user_id=str(user.id), device_id=DEV)
+            ),
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_enroll_marks_only_the_callers_bsid_session(client, db_session):
+    from app.core.security import decode_token
+
+    user, key, kid, _ = await _enrolled(client, db_session)
+    a = await _bio_session(client, key, kid)
+    b = await _bio_session(client, key, kid)
+    bsid_a = decode_token(a["access_token"])["bsid"]
+    rd = client._fake_redis
+    r = await _pay_verify(client, key, user, _bearer(a))
+    assert r.status_code == 403 and r.json()["error"]["code"] == "PIN_REQUIRED"
+
+    new_key = FakeDeviceKey()
+    r = await _enroll_in_session(client, user, _bearer(a), new_key, PIN)
+    assert r.status_code == 200, r.text
+    assert await rd.exists(f"bio_pay_ok:{user.id}:{bsid_a}") == 1
+
+    # A pays on the new key with no second PIN; B (same user) is still blocked.
+    r = await _pay_verify(client, new_key, user, _bearer(a))
+    assert r.status_code == 200, r.text
+    r = await _pay_verify(client, new_key, user, _bearer(b))
+    assert r.status_code == 403 and r.json()["error"]["code"] == "PIN_REQUIRED"
+
+
+@pytest.mark.asyncio
+async def test_enroll_with_wrong_pin_sets_no_marker(client, db_session):
+    from app.core.security import decode_token
+
+    user, key, kid, _ = await _enrolled(client, db_session)
+    a = await _bio_session(client, key, kid)
+    bsid_a = decode_token(a["access_token"])["bsid"]
+    r = await _enroll_in_session(client, user, _bearer(a), FakeDeviceKey(), "0000")
+    assert r.status_code >= 400
+    assert await client._fake_redis.exists(f"bio_pay_ok:{user.id}:{bsid_a}") == 0
+    r = await _pay_verify(client, key, user, _bearer(a))
+    assert r.status_code == 403 and r.json()["error"]["code"] == "PIN_REQUIRED"
