@@ -2,7 +2,7 @@
 
 How the app gives a user their own bank account number (Providus Bank, held by Anchor) after they pass BVN, and how it fixes a BVN phone mismatch with an OTP.
 
-> **Where the bodies come from.** Every request body, response body, status code and error string below is copied from a capture of the running API, cited `[NN]` (files in `docs/fe-integration-captures/anchor-phase2/`, see its README). The API was the merged `develop` code (`bf8f00f`) run locally against real Postgres and Redis and the **real Anchor sandbox**: every account and account number in the captures was created by Anchor. Dojah (the selfie) and SMS were the repo fakes. The captures were not taken against staging: signup there needs a real SMS OTP, a direct staging seed was not approved, and the selfie only runs inside the app's Dojah widget. What could not be exercised at all is marked **NOT verified live** inline and in the table at the end.
+> **Where the bodies come from.** Every request body, response body, status code and error string below is copied from a capture of the running API, cited `[NN]` (files in `docs/fe-integration-captures/anchor-phase2/`, see its README). The API was the merged `develop` code (`bf8f00f`) run locally against real Postgres and Redis and the **real Anchor sandbox**: every account and account number in the captures was created by Anchor. Dojah (the selfie) and SMS were the repo fakes. The start of the journey and its error cases were also captured against **staging** with two seeded tier 1 test users, cited `[S-NN]` (files in `docs/fe-integration-captures/anchor-phase2-staging/`); they match the local captures field for field. The BVN step and selfie on staging need the app on a device, and that run has not happened yet, so everything after `awaiting_bvn` cites the local captures. What could not be exercised at all is marked **NOT verified live** inline and in the table at the end.
 >
 > Placeholders: tokens `PLACEHOLDER_JWT`, phones `PLACEHOLDER_PHONE_<user>`, names `PLACEHOLDER_FIRST_NAME_<user>` / `PLACEHOLDER_SURNAME`, BVNs `PLACEHOLDER_BVN_<user>`, account numbers `PLACEHOLDER_10_DIGITS`, the OTP `PLACEHOLDER_OTPC`. Real values: a BVN is 11 digits, a NUBAN 10 digits.
 
@@ -22,7 +22,7 @@ Auth required. New field `anchor_enabled` (bool). Read it before showing any new
 ```json
 {"success": true, "data": {"app_id": null, "public_key": null, "bvn_widget_id": null, "nin_widget_id": null, "environment": "sandbox", "anchor_enabled": true}, "error": null, "request_id": "..."}
 ```
-[02] (flag on), [44] (flag off: `"anchor_enabled": false`). The Dojah ids are null in the captures only because the local run had no Dojah config; staging returns real ones.
+[02] (flag on), [44] (flag off: `"anchor_enabled": false`). The Dojah ids are null in the local captures only because that run had no Dojah config; staging returns real ones, all non-null strings, with `"environment": "sandbox"` [S-02].
 
 ## 3. BVN step: `POST /api/v1/kyc/verify/start`
 New optional fields, required only when the flag is on and the type is `bvn`:
@@ -162,18 +162,18 @@ Event `anchor_account_opened`, push data `{"event": "anchor_account_opened", "re
 ## 9. Verification table
 | Behaviour | Status | Source |
 |---|---|---|
-| `anchor_enabled` on / off in `/kyc/config` | verified live (local, real API) | [02], [44] |
-| `GET /account/bank` flag off, before BVN, tier 2, after failed BVN | verified live | [45], [03], [29], [27] |
-| `PROFILE_INCOMPLETE` all / some fields; bad `id_number` 422 | verified live | [06], [08], [07] |
+| `anchor_enabled` on / off in `/kyc/config` | verified live (local; flag on also on staging, with real Dojah ids) | [02], [44], [S-02] |
+| `GET /account/bank` flag off, before BVN, tier 2, after failed BVN | verified live (before BVN also on staging) | [45], [03], [29], [27], [S-03], [S-09] |
+| `PROFILE_INCOMPLETE` all / some fields; bad `id_number` 422 | verified live (all / some fields also on staging) | [06], [08], [07], [S-06], [S-07] |
 | BVN pass -> `customer_pending` -> `account_pending` -> `active` with a real Providus NUBAN (about 8 s) | verified live, real Anchor sandbox, fake Dojah | [16] to [22] |
 | `kyc_error` with message, then recovery to `active` by the backend retry | verified live (first `kyc_error` [12] was a real network failure to Anchor; [38] was a local-harness artifact, see the captures README) | [12], [38], [42] |
 | `bvn_in_use` | verified live | [25], [26] |
 | `phone_reverify` via the BVN-record phone, masked phone format | verified live, but the BVN-record phone was injected by the capture harness (Dojah sandbox shape for that field not seen) | [33] |
 | OTP start, cooldown, wrong code, right code, phone updated at Anchor and account opened | verified live, fake SMS, real Anchor | [34] to [37], [42] |
-| `NOT_IN_PHONE_REVERIFY`, `ANCHOR_DISABLED` | verified live | [04], [05], [40], [46] |
+| `NOT_IN_PHONE_REVERIFY`, `ANCHOR_DISABLED` | verified live (`NOT_IN_PHONE_REVERIFY` also on staging) | [04], [05], [40], [46], [S-04], [S-05] |
 | `needs_phone_input: true`, `kyc_rejected`, `phone_update_refused` | **NOT verified live**: need an Anchor rejection; the sandbox approves mismatched names and phones | code + backend tests |
 | `id_mismatch`, `id_missing`, `nin_in_use` | **NOT verified live**: the fake Dojah echoes the typed BVN | code + backend tests |
 | Other OTP errors (`OTP_EXPIRED`, `OTP_ATTEMPTS_EXCEEDED`, `OTP_DAILY_CAP_EXCEEDED`, `PHONE_REQUIRED`, `INVALID_PHONE_FORMAT`, `OTP_SEND_FAILED`, `ACCOUNT_BUSY`, `ANCHOR_UNAVAILABLE`) | **NOT verified live** | code + backend tests |
 | Push `anchor_account_opened` | **NOT verified live** | code |
-| The real Dojah selfie widget with the new BVN step, and what Dojah sandbox returns (full BVN? phone?) | **NOT verified live**: needs the app on a device | device smoke |
-| Staging deployment with the flag on | deploy verified (CD success, image `bf8f00f` healthy); the journey itself not run on staging | see above |
+| The real Dojah selfie widget with the new BVN step, and what Dojah sandbox returns (full BVN? phone?) | **NOT verified live**: the first device attempt on staging hit a white Dojah screen on Android (app bug, fixed in timpbills `285a747`: `flutter_dojah_kyc` 0.6.11 plus microphone permissions); the retry with the fixed build has not been run yet | device smoke |
+| Staging deployment with the flag on | verified live: deploy healthy (image `bf8f00f`), journey run on staging up to `awaiting_bvn` plus its error cases; BVN step onward not yet run on staging | [S-01] to [S-09] |
