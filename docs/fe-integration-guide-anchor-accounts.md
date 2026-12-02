@@ -73,7 +73,7 @@ New `failure_reason` values to give copy to (all arrive this way, also in `GET /
 |---|---|---|---|
 | `bvn_in_use` | BVN already linked to another Timpbills account | "This BVN is already linked to another Timpbills account. Contact support if this is you." | **verified live** [25] |
 | `nin_in_use` | same for NIN | same, with NIN | not live (same code path, tests) |
-| `id_mismatch` | the BVN typed does not match the one Dojah verified | "The BVN you entered does not match your verification. Check it and try again." | not live (the fake echoes the typed BVN) |
+| `id_mismatch` | the BVN typed does not match the one Dojah verified | "The BVN you entered does not match your verification. Check it and try again." | **verified live on staging** with the real Dojah sandbox [S-10] (see the sandbox note under the table) |
 | `id_missing` | flag on but the record has no typed BVN (started before the flag, or an old app) | "Please enter your BVN and try again." | not live |
 
 **Naming trap:** `id_mismatch` (new) is not the older `identity_mismatch`. Give each its own copy.
@@ -159,6 +159,8 @@ Event `anchor_account_opened`, push data `{"event": "anchor_account_opened", "re
 - `bvn_in_use` comes as a 200 KYC result, not an error: handle it in the KYC result screen.
 - Never show or log the full BVN; never store it beyond the current BVN step.
 
+**Dojah sandbox note (staging only).** Typing Dojah's sandbox test BVN gives a canned identity whose own BVN is a different number (last 4 differ). The selfie passes, then our BVN cross-check returns `id_mismatch`. This is the sandbox, not the app: production Dojah returns the record for the BVN typed. Until the backend adds a staging-only way past it, the staging journey stops at `id_mismatch`.
+
 ## 9. Verification table
 | Behaviour | Status | Source |
 |---|---|---|
@@ -172,8 +174,9 @@ Event `anchor_account_opened`, push data `{"event": "anchor_account_opened", "re
 | OTP start, cooldown, wrong code, right code, phone updated at Anchor and account opened | verified live, fake SMS, real Anchor | [34] to [37], [42] |
 | `NOT_IN_PHONE_REVERIFY`, `ANCHOR_DISABLED` | verified live (`NOT_IN_PHONE_REVERIFY` also on staging) | [04], [05], [40], [46], [S-04], [S-05] |
 | `needs_phone_input: true`, `kyc_rejected`, `phone_update_refused` | **NOT verified live**: need an Anchor rejection; the sandbox approves mismatched names and phones | code + backend tests |
-| `id_mismatch`, `id_missing`, `nin_in_use` | **NOT verified live**: the fake Dojah echoes the typed BVN | code + backend tests |
+| `id_mismatch` | verified live on staging (real Dojah sandbox and device); the confirm body itself was not captured, `/kyc/status` and `/account/bank` after it were | [S-10], [S-11] |
+| `id_missing`, `nin_in_use` | **NOT verified live** | code + backend tests |
 | Other OTP errors (`OTP_EXPIRED`, `OTP_ATTEMPTS_EXCEEDED`, `OTP_DAILY_CAP_EXCEEDED`, `PHONE_REQUIRED`, `INVALID_PHONE_FORMAT`, `OTP_SEND_FAILED`, `ACCOUNT_BUSY`, `ANCHOR_UNAVAILABLE`) | **NOT verified live** | code + backend tests |
 | Push `anchor_account_opened` | **NOT verified live** | code |
-| The real Dojah selfie widget with the new BVN step, and what Dojah sandbox returns (full BVN? phone?) | **NOT verified live**: the first device attempt on staging hit a white Dojah screen on Android (app bug, fixed in timpbills `285a747`: `flutter_dojah_kyc` 0.6.11 plus microphone permissions); the retry with the fixed build has not been run yet | device smoke |
+| The real Dojah selfie widget with the new BVN step, and what Dojah sandbox returns (full BVN? phone?) | verified live on staging (Android, APK `a158968`, after two app fixes: `285a747` white screen, `c0fd2ca` session closed on a non-final `onError`). Dojah sandbox returns a **full 11-digit BVN** at `government_data.data.bvn.entity.bvn` and a phone at `phone_number1`; for the sandbox test BVN it returns a fixed identity whose BVN differs from the one typed, so the journey ends in `id_mismatch` on staging | [S-10], [S-11] |
 | Staging deployment with the flag on | verified live: deploy healthy (image `bf8f00f`), journey run on staging up to `awaiting_bvn` plus its error cases; BVN step onward not yet run on staging | [S-01] to [S-09] |
