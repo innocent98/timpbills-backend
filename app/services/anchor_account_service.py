@@ -1,0 +1,455 @@
+"""Anchor account-opening state machine.
+
+Takes a user with an encrypted BVN to an active Anchor SAVINGS account with a
+Providus NUBAN. `advance` runs steps until the account must wait (Anchor still
+deciding, number not ready, backoff pending, or a state that needs the user).
+
+Locking follows KycService.confirm_verification: the row is locked to read and
+decide, the lock is released (commit) before every Anchor HTTP call, and the
+row is locked again afterwards and re-checked so a concurrent advance that
+already moved it wins and our stale result is discarded.
+
+Never log or store a BVN here. Anchor echoes the full BVN on customer reads, so
+no Anchor response body is ever logged or persisted; only status and detail.
+"""
+
+import re
+from collections.abc import Awaitable, Callable
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.logger import log
+from app.core.pii_access import read_bvn
+from app.core.pii_crypto import decrypt_pii
+from app.db.models.anchor_account import AnchorAccount
+from app.db.models.anchor_account import AnchorAccountStatus as S
+from app.db.models.user import User
+from app.integrations.anchor.errors import (
+    AnchorBvnInUse,
+    AnchorEmailInUse,
+    AnchorError,
+    AnchorKycAlreadySubmitted,
+    AnchorKycRequired,
+    AnchorMasterUnfunded,
+    AnchorUnavailable,
+)
+from app.integrations.anchor.schemas import Customer, CustomerInput
+from app.schemas.anchor_account import AddressIn
+
+# Minutes to wait after the 1st..4th consecutive kyc_error. A further failure
+# leaves the row in kyc_error with no next attempt (needs ops) and logs
+# anchor_account_stuck at ERROR.
+BACKOFF_MINUTES = (2, 5, 15, 60)
+_MAX_STEPS = 8
+_NO_ACTION = {S.active, S.frozen, S.kyc_rejected, S.phone_reverify}
+_REVERIFY_STATUSES = {"rejected"}
+_REJECT_STATUSES = {"rejected", "manualReview", "reenter_information"}
+
+
+class AnchorAccountNotFound(LookupError):
+    pass
+
+
+def normalize_phone(raw: str) -> str:
+    """Local 0XXXXXXXXXX from +234..., 234... or 0... forms."""
+    d = re.sub(r"\D", "", raw or "")
+    if d.startswith("234") and len(d) == 13:
+        return "0" + d[3:]
+    if len(d) == 10:
+        return "0" + d
+    return d
+
+
+def map_gender(raw: str | None) -> str | None:
+    g = (raw or "").strip().lower()
+    if g in ("male", "m"):
+        return "Male"
+    if g in ("female", "f"):
+        return "Female"
+    return None
+
+
+def _aware(dt: datetime) -> datetime:
+    return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _split_name(full_name: str) -> tuple[str, str, str | None]:
+    parts = (full_name or "").split()
+    if not parts:
+        return "Customer", "Customer", None
+    if len(parts) == 1:
+        return parts[0], parts[0], None
+    middle = " ".join(parts[1:-1]) or None
+    return parts[0], parts[-1], middle
+
+
+class AnchorAccountService:
+    def __init__(self, db: Session, client: Any) -> None:
+        self._db = db
+        self._client = client
+
+    # ── public ───────────────────────────────────────────────────────────
+    def ensure_row(
+        self, user: User, *, address: AddressIn | None, gender: str | None
+    ) -> AnchorAccount:
+        """Create or update the user's row (committed). Does not touch state
+        beyond what the new inputs are; `advance` moves it on."""
+        row = self._db.execute(
+            select(AnchorAccount).where(AnchorAccount.user_id == user.id)
+        ).scalar_one_or_none()
+        if row is None:
+            row = AnchorAccount(user_id=user.id, status=S.awaiting_bvn, attempts=0)
+            self._db.add(row)
+        if address is not None:
+            row.address_line1 = address.line1
+            row.city = address.city
+            row.state = address.state
+            row.postal_code = address.postal_code
+        mapped = map_gender(gender)
+        if mapped is not None:
+            row.gender = mapped
+        self._db.commit()
+        self._db.refresh(row)
+        return row
+
+    async def advance(self, user_id: UUID) -> AnchorAccount:
+        acct = self._lock(user_id)
+        for _ in range(_MAX_STEPS):
+            handler = self._handler(acct)
+            if handler is None:
+                self._db.commit()
+                break
+            progressed = await handler(acct)
+            acct = self._lock(user_id)
+            if not progressed:
+                self._db.commit()
+                break
+        else:
+            self._db.commit()
+        self._db.refresh(acct)
+        return acct
+
+    def _user(self, user_id: UUID) -> User:
+        user = self._db.get(User, user_id)
+        if user is None:
+            raise AnchorAccountNotFound(str(user_id))
+        return user
+
+    # ── plumbing ─────────────────────────────────────────────────────────
+    def _lock(self, user_id: UUID) -> AnchorAccount:
+        acct = (
+            self._db.execute(
+                select(AnchorAccount)
+                .where(AnchorAccount.user_id == user_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            .scalars()
+            .one_or_none()
+        )
+        if acct is None:
+            raise AnchorAccountNotFound(str(user_id))
+        return acct
+
+    def _handler(self, acct: AnchorAccount) -> Callable[[AnchorAccount], Awaitable[bool]] | None:
+        st = acct.status
+        if st in _NO_ACTION:
+            return None
+        if st == S.kyc_error:
+            if acct.attempts > len(BACKOFF_MINUTES):
+                return None  # stuck, needs ops
+            if acct.next_attempt_at is not None and _aware(acct.next_attempt_at) > _now():
+                return None
+            return self._customer_pending if acct.customer_id is None else self._kyc_pending
+        handlers: dict[S, Callable[[AnchorAccount], Awaitable[bool]]] = {
+            S.awaiting_bvn: self._awaiting_bvn,
+            S.customer_pending: self._customer_pending,
+            S.kyc_pending: self._kyc_pending,
+            S.account_pending: self._account_pending,
+            S.number_pending: self._number_pending,
+        }
+        return handlers.get(st)
+
+    def _enter_error(self, acct: AnchorAccount, reason: str) -> None:
+        acct.status = S.kyc_error
+        acct.attempts = (acct.attempts or 0) + 1
+        acct.last_error = reason
+        if acct.attempts <= len(BACKOFF_MINUTES):
+            acct.next_attempt_at = _now() + timedelta(minutes=BACKOFF_MINUTES[acct.attempts - 1])
+        else:
+            acct.next_attempt_at = None
+            self._log_stuck(acct, reason)
+        self._db.commit()
+
+    @staticmethod
+    def _log_stuck(acct: AnchorAccount, reason: str) -> None:
+        log.error(
+            "anchor_account_stuck user_id=%s status=%s attempts=%s reason=%s",
+            acct.user_id,
+            acct.status.value,
+            acct.attempts,
+            reason,
+        )
+
+    def _clear_error(self, acct: AnchorAccount, *, reset_attempts: bool) -> None:
+        acct.last_error = None
+        acct.next_attempt_at = None
+        if reset_attempts:
+            acct.attempts = 0
+
+    # ── steps (each returns True when state advanced and the loop goes on) ─
+    async def _awaiting_bvn(self, acct: AnchorAccount) -> bool:
+        user = self._user(acct.user_id)
+        gender = acct.gender or map_gender(user.gender)
+        if not (
+            user.bvn_ciphertext
+            and acct.address_line1
+            and acct.city
+            and acct.state
+            and gender
+            and user.date_of_birth
+        ):
+            return False
+        acct.status = S.customer_pending
+        self._db.commit()
+        return True
+
+    async def _customer_pending(self, acct: AnchorAccount) -> bool:
+        user = self._user(acct.user_id)
+        expected = acct.status
+        if acct.customer_id is None:
+            return await self._create_customer(acct, user, expected)
+        return await self._verify(acct, user, expected)
+
+    async def _create_customer(self, acct: AnchorAccount, user: User, expected: S) -> bool:
+        first, last, middle = _split_name(user.full_name)
+        phone = normalize_phone(user.phone)
+        inp = CustomerInput(
+            first_name=acct.first_name or first,
+            last_name=acct.last_name or last,
+            middle_name=acct.middle_name if acct.first_name else middle,
+            email=user.email,
+            phone_local=phone,
+            address_line1=acct.address_line1,
+            city=acct.city,
+            state=acct.state,
+            postal_code=acct.postal_code,
+            user_ref=str(user.id),
+        )
+        email, user_id = user.email, user.id
+        self._db.commit()  # release the lock before HTTP
+
+        customer: Customer | None = None
+        error: str | None = None
+        try:
+            customer = await self._client.create_customer(inp)
+        except AnchorEmailInUse:
+            try:
+                customer = await self._client.find_customer(email=email, user_ref=str(user_id))
+            except AnchorError as exc:
+                error = f"find_customer_failed status={exc.status}"
+            else:
+                if customer is None:
+                    error = "customer_exists_unlinked"
+        except AnchorError as exc:
+            error = f"create_customer_failed status={exc.status}"
+
+        acct = self._lock(user_id)
+        if acct.status != expected or acct.customer_id is not None:
+            return False
+        if error is not None or customer is None:
+            self._enter_error(acct, error or "create_customer_failed")
+            if error == "customer_exists_unlinked":
+                self._log_stuck(acct, error)
+            return False
+        acct.customer_id = customer.id
+        acct.kyc_phone = phone
+        acct.status = S.customer_pending
+        self._clear_error(acct, reset_attempts=False)
+        self._db.commit()  # persist the customer id immediately
+        return True
+
+    async def _verify(self, acct: AnchorAccount, user: User, expected: S) -> bool:
+        # L3(a): the phone on the BVN record must equal the login phone, or
+        # Anchor rejects the verification and burns a paid KYC check.
+        if acct.bvn_phone_ciphertext:
+            bvn_phone = normalize_phone(decrypt_pii(acct.bvn_phone_ciphertext))
+            if bvn_phone != normalize_phone(user.phone):
+                acct.status = S.phone_reverify
+                self._clear_error(acct, reset_attempts=False)
+                self._db.commit()
+                return False
+        gender = acct.gender or map_gender(user.gender)
+        dob: date = user.date_of_birth
+        bvn = read_bvn(user, purpose="anchor_kyc_verify")
+        customer_id, user_id = acct.customer_id, user.id
+        self._db.commit()  # release the lock before HTTP
+
+        outcome: str | None = None  # None = submitted
+        try:
+            await self._client.verify_customer_tier2(
+                customer_id, bvn=bvn, date_of_birth=dob, gender=gender
+            )
+        except AnchorKycAlreadySubmitted:
+            pass
+        except AnchorBvnInUse:
+            outcome = "bvn_in_use"
+        except AnchorMasterUnfunded:
+            outcome = "master_unfunded"
+        except AnchorUnavailable as exc:
+            outcome = f"verify_unavailable status={exc.status}"
+        except AnchorError as exc:
+            outcome = f"verify_failed status={exc.status}"
+        finally:
+            del bvn
+
+        acct = self._lock(user_id)
+        if acct.status != expected or acct.customer_id != customer_id:
+            return False
+        if outcome == "bvn_in_use":
+            acct.status = S.kyc_rejected
+            acct.rejection_reason = "bvn_in_use"
+            self._clear_error(acct, reset_attempts=True)
+            self._db.commit()
+            return False
+        if outcome is not None:
+            self._enter_error(acct, outcome)
+            return False
+        acct.status = S.kyc_pending
+        self._clear_error(acct, reset_attempts=False)
+        self._db.commit()
+        return True
+
+    async def _kyc_pending(self, acct: AnchorAccount) -> bool:
+        expected, customer_id, user_id = acct.status, acct.customer_id, acct.user_id
+        self._db.commit()
+        customer: Customer | None = None
+        error: str | None = None
+        try:
+            customer = await self._client.get_customer(customer_id)
+        except AnchorError as exc:
+            error = f"get_customer_failed status={exc.status}"
+
+        acct = self._lock(user_id)
+        if acct.status != expected or acct.customer_id != customer_id:
+            return False
+        if error is not None or customer is None:
+            self._enter_error(acct, error or "get_customer_failed")
+            return False
+        status = customer.verification_status
+        detail = (customer.detail or "")[:500]
+        if status == "approved":  # level is ignored: approved customers report TIER_1
+            acct.status = S.account_pending
+            self._clear_error(acct, reset_attempts=True)
+        elif status in _REVERIFY_STATUSES and "phone" in detail.lower():
+            acct.status = S.phone_reverify
+            acct.rejection_reason = detail
+            self._clear_error(acct, reset_attempts=True)
+        elif status in _REJECT_STATUSES:
+            acct.status = S.kyc_rejected
+            acct.rejection_reason = detail or status
+            self._clear_error(acct, reset_attempts=True)
+        elif status == "error":
+            self._enter_error(acct, "kyc_status_error")
+            return False
+        elif status == "unverified" and expected == S.kyc_error:
+            # Verify never landed (timeout or master unfunded): submit again.
+            acct.status = S.customer_pending
+            self._db.commit()
+            return True
+        else:  # pending / unverified / anything newer: keep waiting
+            if expected == S.kyc_error:
+                acct.status = S.kyc_pending
+                self._clear_error(acct, reset_attempts=False)
+            self._db.commit()
+            return False
+        self._db.commit()
+        return acct.status == S.account_pending
+
+    async def _account_pending(self, acct: AnchorAccount) -> bool:
+        customer_id, user_id = acct.customer_id, acct.user_id
+        if acct.deposit_account_id:
+            acct.status = S.number_pending
+            self._db.commit()
+            return True
+        self._db.commit()
+        deposit = None
+        error: str | None = None
+        kyc_required = False
+        try:
+            deposit = await self._client.create_deposit_account(customer_id)
+        except AnchorKycRequired:
+            kyc_required = True
+        except AnchorError as exc:
+            error = f"create_deposit_account_failed status={exc.status}"
+
+        acct = self._lock(user_id)
+        if acct.status != S.account_pending or acct.customer_id != customer_id:
+            return False
+        if kyc_required:
+            acct.status = S.kyc_pending
+            self._db.commit()
+            return False
+        if deposit is None:
+            acct.last_error = error
+            self._db.commit()
+            return False
+        acct.deposit_account_id = deposit.id
+        acct.status = S.number_pending
+        self._clear_error(acct, reset_attempts=True)
+        self._db.commit()
+        return True
+
+    async def _number_pending(self, acct: AnchorAccount) -> bool:
+        deposit_id, user_id = acct.deposit_account_id, acct.user_id
+        self._db.commit()
+        numbers = None
+        error: str | None = None
+        try:
+            numbers = await self._client.get_account_numbers(deposit_id)
+        except AnchorError as exc:
+            error = f"get_account_numbers_failed status={exc.status}"
+
+        acct = self._lock(user_id)
+        if acct.status != S.number_pending or acct.deposit_account_id != deposit_id:
+            return False
+        active = next((n for n in numbers or [] if n.status.upper() == "ACTIVE"), None)
+        if active is None:
+            acct.last_error = error
+            self._db.commit()
+            return False
+        acct.account_number = active.account_number
+        acct.account_name = active.account_name
+        acct.bank_name = active.bank_name
+        acct.bank_code = active.bank_code
+        acct.status = S.active
+        self._clear_error(acct, reset_attempts=True)
+        self._db.commit()
+        self._notify_opened(acct)
+        return False
+
+    def _notify_opened(self, acct: AnchorAccount) -> None:
+        from app.services.notification_service import NotificationEvent  # noqa: PLC0415
+        from app.workers.tasks.notification_tasks import dispatch_delay  # noqa: PLC0415
+
+        try:
+            user = self._user(acct.user_id)
+            dispatch_delay(
+                user_id=str(user.id),
+                user_email=user.email,
+                event=NotificationEvent.anchor_account_opened,
+                context={
+                    "account_number": acct.account_number,
+                    "bank_name": (acct.bank_name or "Providus Bank").title(),
+                },
+            )
+        except Exception as exc:  # noqa: BLE001
+            log.warning("anchor notify: dispatch failed user=%s err=%s", acct.user_id, exc)

@@ -64,6 +64,10 @@ def upgrade() -> None:
         sa.Column("account_name", sa.String(), nullable=True),
         sa.Column("bank_name", sa.String(), nullable=True),
         sa.Column("bank_code", sa.String(), nullable=True),
+        sa.Column("first_name", sa.String(), nullable=True),
+        sa.Column("last_name", sa.String(), nullable=True),
+        sa.Column("middle_name", sa.String(), nullable=True),
+        sa.Column("gender", sa.String(), nullable=True),
         sa.Column("address_line1", sa.String(), nullable=True),
         sa.Column("city", sa.String(), nullable=True),
         sa.Column("state", sa.String(), nullable=True),
@@ -83,7 +87,6 @@ def upgrade() -> None:
             "deposit_account_id", name="uq_anchor_accounts_deposit_account_id"
         ),
     )
-    op.create_index("ix_anchor_accounts_user_id", "anchor_accounts", ["user_id"])
 
     op.add_column("users", sa.Column("bvn_ciphertext", sa.Text(), nullable=True))
     op.add_column("users", sa.Column("bvn_bidx", sa.String(64), nullable=True))
@@ -116,7 +119,6 @@ def downgrade() -> None:
     op.drop_column("users", "bvn_bidx")
     op.drop_column("users", "bvn_ciphertext")
 
-    op.drop_index("ix_anchor_accounts_user_id", table_name="anchor_accounts")
     op.drop_table("anchor_accounts")
 
     bind = op.get_bind()

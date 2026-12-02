@@ -103,6 +103,8 @@ class NotificationEvent(str, Enum):
     # Sent on every successful passwordless biometric sign in. The email
     # carries the single-use "This was not me" link.
     BIOMETRIC_SIGN_IN               = "biometric_sign_in"
+    # Anchor savings account is open and its account number is ready.
+    anchor_account_opened           = "anchor_account_opened"
 
 
 # ─── Notification categories (Sprint 5c · Task 5.2) ─────────────────────────
@@ -154,6 +156,7 @@ EVENT_CATEGORY: dict[NotificationEvent, NotificationCategory] = {
     NotificationEvent.account_deletion_requested:  NotificationCategory.transaction_alerts,
     NotificationEvent.BIOMETRIC_ENABLED:           NotificationCategory.security,
     NotificationEvent.BIOMETRIC_SIGN_IN:           NotificationCategory.security,
+    NotificationEvent.anchor_account_opened:       NotificationCategory.transaction_alerts,
 }
 
 
@@ -255,6 +258,7 @@ _EMAIL_TEMPLATES: dict[NotificationEvent, str | None] = {
     NotificationEvent.account_deletion_requested:  "account_deletion_requested",
     NotificationEvent.BIOMETRIC_ENABLED:           "biometric_enabled",
     NotificationEvent.BIOMETRIC_SIGN_IN:           "biometric_sign_in",
+    NotificationEvent.anchor_account_opened:       "anchor_account_opened",
 }
 
 
@@ -372,6 +376,12 @@ def _push_copy(event: NotificationEvent, ctx: dict[str, Any]) -> _PushCopy | Non
             title="Account deletion scheduled",
             body=f"Your account is scheduled for deletion on "
                  f"{ctx.get('scheduled_date', '')}. Tap to cancel if this was not you.",
+        )
+    if event is NotificationEvent.anchor_account_opened:
+        return _PushCopy(
+            title="Your account is ready",
+            body=f"Your Timpbills account is ready. Account number "
+                 f"{ctx.get('account_number', '')}, {ctx.get('bank_name', 'Providus Bank')}.",
         )
     if event is NotificationEvent.BIOMETRIC_ENABLED:
         return _PushCopy(
@@ -691,6 +701,8 @@ def _email_subject(event: NotificationEvent, ctx: dict[str, Any]) -> str:
         return "We couldn't verify your identity"
     if event is NotificationEvent.account_deletion_requested:
         return "Your Timpbills account deletion request"
+    if event is NotificationEvent.anchor_account_opened:
+        return "Your Timpbills account is ready"
     if event is NotificationEvent.BIOMETRIC_ENABLED:
         return "Biometric sign in was turned on"
     if event is NotificationEvent.BIOMETRIC_SIGN_IN:

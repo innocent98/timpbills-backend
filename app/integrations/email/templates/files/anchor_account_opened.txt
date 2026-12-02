@@ -1,0 +1,9 @@
+Your Timpbills account is ready
+
+Your Timpbills account is ready. Account number {{ account_number }}, {{ bank_name }}.
+
+Share this account number to receive money straight into your Timpbills balance.
+
+Need help? Reply to this email.
+
+Timpbills.

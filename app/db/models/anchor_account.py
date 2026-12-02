@@ -38,7 +38,6 @@ class AnchorAccount(Base, TimestampMixin):
         ForeignKey("users.id", ondelete="RESTRICT"),
         unique=True,
         nullable=False,
-        index=True,
     )
     status = Column(
         Enum(AnchorAccountStatus, name="anchor_account_status"),
@@ -52,6 +51,12 @@ class AnchorAccount(Base, TimestampMixin):
     account_name = Column(String, nullable=True)
     bank_name = Column(String, nullable=True)
     bank_code = Column(String, nullable=True)
+
+    # Identity sent to Anchor (from the BVN record when known), kept on the row.
+    first_name = Column(String, nullable=True)
+    last_name = Column(String, nullable=True)
+    middle_name = Column(String, nullable=True)
+    gender = Column(String, nullable=True)  # "Male" | "Female"
 
     address_line1 = Column(String, nullable=True)
     city = Column(String, nullable=True)
