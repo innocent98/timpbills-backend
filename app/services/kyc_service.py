@@ -362,6 +362,12 @@ class KycService:
                 .where(KycRecord.provider_reference == reference_id)
                 .with_for_update()
             ).scalar_one()
+            # The rollback discarded the component fields applied earlier in
+            # this call; re-apply them so admin review still sees them.
+            record.liveness_passed = result.liveness_passed
+            record.face_match = result.face_match
+            record.face_match_confidence = result.face_match_confidence
+            record.masked_id = result.masked_id
             self._fail(record, f"{record.verification_type}_in_use")
             user = self._db.get(User, record.user_id)
             if was_pending and user is not None:

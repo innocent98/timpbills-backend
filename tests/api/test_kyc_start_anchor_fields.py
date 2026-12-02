@@ -124,3 +124,15 @@ async def test_missing_field_422_does_not_echo_raw_body(client, db_session, monk
     )
     assert r.status_code == 422
     assert "22222222211" not in r.text
+
+
+@pytest.mark.asyncio
+async def test_bare_json_string_body_422_does_not_echo(client, monkeypatch):
+    _, headers = await _seed_logged_in_user(client)
+    r = await client.post(
+        "/api/v1/kyc/verify/start",
+        content='"22222222211"',
+        headers={**headers, "content-type": "application/json"},
+    )
+    assert r.status_code == 422
+    assert "22222222211" not in r.text

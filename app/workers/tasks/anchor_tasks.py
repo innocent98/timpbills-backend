@@ -12,6 +12,7 @@ from uuid import UUID
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.logger import log
 from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
 from app.db.models.user import User
@@ -51,6 +52,9 @@ async def _open_then_close(db: Session, user_id: UUID, client: Any) -> str:
 def open_anchor_account(user_id: str) -> str | None:
     from app.integrations.anchor.factory import select_anchor_client
 
+    if not settings.ANCHOR_ENABLED:
+        log.info("open_anchor_account: ANCHOR_ENABLED is off, skipping user_id=%s", user_id)
+        return None
     db = SessionLocal()
     try:
         return asyncio.run(_open_then_close(db, UUID(user_id), select_anchor_client()))
@@ -141,6 +145,8 @@ def _session_scope() -> Iterator[Session]:
 def sweep_anchor_accounts() -> int:
     from app.integrations.anchor.factory import select_anchor_client
 
+    if not settings.ANCHOR_ENABLED:
+        return 0
     client = select_anchor_client()
     with _session_scope() as db:
         return asyncio.run(

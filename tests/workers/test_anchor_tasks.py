@@ -78,3 +78,28 @@ async def test_sweep_task_closes_shared_http_client(monkeypatch):
     monkeypatch.setattr(anchor_tasks, "sweep_anchor_accounts_impl", ok)
     assert await anchor_tasks._sweep_then_close(None, None, None) == 0
     assert calls == ["closed"]
+
+
+def test_open_task_skips_when_flag_off(monkeypatch):
+    from app.workers.tasks import anchor_tasks
+
+    monkeypatch.setattr(settings, "ANCHOR_ENABLED", False)
+
+    def boom(*a, **kw):
+        raise AssertionError("must not touch DB or Anchor")
+
+    monkeypatch.setattr(anchor_tasks, "SessionLocal", boom)
+    assert anchor_tasks.open_anchor_account(str(uuid4())) is None
+
+
+def test_sweep_task_skips_when_flag_off(monkeypatch):
+    from app.workers.tasks import anchor_tasks
+
+    monkeypatch.setattr(settings, "ANCHOR_ENABLED", False)
+
+    def boom(*a, **kw):
+        raise AssertionError("must not touch DB or Anchor")
+
+    monkeypatch.setattr(anchor_tasks, "_session_scope", boom)
+    monkeypatch.setattr(anchor_tasks, "sweep_anchor_accounts_impl", boom)
+    assert anchor_tasks.sweep_anchor_accounts() == 0

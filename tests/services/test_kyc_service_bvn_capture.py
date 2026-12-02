@@ -131,7 +131,14 @@ async def test_bvn_pass_stores_ciphertext_and_bidx_never_plain(
     assert rec.id_ciphertext is None
     import re
 
-    assert not re.search(r"\d{11}", _all_text(db_session, user).replace(user.phone, ""))
+    text = _all_text(db_session, user).replace(user.phone, "")
+    # random hex ids/references can hold a long digit run by chance
+    text = re.sub(
+        r"KYC-[A-Z]+-[0-9a-f]+|[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}",
+        "",
+        text,
+    )
+    assert BVN not in text and not re.search(r"\d{11}", text)
     row = db_session.query(AnchorAccount).filter_by(user_id=user.id).one()
     assert (row.first_name, row.last_name, row.middle_name, row.gender) == (
         "Ada",
@@ -384,6 +391,8 @@ async def test_bidx_race_becomes_bvn_in_use(db_session, flag_on, enqueued, monke
     monkeypatch.setattr(KycService, "_in_use", lambda self, *a, **kw: None)
     rec = await KycService(db=db_session).confirm_verification(reference_id=ref)
     assert (rec.status, rec.failure_reason) == ("failed", "bvn_in_use")
+    assert rec.liveness_passed is True and rec.face_match is True
+    assert rec.face_match_confidence == 100 and rec.masked_id == "•" * 9 + "11"
     db_session.refresh(user)
     assert user.bvn_ciphertext is None and user.kyc_level == KycLevel.tier_1
     assert enqueued == []
