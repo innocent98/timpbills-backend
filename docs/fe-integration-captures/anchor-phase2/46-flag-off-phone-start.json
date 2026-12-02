@@ -1,0 +1,28 @@
+{
+  "step": "flag-off-phone-start",
+  "captured_at": "2026-12-02T20:06:46Z",
+  "elapsed_s": 0.02,
+  "request": {
+    "method": "POST",
+    "url": "http://127.0.0.1:8021/api/v1/account/bank/phone/start",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER_ACCESS_TOKEN"
+    },
+    "body": {
+      "phone": null
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "ANCHOR_DISABLED",
+        "message": "Bank accounts are not available yet.",
+        "details": null
+      },
+      "request_id": "92e77a6c5e3245cb96f0d3b1cd9966b3"
+    }
+  }
+}

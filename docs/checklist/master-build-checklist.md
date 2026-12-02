@@ -34,7 +34,7 @@ Phases: 1 foundations, 2 accounts, 3 money in + reconcile, 4 bills/refunds on bo
 - [x] Phase 2 accounts built (see section below)
 - [ ] Phase 3 and later (see spec section 10)
 
-## 🟨 Anchor BaaS phase 2, accounts (PR open 2026-12-02, branch `feature/anchor-phase2-accounts`), flag off
+## 🟨 Anchor BaaS phase 2, accounts (merged 2026-12-02: #61 `2e5f82e`, staging flag #62 `bf8f00f`), production flag off
 
 Plan: `docs/superpowers/plans/2026-12-02-anchor-phase2-accounts.md`. SOP: `docs/sop/2026-12-02-anchor-phase2-accounts.md`. Ledger: `timp/docs/ledgers/2026-12-02-anchor-phase2-accounts/`.
 
@@ -47,9 +47,12 @@ Plan: `docs/superpowers/plans/2026-12-02-anchor-phase2-accounts.md`. SOP: `docs/
 - [x] App endpoints: `GET /account/bank`, phone re-verify start/confirm
 - [x] Admin: user `anchor` block (masked BVN), review list
 - [x] Deletion: freeze, row scrub, 5-year retention, daily `purge_expired_pii`
-- [ ] PR CI green, Opus whole-branch review fixed, merged (lead, on Adebayo's word)
-- [ ] Staging `ANCHOR_ENABLED=true`, live journey captures, FE guide `docs/fe-integration-guide-anchor-accounts.md`
-- [ ] Mobile: data layer, BVN step fields, opening/phone/account card screens (timpbills `main`)
+- [x] PR CI green, Opus whole-branch review fixed, merged (#61 `2e5f82e`)
+- [x] Staging `ANCHOR_ENABLED=true` (#62 `bf8f00f`), deploy green
+- [x] Journey captures (merged code, real Anchor sandbox, fake Dojah/SMS) + FE guide `docs/fe-integration-guide-anchor-accounts.md` (2026-12-02)
+- [x] Mobile: data layer, BVN step fields, opening/phone/account card screens (timpbills `main` a5ed455..2f605f8)
+- [ ] Device smoke on staging (real Dojah selfie; Dojah sandbox BVN/phone fields, lead condition C2)
+- [ ] Not live yet: `kyc_rejected`, `phone_update_refused`, `needs_phone_input`, `id_mismatch`/`id_missing` (sandbox approves everything)
 
 ## 🟨 Gift cards on Sogo (merged to `develop` 2026-11-27, #47 `474b432`), flag off
 

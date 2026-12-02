@@ -1,0 +1,35 @@
+{
+  "step": "kyc-status-after-pass",
+  "captured_at": "2026-12-02T20:01:39Z",
+  "elapsed_s": 0.02,
+  "request": {
+    "method": "GET",
+    "url": "http://127.0.0.1:8021/api/v1/kyc/status",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER_ACCESS_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "tier": 2,
+        "records": [
+          {
+            "verification_type": "bvn",
+            "status": "success",
+            "reference": "KYC-BVN-3b1ef4f8d36da6df",
+            "liveness_passed": true,
+            "face_match": true,
+            "created_at": "2026-12-02T20:01:28.747294Z",
+            "failure_reason": null
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "4641000ce0f949c38a36473d47584659"
+    }
+  }
+}

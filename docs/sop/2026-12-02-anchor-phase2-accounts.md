@@ -1,12 +1,12 @@
 # SOP: Anchor BaaS phase 2, accounts (2026-12-02)
 
-> Status: PR open to `develop` (branch `feature/anchor-phase2-accounts`), not merged. Flag `ANCHOR_ENABLED` off everywhere until merge; staging turns it on after merge (Adebayo edits `.env.staging`). Production stays off until phase 3 (money in), lead's call L6.
+> Status: SHIPPED to `develop` and staging: PR #61 (`2e5f82e`), staging flag on via #62 (`bf8f00f`, CD success 2026-12-02 19:50Z). Production stays off until phase 3 (money in), lead's call L6.
 
 ## What shipped
 A user who passes BVN (Dojah selfie, as today) gets an Anchor customer, KYC tier 2 verification, a SAVINGS deposit account and a Providus NUBAN. BVN/NIN are kept encrypted. A BVN phone mismatch is fixed by an OTP to the phone on the BVN. Admin can see each user's Anchor state and a review list. Deleted users' Anchor accounts are frozen and their encrypted IDs kept 5 years.
 - **Spec:** `timp/docs/specs/2026-12-01-anchor-baas-design.md` (D4 to D7, 5.2, 7, 9, 14). **Plan:** `docs/superpowers/plans/2026-12-02-anchor-phase2-accounts.md` (lead's calls L1 to L7).
 - **Sandbox probes:** `timp/docs/research/anchor-sandbox-captures/2026-12-02-phase2/README.md`. **Ledger:** `timp/docs/ledgers/2026-12-02-anchor-phase2-accounts/progress.md` (every ruling, deferred minor and review round).
-- **FE guide:** not yet. Written after merge from live staging captures (plan Task 9 steps 2 and 3).
+- **FE guide:** `docs/fe-integration-guide-anchor-accounts.md`, from captures in `docs/fe-integration-captures/anchor-phase2/` (merged code run locally against the real Anchor sandbox with fake Dojah/SMS; why not staging is in the captures README).
 
 ## Why
 Timpbills has no banking licence; Anchor holds one real account per user (spec D1 to D3). Phase 2 opens those accounts. The app shows the number but money does not move through it until phase 3, which is why production stays off.
@@ -58,8 +58,8 @@ Timpbills has no banking licence; Anchor holds one real account per user (spec D
 - Roll back: flag off first; then revert the PR. The migration downgrade deletes `bvn_phone` OTP rows, drops the table and columns (loses stored ciphertext) and leaves the `bvn_phone` enum value.
 
 ## Follow-ups
-- After merge: staging live journey + FE guide (`docs/fe-integration-guide-anchor-accounts.md`), noting status-only gating and `phone_update_refused`; record how often Dojah returns a BVN phone (lead condition C2).
-- FE guide must record: `bvn_phone_masked` real format (bullets plus last 4 digits, do not hard-code a pattern), copy for `id_mismatch` vs the older `identity_mismatch` (naming trap), `id_missing`, `bvn_in_use`, `nin_in_use`, `phone_update_refused`.
+- Device smoke on staging with a build that has the new screens: the real Dojah selfie with the BVN step, and what Dojah sandbox returns (full BVN for L1, a phone for the precheck: lead condition C2, still unknown).
+- Still not verified live (FE guide table): `kyc_rejected`, `phone_update_refused`, `needs_phone_input`, `id_mismatch`, `id_missing`, the push.
 - Admin "reset to customer_pending" action for stuck rows; admin id in the BVN audit line (before production).
 - Restore the "receive money" line in the account-opened email in phase 3.
 - Deferred minors (ledger list): backoff on account/number errors; a bad stored BVN phone gives an unfixable 422; freeze retry has no cap.

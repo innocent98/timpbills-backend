@@ -1,0 +1,28 @@
+{
+  "step": "phone-confirm-c-wrong-code",
+  "captured_at": "2026-12-02T20:04:05Z",
+  "elapsed_s": 0.06,
+  "request": {
+    "method": "POST",
+    "url": "http://127.0.0.1:8021/api/v1/account/bank/phone/confirm",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER_ACCESS_TOKEN"
+    },
+    "body": {
+      "code": "000000"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "INVALID_OTP",
+        "message": "That code is not correct.",
+        "details": null
+      },
+      "request_id": "1312a540af504dd6946a8e6de41fedd2"
+    }
+  }
+}

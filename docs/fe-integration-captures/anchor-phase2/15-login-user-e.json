@@ -1,0 +1,35 @@
+{
+  "step": "login-user-e",
+  "captured_at": "2026-12-02T20:03:15Z",
+  "elapsed_s": 0.07,
+  "request": {
+    "method": "POST",
+    "url": "http://127.0.0.1:8021/api/v1/auth/login",
+    "headers": {},
+    "body": {
+      "phone": "PLACEHOLDER_PHONE_E",
+      "password": "PLACEHOLDER_PWE"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "next_action": "tokens_issued",
+        "pin_set": true,
+        "email": "PLACEHOLDER_EMAIL_E",
+        "tokens": {
+          "access_token": "PLACEHOLDER_JWT",
+          "refresh_token": "PLACEHOLDER_JWT",
+          "expires_in": 604800
+        },
+        "pin_setup_token": null,
+        "phone_otp_sent": null,
+        "email_otp_sent": null
+      },
+      "error": null,
+      "request_id": "b0ee28721ef14db4a60eeb8f186d4d04"
+    }
+  }
+}

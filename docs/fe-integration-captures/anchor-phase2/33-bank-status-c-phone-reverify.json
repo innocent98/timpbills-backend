@@ -1,0 +1,32 @@
+{
+  "step": "bank-status-c-phone-reverify",
+  "captured_at": "2026-12-02T20:04:05Z",
+  "elapsed_s": 0.03,
+  "request": {
+    "method": "GET",
+    "url": "http://127.0.0.1:8021/api/v1/account/bank",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER_ACCESS_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "enabled": true,
+        "status": "phone_reverify",
+        "account_number": null,
+        "account_name": null,
+        "bank_name": null,
+        "bvn_phone_masked": "•••••••4907",
+        "needs_phone_input": false,
+        "message": null,
+        "bvn_step_available": false
+      },
+      "error": null,
+      "request_id": "46a8a547c0e7498fa0d75fb8a7a6de8e"
+    }
+  }
+}

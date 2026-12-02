@@ -1,0 +1,35 @@
+{
+  "step": "kyc-start-bvn-missing-gender-address",
+  "captured_at": "2026-12-02T20:01:16Z",
+  "elapsed_s": 0.02,
+  "request": {
+    "method": "POST",
+    "url": "http://127.0.0.1:8021/api/v1/kyc/verify/start",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER_ACCESS_TOKEN"
+    },
+    "body": {
+      "verification_type": "bvn",
+      "id_number": "PLACEHOLDER_BVN_A",
+      "date_of_birth": "1996-03-20"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "PROFILE_INCOMPLETE",
+        "message": "Some details are missing before we can verify your BVN",
+        "details": {
+          "fields": [
+            "gender",
+            "address"
+          ]
+        }
+      },
+      "request_id": "31e47fe7e2da4683abb71015291667ca"
+    }
+  }
+}

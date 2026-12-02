@@ -1,0 +1,35 @@
+{
+  "step": "kyc-start-bvn-missing-everything",
+  "captured_at": "2026-12-02T20:01:16Z",
+  "elapsed_s": 0.02,
+  "request": {
+    "method": "POST",
+    "url": "http://127.0.0.1:8021/api/v1/kyc/verify/start",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER_ACCESS_TOKEN"
+    },
+    "body": {
+      "verification_type": "bvn"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "PROFILE_INCOMPLETE",
+        "message": "Some details are missing before we can verify your BVN",
+        "details": {
+          "fields": [
+            "id_number",
+            "date_of_birth",
+            "gender",
+            "address"
+          ]
+        }
+      },
+      "request_id": "091da90ca0f54fce9fefe0cdb0587c27"
+    }
+  }
+}
