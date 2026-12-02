@@ -76,5 +76,8 @@ class AnchorAccount(Base, TimestampMixin):
     # In-flight claim: while in the future, one advance owns the row and every
     # other advance returns it unchanged.
     lease_until = Column(DateTime(timezone=True), nullable=True)
+    # When tier-2 verification was last submitted; bounds how long we wait for
+    # Anchor to start it.
+    kyc_submitted_at = Column(DateTime(timezone=True), nullable=True)
 
     user = relationship("User", back_populates="anchor_account")

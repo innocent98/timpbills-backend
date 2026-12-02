@@ -29,7 +29,7 @@ from app.core.pii_crypto import encrypt_pii
 from app.db.models.anchor_account import AnchorAccount
 from app.db.models.anchor_account import AnchorAccountStatus as S
 from app.db.models.otp import OtpCode, OtpPurpose
-from app.db.models.user import User
+from app.db.models.user import KycLevel, User
 from app.integrations.anchor.errors import AnchorUnavailable
 from app.integrations.anchor.fake import FakeAnchorClient
 from app.integrations.anchor.schemas import CustomerInput
@@ -196,6 +196,7 @@ async def test_status_active_shape(client, db_session):
         "bvn_phone_masked": None,
         "needs_phone_input": False,
         "message": None,
+        "bvn_step_available": False,
     }
 
 
@@ -224,6 +225,38 @@ async def test_status_no_row_is_awaiting_bvn(client):
     data = (await client.get(URL, headers=headers)).json()["data"]
     assert data["enabled"] is True and data["status"] == "awaiting_bvn"
     assert data["needs_phone_input"] is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "level,expected",
+    [(KycLevel.tier_1, True), (KycLevel.tier_2, False), (KycLevel.tier_3, False)],
+)
+async def test_bvn_step_available_follows_the_kyc_start_rule(client, db_session, level, expected):
+    _, headers = await _seed_logged_in_user(client)
+    user = db_session.query(User).filter(User.email == "e@e.co").one()
+    user.kyc_level = level
+    db_session.commit()
+    data = (await client.get(URL, headers=headers)).json()["data"]
+    assert data["status"] == "awaiting_bvn" and data["bvn_step_available"] is expected
+
+
+@pytest.mark.asyncio
+async def test_bvn_step_unavailable_for_tier2_user_with_anchor_row(client, db_session):
+    user, _, headers = await _setup(client, db_session, status=S.awaiting_bvn)
+    user.kyc_level = KycLevel.tier_2
+    db_session.commit()
+    data = (await client.get(URL, headers=headers)).json()["data"]
+    assert data["bvn_step_available"] is False
+
+
+@pytest.mark.asyncio
+async def test_bvn_step_true_for_tier1_user_with_awaiting_row(client, db_session):
+    user, _, headers = await _setup(client, db_session, status=S.awaiting_bvn)
+    user.kyc_level = KycLevel.tier_1
+    db_session.commit()
+    data = (await client.get(URL, headers=headers)).json()["data"]
+    assert data["bvn_step_available"] is True
 
 
 @pytest.mark.asyncio
@@ -275,10 +308,10 @@ async def test_start_uses_bvn_phone_and_ignores_body(client, db_session):
 async def test_start_requires_phone_when_unknown(client, db_session):
     _, _, headers = await _setup(client, db_session, bvn_phone=None)
     r = await _start(client, headers)
-    assert r.status_code == 422 and r.json()["error"]["code"] == "phone_required"
+    assert r.status_code == 422 and r.json()["error"]["code"] == "PHONE_REQUIRED"
     assert _sms() == []
     r = await _start(client, headers, {"phone": "12345"})
-    assert r.status_code == 422 and r.json()["error"]["code"] == "invalid_phone"
+    assert r.status_code == 422 and r.json()["error"]["code"] == "INVALID_PHONE_FORMAT"
     r = await _start(client, headers, {"phone": "0803 123 4567"})
     assert r.status_code == 200
     assert _sms()[0].phone == BVN_PHONE_E164
@@ -289,7 +322,7 @@ async def test_start_requires_phone_when_unknown(client, db_session):
 async def test_start_409_outside_phone_reverify(client, db_session, status):
     _, _, headers = await _setup(client, db_session, status=status)
     r = await _start(client, headers)
-    assert r.status_code == 409 and r.json()["error"]["code"] == "not_in_phone_reverify"
+    assert r.status_code == 409 and r.json()["error"]["code"] == "NOT_IN_PHONE_REVERIFY"
     assert _sms() == []
 
 
@@ -297,7 +330,7 @@ async def test_start_409_outside_phone_reverify(client, db_session, status):
 async def test_start_409_without_row(client):
     _, headers = await _seed_logged_in_user(client)
     r = await _start(client, headers)
-    assert r.status_code == 409 and r.json()["error"]["code"] == "not_in_phone_reverify"
+    assert r.status_code == 409 and r.json()["error"]["code"] == "NOT_IN_PHONE_REVERIFY"
 
 
 @pytest.mark.asyncio
@@ -305,7 +338,7 @@ async def test_start_cooldown_and_daily_cap(client, db_session, monkeypatch):
     user, _, headers = await _setup(client, db_session)
     assert (await _start(client, headers)).status_code == 200
     r = await _start(client, headers)
-    assert r.status_code == 429 and r.json()["error"]["code"] == "otp_cooldown"
+    assert r.status_code == 429 and r.json()["error"]["code"] == "OTP_COOLDOWN_ACTIVE"
     assert len(_sms()) == 1
     # Daily cap: no cooldown for this purpose, but the day's total is spent.
     _otps(db_session).delete()
@@ -320,7 +353,7 @@ async def test_start_cooldown_and_daily_cap(client, db_session, monkeypatch):
         )
     db_session.commit()
     r = await _start(client, headers)
-    assert r.status_code == 429 and r.json()["error"]["code"] == "otp_daily_cap"
+    assert r.status_code == 429 and r.json()["error"]["code"] == "OTP_DAILY_CAP_EXCEEDED"
 
 
 @pytest.mark.asyncio
@@ -332,7 +365,7 @@ async def test_start_send_failure_drops_otp(client, db_session, monkeypatch):
 
     monkeypatch.setattr("app.integrations.termii.fake.FakeTermiiClient.send_otp", boom)
     r = await _start(client, headers)
-    assert r.status_code == 503 and r.json()["error"]["code"] == "otp_send_failed"
+    assert r.status_code == 503 and r.json()["error"]["code"] == "OTP_SEND_FAILED"
     assert _otps(db_session).count() == 0
 
 
@@ -367,7 +400,7 @@ async def test_confirm_happy_path(client, db_session, fake_anchor, enqueued, log
         assert code not in blob and BVN not in blob and BVN_PHONE_LOCAL not in blob
     # Replay of a used code fails: the row has moved on.
     r = await _confirm(client, headers, code)
-    assert r.status_code == 409 and r.json()["error"]["code"] == "not_in_phone_reverify"
+    assert r.status_code == 409 and r.json()["error"]["code"] == "NOT_IN_PHONE_REVERIFY"
 
 
 @pytest.mark.asyncio
@@ -394,9 +427,9 @@ async def test_confirm_wrong_code_three_times_then_locked(
     bad = "000000" if good != "000000" else "111111"
     for _ in range(3):
         r = await _confirm(client, headers, bad)
-        assert r.status_code == 400 and r.json()["error"]["code"] == "otp_invalid"
+        assert r.status_code == 400 and r.json()["error"]["code"] == "INVALID_OTP"
     r = await _confirm(client, headers, good)
-    assert r.status_code == 429 and r.json()["error"]["code"] == "otp_attempts_exceeded"
+    assert r.status_code == 429 and r.json()["error"]["code"] == "OTP_ATTEMPTS_EXCEEDED"
     assert _row(db_session, user).status == S.phone_reverify
     assert enqueued == []
 
@@ -418,7 +451,7 @@ async def test_confirm_rejects_other_purpose_otp(client, db_session, fake_anchor
     )
     db_session.commit()
     r = await _confirm(client, headers, "123456")
-    assert r.status_code == 400 and r.json()["error"]["code"] == "otp_invalid"
+    assert r.status_code == 400 and r.json()["error"]["code"] == "INVALID_OTP"
     assert _row(db_session, user).status == S.phone_reverify and enqueued == []
 
 
@@ -432,7 +465,7 @@ async def test_confirm_expired(client, db_session, fake_anchor, enqueued):
     otp.expires_at = datetime.now(UTC) - timedelta(seconds=1)
     db_session.commit()
     r = await _confirm(client, headers, code)
-    assert r.status_code == 410 and r.json()["error"]["code"] == "otp_expired"
+    assert r.status_code == 410 and r.json()["error"]["code"] == "OTP_EXPIRED"
     assert enqueued == []
 
 
@@ -441,14 +474,14 @@ async def test_confirm_expired(client, db_session, fake_anchor, enqueued):
 async def test_confirm_409_outside_phone_reverify(client, db_session, status):
     _, _, headers = await _setup(client, db_session, status=status)
     r = await _confirm(client, headers, "123456")
-    assert r.status_code == 409 and r.json()["error"]["code"] == "not_in_phone_reverify"
+    assert r.status_code == 409 and r.json()["error"]["code"] == "NOT_IN_PHONE_REVERIFY"
 
 
 @pytest.mark.asyncio
 async def test_confirm_without_otp_is_invalid(client, db_session):
     _, _, headers = await _setup(client, db_session)
     r = await _confirm(client, headers, "123456")
-    assert r.status_code == 400 and r.json()["error"]["code"] == "otp_invalid"
+    assert r.status_code == 400 and r.json()["error"]["code"] == "INVALID_OTP"
 
 
 @pytest.mark.asyncio
@@ -499,7 +532,7 @@ async def test_confirm_respects_live_lease(client, db_session, fake_anchor, enqu
     row.lease_until = datetime.now(UTC) + timedelta(seconds=60)
     db_session.commit()
     r = await _confirm(client, headers, _sms()[0].code_or_message)
-    assert r.status_code == 409 and r.json()["error"]["code"] == "account_busy"
+    assert r.status_code == 409 and r.json()["error"]["code"] == "ACCOUNT_BUSY"
     assert _otps(db_session).one().used_at is None  # not burned
     assert _row(db_session, user).status == S.phone_reverify and enqueued == []
 
@@ -514,7 +547,7 @@ async def test_confirm_anchor_unavailable_keeps_state_and_code(
     code = _sms()[0].code_or_message
     fake_anchor.fail_next(503)
     r = await _confirm(client, headers, code)
-    assert r.status_code == 503 and r.json()["error"]["code"] == "anchor_unavailable"
+    assert r.status_code == 503 and r.json()["error"]["code"] == "ANCHOR_UNAVAILABLE"
     row = _row(db_session, user)
     assert row.status == S.phone_reverify and row.lease_until is None
     assert _otps(db_session).one().used_at is None
@@ -557,7 +590,7 @@ async def test_post_endpoints_gated_when_flag_off(client, db_session, monkeypatc
     _, _, headers = await _setup(client, db_session)
     monkeypatch.setattr(settings, "ANCHOR_ENABLED", False)
     for r in (await _start(client, headers), await _confirm(client, headers, "123456")):
-        assert r.status_code == 409 and r.json()["error"]["code"] == "anchor_disabled"
+        assert r.status_code == 409 and r.json()["error"]["code"] == "ANCHOR_DISABLED"
     assert _sms() == []
 
 
@@ -573,7 +606,7 @@ async def test_confirm_requires_otp_phone_to_match_bvn_phone(
     otp.phone = "+2348099999999"  # code was sent elsewhere
     db_session.commit()
     r = await _confirm(client, headers, code)
-    assert r.status_code == 400 and r.json()["error"]["code"] == "otp_invalid"
+    assert r.status_code == 400 and r.json()["error"]["code"] == "INVALID_OTP"
     assert _row(db_session, user).status == S.phone_reverify and enqueued == []
 
 
@@ -599,7 +632,7 @@ async def test_confirm_rejects_otp_minted_for_another_user(
     )
     db_session.commit()
     r = await _confirm(client, headers, "123456")
-    assert r.status_code == 400 and r.json()["error"]["code"] == "otp_invalid"
+    assert r.status_code == 400 and r.json()["error"]["code"] == "INVALID_OTP"
     assert _row(db_session, user).status == S.phone_reverify and enqueued == []
 
 
@@ -616,7 +649,7 @@ async def test_used_code_cannot_be_replayed_even_back_in_phone_reverify(
     row.status = S.phone_reverify
     db_session.commit()
     r = await _confirm(client, headers, code)
-    assert r.status_code == 400 and r.json()["error"]["code"] == "otp_invalid"
+    assert r.status_code == 400 and r.json()["error"]["code"] == "INVALID_OTP"
     assert len(enqueued) == 1
 
 

@@ -80,6 +80,7 @@ def upgrade() -> None:
         sa.Column("last_error", sa.Text(), nullable=True),
         sa.Column("next_attempt_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("lease_until", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("kyc_submitted_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
         sa.UniqueConstraint("user_id", name="uq_anchor_accounts_user_id"),
@@ -110,6 +111,10 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # Rows with the new purpose would raise LookupError on load once the enum
+    # in the rolled-back code lacks `bvn_phone` (the DB enum value stays).
+    op.execute("DELETE FROM otp_codes WHERE purpose = 'bvn_phone'")
+
     op.drop_column("kyc_records", "id_ciphertext")
 
     op.drop_index("ix_users_nin_bidx", table_name="users")

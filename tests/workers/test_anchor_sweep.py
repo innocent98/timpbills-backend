@@ -25,7 +25,8 @@ def _row(db, status, age_s=300, **kw) -> AnchorAccount:
     )
     db.add(u)
     db.commit()
-    a = AnchorAccount(user_id=u.id, status=status, attempts=0, **kw)
+    kw.setdefault("attempts", 0)
+    a = AnchorAccount(user_id=u.id, status=status, **kw)
     db.add(a)
     db.commit()
     a.updated_at = datetime.now(UTC) - timedelta(seconds=age_s)
@@ -90,3 +91,27 @@ async def test_sweep_picks_awaiting_bvn_only_when_bvn_stored(db_session):
     db_session.get(User, leased.user_id).bvn_ciphertext = "k1:z"
     db_session.commit()
     assert await _run(db_session) == [lost.user_id]
+
+
+async def test_stuck_kyc_error_rows_do_not_starve_live_rows(db_session):
+    for _ in range(50):  # older than the live row, backoff used up
+        _row(db_session, S.kyc_error, 5000, attempts=5, next_attempt_at=None)
+    live = _row(db_session, S.number_pending, 300)
+    assert await _run(db_session) == [live.user_id]
+
+
+async def test_kyc_error_with_backoff_left_is_still_swept(db_session):
+    retry = _row(db_session, S.kyc_error, 300, attempts=4, next_attempt_at=None)
+    assert await _run(db_session) == [retry.user_id]
+
+
+async def test_deleted_and_anonymised_users_are_not_swept(db_session):
+    now = datetime.now(UTC)
+    for _ in range(50):
+        gone = _row(db_session, S.kyc_pending, 5000)
+        db_session.get(User, gone.user_id).deleted_at = now
+    anon = _row(db_session, S.account_pending, 5000)
+    db_session.get(User, anon.user_id).anonymized_at = now
+    live = _row(db_session, S.customer_pending, 300)
+    db_session.commit()
+    assert await _run(db_session) == [live.user_id]

@@ -541,3 +541,17 @@ async def test_verify_unavailable_detail_scrubbed_and_type_kept(make_client):
             lambda r: httpx.Response(503, json=_err(503, f"down {BVN}"))
         ).verify_customer_tier2(CUST, bvn=BVN, date_of_birth=date(1996, 3, 20), gender="Female")
     assert BVN not in str(ei.value)
+
+
+async def test_get_customer_rejection_detail_redacts_long_digit_runs(make_client):
+    body = _customer_body("rejected")
+    body["data"]["attributes"]["verification"]["details"] = [
+        {
+            "status": "rejected",
+            "type": "BVN",
+            "message": "BVN 22222222211 phone 08031234567 mismatch, ref 12345",
+        }
+    ]
+    cust = await make_client(lambda r: httpx.Response(200, json=body)).get_customer(CUST)
+    assert cust.detail == "BVN [redacted] phone [redacted] mismatch, ref 12345"
+    assert "22222222211" not in repr(cust) and "08031234567" not in repr(cust)

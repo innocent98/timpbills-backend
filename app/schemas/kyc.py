@@ -32,7 +32,7 @@ class KycStartRequest(BaseModel):
     verification_type: str
     date_of_birth: date | None = None
     # Required for bvn when Anchor is enabled; enforced in KycService so the
-    # error carries the `profile_incomplete` code and the missing fields.
+    # error carries the `PROFILE_INCOMPLETE` code and the missing fields.
     id_number: str | None = Field(default=None, pattern=r"^\d{11}$")
     gender: Literal["male", "female"] | None = None
     address: AddressIn | None = None

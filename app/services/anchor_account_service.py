@@ -53,7 +53,7 @@ from app.integrations.anchor.errors import (
     AnchorMasterUnfunded,
     AnchorUnavailable,
 )
-from app.integrations.anchor.schemas import Customer, CustomerInput
+from app.integrations.anchor.schemas import Customer, CustomerInput, redact_digits
 from app.schemas.anchor_account import AddressIn
 from app.services.auth_service import _check_otp_cooldown, _is_expired
 from app.utils.phone import InvalidPhoneFormat, normalize_to_e164
@@ -64,6 +64,8 @@ from app.utils.phone import InvalidPhoneFormat, normalize_to_e164
 BACKOFF_MINUTES = (2, 5, 15, 60)
 _MAX_STEPS = 8
 LEASE_SECONDS = 90
+# A verify Anchor accepted but left `unverified` this long is resubmitted.
+VERIFY_START_TIMEOUT = timedelta(hours=24)
 _NO_ACTION = {S.active, S.frozen, S.kyc_rejected, S.phone_reverify}
 _REVERIFY_STATUSES = {"rejected"}
 _REJECT_STATUSES = {"rejected", "manualReview", "reenter_information"}
@@ -204,7 +206,19 @@ class AnchorAccountService:
                     break
                 acct.lease_until = _now() + timedelta(seconds=LEASE_SECONDS)
                 self._db.commit()
-                if not await handler(acct):
+                try:
+                    if not await handler(acct):
+                        break
+                except AnchorAccountNotFound:
+                    raise
+                except Exception as exc:  # noqa: BLE001
+                    # Anything that is not an AnchorError (those are handled in
+                    # the steps): back off like any other failure. Only the
+                    # type is kept; str(exc) and tracebacks can carry PII.
+                    self._db.rollback()
+                    name = type(exc).__name__
+                    log.error("anchor_account_step_failed user_id=%s err=%s", user_id, name)
+                    self._enter_error(self._lock(user_id), name)
                     break
         finally:
             self._db.rollback()
@@ -213,6 +227,39 @@ class AnchorAccountService:
             self._db.commit()
         self._db.refresh(acct)
         return acct
+
+    def _user_gone(self, user_id: UUID) -> bool:
+        """True when the user was deleted or anonymised while an Anchor call
+        was in flight. Read as columns so a stale ORM object cannot hide it."""
+        row = self._db.execute(
+            select(User.deleted_at, User.anonymized_at).where(User.id == user_id)
+        ).one_or_none()
+        return row is None or row[0] is not None or row[1] is not None
+
+    def _stop_if_gone(
+        self,
+        acct: AnchorAccount,
+        user_id: UUID,
+        *,
+        customer_id: str | None = None,
+        deposit_id: str | None = None,
+    ) -> bool:
+        """Re-check after an Anchor call. When the user is gone, write nothing
+        about identity (the row was scrubbed). Opaque Anchor ids that this call
+        just created are recorded so the freeze job can find and close them."""
+        if not self._user_gone(user_id):
+            return False
+        adopted = False
+        if customer_id and acct.customer_id is None:
+            acct.customer_id, adopted = customer_id, True
+        if deposit_id and acct.deposit_account_id is None:
+            acct.deposit_account_id, adopted = deposit_id, True
+        if adopted and acct.status == S.frozen:
+            # Re-open the closed row so the freeze job (which skips frozen)
+            # sweeps the account that appeared after the scrub.
+            acct.status = S.account_pending
+        self._db.commit()
+        return True
 
     def _user(self, user_id: UUID) -> User:
         user = self._db.get(User, user_id)
@@ -258,7 +305,7 @@ class AnchorAccountService:
     def _enter_error(self, acct: AnchorAccount, reason: str) -> None:
         acct.status = S.kyc_error
         acct.attempts = (acct.attempts or 0) + 1
-        acct.last_error = reason
+        acct.last_error = redact_digits(reason)
         if acct.attempts <= len(BACKOFF_MINUTES):
             acct.next_attempt_at = _now() + timedelta(minutes=BACKOFF_MINUTES[acct.attempts - 1])
         else:
@@ -340,6 +387,8 @@ class AnchorAccountService:
             error = f"create_customer_failed status={exc.status}"
 
         acct = self._lock(user_id)
+        if self._stop_if_gone(acct, user_id, customer_id=customer.id if customer else None):
+            return False
         if acct.status != expected or acct.customer_id is not None:
             return False
         if error is not None or customer is None:
@@ -389,6 +438,8 @@ class AnchorAccountService:
             del bvn
 
         acct = self._lock(user_id)
+        if self._stop_if_gone(acct, user_id):
+            return False
         if acct.status != expected or acct.customer_id != customer_id:
             return False
         if outcome == "bvn_in_use":
@@ -401,6 +452,7 @@ class AnchorAccountService:
             self._enter_error(acct, outcome)
             return False
         acct.status = S.kyc_pending
+        acct.kyc_submitted_at = _now()
         self._clear_error(acct, reset_attempts=False)
         self._db.commit()
         return True
@@ -416,13 +468,15 @@ class AnchorAccountService:
             error = f"get_customer_failed status={exc.status}"
 
         acct = self._lock(user_id)
+        if self._stop_if_gone(acct, user_id):
+            return False
         if acct.status != expected or acct.customer_id != customer_id:
             return False
         if error is not None or customer is None:
             self._enter_error(acct, error or "get_customer_failed")
             return False
         status = customer.verification_status
-        detail = (customer.detail or "")[:500]
+        detail = redact_digits(customer.detail or "")[:500]
         if status == "approved":  # level is ignored: approved customers report TIER_1
             acct.status = S.account_pending
             self._clear_error(acct, reset_attempts=True)
@@ -442,6 +496,16 @@ class AnchorAccountService:
             acct.status = S.customer_pending
             self._db.commit()
             return True
+        elif (
+            status == "unverified"
+            and expected == S.kyc_pending
+            and acct.kyc_submitted_at is not None
+            and _now() - _aware(acct.kyc_submitted_at) > VERIFY_START_TIMEOUT
+        ):
+            # Anchor accepted the verify but never started it: send it back
+            # through the backoff path, which resubmits the verification.
+            self._enter_error(acct, "verify_not_started")
+            return False
         else:  # pending / unverified / anything newer: keep waiting
             if expected == S.kyc_error:
                 acct.status = S.kyc_pending
@@ -474,6 +538,8 @@ class AnchorAccountService:
             error = f"create_deposit_account_failed status={exc.status}"
 
         acct = self._lock(user_id)
+        if self._stop_if_gone(acct, user_id, deposit_id=deposit.id if deposit else None):
+            return False
         if acct.status != S.account_pending or acct.customer_id != customer_id:
             return False
         if kyc_required:
@@ -501,6 +567,8 @@ class AnchorAccountService:
             error = f"get_account_numbers_failed status={exc.status}"
 
         acct = self._lock(user_id)
+        if self._stop_if_gone(acct, user_id):
+            return False
         if acct.status != S.number_pending or acct.deposit_account_id != deposit_id:
             return False
         active = next((n for n in numbers or [] if n.status.upper() == "ACTIVE"), None)
@@ -677,6 +745,8 @@ class AnchorAccountService:
                 acct.rejection_reason = "phone_update_refused"
             else:
                 acct.kyc_phone = phone
+                if outcome == "submitted":
+                    acct.kyc_submitted_at = _now()
                 acct.status = {
                     "submitted": S.kyc_pending,
                     "bvn_in_use": S.kyc_rejected,

@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, not_, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -18,7 +18,11 @@ from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
 from app.db.models.user import User
 from app.db.session import SessionLocal
 from app.integrations.anchor.client import shutdown_http
-from app.services.anchor_account_service import AnchorAccountNotFound, AnchorAccountService
+from app.services.anchor_account_service import (
+    BACKOFF_MINUTES,
+    AnchorAccountNotFound,
+    AnchorAccountService,
+)
 from app.workers.celery_app import celery_app
 
 _MAX_ADVANCES = 6
@@ -99,6 +103,18 @@ async def sweep_anchor_accounts_impl(
                         select(User.id).where(User.bvn_ciphertext.isnot(None))
                     ),
                 ),
+            ),
+            # Permanently stuck rows (backoff used up, needs ops) and rows of
+            # closed or closing users are never advanced; left in, they sit at
+            # the head of the oldest-first queue forever and starve live rows.
+            not_(
+                and_(
+                    AnchorAccount.status == AnchorAccountStatus.kyc_error,
+                    AnchorAccount.attempts > len(BACKOFF_MINUTES),
+                )
+            ),
+            AnchorAccount.user_id.in_(
+                select(User.id).where(User.deleted_at.is_(None), User.anonymized_at.is_(None))
             ),
             AnchorAccount.updated_at < now - timedelta(seconds=_SWEEP_MIN_AGE_SECONDS),
             or_(AnchorAccount.next_attempt_at.is_(None), AnchorAccount.next_attempt_at <= now),

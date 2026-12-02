@@ -15,9 +15,17 @@ from app.db.models.wallet import Wallet
 
 
 class _StubAnchor:
-    def __init__(self, fail: bool = False) -> None:
+    def __init__(self, fail: bool = False, listed: tuple[str, ...] = ()) -> None:
         self.calls: list[tuple[str, str]] = []
         self.fail = fail
+        self.listed = listed
+        self.list_calls: list[str] = []
+
+    async def list_customer_deposit_accounts(self, customer_id: str):
+        self.list_calls.append(customer_id)
+        if self.fail:
+            raise RuntimeError("anchor down")
+        return [type("Dep", (), {"id": i})() for i in self.listed]
 
     async def freeze_account(self, deposit_account_id: str, reason: str) -> None:
         self.calls.append((deposit_account_id, reason))
@@ -25,7 +33,9 @@ class _StubAnchor:
             raise RuntimeError("anchor down")
 
 
-def _user(db, *, days_ago=31, bvn=True, deposit="auto", status=AnchorAccountStatus.active):
+def _user(
+    db, *, days_ago=31, bvn=True, deposit="auto", status=AnchorAccountStatus.active, customer=True
+):
     tag = uuid.uuid4().hex[:8]
     if deposit == "auto":
         deposit = f"dep-{tag}"
@@ -54,7 +64,7 @@ def _user(db, *, days_ago=31, bvn=True, deposit="auto", status=AnchorAccountStat
         AnchorAccount(
             user_id=u.id,
             status=status,
-            customer_id=f"cust-{tag}",
+            customer_id=f"cust-{tag}" if customer else None,
             deposit_account_id=deposit,
             account_number="0123456789",
             account_name="REAL NAME",
@@ -152,7 +162,9 @@ def test_no_freeze_when_flag_off_or_no_deposit_account(db_session):
     _run(db_session, "anonymize_deleted_accounts", stub, enabled=False)
     assert stub.calls == []
     assert _acct(db_session, off.id).status == AnchorAccountStatus.active
-    nodep = _user(db_session, deposit=None, status=AnchorAccountStatus.awaiting_bvn)
+    nodep = _user(
+        db_session, deposit=None, customer=False, status=AnchorAccountStatus.awaiting_bvn
+    )
     _run(db_session, "anonymize_deleted_accounts", stub, enabled=True)
     # flag-off user is retried now the flag is on; the no-deposit user is never frozen
     assert [c[0] for c in stub.calls] == [dep_off]
@@ -212,7 +224,7 @@ def test_purge_clears_only_expired_rows(db_session):
 
 
 def test_inflight_row_without_deposit_is_frozen_and_rejection_cleared(db_session):
-    u = _user(db_session, deposit=None, status=AnchorAccountStatus.kyc_pending)
+    u = _user(db_session, deposit=None, customer=False, status=AnchorAccountStatus.kyc_pending)
     a = _acct(db_session, u.id)
     a.rejection_reason = "bvn mismatch"
     db_session.commit()
@@ -228,7 +240,7 @@ async def test_sweep_skips_anonymised_inflight_row(db_session):
 
     from app.workers.tasks.anchor_tasks import sweep_anchor_accounts_impl
 
-    u = _user(db_session, deposit=None, status=AnchorAccountStatus.kyc_pending)
+    u = _user(db_session, deposit=None, customer=False, status=AnchorAccountStatus.kyc_pending)
     a = _acct(db_session, u.id)
     a.updated_at = datetime.now(UTC) - timedelta(seconds=300)
     db_session.commit()
@@ -257,3 +269,50 @@ async def test_advance_noop_for_deleted_user(db_session):
     u = _user(db_session, deposit=None, status=AnchorAccountStatus.customer_pending)
     acct = await AnchorAccountService(db_session, Boom()).advance(u.id)
     assert acct.status == AnchorAccountStatus.customer_pending
+
+
+def test_orphan_customer_without_stored_account_is_looked_up_and_frozen(db_session):
+    u = _user(db_session, deposit=None, status=AnchorAccountStatus.account_pending)
+    stub = _StubAnchor(listed=("dep-late-1", "dep-late-2"))
+    _run(db_session, "anonymize_deleted_accounts", stub)
+    assert stub.list_calls == [_acct(db_session, u.id).customer_id]
+    assert stub.calls == [("dep-late-1", "account_closed"), ("dep-late-2", "account_closed")]
+    a = _acct(db_session, u.id)
+    assert a.status == AnchorAccountStatus.frozen
+    assert a.deposit_account_id == "dep-late-1"
+
+
+def test_orphan_customer_is_not_closed_locally_before_lookup_succeeds(db_session):
+    u = _user(db_session, deposit=None, status=AnchorAccountStatus.account_pending)
+    stub = _StubAnchor(fail=True)
+    _run(db_session, "anonymize_deleted_accounts", stub)
+    a = _acct(db_session, u.id)
+    assert a.status == AnchorAccountStatus.account_pending  # retried later, not closed
+    ok = _StubAnchor(listed=("dep-late",))
+    _run(db_session, "anonymize_deleted_accounts", ok)
+    assert ok.calls == [("dep-late", "account_closed")]
+    assert _acct(db_session, u.id).status == AnchorAccountStatus.frozen
+
+
+def test_orphan_customer_with_no_account_at_anchor_is_frozen(db_session):
+    u = _user(db_session, deposit=None, status=AnchorAccountStatus.kyc_pending)
+    stub = _StubAnchor(listed=())
+    _run(db_session, "anonymize_deleted_accounts", stub)
+    assert stub.calls == []
+    a = _acct(db_session, u.id)
+    assert a.status == AnchorAccountStatus.frozen and a.deposit_account_id is None
+
+
+def test_freeze_failure_log_has_no_traceback_or_body(db_session, caplog):
+    from loguru import logger
+
+    records: list[str] = []
+    sink = logger.add(lambda m: records.append(str(m)), level="DEBUG")
+    try:
+        _user(db_session)
+        _run(db_session, "anonymize_deleted_accounts", _StubAnchor(fail=True))
+    finally:
+        logger.remove(sink)
+    text = "\n".join(records)
+    assert "anchor_freeze_failed" in text and "RuntimeError" in text
+    assert "Traceback" not in text and "anchor down" not in text

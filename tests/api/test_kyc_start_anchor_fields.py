@@ -56,9 +56,26 @@ async def test_start_requires_profile_fields_when_flag_on(client, db_session, mo
     )
     assert r.status_code == 422
     err = r.json()["error"]
-    assert err["code"] == "profile_incomplete"
+    assert err["code"] == "PROFILE_INCOMPLETE"
     assert err["details"]["fields"] == ["gender", "address"]
     assert db_session.query(KycRecord).count() == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("profile_gender", ["other", "prefer_not_to_say"])
+async def test_non_binary_profile_gender_is_still_asked(
+    client, db_session, monkeypatch, profile_gender
+):
+    monkeypatch.setattr(settings, "ANCHOR_ENABLED", True)
+    _, headers = await _seed_logged_in_user(client)
+    _tier1(db_session, gender=profile_gender)
+    r = await client.post(
+        "/api/v1/kyc/verify/start",
+        json={"verification_type": "bvn", "id_number": "22222222211", "address": ADDR},
+        headers=headers,
+    )
+    assert r.status_code == 422
+    assert r.json()["error"]["details"]["fields"] == ["gender"]
 
 
 @pytest.mark.asyncio

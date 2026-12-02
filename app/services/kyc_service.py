@@ -55,7 +55,7 @@ class ProfileIncomplete(Exception):
     id_number, date_of_birth, gender, address) before BVN verification."""
 
     def __init__(self, fields: list[str]) -> None:
-        super().__init__("profile_incomplete")
+        super().__init__("PROFILE_INCOMPLETE")
         self.fields = fields
 
 
@@ -227,7 +227,9 @@ class KycService:
             missing.append("id_number")
         if user.date_of_birth is None and date_of_birth is None:
             missing.append("date_of_birth")
-        if not (user.gender or (row is not None and row.gender)) and not gender:
+        if not (
+            map_gender(user.gender) or (row is not None and row.gender) or map_gender(gender)
+        ):
             missing.append("gender")
         has_address = row is not None and row.address_line1 and row.city and row.state
         if not has_address and address is None:

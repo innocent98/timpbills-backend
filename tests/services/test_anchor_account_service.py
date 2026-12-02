@@ -5,7 +5,7 @@ from uuid import uuid4
 
 import pytest
 from loguru import logger
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from app.core.config import settings
 from app.core.pii_access import PiiMissing, read_bvn
@@ -530,9 +530,141 @@ def test_lease_cleared_when_anchor_call_raises_unexpectedly(db_session):
         raise RuntimeError("boom")
 
     fake.create_customer = boom
-    with pytest.raises(RuntimeError):
+    assert _adv(svc, user).status == S.kyc_error  # backs off instead of raising
+    row = _row(db_session, user)
+    assert row.lease_until is None
+    assert row.last_error == "RuntimeError" and row.attempts == 1
+    assert row.next_attempt_at is not None
+
+
+def test_unexpected_exception_logs_type_only_never_pii(db_session, log_lines, caplog):
+    user, fake, svc = _ready(db_session)
+
+    async def boom(c):
+        # A pydantic error echoes the offending input, e.g. an email.
+        TypeAdapter(int).validate_python("leak.me@example.com")
+
+    fake.create_customer = boom
+    with caplog.at_level("DEBUG"):
         _adv(svc, user)
-    assert _row(db_session, user).lease_until is None
+    row = _row(db_session, user)
+    assert row.status == S.kyc_error and row.last_error == "ValidationError"
+    blob = "\n".join(m for _, m in log_lines) + caplog.text + str(row.last_error)
+    assert "leak.me@example.com" not in blob
+    assert any("anchor_account_step_failed" in m and "ValidationError" in m for _, m in log_lines)
+
+
+def test_gender_other_profile_uses_row_gender_end_to_end(db_session, dispatched):
+    user = _user(db_session)
+    user.gender = "prefer_not_to_say"
+    db_session.commit()
+    svc = AnchorAccountService(db_session, FakeAnchorClient())
+    svc.ensure_row(user, address=ADDR, gender="female")
+    assert _row(db_session, user).gender == "Female"
+    assert _adv(svc, user).status == S.active
+
+
+def _unverified(db, fake, user):
+    cid = _row(db, user).customer_id
+    fake._customers[cid] = Customer(id=cid, verification_status="unverified")
+
+
+def _kyc_pending_row(db, user, *, hours_ago):
+    row = _row(db, user)
+    row.kyc_submitted_at = datetime.now(UTC) - timedelta(hours=hours_ago)
+    db.commit()
+
+
+def test_verify_submission_stamps_kyc_submitted_at(db_session):
+    user, fake, svc = _ready(db_session)
+    fake.set_kyc_outcome("pending")
+    assert _adv(svc, user).status == S.kyc_pending
+    assert _row(db_session, user).kyc_submitted_at is not None
+
+
+def test_kyc_pending_unverified_within_24h_keeps_waiting(db_session):
+    user, fake, svc = _ready(db_session)
+    fake.set_kyc_outcome("pending")
+    assert _adv(svc, user).status == S.kyc_pending
+    _unverified(db_session, fake, user)
+    _kyc_pending_row(db_session, user, hours_ago=23)
+    assert _adv(svc, user).status == S.kyc_pending
+    assert _row(db_session, user).last_error is None
+
+
+def test_kyc_pending_unverified_over_24h_goes_to_kyc_error_then_resubmits(db_session):
+    user, fake, svc = _ready(db_session)
+    fake.set_kyc_outcome("pending")
+    assert _adv(svc, user).status == S.kyc_pending
+    _unverified(db_session, fake, user)
+    _kyc_pending_row(db_session, user, hours_ago=25)
+    assert _adv(svc, user).status == S.kyc_error
+    row = _row(db_session, user)
+    assert row.last_error == "verify_not_started" and row.attempts == 1
+    # the backoff path resubmits the verification once Anchor is ready to take it
+    fake.set_kyc_outcome("approved")
+    _past(db_session, user)
+    assert _adv(svc, user).status == S.active  # kyc_error + unverified -> resubmit -> approved
+    assert _row(db_session, user).kyc_submitted_at is not None
+    assert (
+        datetime.now(UTC) - _aware_utc(_row(db_session, user).kyc_submitted_at)
+        < timedelta(minutes=5)
+    )
+
+
+def _aware_utc(dt):
+    return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
+
+
+def _soft_delete(db, user_id, *, anonymise=False):
+    u = db.query(User).filter(User.id == user_id).one()
+    u.deleted_at = datetime.now(UTC)
+    if anonymise:
+        u.anonymized_at = datetime.now(UTC)
+    db.commit()
+
+
+def test_advance_does_not_write_identity_back_after_anonymisation(db_session):
+    user, fake, svc = _ready(db_session)
+    fake.number_after_polls(0)
+    row = _row(db_session, user)
+    # Put the row at number_pending with a real Anchor account, then anonymise
+    # the user while the get_account_numbers call is in flight.
+    asyncio.run(svc.advance(user.id))  # runs to active
+    row = _row(db_session, user)
+    dep = row.deposit_account_id
+    row.status = S.number_pending
+    row.account_number = row.account_name = row.bank_name = row.bank_code = None
+    db_session.commit()
+    original = fake.get_account_numbers
+
+    async def hook(deposit_id):
+        res = await original(deposit_id)
+        _soft_delete(db_session, user.id, anonymise=True)
+        return res
+
+    fake.get_account_numbers = hook
+    asyncio.run(svc.advance(user.id))
+    row = _row(db_session, user)
+    assert row.status == S.number_pending
+    assert row.account_name is None and row.account_number is None
+    assert row.lease_until is None and row.deposit_account_id == dep
+
+
+def test_customer_created_during_anonymisation_is_recorded_for_the_freeze_job(db_session):
+    user, fake, svc = _ready(db_session)
+    original = fake.create_customer
+
+    async def hook(c):
+        res = await original(c)
+        _soft_delete(db_session, user.id, anonymise=True)
+        return res
+
+    fake.create_customer = hook
+    asyncio.run(svc.advance(user.id))
+    row = _row(db_session, user)
+    assert row.customer_id == next(iter(fake._customers))  # opaque id kept, no PII
+    assert row.status == S.customer_pending and row.first_name is None
 
 
 def test_precheck_uses_kyc_phone_when_set(db_session):

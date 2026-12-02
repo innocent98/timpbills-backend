@@ -5,6 +5,7 @@ detached, per AML retention. Idempotent via the anonymized_at marker."""
 import asyncio
 from datetime import UTC, datetime, timedelta
 
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -42,18 +43,30 @@ def _scrub_anchor_row(db: Session, user_id) -> None:
         for col in _ANCHOR_PII_COLUMNS:
             setattr(acct, col, None)
         acct.rejection_reason = None
-        if acct.deposit_account_id is None:
-            # No Anchor account to freeze: close the row so opening never
-            # resumes (advance and the sweep both ignore frozen).
+        if acct.deposit_account_id is None and acct.customer_id is None:
+            # Nothing exists at Anchor: close the row so opening never resumes
+            # (advance and the sweep both ignore frozen). A row with a customer
+            # but no stored account id may still own an account at Anchor (a
+            # create that timed out), so the freeze step looks it up instead.
             acct.status = AnchorAccountStatus.frozen
             acct.last_error = "account_closed"
 
 
-async def _freeze_then_close(client, deposit_account_id: str) -> None:
+async def _freeze_then_close(
+    client, deposit_account_id: str | None, customer_id: str | None
+) -> str | None:
+    """Freeze the stored account, or every account Anchor lists for the
+    customer when none is stored. Returns the account id to store (or None)."""
     from app.integrations.anchor.client import shutdown_http
 
     try:
-        await client.freeze_account(deposit_account_id, "account_closed")
+        if deposit_account_id:
+            await client.freeze_account(deposit_account_id, "account_closed")
+            return deposit_account_id
+        found = await client.list_customer_deposit_accounts(customer_id)
+        for account in found:
+            await client.freeze_account(account.id, "account_closed")
+        return found[0].id if found else None
     finally:
         await shutdown_http()
 
@@ -69,10 +82,19 @@ def _freeze_anchor_accounts(db: Session) -> int:
     frozen = 0
     try:
         rows = (
-            db.query(AnchorAccount.user_id, AnchorAccount.deposit_account_id)
+            db.query(
+                AnchorAccount.user_id,
+                AnchorAccount.deposit_account_id,
+                AnchorAccount.customer_id,
+            )
             .join(User, User.id == AnchorAccount.user_id)
             .filter(User.anonymized_at.isnot(None))
-            .filter(AnchorAccount.deposit_account_id.isnot(None))
+            .filter(
+                or_(
+                    AnchorAccount.deposit_account_id.isnot(None),
+                    AnchorAccount.customer_id.isnot(None),
+                )
+            )
             .filter(AnchorAccount.status != AnchorAccountStatus.frozen)
             .limit(200)
             .all()
@@ -82,17 +104,24 @@ def _freeze_anchor_accounts(db: Session) -> int:
         db.rollback()
         log.exception("anchor_freeze_failed (lookup)")
         return 0
-    for user_id, deposit_id in rows:
+    for user_id, deposit_id, customer_id in rows:
         try:
-            asyncio.run(_freeze_then_close(client, deposit_id))
-            db.query(AnchorAccount).filter(AnchorAccount.user_id == user_id).update(
-                {"status": AnchorAccountStatus.frozen}
-            )
+            stored_id = asyncio.run(_freeze_then_close(client, deposit_id, customer_id))
+            values: dict = {"status": AnchorAccountStatus.frozen}
+            if deposit_id is None and stored_id is not None:
+                values["deposit_account_id"] = stored_id
+            db.query(AnchorAccount).filter(AnchorAccount.user_id == user_id).update(values)
             db.commit()
             frozen += 1
-        except Exception:
+        except Exception as exc:
             db.rollback()
-            log.warning("anchor_freeze_failed user_id=%s", user_id, exc_info=True)
+            # Type and status only: an Anchor response body could carry PII.
+            log.warning(
+                "anchor_freeze_failed user_id=%s err=%s status=%s",
+                user_id,
+                type(exc).__name__,
+                getattr(exc, "status", None),
+            )
     return frozen
 
 

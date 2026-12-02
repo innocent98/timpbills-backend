@@ -33,6 +33,7 @@ from app.integrations.anchor.schemas import (
     DepositAccount,
     OrgAccount,
     TransferResult,
+    redact_digits,
 )
 
 _TIMEOUT = 20.0
@@ -142,6 +143,8 @@ def _parse_customer(body: Any) -> Customer:
                 detail = _first_str(item, keys)
                 if detail:
                     break
+    if detail:
+        detail = redact_digits(detail)
     return Customer(
         id=str(data["id"]),
         verification_status=status,

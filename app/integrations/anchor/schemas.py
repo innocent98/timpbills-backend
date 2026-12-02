@@ -1,6 +1,15 @@
+import re
 from typing import Literal
 
 from pydantic import BaseModel
+
+_LONG_DIGITS = re.compile(r"\d{10,}")
+
+
+def redact_digits(text: str) -> str:
+    """Replace any run of 10 or more digits (BVN, NIN, phone, account number)
+    before Anchor-supplied text is stored or logged."""
+    return _LONG_DIGITS.sub("[redacted]", text)
 
 TransferStatus = Literal["PENDING", "COMPLETED", "FAILED", "REVERSED"]
 

@@ -113,7 +113,7 @@ def start_verify(
         raise HTTPException(
             status_code=422,
             detail={
-                "code": "profile_incomplete",
+                "code": "PROFILE_INCOMPLETE",
                 "message": "Some details are missing before we can verify your BVN",
                 "details": {"fields": exc.fields},
             },

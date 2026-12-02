@@ -35,6 +35,7 @@ from app.services.anchor_account_service import (
     PhoneRequired,
 )
 from app.services.auth_service import AuthService, OtpCooldownActive, OtpDailyCapExceeded
+from app.services.kyc_service import _TIER_REQUIRED_FOR_START
 from app.utils.responses import success
 
 router = APIRouter(prefix="/account/bank", tags=["account"])
@@ -46,17 +47,17 @@ _MSG_PHONE_REFUSED = (
 _MSG_ERROR = "Still working on it. We will notify you when your account is ready."
 
 _ERRORS: dict[type[Exception], tuple[int, str, str]] = {
-    NotInPhoneReverify: (409, "not_in_phone_reverify", "Your account does not need a phone check right now."),
-    PhoneRequired: (422, "phone_required", "Enter the phone number linked to your BVN."),
-    InvalidPhone: (422, "invalid_phone", "Enter a valid Nigerian phone number."),
-    OtpCooldownActive: (429, "otp_cooldown", "Please wait a minute before asking for another code."),
-    OtpDailyCapExceeded: (429, "otp_daily_cap", "You have reached the daily limit for codes. Try again tomorrow."),
-    OtpSendFailed: (503, "otp_send_failed", "We could not send the code. Please try again."),
-    OtpInvalid: (400, "otp_invalid", "That code is not correct."),
-    OtpExpired: (410, "otp_expired", "That code has expired. Request a new one."),
-    OtpAttemptsExceeded: (429, "otp_attempts_exceeded", "Too many wrong attempts. Request a new code."),
-    AccountBusy: (409, "account_busy", "Your account is being updated. Please try again shortly."),
-    AnchorPhoneUpdateUnavailable: (503, "anchor_unavailable", "We could not reach our bank partner. Please try again."),
+    NotInPhoneReverify: (409, "NOT_IN_PHONE_REVERIFY", "Your account does not need a phone check right now."),
+    PhoneRequired: (422, "PHONE_REQUIRED", "Enter the phone number linked to your BVN."),
+    InvalidPhone: (422, "INVALID_PHONE_FORMAT", "Enter a valid Nigerian phone number."),
+    OtpCooldownActive: (429, "OTP_COOLDOWN_ACTIVE", "Please wait a minute before asking for another code."),
+    OtpDailyCapExceeded: (429, "OTP_DAILY_CAP_EXCEEDED", "You have reached the daily limit for codes. Try again tomorrow."),
+    OtpSendFailed: (503, "OTP_SEND_FAILED", "We could not send the code. Please try again."),
+    OtpInvalid: (400, "INVALID_OTP", "That code is not correct."),
+    OtpExpired: (410, "OTP_EXPIRED", "That code has expired. Request a new one."),
+    OtpAttemptsExceeded: (429, "OTP_ATTEMPTS_EXCEEDED", "Too many wrong attempts. Request a new code."),
+    AccountBusy: (409, "ACCOUNT_BUSY", "Your account is being updated. Please try again shortly."),
+    AnchorPhoneUpdateUnavailable: (503, "ANCHOR_UNAVAILABLE", "We could not reach our bank partner. Please try again."),
 }  # fmt: skip
 
 
@@ -70,7 +71,7 @@ def _require_enabled() -> None:
     if not settings.ANCHOR_ENABLED:
         raise HTTPException(
             status_code=409,
-            detail={"code": "anchor_disabled", "message": "Bank accounts are not available yet."},
+            detail={"code": "ANCHOR_DISABLED", "message": "Bank accounts are not available yet."},
         )
 
 
@@ -92,7 +93,13 @@ def _message(row: AnchorAccount) -> str | None:
     return None
 
 
-def _body(row: AnchorAccount | None) -> dict:
+def _bvn_step_available(user: User) -> bool:
+    """Same rule as POST /kyc/verify/start for a BVN: the user must be at the
+    tier that starts it. Tier 2/3 users cannot, whatever their Anchor row says."""
+    return settings.ANCHOR_ENABLED and user.kyc_level == _TIER_REQUIRED_FOR_START["bvn"]
+
+
+def _body(row: AnchorAccount | None, user: User) -> dict:
     if not settings.ANCHOR_ENABLED:
         return {"enabled": False}
     if row is None:
@@ -105,6 +112,7 @@ def _body(row: AnchorAccount | None) -> dict:
             "bvn_phone_masked": None,
             "needs_phone_input": False,
             "message": None,
+            "bvn_step_available": _bvn_step_available(user),
         }
     reverify = row.status == S.phone_reverify
     return {
@@ -116,6 +124,7 @@ def _body(row: AnchorAccount | None) -> dict:
         "bvn_phone_masked": row.bvn_phone_masked if reverify else None,
         "needs_phone_input": bool(reverify and not row.bvn_phone_ciphertext),
         "message": _message(row),
+        "bvn_step_available": _bvn_step_available(user),
     }
 
 
@@ -145,7 +154,7 @@ def get_bank_account(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    return success(_body(_row(db, user)), request_id=getattr(request.state, "request_id", None))
+    return success(_body(_row(db, user), user), request_id=getattr(request.state, "request_id", None))
 
 
 @router.post("/phone/start", response_model=None)
@@ -184,4 +193,4 @@ async def confirm_phone_reverify(
         _raise(exc)
     if row.status in (S.kyc_pending, S.customer_pending):
         _enqueue_advance(user.id)
-    return success(_body(row), request_id=getattr(request.state, "request_id", None))
+    return success(_body(row, user), request_id=getattr(request.state, "request_id", None))
