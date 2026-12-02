@@ -1,0 +1,72 @@
+"""Anchor BaaS account-opening state (one row per user).
+
+Holds the Anchor customer and deposit account identifiers plus the state
+machine position. The BVN and NIN themselves live encrypted on `users`; the
+BVN-record phone returned by Dojah is held encrypted here until the user
+re-verifies it.
+"""
+import enum
+import uuid
+
+from sqlalchemy import Column, DateTime, Enum, ForeignKey, Integer, String, Text
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import relationship
+
+from app.db.base import Base
+from app.db.mixins import TimestampMixin
+
+
+class AnchorAccountStatus(str, enum.Enum):
+    awaiting_bvn = "awaiting_bvn"
+    customer_pending = "customer_pending"
+    kyc_pending = "kyc_pending"
+    phone_reverify = "phone_reverify"
+    kyc_rejected = "kyc_rejected"
+    kyc_error = "kyc_error"
+    account_pending = "account_pending"
+    number_pending = "number_pending"
+    active = "active"
+    frozen = "frozen"
+
+
+class AnchorAccount(Base, TimestampMixin):
+    __tablename__ = "anchor_accounts"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        unique=True,
+        nullable=False,
+        index=True,
+    )
+    status = Column(
+        Enum(AnchorAccountStatus, name="anchor_account_status"),
+        nullable=False,
+        default=AnchorAccountStatus.awaiting_bvn,
+        server_default=AnchorAccountStatus.awaiting_bvn.value,
+    )
+    customer_id = Column(String, nullable=True, unique=True)
+    deposit_account_id = Column(String, nullable=True, unique=True)
+    account_number = Column(String, nullable=True)
+    account_name = Column(String, nullable=True)
+    bank_name = Column(String, nullable=True)
+    bank_code = Column(String, nullable=True)
+
+    address_line1 = Column(String, nullable=True)
+    city = Column(String, nullable=True)
+    state = Column(String, nullable=True)
+    postal_code = Column(String, nullable=True)
+
+    # Phone sent to Anchor, local format (0XXXXXXXXXX).
+    kyc_phone = Column(String, nullable=True)
+    # BVN-record phone from Dojah, encrypted with encrypt_pii.
+    bvn_phone_ciphertext = Column(Text, nullable=True)
+    bvn_phone_masked = Column(String, nullable=True)
+
+    rejection_reason = Column(Text, nullable=True)
+    attempts = Column(Integer, nullable=False, default=0, server_default="0")
+    last_error = Column(Text, nullable=True)
+    next_attempt_at = Column(DateTime(timezone=True), nullable=True)
+
+    user = relationship("User", back_populates="anchor_account")
