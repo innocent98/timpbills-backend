@@ -550,3 +550,84 @@ def test_post_endpoints_are_rate_limited_per_user():
         (lim,) = limiter._route_limits[k]
         assert "5 per 1 minute" in str(lim.limit)
         assert lim.key_func.__name__ == "per_user_or_ip"
+
+
+@pytest.mark.asyncio
+async def test_post_endpoints_gated_when_flag_off(client, db_session, monkeypatch):
+    _, _, headers = await _setup(client, db_session)
+    monkeypatch.setattr(settings, "ANCHOR_ENABLED", False)
+    for r in (await _start(client, headers), await _confirm(client, headers, "123456")):
+        assert r.status_code == 409 and r.json()["error"]["code"] == "anchor_disabled"
+    assert _sms() == []
+
+
+@pytest.mark.asyncio
+async def test_confirm_requires_otp_phone_to_match_bvn_phone(
+    client, db_session, fake_anchor, enqueued
+):
+    user, row, headers = await _setup(client, db_session)
+    await _customer(fake_anchor, row, db_session)
+    await _start(client, headers)
+    code = _sms()[0].code_or_message
+    otp = _otps(db_session).one()
+    otp.phone = "+2348099999999"  # code was sent elsewhere
+    db_session.commit()
+    r = await _confirm(client, headers, code)
+    assert r.status_code == 400 and r.json()["error"]["code"] == "otp_invalid"
+    assert _row(db_session, user).status == S.phone_reverify and enqueued == []
+
+
+@pytest.mark.asyncio
+async def test_confirm_rejects_otp_minted_for_another_user(
+    client, db_session, fake_anchor, enqueued
+):
+    from app.core.security import hash_pin
+
+    user, row, headers = await _setup(client, db_session)
+    await _customer(fake_anchor, row, db_session)
+    other = User(email="o@o.co", phone="+2348000010099", full_name="O", password_hash="x")
+    db_session.add(other)
+    db_session.commit()
+    db_session.add(
+        OtpCode(
+            user_id=other.id,
+            phone=BVN_PHONE_E164,
+            code_hash=hash_pin("123456"),
+            purpose=OtpPurpose.bvn_phone,
+            expires_at=datetime.now(UTC) + timedelta(minutes=5),
+        )
+    )
+    db_session.commit()
+    r = await _confirm(client, headers, "123456")
+    assert r.status_code == 400 and r.json()["error"]["code"] == "otp_invalid"
+    assert _row(db_session, user).status == S.phone_reverify and enqueued == []
+
+
+@pytest.mark.asyncio
+async def test_used_code_cannot_be_replayed_even_back_in_phone_reverify(
+    client, db_session, fake_anchor, enqueued
+):
+    user, row, headers = await _setup(client, db_session)
+    await _customer(fake_anchor, row, db_session)
+    await _start(client, headers)
+    code = _sms()[0].code_or_message
+    assert (await _confirm(client, headers, code)).status_code == 200
+    row = _row(db_session, user)
+    row.status = S.phone_reverify
+    db_session.commit()
+    r = await _confirm(client, headers, code)
+    assert r.status_code == 400 and r.json()["error"]["code"] == "otp_invalid"
+    assert len(enqueued) == 1
+
+
+@pytest.mark.asyncio
+async def test_retry_after_outage_succeeds_once(client, db_session, fake_anchor, enqueued):
+    user, row, headers = await _setup(client, db_session)
+    await _customer(fake_anchor, row, db_session)
+    await _start(client, headers)
+    code = _sms()[0].code_or_message
+    fake_anchor.fail_next(503)
+    assert (await _confirm(client, headers, code)).status_code == 503
+    assert (await _confirm(client, headers, code)).status_code == 200
+    assert (await _confirm(client, headers, code)).status_code == 409  # moved on
+    assert enqueued == [str(user.id)]

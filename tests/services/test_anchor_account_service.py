@@ -568,3 +568,15 @@ def test_normalize_phone_forms(raw):
     from app.services.anchor_account_service import normalize_phone
 
     assert normalize_phone(raw) == "08031234567"
+
+
+def test_create_customer_uses_kyc_phone_over_login_phone(db_session):
+    user, fake, svc = _ready(db_session)
+    row = _row(db_session, user)
+    row.kyc_phone = "08031234567"  # set by phone re-verify before any customer exists
+    row.bvn_phone_ciphertext = encrypt_pii("08031234567")
+    db_session.commit()
+    acct = _adv(svc, user)
+    assert acct.status != S.phone_reverify
+    (inp,) = fake._customer_inputs.values()
+    assert inp.phone_local == "08031234567"

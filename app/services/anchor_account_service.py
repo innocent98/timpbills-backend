@@ -16,7 +16,9 @@ unchanged. The lease is refreshed per step and always cleared on exit.
 Phone hand-off contract (Task 6 confirm): after the user re-verifies the BVN
 phone, the endpoint calls update_customer_phone and verify_customer_tier2
 itself, sets `kyc_phone` to the BVN phone and sets status `kyc_pending`
-directly (never `customer_pending`). The precheck compares the BVN phone with
+directly. If the tier-2 resubmit fails transiently after the phone update, it
+sets `customer_pending` instead and the state machine retries the verify (the
+precheck then passes because `kyc_phone` is the BVN phone). The precheck compares the BVN phone with
 `kyc_phone` when set, else with the login phone.
 
 Never log or store a BVN here. Anchor echoes the full BVN on customer reads, so
@@ -300,7 +302,7 @@ class AnchorAccountService:
 
     async def _create_customer(self, acct: AnchorAccount, user: User, expected: S) -> bool:
         first, last, middle = _split_name(user.full_name)
-        phone = normalize_phone(user.phone)
+        phone = normalize_phone(acct.kyc_phone or user.phone)
         inp = CustomerInput(
             first_name=acct.first_name or first,
             last_name=acct.last_name or last,
@@ -621,11 +623,15 @@ class AnchorAccountService:
             self._db.commit()
             raise OtpInvalid()
 
-        raw_phone = decrypt_pii(acct.bvn_phone_ciphertext) if acct.bvn_phone_ciphertext else otp.phone
-        if not raw_phone:
+        # The code proves control of the phone it was sent to: use that phone,
+        # and require it to still be the BVN phone when one is known.
+        if not otp.phone or (
+            acct.bvn_phone_ciphertext
+            and normalize_phone(otp.phone) != normalize_phone(decrypt_pii(acct.bvn_phone_ciphertext))
+        ):
             self._db.commit()
             raise OtpInvalid()
-        phone = normalize_phone(raw_phone)
+        phone = normalize_phone(otp.phone)
         otp_id, customer_id = otp.id, acct.customer_id
 
         if customer_id is None:

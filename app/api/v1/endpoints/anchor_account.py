@@ -66,6 +66,14 @@ def get_anchor_client() -> Any:
     return select_anchor_client()
 
 
+def _require_enabled() -> None:
+    if not settings.ANCHOR_ENABLED:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "anchor_disabled", "message": "Bank accounts are not available yet."},
+        )
+
+
 def _raise(exc: Exception) -> None:
     mapped = _ERRORS.get(type(exc))
     if mapped is None:
@@ -150,6 +158,7 @@ async def start_phone_reverify(
     auth: AuthService = Depends(get_auth_service),
     anchor: Any = Depends(get_anchor_client),
 ):
+    _require_enabled()
     svc = AnchorAccountService(db, anchor)
     try:
         await svc.start_phone_reverify(user.id, phone=body.phone, send_sms=auth._send_otp_sms)
@@ -167,6 +176,7 @@ async def confirm_phone_reverify(
     db: Session = Depends(get_db),
     anchor: Any = Depends(get_anchor_client),
 ):
+    _require_enabled()
     svc = AnchorAccountService(db, anchor)
     try:
         row = await svc.confirm_phone_reverify(user.id, body.code)
