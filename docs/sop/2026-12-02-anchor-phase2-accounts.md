@@ -49,9 +49,17 @@ Timpbills has no banking licence; Anchor holds one real account per user (spec D
 
 ## Operate / roll back
 - Enable on staging only: `ANCHOR_ENABLED=true` (Adebayo edits `.env.staging`). Off = today's behaviour (no new required fields, sweep and tasks return early, POSTs 409 `anchor_disabled`, `GET /account/bank` returns `{"enabled": false}`).
+- Turning the flag on changes the BVN step: an app build that does not send `id_number` (and missing DOB, gender, address) gets 422 `PROFILE_INCOMPLETE` at BVN start; KYC records started before the flip fail `id_missing` at confirm (the user retries); if Dojah's record lacks the full BVN, the last 2 digits of `masked_id` are compared instead, so check one staging confirm before telling testers.
+- Error codes are UPPER_SNAKE (`PROFILE_INCOMPLETE`, `NOT_IN_PHONE_REVERIFY`, `ANCHOR_DISABLED`, `ACCOUNT_BUSY`, `ANCHOR_UNAVAILABLE`, OTP codes shared with auth such as `INVALID_OTP`, `OTP_EXPIRED`); KYC record failure reasons stay lowercase (`id_mismatch`, `id_missing`, `bvn_in_use`, `nin_in_use`, `phone_update_refused`). `GET /account/bank` carries `bvn_step_available` for the app's "Get your account number" button.
+- Freezing on deletion runs only while `ANCHOR_ENABLED` is on: if the flag is turned off after accounts exist, anonymised users' accounts stay unfrozen until it is back on.
+- A user who deletes the account and returns within 5 years fails BVN with `bvn_in_use` (AML retention, spec 14).
+- Stuck rows (`kyc_error` past the last attempt, `phone_reverify` with an unusable BVN phone, `kyc_rejected`) are fixed with SQL until an admin reset action exists (follow-up).
 - Watch logs for `anchor_account_stuck`, `anchor_freeze_failed`, `anchor_bvn_mask_failed`.
-- Roll back: flag off first; then revert the PR. The migration downgrade drops the table and columns (loses stored ciphertext) and leaves the `bvn_phone` enum value.
+- Roll back: flag off first; then revert the PR. The migration downgrade deletes `bvn_phone` OTP rows, drops the table and columns (loses stored ciphertext) and leaves the `bvn_phone` enum value.
 
 ## Follow-ups
 - After merge: staging live journey + FE guide (`docs/fe-integration-guide-anchor-accounts.md`), noting status-only gating and `phone_update_refused`; record how often Dojah returns a BVN phone (lead condition C2).
-- Deferred minors (ledger list): admin id in the BVN audit line; backoff on account/number errors; a bad stored BVN phone gives an unfixable 422; stuck `awaiting_bvn` rows without profile are re-picked each sweep.
+- FE guide must record: `bvn_phone_masked` real format (bullets plus last 4 digits, do not hard-code a pattern), copy for `id_mismatch` vs the older `identity_mismatch` (naming trap), `id_missing`, `bvn_in_use`, `nin_in_use`, `phone_update_refused`.
+- Admin "reset to customer_pending" action for stuck rows; admin id in the BVN audit line (before production).
+- Restore the "receive money" line in the account-opened email in phase 3.
+- Deferred minors (ledger list): backoff on account/number errors; a bad stored BVN phone gives an unfixable 422; freeze retry has no cap.
