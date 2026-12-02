@@ -31,7 +31,25 @@ Phases: 1 foundations, 2 accounts, 3 money in + reconcile, 4 bills/refunds on bo
 - [x] By-reference 404 shape probed (sandbox)
 - [ ] Real money-event payloads (`nip.inbound.completed`, `book.transfer.*`) not yet captured: book.transfer.* likely unsubscribed; do in phase 3
 - [ ] Phase 3 hardening from spec: sender IP allow-list (18.133.55.102) + confirm money events via Anchor API fetch before crediting
-- [ ] Phase 2 and later (see spec section 10)
+- [x] Phase 2 accounts built (see section below)
+- [ ] Phase 3 and later (see spec section 10)
+
+## 🟨 Anchor BaaS phase 2, accounts (PR open 2026-12-02, branch `feature/anchor-phase2-accounts`), flag off
+
+Plan: `docs/superpowers/plans/2026-12-02-anchor-phase2-accounts.md`. SOP: `docs/sop/2026-12-02-anchor-phase2-accounts.md`. Ledger: `timp/docs/ledgers/2026-12-02-anchor-phase2-accounts/`.
+
+- [x] Task 0 sandbox probes A to G (duplicate create by email, list newest first, phone update refused after KYC, NUBAN at 0 s, freeze OTHER, metadata echoed, accounts by customerId)
+- [x] Schema: `anchor_accounts` (lease, identity, BVN phone ciphertext), encrypted BVN/NIN + blind indexes, `bvn_phone` OTP purpose
+- [x] Anchor client: customers, recovery lookup, TIER_2 verify, phone update, deposit accounts, account numbers, freeze
+- [x] State machine `AnchorAccountService.advance` with lease, backoff, phone precheck, single notification
+- [x] KYC: app BVN encrypted, L1 match, L4 in-use, fail closed, no overwrite, enqueue on pass; `/kyc/config.anchor_enabled`
+- [x] Webhook handlers (`customer.identification.*`, `accountNumber.created`) + 2-minute sweep
+- [x] App endpoints: `GET /account/bank`, phone re-verify start/confirm
+- [x] Admin: user `anchor` block (masked BVN), review list
+- [x] Deletion: freeze, row scrub, 5-year retention, daily `purge_expired_pii`
+- [ ] PR CI green, Opus whole-branch review fixed, merged (lead, on Adebayo's word)
+- [ ] Staging `ANCHOR_ENABLED=true`, live journey captures, FE guide `docs/fe-integration-guide-anchor-accounts.md`
+- [ ] Mobile: data layer, BVN step fields, opening/phone/account card screens (timpbills `main`)
 
 ## 🟨 Gift cards on Sogo (merged to `develop` 2026-11-27, #47 `474b432`), flag off
 
