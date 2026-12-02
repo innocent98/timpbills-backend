@@ -33,3 +33,11 @@ class AddressIn(BaseModel):
         if canonical is None:
             raise ValueError("state must be one of the 36 Nigerian states or FCT")
         return canonical
+
+
+class BankPhoneStartRequest(BaseModel):
+    phone: str | None = Field(default=None, max_length=20)
+
+
+class BankPhoneConfirmRequest(BaseModel):
+    code: Annotated[str, Field(pattern=r"^\d{6}$")]

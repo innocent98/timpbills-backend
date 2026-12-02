@@ -24,6 +24,7 @@ no Anchor response body is ever logged or persisted; only status and detail.
 """
 
 import re
+import secrets
 from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -32,11 +33,14 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.logger import log
-from app.core.pii_access import read_bvn
+from app.core.pii_access import PiiMissing, read_bvn
 from app.core.pii_crypto import decrypt_pii
+from app.core.security import hash_pin_async, verify_pin_async
 from app.db.models.anchor_account import AnchorAccount
 from app.db.models.anchor_account import AnchorAccountStatus as S
+from app.db.models.otp import OtpCode, OtpPurpose
 from app.db.models.user import User
 from app.integrations.anchor.errors import (
     AnchorBvnInUse,
@@ -49,6 +53,8 @@ from app.integrations.anchor.errors import (
 )
 from app.integrations.anchor.schemas import Customer, CustomerInput
 from app.schemas.anchor_account import AddressIn
+from app.services.auth_service import _check_otp_cooldown, _is_expired
+from app.utils.phone import InvalidPhoneFormat, normalize_to_e164
 
 # Minutes to wait after the 1st..4th consecutive kyc_error. A further failure
 # leaves the row in kyc_error with no next attempt (needs ops) and logs
@@ -61,8 +67,47 @@ _REVERIFY_STATUSES = {"rejected"}
 _REJECT_STATUSES = {"rejected", "manualReview", "reenter_information"}
 
 
+_OTP_MAX_ATTEMPTS = 3
+
+
 class AnchorAccountNotFound(LookupError):
     pass
+
+
+class NotInPhoneReverify(Exception):
+    """The row is missing or not in `phone_reverify`."""
+
+
+class PhoneRequired(Exception):
+    """No BVN phone is known and the caller supplied none."""
+
+
+class InvalidPhone(Exception):
+    """The phone is not a valid Nigerian number."""
+
+
+class OtpSendFailed(Exception):
+    """The SMS provider rejected the send; the code was discarded."""
+
+
+class OtpInvalid(Exception):
+    """No active code for this purpose, or the code is wrong."""
+
+
+class OtpExpired(Exception):
+    pass
+
+
+class OtpAttemptsExceeded(Exception):
+    pass
+
+
+class AccountBusy(Exception):
+    """Another worker holds the row's lease."""
+
+
+class AnchorPhoneUpdateUnavailable(Exception):
+    """Anchor could not be reached to update the phone; nothing was consumed."""
 
 
 def normalize_phone(raw: str) -> str:
@@ -482,3 +527,183 @@ class AnchorAccountService:
             )
         except Exception as exc:  # noqa: BLE001
             log.warning("anchor notify: dispatch failed user=%s err=%s", acct.user_id, exc)
+
+    # ── BVN phone re-verify (app endpoints) ──────────────────────────────
+    async def start_phone_reverify(
+        self,
+        user_id: UUID,
+        *,
+        phone: str | None,
+        send_sms: Callable[..., Awaitable[None]],
+    ) -> None:
+        """Send a `bvn_phone` OTP to the phone on the user's BVN record, or to
+        `phone` when the BVN phone is unknown. A known BVN phone always wins:
+        the body is ignored so the user cannot redirect the code."""
+        try:
+            acct = self._lock(user_id)
+        except AnchorAccountNotFound:
+            raise NotInPhoneReverify() from None
+        status, bvn_phone_ct = acct.status, acct.bvn_phone_ciphertext
+        self._db.commit()
+        if status != S.phone_reverify:
+            raise NotInPhoneReverify()
+        if bvn_phone_ct:
+            raw = decrypt_pii(bvn_phone_ct)
+        elif phone:
+            raw = phone
+        else:
+            raise PhoneRequired()
+        try:
+            e164 = normalize_to_e164(normalize_phone(raw) if bvn_phone_ct else raw)
+        except InvalidPhoneFormat:
+            raise InvalidPhone() from None
+
+        _check_otp_cooldown(self._db, user_id=user_id, purpose=OtpPurpose.bvn_phone)
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        otp = OtpCode(
+            user_id=user_id,
+            phone=e164,
+            code_hash=await hash_pin_async(code),
+            purpose=OtpPurpose.bvn_phone,
+            expires_at=_now() + timedelta(minutes=settings.OTP_EXPIRE_MINUTES),
+        )
+        self._db.add(otp)
+        self._db.commit()
+        try:
+            await send_sms(phone=e164, code=code, user_id=user_id)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("anchor phone reverify: sms failed user=%s err=%s", user_id, type(exc).__name__)
+            self._db.delete(otp)  # a failed send must not start the cooldown
+            self._db.commit()
+            raise OtpSendFailed() from None
+        finally:
+            del code
+
+    async def confirm_phone_reverify(self, user_id: UUID, code: str) -> AnchorAccount:
+        """Check the OTP, then push the phone to Anchor and resubmit tier 2.
+
+        The OTP is consumed only once Anchor has answered (accepted or refused),
+        so an Anchor outage does not burn the user's code. The row lease is held
+        across the Anchor calls so a concurrent advance leaves the row alone."""
+        try:
+            acct = self._lock(user_id)
+        except AnchorAccountNotFound:
+            raise NotInPhoneReverify() from None
+        if acct.status != S.phone_reverify:
+            self._db.commit()
+            raise NotInPhoneReverify()
+        if acct.lease_until is not None and _aware(acct.lease_until) > _now():
+            self._db.commit()
+            raise AccountBusy()
+
+        otp = (
+            self._db.query(OtpCode)
+            .filter(
+                OtpCode.user_id == user_id,
+                OtpCode.purpose == OtpPurpose.bvn_phone,
+                OtpCode.used_at.is_(None),
+            )
+            .order_by(OtpCode.created_at.desc())
+            .with_for_update()
+            .first()
+        )
+        if otp is None:
+            self._db.commit()
+            raise OtpInvalid()
+        if _is_expired(otp.expires_at):
+            self._db.commit()
+            raise OtpExpired()
+        if otp.attempts >= _OTP_MAX_ATTEMPTS:
+            self._db.commit()
+            raise OtpAttemptsExceeded()
+        if not await verify_pin_async(code, otp.code_hash):
+            otp.attempts += 1
+            self._db.commit()
+            raise OtpInvalid()
+
+        raw_phone = decrypt_pii(acct.bvn_phone_ciphertext) if acct.bvn_phone_ciphertext else otp.phone
+        if not raw_phone:
+            self._db.commit()
+            raise OtpInvalid()
+        phone = normalize_phone(raw_phone)
+        otp_id, customer_id = otp.id, acct.customer_id
+
+        if customer_id is None:
+            # No Anchor customer yet: the state machine creates it with this phone.
+            acct.kyc_phone = phone
+            acct.status = S.customer_pending
+            self._clear_error(acct, reset_attempts=False)
+            otp.used_at = _now()
+            self._db.commit()
+            self._db.refresh(acct)
+            return acct
+
+        acct.lease_until = _now() + timedelta(seconds=LEASE_SECONDS)
+        self._db.commit()  # release the lock before HTTP; the lease guards the row
+        refused = False
+        try:
+            await self._client.update_customer_phone(customer_id, phone)
+        except AnchorKycAlreadySubmitted:
+            refused = True
+        except AnchorError as exc:
+            log.warning("anchor phone reverify: update failed user=%s status=%s", user_id, exc.status)
+            self._release_lease(user_id)
+            raise AnchorPhoneUpdateUnavailable() from None
+
+        outcome = "refused"
+        if not refused:
+            outcome = await self._resubmit_tier2(user_id, customer_id)
+
+        acct = self._lock(user_id)
+        acct.lease_until = None
+        used = self._db.get(OtpCode, otp_id)
+        if used is not None:
+            used.used_at = _now()
+        if acct.status == S.phone_reverify and acct.customer_id == customer_id:
+            if outcome == "refused":
+                acct.status = S.kyc_rejected
+                acct.rejection_reason = "phone_update_refused"
+            else:
+                acct.kyc_phone = phone
+                acct.status = {
+                    "submitted": S.kyc_pending,
+                    "bvn_in_use": S.kyc_rejected,
+                    "retry": S.customer_pending,
+                }[outcome]
+                if outcome == "bvn_in_use":
+                    acct.rejection_reason = "bvn_in_use"
+            self._clear_error(acct, reset_attempts=True)
+        self._db.commit()
+        self._db.refresh(acct)
+        return acct
+
+    async def _resubmit_tier2(self, user_id: UUID, customer_id: str) -> str:
+        """Resubmit tier 2 after the phone update. Returns `submitted`,
+        `bvn_in_use`, or `retry` (the state machine redoes the verify, with its
+        own backoff, because the phone on file is now the BVN phone)."""
+        user = self._user(user_id)
+        gender = self._lock(user_id).gender or map_gender(user.gender)
+        self._db.commit()
+        try:
+            bvn = read_bvn(user, purpose="anchor_phone_reverify")
+        except PiiMissing:
+            return "retry"
+        try:
+            await self._client.verify_customer_tier2(
+                customer_id, bvn=bvn, date_of_birth=user.date_of_birth, gender=gender
+            )
+        except AnchorKycAlreadySubmitted:
+            return "submitted"
+        except AnchorBvnInUse:
+            return "bvn_in_use"
+        except AnchorError as exc:
+            log.warning("anchor phone reverify: verify failed user=%s status=%s", user_id, exc.status)
+            return "retry"
+        finally:
+            del bvn
+        return "submitted"
+
+    def _release_lease(self, user_id: UUID) -> None:
+        acct = self._lock(user_id)
+        acct.lease_until = None
+        self._db.commit()
