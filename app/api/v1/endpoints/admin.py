@@ -34,6 +34,7 @@ from app.api.deps import (
 )
 from app.db.models._enums import TransactionStatus, TransactionType
 from app.db.models.admin_user import AdminUser
+from app.db.models.anchor_account import AnchorAccountStatus
 from app.db.models.notification_log import (
     NotificationChannel,
     NotificationLogStatus,
@@ -491,6 +492,37 @@ async def admin_list_notifications(
     data = AdminService(db=db).list_notifications(
         limit=limit, offset=offset, channel=channel_enum,
         status=status_enum, event=event, user_id=user_id,
+    )
+    return success(data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.get("/anchor/accounts", response_model=None)
+async def admin_anchor_review_list(
+    request: Request,
+    admin: Annotated[AdminUser, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    status: str | None = Query(default=None),
+):
+    """Anchor accounts needing review. ``status`` is one of kyc_rejected,
+    kyc_error, phone_reverify (default: all three); other values are 400."""
+    status_enum = parse_enum_or_400(AnchorAccountStatus, status, field="status")
+    if status_enum not in (
+        None,
+        AnchorAccountStatus.kyc_rejected,
+        AnchorAccountStatus.kyc_error,
+        AnchorAccountStatus.phone_reverify,
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "INVALID_FILTER",
+                "message": f"Invalid value for status: {status!r}",
+            },
+        )
+    data = AdminService(db=db).list_anchor_review(
+        limit=limit, offset=offset, status=status_enum
     )
     return success(data, request_id=getattr(request.state, "request_id", None))
 

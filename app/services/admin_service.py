@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 
 from app.core.logger import log
 from app.db.models._enums import TransactionStatus, TransactionType
+from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
 from app.db.models.notification_log import (
     NotificationChannel,
     NotificationLog,
@@ -495,6 +496,67 @@ class AdminService:
         ]
         return {"items": items, "total": total, "limit": limit, "offset": offset}
 
+    @staticmethod
+    def _anchor_block(u: User) -> dict | None:
+        """Anchor account state for the admin user detail. Never carries a
+        full BVN, NIN or BVN-record phone: ``bvn_masked`` only."""
+        from app.core.pii_access import PiiMissing, read_bvn
+        from app.core.pii_crypto import PiiCryptoNotConfigured
+
+        a = u.anchor_account
+        if a is None:
+            return None
+        try:
+            bvn = read_bvn(u, purpose="admin_view")
+            masked = "*********" + bvn[-2:]
+        except PiiMissing:
+            masked = None
+        except (ValueError, PiiCryptoNotConfigured):
+            # Undecryptable ciphertext (rotated key, bad token, keys unset)
+            # must not take the whole user page down. Never log the value.
+            log.warning("anchor_bvn_mask_failed user_id=%s", u.id)
+            masked = None
+        return {
+            "status": a.status.value,
+            "customer_id": a.customer_id,
+            "deposit_account_id": a.deposit_account_id,
+            "account_number": a.account_number,
+            "bank_name": a.bank_name,
+            "rejection_reason": a.rejection_reason,
+            "attempts": a.attempts,
+            "bvn_masked": masked,
+        }
+
+    def list_anchor_review(
+        self, *, limit: int, offset: int, status: AnchorAccountStatus | None = None
+    ) -> dict:
+        """Anchor accounts needing attention (KYC rejected / error / phone
+        re-verify), newest first. No decryption: rows carry no BVN data."""
+        statuses = [status] if status else [
+            AnchorAccountStatus.kyc_rejected,
+            AnchorAccountStatus.kyc_error,
+            AnchorAccountStatus.phone_reverify,
+        ]
+        query = self._db.query(AnchorAccount).filter(AnchorAccount.status.in_(statuses))
+        total = query.count()
+        rows = (
+            query.order_by(AnchorAccount.updated_at.desc(), AnchorAccount.id.desc())
+            .limit(limit).offset(offset).all()
+        )
+        items = [
+            {
+                "user_id": str(a.user_id),
+                "status": a.status.value,
+                "customer_id": a.customer_id,
+                "rejection_reason": a.rejection_reason,
+                "last_error": a.last_error,
+                "attempts": a.attempts,
+                "updated_at": a.updated_at.isoformat() if a.updated_at else None,
+            }
+            for a in rows
+        ]
+        return {"items": items, "total": total, "limit": limit, "offset": offset}
+
     def get_user_detail(self, *, user_id: str) -> dict | None:
         """Full profile payload for one user — profile + wallet + referral
         + the 10 most-recent transactions.
@@ -527,6 +589,7 @@ class AdminService:
             "full_name": u.full_name,
             "email": u.email,
             "phone": u.phone,
+            "anchor": self._anchor_block(u),
             "kyc_tier": u.kyc_level.numeric,
             "email_verified": u.email_verified,
             "phone_verified": u.is_phone_verified,

@@ -10,6 +10,8 @@ dedicated `PASS*` prefix. The explicit `FAILFACE*` / `FAILLIVE*` /
 `PENDING*` markers still short-circuit to their deterministic outcomes."""
 from typing import Literal
 
+from pydantic import SecretStr
+
 from app.integrations.dojah.schemas import KycVerificationResult
 
 
@@ -24,8 +26,26 @@ def _masked_id(reference_id: str) -> str:
     return f"{'•' * 9}{last_two}"
 
 
+# Dev only: the ID the app started each reference with, so a fake verification
+# echoes it the way Dojah's government record would (lets the KYC service's
+# ID cross-check pass with the flag on). Never populated outside fake envs.
+_REMEMBERED_IDS: dict[str, str] = {}
+
+
+def remember_id(reference_id: str, id_number: str) -> None:
+    _REMEMBERED_IDS[reference_id] = id_number
+
+
 class FakeKycProvider:
     async def fetch_verification(self, *, reference_id: str) -> KycVerificationResult:
+        result = await self._fetch(reference_id=reference_id)
+        remembered = _REMEMBERED_IDS.get(reference_id)
+        if remembered and result.status != "pending":
+            result.id_number = SecretStr(remembered)
+            result.masked_id = f"{'•' * 9}{remembered[-2:]}"
+        return result
+
+    async def _fetch(self, *, reference_id: str) -> KycVerificationResult:
         verification_type = _verification_type(reference_id)
         masked_id = _masked_id(reference_id)
 

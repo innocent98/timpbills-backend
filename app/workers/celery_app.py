@@ -20,6 +20,7 @@ celery_app = Celery(
         "app.workers.tasks.referral_tasks",
         "app.workers.tasks.account_tasks",
         "app.workers.tasks.gift_card_tasks",
+        "app.workers.tasks.anchor_tasks",
     ],
 )
 
@@ -74,6 +75,12 @@ celery_app.conf.beat_schedule = {
     # referee_cap_pending / clawback_pending rows. Cadence is daily
     # because each bucket is naturally a "tomorrow" problem (daily-cap
     # reset, KYC upgrade, refund-window settle).
+    # Anchor account opening: nudge rows whose KYC / account-number webhook was
+    # missed. Only calls AnchorAccountService.advance (lease-guarded).
+    "sweep-anchor-accounts-every-2min": {
+        "task": "app.workers.tasks.anchor_tasks.sweep_anchor_accounts",
+        "schedule": crontab(minute="*/2"),
+    },
     "sweep-referrals-nightly": {
         "task": "app.workers.tasks.referral_tasks.sweep_referrals",
         "schedule": crontab(hour=2, minute=15),  # 02:15 UTC
@@ -83,5 +90,10 @@ celery_app.conf.beat_schedule = {
     "anonymize-deleted-accounts-daily": {
         "task": "app.workers.tasks.account_tasks.anonymize_deleted_accounts",
         "schedule": crontab(hour=3, minute=0),  # 03:00 UTC
+    },
+    # Drop retained BVN/NIN ciphertext once the 5-year AML window has passed.
+    "purge-expired-pii-daily": {
+        "task": "app.workers.tasks.account_tasks.purge_expired_pii",
+        "schedule": crontab(hour=3, minute=30),  # 03:30 UTC
     },
 }

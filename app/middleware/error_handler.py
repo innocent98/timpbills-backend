@@ -24,6 +24,21 @@ def _retry_after_seconds(request: Request) -> int | None:
         return None
 
 
+def _scrub_pii_inputs(errors: list[dict]) -> list[dict]:
+    """Drop the echoed `input` from errors on, or carrying, an `id_number`
+    (a BVN/NIN) so a malformed ID never comes back in a 422 body."""
+    scrubbed = []
+    for err in errors:
+        value = err.get("input")
+        raw = isinstance(value, (str, bytes)) and "id_number" in str(value)
+        if raw or tuple(err.get("loc", ())) == ("body",) or "id_number" in err.get("loc", ()) or (
+            isinstance(value, dict) and "id_number" in value
+        ):
+            err = {k: v for k, v in err.items() if k != "input"}
+        scrubbed.append(err)
+    return scrubbed
+
+
 def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(RateLimitExceeded)
     async def rate_limit_handler(
@@ -84,7 +99,7 @@ def install_error_handlers(app: FastAPI) -> None:
                 "error": {
                     "code": "VALIDATION_ERROR",
                     "message": "Validation failed",
-                    "details": jsonable_encoder(exc.errors()),
+                    "details": jsonable_encoder(_scrub_pii_inputs(exc.errors())),
                 },
                 "request_id": getattr(request.state, "request_id", None),
             },

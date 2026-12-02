@@ -126,6 +126,7 @@ async def test_capture_config(client):
     data = r.json()["data"]
     assert set(data.keys()) == {
         "app_id", "public_key", "bvn_widget_id", "nin_widget_id", "environment",
+        "anchor_enabled",
     }
     assert data["environment"] == "sandbox"
     _dump("config.json", data)

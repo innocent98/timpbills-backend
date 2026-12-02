@@ -1,6 +1,15 @@
+import re
 from typing import Literal
 
 from pydantic import BaseModel
+
+_LONG_DIGITS = re.compile(r"\d{10,}")
+
+
+def redact_digits(text: str) -> str:
+    """Replace any run of 10 or more digits (BVN, NIN, phone, account number)
+    before Anchor-supplied text is stored or logged."""
+    return _LONG_DIGITS.sub("[redacted]", text)
 
 TransferStatus = Literal["PENDING", "COMPLETED", "FAILED", "REVERSED"]
 
@@ -24,3 +33,54 @@ class Balance(BaseModel):
 class OrgAccount(BaseModel):
     id: str
     account_type: str
+
+
+class CustomerInput(BaseModel):
+    first_name: str
+    last_name: str
+    middle_name: str | None = None
+    email: str
+    phone_local: str
+    address_line1: str
+    city: str
+    state: str
+    postal_code: str | None = None
+    user_ref: str  # sent as metadata.timpbills_user_id
+
+
+VerificationStatus = (
+    Literal[
+        "unverified",
+        "pending",
+        "approved",
+        "rejected",
+        "error",
+        "manualReview",
+        "reenter_information",
+        "awaitingDocument",
+    ]
+    | str
+)
+
+
+class Customer(BaseModel):
+    """Deliberately has no BVN field: Anchor echoes the full BVN on customer reads."""
+
+    id: str
+    verification_status: VerificationStatus
+    verification_level: str | None = None
+    detail: str | None = None
+
+
+class DepositAccount(BaseModel):
+    id: str
+    account_name: str
+    status: str
+
+
+class AccountNumber(BaseModel):
+    account_number: str
+    account_name: str
+    bank_name: str
+    bank_code: str
+    status: str

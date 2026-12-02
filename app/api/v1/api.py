@@ -4,6 +4,7 @@ from app.api.v1.endpoints import (
     account,
     admin,
     admin_auth,
+    anchor_account,
     auth,
     bills,
     biometric,
@@ -22,6 +23,7 @@ api_router = APIRouter()
 
 api_router.include_router(health.router, prefix="/health", tags=["health"])
 api_router.include_router(account.router)
+api_router.include_router(anchor_account.router)
 api_router.include_router(auth.router)
 api_router.include_router(biometric.router)
 api_router.include_router(wallet.router)

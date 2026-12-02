@@ -36,3 +36,5 @@ class KycRecord(TimestampMixin, Base):
     tier_after = Column(Integer, nullable=True)
     masked_id = Column(String(16), nullable=True)
     failure_reason = Column(Text, nullable=True)
+    # App-sent ID held encrypted until the user confirms, then cleared.
+    id_ciphertext = Column(Text, nullable=True)

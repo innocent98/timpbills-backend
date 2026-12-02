@@ -27,6 +27,7 @@ _REDACT_SUBSTRINGS = (
     "pin",            # matches `pin`, `pin_token`, `new_pin`
     "bvn",
     "nin",
+    "id_number",      # the BVN/NIN the app sends at /kyc/verify/start
     "card",           # matches `card_number`, `card_cvv`, `card_pan`
     "cvv",
     "secret",

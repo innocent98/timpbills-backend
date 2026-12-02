@@ -1,0 +1,7 @@
+Your Timpbills account is ready
+
+Your Timpbills account is ready. Account number {{ account_number }}, {{ bank_name }}.
+
+Need help? Reply to this email.
+
+Timpbills.

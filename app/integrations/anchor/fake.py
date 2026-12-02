@@ -1,11 +1,40 @@
 """In-memory Anchor fake for dev and tests. Mirrors AnchorClient's surface."""
 
+from datetime import date
+from typing import Literal
+
 from app.integrations.anchor.errors import (
+    AnchorBvnInUse,
     AnchorDuplicateReference,
+    AnchorEmailInUse,
     AnchorError,
+    AnchorKycAlreadySubmitted,
+    AnchorKycRequired,
+    AnchorMasterUnfunded,
     AnchorUnavailable,
 )
-from app.integrations.anchor.schemas import Balance, OrgAccount, TransferResult
+from app.integrations.anchor.schemas import (
+    AccountNumber,
+    Balance,
+    Customer,
+    CustomerInput,
+    DepositAccount,
+    OrgAccount,
+    TransferResult,
+)
+
+KycOutcome = Literal["approved", "rejected_phone", "rejected_other", "error", "pending"]
+_OUTCOME_STATUS = {
+    "approved": "approved",
+    "rejected_phone": "rejected",
+    "rejected_other": "rejected",
+    "error": "error",
+    "pending": "pending",
+}
+_OUTCOME_DETAIL = {
+    "rejected_phone": "Phone number does not match the BVN record",
+    "rejected_other": "Identity details do not match the BVN record",
+}
 
 
 class FakeAnchorClient:
@@ -16,6 +45,17 @@ class FakeAnchorClient:
         self._fail_next: int | None = None
         self._fail_after_record: bool = False
         self._seq = 0
+        self._customers: dict[str, Customer] = {}
+        self._customer_inputs: dict[str, CustomerInput] = {}
+        self._submitted: set[str] = set()
+        self._accounts: dict[str, DepositAccount] = {}
+        self._account_customer: dict[str, str] = {}
+        self._number_polls: dict[str, int] = {}
+        self._kyc_outcome: KycOutcome = "approved"
+        self._number_after_polls = 0
+        self._master_unfunded = False
+        self.bvn_registry: dict[str, str] = {}  # bvn -> customer id
+        self.frozen: dict[str, str] = {}  # deposit account id -> reason
 
     # ── test hooks ───────────────────────────────────────────────────────
     def fail_next(self, status: int, after_record: bool = False) -> None:
@@ -24,6 +64,17 @@ class FakeAnchorClient:
         Anchor but the caller saw a timeout/5xx. Other calls ignore the flag."""
         self._fail_next = status
         self._fail_after_record = after_record
+
+    def set_kyc_outcome(self, outcome: KycOutcome) -> None:
+        """Outcome applied to the status of customers verified from now on."""
+        self._kyc_outcome = outcome
+
+    def number_after_polls(self, n: int) -> None:
+        """get_account_numbers returns [] for the first n calls per account."""
+        self._number_after_polls = n
+
+    def set_master_unfunded(self, unfunded: bool) -> None:
+        self._master_unfunded = unfunded
 
     def set_balance(self, account_id: str, kobo: int) -> None:
         self._balances[account_id] = kobo
@@ -104,3 +155,119 @@ class FakeAnchorClient:
                 raise
             return None
         return self._transfers.get(reference)
+
+    # ── customers, KYC, deposit accounts ─────────────────────────────────
+    def _customer(self, customer_id: str) -> Customer:
+        found = self._customers.get(customer_id)
+        if found is None:
+            raise AnchorError(404, "Customer not found")
+        return found.model_copy()
+
+    async def create_customer(self, c: CustomerInput) -> Customer:
+        self._maybe_fail()
+        if any(i.email.lower() == c.email.lower() for i in self._customer_inputs.values()):
+            raise AnchorEmailInUse(400, "Customer with Email already exist in this Organization.")
+        self._seq += 1
+        cid = f"fake-{self._seq}-anc_ind_cst"
+        cust = Customer(id=cid, verification_status="unverified")
+        self._customers[cid] = cust
+        self._customer_inputs[cid] = c
+        return cust.model_copy()
+
+    async def get_customer(self, customer_id: str) -> Customer:
+        self._maybe_fail()
+        return self._customer(customer_id)
+
+    async def find_customer(
+        self, email: str, user_ref: str, *, max_pages: int = 3, size: int = 100
+    ) -> Customer | None:
+        self._maybe_fail()
+        for cid in reversed(list(self._customer_inputs)):  # newest first
+            c = self._customer_inputs[cid]
+            if c.email.lower() == email.lower() and c.user_ref == user_ref:
+                return Customer(id=cid, verification_status="unknown")
+        return None
+
+    async def update_customer_phone(self, customer_id: str, phone_local: str) -> Customer:
+        self._maybe_fail()
+        cust = self._customer(customer_id)
+        if customer_id in self._submitted:
+            raise AnchorKycAlreadySubmitted(400, "Kyc information already submitted")
+        self._customer_inputs[customer_id].phone_local = phone_local
+        return cust
+
+    async def verify_customer_tier2(
+        self,
+        customer_id: str,
+        *,
+        bvn: str,
+        date_of_birth: date,
+        gender: Literal["Male", "Female"],
+    ) -> None:
+        self._maybe_fail()
+        self._customer(customer_id)
+        if self._master_unfunded:
+            raise AnchorMasterUnfunded(400, "Insufficient balance")
+        owner = self.bvn_registry.get(bvn)
+        if owner is not None and owner != customer_id:
+            raise AnchorBvnInUse(400, "Customer with BVN already exist in this Organization.")
+        self.bvn_registry[bvn] = customer_id
+        self._submitted.add(customer_id)
+        outcome = self._kyc_outcome
+        self._customers[customer_id] = Customer(
+            id=customer_id,
+            verification_status=_OUTCOME_STATUS[outcome],
+            verification_level="TIER_1" if outcome == "approved" else None,
+            detail=_OUTCOME_DETAIL.get(outcome),
+        )
+
+    async def create_deposit_account(self, customer_id: str) -> DepositAccount:
+        self._maybe_fail()
+        if self._customer(customer_id).verification_status != "approved":
+            raise AnchorKycRequired(
+                400,
+                "This customer does not meet the KYC requirements for this product. "
+                "Required tiers: T1, T2, T3.",
+            )
+        self._seq += 1
+        inp = self._customer_inputs[customer_id]
+        acct = DepositAccount(
+            id=f"fake-{self._seq}-anc_acc",
+            account_name=f"{inp.first_name} {inp.last_name}",
+            status="ACTIVE",
+        )
+        self._accounts[acct.id] = acct
+        self._account_customer[acct.id] = customer_id
+        return acct.model_copy()
+
+    async def list_customer_deposit_accounts(self, customer_id: str) -> list[DepositAccount]:
+        self._maybe_fail()
+        return [
+            a for a in self._accounts.values() if self._account_customer.get(a.id) == customer_id
+        ]
+
+    async def get_account_numbers(self, deposit_account_id: str) -> list[AccountNumber]:
+        self._maybe_fail()
+        acct = self._accounts.get(deposit_account_id)
+        if acct is None:
+            return []
+        polls = self._number_polls.get(deposit_account_id, 0)
+        self._number_polls[deposit_account_id] = polls + 1
+        if polls < self._number_after_polls:
+            return []
+        digits = "".join(c for c in deposit_account_id if c.isdigit()) or "0"
+        return [
+            AccountNumber(
+                account_number=digits.zfill(10)[-10:],
+                account_name=acct.account_name,
+                bank_name="PROVIDUS BANK",
+                bank_code="000023",
+                status="ACTIVE",
+            )
+        ]
+
+    async def freeze_account(self, deposit_account_id: str, reason: str) -> None:
+        self._maybe_fail()
+        if deposit_account_id not in self._accounts:
+            raise AnchorError(404, "Account not found")
+        self.frozen[deposit_account_id] = reason

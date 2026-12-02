@@ -107,6 +107,21 @@ class User(TimestampMixin, Base):
     # Migration 202607251200 added the column.
     anonymized_at = Column(DateTime(timezone=True), nullable=True)
 
+    # Anchor BaaS identity: BVN/NIN are stored only as AES-GCM ciphertext
+    # (app.core.pii_crypto.encrypt_pii) with an HMAC blind index for
+    # uniqueness lookups. `pii_purge_after` schedules removal of retained PII.
+    bvn_ciphertext = Column(Text, nullable=True)
+    bvn_bidx = Column(String(64), nullable=True, unique=True, index=True)
+    nin_ciphertext = Column(Text, nullable=True)
+    nin_bidx = Column(String(64), nullable=True, unique=True, index=True)
+    pii_purge_after = Column(DateTime(timezone=True), nullable=True)
+
+    anchor_account = relationship(
+        "AnchorAccount",
+        back_populates="user",
+        uselist=False,
+    )
+
     # 1:1 back-reference to NotificationPreference. `cascade="all,
     # delete-orphan"` mirrors the FK's ON DELETE CASCADE — deleting the
     # user from the ORM also drops their preference row in the same flush.

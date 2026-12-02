@@ -37,6 +37,7 @@ from app.services.kyc_service import (
     KycProviderError,
     KycService,
     KycTierPrecondition,
+    ProfileIncomplete,
     UnknownReference,
 )
 from app.utils.responses import success
@@ -79,6 +80,7 @@ def get_kyc_config(
         bvn_widget_id=settings.DOJAH_BVN_WIDGET_ID,
         nin_widget_id=settings.DOJAH_NIN_WIDGET_ID,
         environment=settings.DOJAH_ENVIRONMENT,
+        anchor_enabled=bool(settings.ANCHOR_ENABLED),
     )
     return success(
         body.model_dump(mode="json"),
@@ -98,11 +100,23 @@ def start_verify(
             user=user,
             verification_type=body.verification_type,
             date_of_birth=body.date_of_birth,
+            id_number=body.id_number,
+            gender=body.gender,
+            address=body.address,
         )
     except KycTierPrecondition as exc:
         raise HTTPException(
             status_code=409,
             detail={"code": "KYC_TIER_PRECONDITION", "message": str(exc)},
+        )
+    except ProfileIncomplete as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "PROFILE_INCOMPLETE",
+                "message": "Some details are missing before we can verify your BVN",
+                "details": {"fields": exc.fields},
+            },
         )
     except DobRequired:
         raise HTTPException(
