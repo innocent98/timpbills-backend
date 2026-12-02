@@ -73,5 +73,8 @@ class AnchorAccount(Base, TimestampMixin):
     attempts = Column(Integer, nullable=False, default=0, server_default="0")
     last_error = Column(Text, nullable=True)
     next_attempt_at = Column(DateTime(timezone=True), nullable=True)
+    # In-flight claim: while in the future, one advance owns the row and every
+    # other advance returns it unchanged.
+    lease_until = Column(DateTime(timezone=True), nullable=True)
 
     user = relationship("User", back_populates="anchor_account")

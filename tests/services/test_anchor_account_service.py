@@ -14,7 +14,7 @@ from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus as S
 from app.db.models.user import User
 from app.integrations.anchor.errors import AnchorUnavailable
 from app.integrations.anchor.fake import FakeAnchorClient
-from app.integrations.anchor.schemas import Customer
+from app.integrations.anchor.schemas import Customer, CustomerInput
 from app.schemas.anchor_account import AddressIn
 from app.services.anchor_account_service import AnchorAccountService
 
@@ -442,3 +442,129 @@ def test_deposit_create_timeout_then_retry_reuses_existing_account(db_session, d
     assert len(fake._accounts) == 1
     assert row.deposit_account_id == next(iter(fake._accounts))
     assert len(dispatched) == 1
+
+
+def _spy(fake):
+    calls: list[str] = []
+    for name in (
+        "create_customer",
+        "verify_customer_tier2",
+        "create_deposit_account",
+        "get_customer",
+        "list_customer_deposit_accounts",
+        "get_account_numbers",
+    ):
+        orig = getattr(fake, name)
+
+        def wrap(*a, _o=orig, _n=name, **k):
+            calls.append(_n)
+            return _o(*a, **k)
+
+        setattr(fake, name, wrap)
+    return calls
+
+
+def test_live_lease_makes_advance_a_noop(db_session):
+    user, fake, svc = _ready(db_session)
+    calls = _spy(fake)
+    row = _row(db_session, user)
+    row.lease_until = datetime.now(UTC) + timedelta(seconds=60)
+    db_session.commit()
+    _adv(svc, user)
+    assert calls == [] and fake._customers == {}
+    assert _row(db_session, user).lease_until is not None  # not ours: untouched
+
+
+def test_expired_lease_is_taken_and_cleared(db_session, dispatched):
+    user, fake, svc = _ready(db_session)
+    row = _row(db_session, user)
+    row.lease_until = datetime.now(UTC) - timedelta(seconds=1)
+    db_session.commit()
+    assert _adv(svc, user).status == S.active
+    assert _row(db_session, user).lease_until is None
+
+
+class _ReentrantFake(FakeAnchorClient):
+    """Runs a second advance while the first is inside an Anchor call."""
+
+    svc = None
+    user_id = None
+    nested: list = []
+
+    async def create_customer(self, c):
+        self.nested.append(await self.svc.advance(self.user_id))
+        return await super().create_customer(c)
+
+    async def verify_customer_tier2(self, *a, **k):
+        self.nested.append(await self.svc.advance(self.user_id))
+        return await super().verify_customer_tier2(*a, **k)
+
+    async def create_deposit_account(self, customer_id):
+        self.nested.append(await self.svc.advance(self.user_id))
+        return await super().create_deposit_account(customer_id)
+
+
+def test_concurrent_advance_makes_no_duplicate_calls(db_session, dispatched):
+    user = _user(db_session)
+    fake = _ReentrantFake()
+    fake.nested = []
+    svc = AnchorAccountService(db_session, fake)
+    fake.svc, fake.user_id = svc, user.id
+    svc.ensure_row(user, address=ADDR, gender=None)
+    calls = _spy(fake)
+    assert _adv(svc, user).status == S.active
+    assert len(fake.nested) == 3  # one nested attempt per mutating call
+    assert calls.count("create_customer") == 1
+    assert calls.count("verify_customer_tier2") == 1
+    assert calls.count("create_deposit_account") == 1
+    assert len(fake._customers) == 1 and len(fake._accounts) == 1
+    assert len(fake.bvn_registry) == 1
+    assert len(dispatched) == 1
+    assert _row(db_session, user).lease_until is None
+
+
+def test_lease_cleared_when_anchor_call_raises_unexpectedly(db_session):
+    user, fake, svc = _ready(db_session)
+
+    async def boom(c):
+        raise RuntimeError("boom")
+
+    fake.create_customer = boom
+    with pytest.raises(RuntimeError):
+        _adv(svc, user)
+    assert _row(db_session, user).lease_until is None
+
+
+def test_precheck_uses_kyc_phone_when_set(db_session):
+    user, fake, svc = _ready(db_session, phone="+2348031234567")
+    row = _row(db_session, user)
+    row.bvn_phone_ciphertext = encrypt_pii("08099998888")
+    row.kyc_phone = "08099998888"
+    # customer already exists (as after the Task 6 phone hand-off)
+    cust = asyncio.run(
+        fake.create_customer(
+            CustomerInput(
+                first_name="Ada",
+                last_name="Obi",
+                email=user.email,
+                phone_local="08099998888",
+                address_line1="12 Marina Road",
+                city="Ikeja",
+                state="Lagos",
+                user_ref=str(user.id),
+            )
+        )
+    )
+    row.customer_id = cust.id
+    row.status = S.customer_pending
+    db_session.commit()
+    assert _adv(svc, user).status == S.active
+
+
+@pytest.mark.parametrize(
+    "raw", ["+2348031234567", "2348031234567", "+23408031234567", "23408031234567", "08031234567"]
+)
+def test_normalize_phone_forms(raw):
+    from app.services.anchor_account_service import normalize_phone
+
+    assert normalize_phone(raw) == "08031234567"

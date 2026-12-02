@@ -9,6 +9,16 @@ decide, the lock is released (commit) before every Anchor HTTP call, and the
 row is locked again afterwards and re-checked so a concurrent advance that
 already moved it wins and our stale result is discarded.
 
+In-flight claim: before any Anchor call `advance` takes `lease_until` (now + 90 s)
+under the row lock; a concurrent advance that sees a live lease returns the row
+unchanged. The lease is refreshed per step and always cleared on exit.
+
+Phone hand-off contract (Task 6 confirm): after the user re-verifies the BVN
+phone, the endpoint calls update_customer_phone and verify_customer_tier2
+itself, sets `kyc_phone` to the BVN phone and sets status `kyc_pending`
+directly (never `customer_pending`). The precheck compares the BVN phone with
+`kyc_phone` when set, else with the login phone.
+
 Never log or store a BVN here. Anchor echoes the full BVN on customer reads, so
 no Anchor response body is ever logged or persisted; only status and detail.
 """
@@ -45,6 +55,7 @@ from app.schemas.anchor_account import AddressIn
 # anchor_account_stuck at ERROR.
 BACKOFF_MINUTES = (2, 5, 15, 60)
 _MAX_STEPS = 8
+LEASE_SECONDS = 90
 _NO_ACTION = {S.active, S.frozen, S.kyc_rejected, S.phone_reverify}
 _REVERIFY_STATUSES = {"rejected"}
 _REJECT_STATUSES = {"rejected", "manualReview", "reenter_information"}
@@ -55,10 +66,10 @@ class AnchorAccountNotFound(LookupError):
 
 
 def normalize_phone(raw: str) -> str:
-    """Local 0XXXXXXXXXX from +234..., 234... or 0... forms."""
+    """Local 0XXXXXXXXXX from +234..., 234..., +2340... or 0... forms."""
     d = re.sub(r"\D", "", raw or "")
-    if d.startswith("234") and len(d) == 13:
-        return "0" + d[3:]
+    if d.startswith("234") and len(d) >= 13:
+        return "0" + d[3:].lstrip("0")
     if len(d) == 10:
         return "0" + d
     return d
@@ -122,17 +133,30 @@ class AnchorAccountService:
 
     async def advance(self, user_id: UUID) -> AnchorAccount:
         acct = self._lock(user_id)
-        for _ in range(_MAX_STEPS):
-            handler = self._handler(acct)
-            if handler is None:
+        if acct.lease_until is not None and _aware(acct.lease_until) > _now():
+            self._db.commit()  # another worker owns the row
+            self._db.refresh(acct)
+            return acct
+        if self._handler(acct) is None:
+            self._db.commit()
+            self._db.refresh(acct)
+            return acct
+        acct.lease_until = _now() + timedelta(seconds=LEASE_SECONDS)
+        self._db.commit()
+        try:
+            for _ in range(_MAX_STEPS):
+                acct = self._lock(user_id)
+                handler = self._handler(acct)
+                if handler is None:
+                    break
+                acct.lease_until = _now() + timedelta(seconds=LEASE_SECONDS)
                 self._db.commit()
-                break
-            progressed = await handler(acct)
+                if not await handler(acct):
+                    break
+        finally:
+            self._db.rollback()
             acct = self._lock(user_id)
-            if not progressed:
-                self._db.commit()
-                break
-        else:
+            acct.lease_until = None
             self._db.commit()
         self._db.refresh(acct)
         return acct
@@ -282,7 +306,7 @@ class AnchorAccountService:
         # Anchor rejects the verification and burns a paid KYC check.
         if acct.bvn_phone_ciphertext:
             bvn_phone = normalize_phone(decrypt_pii(acct.bvn_phone_ciphertext))
-            if bvn_phone != normalize_phone(user.phone):
+            if bvn_phone != normalize_phone(acct.kyc_phone or user.phone):
                 acct.status = S.phone_reverify
                 self._clear_error(acct, reset_attempts=False)
                 self._db.commit()
