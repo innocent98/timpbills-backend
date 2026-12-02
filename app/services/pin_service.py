@@ -35,7 +35,12 @@ from app.core.security import (
 )
 from app.db.models.user import User
 from app.services.biometric_revocation import delete_biometric_key
-from app.services.token_store import TokenStore, commit_rotation, load_grace_pair
+from app.services.token_store import (
+    TokenStore,
+    commit_rotation,
+    load_grace_pair,
+    revoked_since_rotation,
+)
 
 PIN_TOKEN_TTL = timedelta(minutes=5)
 MAX_ATTEMPTS = 5
@@ -174,8 +179,12 @@ class PinService:
         user_id_str: str,
         old_jti: str,
         grace_pair: dict | None,
+        user: User,
+        revoked_before: datetime | None,
         bsid: str | None = None,
     ) -> tuple[str, str]:
+        """``revoked_before`` is ``user.tokens_revoked_at`` as read when the old
+        refresh token was checked against it (see ``revoked_since_rotation``)."""
         # 9. Rotate refresh — mint + persist the new pair, THEN retire the
         # consumed jti (a failure mid-way must not burn the token). Same
         # shape as /auth/refresh so mobile can reuse the token-storage path.
@@ -201,6 +210,10 @@ class PinService:
             refresh_ttl_seconds=REFRESH_TOKEN_TTL_DAYS * 86400,
             grace_seconds=settings.REFRESH_REUSE_GRACE_SECONDS,
         )
+        if await revoked_since_rotation(
+            self._db, user, revoked_before, token_store, new_jti=new_jti
+        ):
+            raise InvalidPinLoginToken()
         return pair["access_token"], pair["refresh_token"]
 
     async def _mark_bio_pay_ok(self, user_id: UUID, bsid: str | None) -> None:
@@ -274,6 +287,7 @@ class PinService:
         )
         user = self.load_active_user(user_id)
         self.check_not_revoked(user, payload)
+        revoked_before = user.tokens_revoked_at
 
         # 5. Lockout — checked AFTER the refresh validation so a stolen
         # refresh on a locked account doesn't leak lockout state (the
@@ -308,6 +322,8 @@ class PinService:
             user_id_str=user_id,
             old_jti=jti,
             grace_pair=grace_pair,
+            user=user,
+            revoked_before=revoked_before,
             bsid=bsid,
         )
 
@@ -379,6 +395,8 @@ class PinService:
         self._db.commit()
         await token_store.revoke_all(user_id=str(user.id))
 
+        # The new pair deliberately carries no bsid: the PIN was just typed and the
+        # biometric key is deleted above, so this session is an ordinary one.
         issued_at = stamp + timedelta(milliseconds=1)
         new_jti = uuid4().hex
         access = create_access_token(

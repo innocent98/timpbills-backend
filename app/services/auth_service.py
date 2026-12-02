@@ -46,7 +46,12 @@ from app.services.app_setting_service import AppSettingService
 from app.services.biometric_revocation import delete_biometric_key
 from app.services.referral_code import generate_referral_code
 from app.services.token_revocation_service import TokenRevocationService
-from app.services.token_store import TokenStore, commit_rotation, load_grace_pair
+from app.services.token_store import (
+    TokenStore,
+    commit_rotation,
+    load_grace_pair,
+    revoked_since_rotation,
+)
 from app.utils.email import normalize_email
 
 _ACCESS_EXPIRE = timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
@@ -1064,6 +1069,7 @@ class AuthService:
             raise ValueError("INVALID_TOKEN")
 
         user = self._load_user_or_raise(user_uuid, payload)
+        revoked_before = user.tokens_revoked_at
 
         new_tokens, new_jti = _issue_token_pair(str(user.id), bsid_from_claims(payload))
         # Save the new pair BEFORE revoking the old jti (see commit_rotation):
@@ -1077,6 +1083,11 @@ class AuthService:
             refresh_ttl_seconds=REFRESH_TOKEN_TTL_SECONDS,
             grace_seconds=settings.REFRESH_REUSE_GRACE_SECONDS,
         )
+        # A revoke that committed while we were validating and saving must win.
+        if await revoked_since_rotation(
+            self._db, user, revoked_before, self._tokens, new_jti=new_jti
+        ):
+            raise ValueError("INVALID_TOKEN")
         return AuthTokens(**pair)
 
     def _load_user_or_raise(self, user_uuid: UUID, payload: dict) -> User:

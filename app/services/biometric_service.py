@@ -316,6 +316,7 @@ class BiometricService:
         )
         user = self._pin.load_active_user(uid)
         self._pin.check_not_revoked(user, payload)
+        revoked_before = user.tokens_revoked_at
         await self._verify_with_key(
             event="unlock",
             purpose="unlock",
@@ -333,6 +334,8 @@ class BiometricService:
             user_id_str=uid,
             old_jti=jti,
             grace_pair=grace,
+            user=user,
+            revoked_before=revoked_before,
             bsid=bsid_from_claims(payload),
         )
         return access, refresh, key_id
