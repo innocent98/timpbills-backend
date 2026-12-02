@@ -91,4 +91,9 @@ celery_app.conf.beat_schedule = {
         "task": "app.workers.tasks.account_tasks.anonymize_deleted_accounts",
         "schedule": crontab(hour=3, minute=0),  # 03:00 UTC
     },
+    # Drop retained BVN/NIN ciphertext once the 5-year AML window has passed.
+    "purge-expired-pii-daily": {
+        "task": "app.workers.tasks.account_tasks.purge_expired_pii",
+        "schedule": crontab(hour=3, minute=30),  # 03:30 UTC
+    },
 }
