@@ -121,3 +121,36 @@ async def test_review_list_filters_by_status_and_shows_reason(admin_ctx, login_a
 async def test_review_list_requires_admin(admin_client):
     r = await admin_client.get("/api/v1/admin/anchor/accounts")
     assert r.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_detail_survives_undecryptable_bvn(admin_ctx, login_admin):
+    client, db, _ = admin_ctx
+    await login_admin()
+    u = _user(db)
+    u.bvn_ciphertext = "zz9:AAAAAAAAAAAAAAAAAAAAAAAA"
+    db.commit()
+    _acct(db, u, AnchorAccountStatus.active)
+    r = await client.get(f"/api/v1/admin/users/{u.id}")
+    assert r.status_code == 200
+    assert r.json()["data"]["anchor"]["bvn_masked"] is None
+    assert r.json()["data"]["email"] == "a@x.com"
+
+
+@pytest.mark.asyncio
+async def test_review_list_rejects_non_admin_token(admin_client):
+    r = await admin_client.get(
+        "/api/v1/admin/anchor/accounts",
+        headers={"Authorization": "Bearer user-token"},
+    )
+    assert r.status_code in (401, 403)
+
+
+@pytest.mark.asyncio
+async def test_review_list_includes_phone_reverify(admin_ctx, login_admin):
+    client, db, _ = admin_ctx
+    await login_admin()
+    u = _user(db, email="r@x.com", phone="+2348030000021")
+    _acct(db, u, AnchorAccountStatus.phone_reverify)
+    r = await client.get("/api/v1/admin/anchor/accounts?status=phone_reverify")
+    assert [i["user_id"] for i in r.json()["data"]["items"]] == [str(u.id)]

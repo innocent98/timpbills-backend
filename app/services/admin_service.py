@@ -501,6 +501,7 @@ class AdminService:
         """Anchor account state for the admin user detail. Never carries a
         full BVN, NIN or BVN-record phone: ``bvn_masked`` only."""
         from app.core.pii_access import PiiMissing, read_bvn
+        from app.core.pii_crypto import PiiCryptoNotConfigured
 
         a = u.anchor_account
         if a is None:
@@ -509,6 +510,11 @@ class AdminService:
             bvn = read_bvn(u, purpose="admin_view")
             masked = "*********" + bvn[-2:]
         except PiiMissing:
+            masked = None
+        except (ValueError, PiiCryptoNotConfigured):
+            # Undecryptable ciphertext (rotated key, bad token, keys unset)
+            # must not take the whole user page down. Never log the value.
+            log.warning("anchor_bvn_mask_failed user_id=%s", u.id)
             masked = None
         return {
             "status": a.status.value,
@@ -534,7 +540,7 @@ class AdminService:
         query = self._db.query(AnchorAccount).filter(AnchorAccount.status.in_(statuses))
         total = query.count()
         rows = (
-            query.order_by(AnchorAccount.updated_at.desc())
+            query.order_by(AnchorAccount.updated_at.desc(), AnchorAccount.id.desc())
             .limit(limit).offset(offset).all()
         )
         items = [
