@@ -252,6 +252,17 @@ async def reconcile_anchor_balances_impl(
     from app.integrations.anchor.errors import AnchorError
     from app.services.anchor_reconcile_service import AnchorReconcileService
 
+    # The hourly alert window is "first 5 minutes": decide it from the task's
+    # START time and run the check first, so a slow account loop cannot push it
+    # past minute 5 and lose that hour's alert.
+    started = now()
+    try:
+        with session_scope() as db:
+            await AnchorReconcileService(db, client, now=lambda: started).check_master_float()
+    except Exception as exc:  # noqa: BLE001
+        log.warning(
+            "reconcile_anchor_balances: master float check failed err=%s", type(exc).__name__
+        )
     with session_scope() as db:
         ids = [
             r[0]
@@ -284,13 +295,6 @@ async def reconcile_anchor_balances_impl(
         except Exception:
             counts["failed"] += 1
             log.exception("reconcile_anchor_balances: failed account_id=%s", account_id)
-    try:
-        with session_scope() as db:
-            await AnchorReconcileService(db, client, now=now).check_master_float()
-    except Exception as exc:  # noqa: BLE001
-        log.warning(
-            "reconcile_anchor_balances: master float check failed err=%s", type(exc).__name__
-        )
     return counts
 
 

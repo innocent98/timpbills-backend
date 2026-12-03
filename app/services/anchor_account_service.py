@@ -153,26 +153,26 @@ def _split_name(full_name: str) -> tuple[str, str, str | None]:
 
 def flip_wallet_provider(db: Session, user_id: UUID) -> bool:
     """L6: the wallet moves to Anchor only when it holds no money and the user
-    has no active Paystack DVA (an active DVA still funds the wallet through
+    has no live (pending or active) Paystack DVA (an active DVA still funds the wallet through
     Paystack, so the mirror could never match Anchor). Stages only; the caller
     commits. Returns True when the wallet is (now) on Anchor."""
-    from app.db.models._enums import VirtualAccountStatus, WalletProvider  # noqa: PLC0415
+    from app.db.models._enums import DVA_BLOCKING_STATUSES, WalletProvider  # noqa: PLC0415
     from app.db.models.virtual_account import VirtualAccount  # noqa: PLC0415
     from app.db.models.wallet import Wallet  # noqa: PLC0415
 
     wallet = db.query(Wallet).filter(Wallet.user_id == user_id).with_for_update().first()
     if wallet is not None and wallet.balance != 0:
         return False
-    has_active_dva = (
+    has_blocking_dva = (
         db.query(VirtualAccount.id)
         .filter(
             VirtualAccount.user_id == user_id,
-            VirtualAccount.status == VirtualAccountStatus.active,
+            VirtualAccount.status.in_(DVA_BLOCKING_STATUSES),
         )
         .first()
         is not None
     )
-    if has_active_dva:
+    if has_blocking_dva:
         return False
     if wallet is None:
         # Wallets are created lazily; an unborn wallet is a zero wallet. Create

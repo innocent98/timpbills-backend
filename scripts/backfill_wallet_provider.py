@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT))
 from sqlalchemy import select  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
-from app.db.models._enums import VirtualAccountStatus, WalletProvider  # noqa: E402
+from app.db.models._enums import DVA_BLOCKING_STATUSES, WalletProvider  # noqa: E402
 from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus  # noqa: E402
 from app.db.models.virtual_account import VirtualAccount  # noqa: E402
 from app.db.models.wallet import Wallet  # noqa: E402
@@ -29,12 +29,13 @@ from app.db.models.wallet import Wallet  # noqa: E402
 def backfill(db: Session, *, apply: bool) -> dict[str, int]:
     counts = {"already_anchor": 0, "eligible": 0, "skipped_balance": 0, "skipped_dva": 0}
     active_dva = select(VirtualAccount.user_id).where(
-        VirtualAccount.status == VirtualAccountStatus.active
+        VirtualAccount.status.in_(DVA_BLOCKING_STATUSES)
     )
     rows = (
         db.query(Wallet)
         .join(AnchorAccount, AnchorAccount.user_id == Wallet.user_id)
         .filter(AnchorAccount.status == AnchorAccountStatus.active)
+        .with_for_update(of=Wallet)
         .all()
     )
     dva_users = {r[0] for r in db.execute(active_dva).all()}

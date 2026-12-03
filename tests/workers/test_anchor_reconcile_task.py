@@ -10,6 +10,7 @@ from app.db.models._enums import WalletProvider
 from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
 from app.db.models.user import User
 from app.db.models.wallet import Wallet
+from app.integrations.anchor.errors import AnchorUnavailable
 from app.integrations.anchor.fake import FakeAnchorClient
 from app.workers.tasks import anchor_tasks
 
@@ -47,7 +48,14 @@ async def test_anchor_unavailable_skips_account_not_batch(db_session):
     _acct(db_session, "dep-b")
     _acct(db_session, "dep-paystack", provider=WalletProvider.paystack)
     fake = FakeAnchorClient()
-    fake.fail_next(503)  # the first Anchor call fails, the rest succeed
+    original = fake.get_balance
+
+    async def flaky(account_id):
+        if account_id == "dep-a":
+            raise AnchorUnavailable(503, "HTTP 503")
+        return await original(account_id)
+
+    fake.get_balance = flaky
     counts = await anchor_tasks.reconcile_anchor_balances_impl(
         _scope(db_session), fake, lambda: NOW
     )
@@ -79,3 +87,35 @@ def test_reconcile_task_skips_when_flag_off(monkeypatch):
 
     monkeypatch.setattr(anchor_tasks, "SessionLocal", boom)
     assert anchor_tasks.reconcile_anchor_balances() == {}
+
+
+async def test_master_alert_fires_even_when_account_loop_runs_past_minute_5(db_session):
+    from datetime import timedelta
+
+    from loguru import logger
+
+    _acct(db_session, "dep-a")
+    fake = FakeAnchorClient()
+    fake.add_org_account("master-1", "MASTER")
+    fake.set_balance("master-1", 1_000_000)  # 10,000 naira, below the default
+    clock = {"t": datetime(2026, 12, 3, 10, 3, tzinfo=UTC)}
+
+    original = fake.get_balance
+
+    async def slow_get_balance(account_id):
+        clock["t"] += timedelta(minutes=4)  # every account call burns 4 minutes
+        return await original(account_id)
+
+    fake.get_balance = slow_get_balance
+    errors: list[str] = []
+    sink = logger.add(
+        lambda m: errors.append(m.record["message"]) if m.record["level"].name == "ERROR" else None
+    )
+    try:
+        await anchor_tasks.reconcile_anchor_balances_impl(
+            _scope(db_session), fake, lambda: clock["t"]
+        )
+    finally:
+        logger.remove(sink)
+    assert errors == ["anchor_master_low available_naira=10000"]
+    assert clock["t"].minute >= 5  # the loop really did run past the window

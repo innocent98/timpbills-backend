@@ -91,11 +91,47 @@ def test_flip_to_anchor_only_when_zero_balance_and_no_active_dva(db_session, dis
     _dva(db_session, u3, VirtualAccountStatus.active)
     assert _open(db_session, u3).provider is WalletProvider.paystack
 
-    # A failed (not active) DVA does not block the flip.
+    # A DVA that is still pending can turn active later: it blocks too.
+    for status in (VirtualAccountStatus.pending_assign, VirtualAccountStatus.pending_identity):
+        up = _user(db_session)
+        db_session.add(Wallet(user_id=up.id, balance=Decimal("0.00"), balance_cap=Decimal("50000")))
+        _dva(db_session, up, status)
+        assert _open(db_session, up).provider is WalletProvider.paystack
+
+    # A failed or deactivated DVA does not block the flip.
     u4 = _user(db_session)
     db_session.add(Wallet(user_id=u4.id, balance=Decimal("0.00"), balance_cap=Decimal("50000")))
     _dva(db_session, u4, VirtualAccountStatus.failed)
     assert _open(db_session, u4).provider is WalletProvider.anchor
+    u5 = _user(db_session)
+    db_session.add(Wallet(user_id=u5.id, balance=Decimal("0.00"), balance_cap=Decimal("50000")))
+    _dva(db_session, u5, VirtualAccountStatus.deactivated)
+    assert _open(db_session, u5).provider is WalletProvider.anchor
+
+
+def test_backfill_respects_pending_dva(db_session):
+    pend, failed = _user(db_session), _user(db_session)
+    for u, st in (
+        (pend, VirtualAccountStatus.pending_assign),
+        (failed, VirtualAccountStatus.failed),
+    ):
+        db_session.add(Wallet(user_id=u.id, balance=Decimal("0.00"), balance_cap=Decimal("50000")))
+        _dva(db_session, u, st)
+        _open(db_session, u)
+    for w in db_session.query(Wallet).all():
+        w.provider = WalletProvider.paystack
+    db_session.commit()
+    counts = backfill(db_session, apply=True)
+    assert counts["eligible"] == 1 and counts["skipped_dva"] == 1
+    db_session.expire_all()
+    assert (
+        db_session.query(Wallet).filter_by(user_id=pend.id).one().provider
+        is WalletProvider.paystack
+    )
+    assert (
+        db_session.query(Wallet).filter_by(user_id=failed.id).one().provider
+        is WalletProvider.anchor
+    )
 
 
 def test_flip_creates_the_wallet_on_anchor_when_none_exists(db_session):

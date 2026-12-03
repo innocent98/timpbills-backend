@@ -33,6 +33,16 @@ class VirtualAccountStatus(str, enum.Enum):
     deactivated      = "deactivated"
 
 
+# A DVA in any of these can still fund (or later fund) the wallet through
+# Paystack, so the wallet must not move to Anchor. Only failed and deactivated
+# are clear.
+DVA_BLOCKING_STATUSES = (
+    VirtualAccountStatus.pending_identity,
+    VirtualAccountStatus.pending_assign,
+    VirtualAccountStatus.active,
+)
+
+
 class SpendLockReason(str, enum.Enum):
     over_cap = "over_cap"
 
