@@ -1,6 +1,6 @@
 Your Timpbills account is ready
 
-Your Timpbills account is ready. Account number {{ account_number }}, {{ bank_name }}.
+Your Timpbills account is ready. Account number {{ account_number }}, {{ bank_name }}. Share it to receive money from any bank.
 
 Need help? Reply to this email.
 

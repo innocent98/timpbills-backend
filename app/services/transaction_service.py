@@ -54,6 +54,7 @@ class TransactionService:
         amount: Decimal,
         fee: Decimal = Decimal("0.00"),
         meta: dict | None = None,
+        commit: bool = True,
     ) -> Transaction:
         tx = Transaction(
             user_id=user_id if isinstance(user_id, UUID) else UUID(user_id),
@@ -65,8 +66,11 @@ class TransactionService:
             meta=meta or {},
         )
         self._db.add(tx)
-        self._db.commit()
-        self._db.refresh(tx)
+        if commit:
+            self._db.commit()
+            self._db.refresh(tx)
+        else:
+            self._db.flush()
         return tx
 
     def transition(
@@ -76,6 +80,7 @@ class TransactionService:
         to_status: TransactionStatus,
         reason: str | None = None,
         context: dict | None = None,
+        commit: bool = True,
     ) -> None:
         if tx.status == to_status:
             return  # idempotent no-op
@@ -92,7 +97,10 @@ class TransactionService:
         )
         tx.status = to_status
         self._db.add(event)
-        self._db.commit()
+        if commit:
+            self._db.commit()
+        else:
+            self._db.flush()
 
     def events_for(self, tx_or_id: Transaction | UUID) -> list[TransactionEvent]:
         tx_id = tx_or_id.id if isinstance(tx_or_id, Transaction) else tx_or_id

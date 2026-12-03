@@ -105,6 +105,8 @@ class NotificationEvent(str, Enum):
     BIOMETRIC_SIGN_IN               = "biometric_sign_in"
     # Anchor savings account is open and its account number is ready.
     anchor_account_opened           = "anchor_account_opened"
+    # Money landed in the user's Anchor account (inbound bank transfer).
+    anchor_money_received           = "anchor_money_received"
 
 
 # ─── Notification categories (Sprint 5c · Task 5.2) ─────────────────────────
@@ -157,6 +159,7 @@ EVENT_CATEGORY: dict[NotificationEvent, NotificationCategory] = {
     NotificationEvent.BIOMETRIC_ENABLED:           NotificationCategory.security,
     NotificationEvent.BIOMETRIC_SIGN_IN:           NotificationCategory.security,
     NotificationEvent.anchor_account_opened:       NotificationCategory.transaction_alerts,
+    NotificationEvent.anchor_money_received:       NotificationCategory.transaction_alerts,
 }
 
 
@@ -259,6 +262,7 @@ _EMAIL_TEMPLATES: dict[NotificationEvent, str | None] = {
     NotificationEvent.BIOMETRIC_ENABLED:           "biometric_enabled",
     NotificationEvent.BIOMETRIC_SIGN_IN:           "biometric_sign_in",
     NotificationEvent.anchor_account_opened:       "anchor_account_opened",
+    NotificationEvent.anchor_money_received:       "anchor_money_received",
 }
 
 
@@ -381,8 +385,16 @@ def _push_copy(event: NotificationEvent, ctx: dict[str, Any]) -> _PushCopy | Non
         return _PushCopy(
             title="Your account is ready",
             body=f"Your Timpbills account is ready. Account number "
-                 f"{ctx.get('account_number', '')}, {ctx.get('bank_name', 'Providus Bank')}.",
+                 f"{ctx.get('account_number', '')}, {ctx.get('bank_name', 'Providus Bank')}. "
+                 "Share it to receive money from any bank.",
         )
+    if event is NotificationEvent.anchor_money_received:
+        sender = (ctx.get("sender_name") or "").strip()
+        if sender:
+            body = f"₦{ctx['amount']} from {sender}. New balance ₦{ctx['balance']}."
+        else:
+            body = f"₦{ctx['amount']} received. New balance ₦{ctx['balance']}."
+        return _PushCopy(title="Money received", body=body)
     if event is NotificationEvent.BIOMETRIC_ENABLED:
         return _PushCopy(
             title="Biometric sign in turned on",
@@ -703,6 +715,8 @@ def _email_subject(event: NotificationEvent, ctx: dict[str, Any]) -> str:
         return "Your Timpbills account deletion request"
     if event is NotificationEvent.anchor_account_opened:
         return "Your Timpbills account is ready"
+    if event is NotificationEvent.anchor_money_received:
+        return f"Money received: ₦{ctx.get('amount')}"
     if event is NotificationEvent.BIOMETRIC_ENABLED:
         return "Biometric sign in was turned on"
     if event is NotificationEvent.BIOMETRIC_SIGN_IN:
@@ -748,6 +762,23 @@ def build_wallet_funded_context(
         "balance":   str(balance),
         "reference": reference,
         "channel":   channel,
+    }
+
+
+def build_money_received_context(
+    *,
+    amount: Decimal,
+    balance: Decimal,
+    reference: str,
+    sender_name: str | None = None,
+) -> dict[str, Any]:
+    """Context for anchor_money_received. Money is pre-formatted with two
+    decimals and thousands separators; a blank sender is omitted."""
+    return {
+        "amount":      f"{amount:,.2f}",
+        "balance":     f"{balance:,.2f}",
+        "reference":   reference,
+        "sender_name": (sender_name or "").strip() or None,
     }
 
 

@@ -410,7 +410,7 @@ def test_notification_event_registered_and_copy():
     assert EVENT_CATEGORY[e] == NotificationCategory.transaction_alerts
     ctx = {"account_number": "2614785318", "bank_name": "Providus Bank"}
     copy = _push_copy(e, ctx)
-    assert copy.body == "Your Timpbills account is ready. Account number 2614785318, Providus Bank."
+    assert copy.body == "Your Timpbills account is ready. Account number 2614785318, Providus Bank. Share it to receive money from any bank."
     html, text = render_email(_EMAIL_TEMPLATES[e], ctx)
     for s in (copy.title, copy.body, _email_subject(e, ctx), html, text):
         assert "—" not in s and "–" not in s
