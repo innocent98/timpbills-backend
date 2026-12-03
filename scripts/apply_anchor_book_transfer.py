@@ -17,6 +17,10 @@ account of ours that we did not initiate is credited (a ``wallet_funding``
 no-op). Everything else, for example a transfer from a probe deposit account,
 is REFUSED with the reason and exit code 2. Output never contains Anchor
 bodies, names or full account numbers (ids are shortened to the last 4 chars).
+
+Exit codes: 0 dry run, applied or already applied; 1 transfer not found;
+2 refused; 3 an outbox row already matches; 4 race lost (run again);
+5 --apply ran but the transfer was not applied (outcome printed).
 """
 
 from __future__ import annotations
