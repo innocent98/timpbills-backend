@@ -101,3 +101,46 @@ class InboundTransfer(BaseModel):
     source_bank_name: str | None = None
     description: str | None = None
     created_at: str | None = None
+
+
+class AnchorTransaction(BaseModel):
+    """A ledger transaction. ``payment_id`` is set only for NIP settlements."""
+
+    id: str
+    type: str
+    transaction_type: str | None = None
+    direction: str | None = None
+    amount_kobo: int | None = None
+    account_id: str | None = None
+    payment_id: str | None = None
+    created_at: str | None = None
+
+
+class PaymentSettlement(BaseModel):
+    id: str
+    amount_kobo: int
+    settled_amount_kobo: int
+    status: str
+
+
+class AnchorPayment(BaseModel):
+    """An inbound bank transfer into a virtual NUBAN. ``settlements`` is filled
+    only when fetched with ``include=PaymentSettlement``; a list response
+    carries ``settlement_ids`` alone."""
+
+    id: str
+    type: str | None = None
+    amount_kobo: int
+    fee_kobo: int
+    account_id: str  # settlementAccount: the deposit account the money lands in
+    reference: str | None = None
+    narration: str | None = None
+    paid_at: str | None = None
+    created_at: str | None = None
+    currency: str | None = None
+    # Held in memory only; the service masks the number and never logs any of them.
+    counter_party_name: str | None = None
+    counter_party_account: str | None = None
+    counter_party_bank: str | None = None
+    settlement_ids: list[str] = []
+    settlements: list[PaymentSettlement] = []

@@ -27,12 +27,15 @@ from app.integrations.anchor.errors import (
 )
 from app.integrations.anchor.schemas import (
     AccountNumber,
+    AnchorPayment,
+    AnchorTransaction,
     Balance,
     Customer,
     CustomerInput,
     DepositAccount,
     InboundTransfer,
     OrgAccount,
+    PaymentSettlement,
     TransferResult,
     redact_digits,
 )
@@ -161,6 +164,99 @@ def _parse_inbound_item(item: Any) -> InboundTransfer:
         source_bank_name=_opt_str(attrs.get("sourceBank"), "name"),
         description=_opt_str(attrs, "description"),
         created_at=_opt_str(attrs, "createdAt"),
+    )
+
+
+def _rel_id(rels: Any, name: str) -> str | None:
+    rel = rels.get(name) if isinstance(rels, dict) else None
+    data = rel.get("data") if isinstance(rel, dict) else None
+    return _opt_str(data, "id")
+
+
+def _int_or_none(val: Any) -> int | None:
+    return val if isinstance(val, int) and not isinstance(val, bool) else None
+
+
+def _parse_transaction(item: Any) -> AnchorTransaction:
+    attrs = item.get("attributes") if isinstance(item, dict) else None
+    if not isinstance(item, dict) or not isinstance(attrs, dict) or not item.get("id"):
+        raise _unreadable()
+    rels = item.get("relationships")
+    return AnchorTransaction(
+        id=str(item["id"]),
+        type=str(item.get("type") or ""),
+        transaction_type=_opt_str(attrs, "transactionType"),
+        direction=_opt_str(attrs, "direction"),
+        amount_kobo=_int_or_none(attrs.get("amount")),
+        account_id=_rel_id(rels, "account"),
+        payment_id=_rel_id(rels, "payment"),
+        created_at=_opt_str(attrs, "createdAt"),
+    )
+
+
+def _parse_settlement(item: Any) -> PaymentSettlement:
+    attrs = item.get("attributes") if isinstance(item, dict) else None
+    if not isinstance(item, dict) or not isinstance(attrs, dict) or not item.get("id"):
+        raise _unreadable()
+    amount = _int_or_none(attrs.get("amount"))
+    settled = _int_or_none(attrs.get("settledAmount"))
+    status = _opt_str(attrs, "status")
+    if amount is None or settled is None or status is None:
+        raise _unreadable()
+    return PaymentSettlement(
+        id=str(item["id"]), amount_kobo=amount, settled_amount_kobo=settled, status=status
+    )
+
+
+def _parse_payment(item: Any, included: Any = None) -> AnchorPayment:
+    """One payment resource. A missing amount, fee or settlement account proves
+    nothing about the money, so it is unreadable, never a guess."""
+    attrs = item.get("attributes") if isinstance(item, dict) else None
+    if not isinstance(item, dict) or not isinstance(attrs, dict) or not item.get("id"):
+        raise _unreadable()
+    rels = item.get("relationships")
+    account_id = _rel_id(rels, "settlementAccount")
+    amount = _int_or_none(attrs.get("amount"))
+    fee = _int_or_none(attrs.get("fee"))
+    if account_id is None or amount is None or fee is None:
+        raise _unreadable()
+    listed = rels.get("settlements") if isinstance(rels, dict) else None
+    refs = listed.get("data") if isinstance(listed, dict) else None
+    ids = (
+        [str(r["id"]) for r in refs if isinstance(r, dict) and r.get("id")]
+        if isinstance(refs, list)
+        else []
+    )
+    settlements = [
+        _parse_settlement(i)
+        for i in (included if isinstance(included, list) else [])
+        if isinstance(i, dict) and i.get("type") == "PaymentSettlement" and i.get("id") in ids
+    ]
+    party = attrs.get("counterParty")
+    return AnchorPayment(
+        id=str(item["id"]),
+        type=_opt_str(attrs, "type"),
+        amount_kobo=amount,
+        fee_kobo=fee,
+        account_id=account_id,
+        reference=_opt_str(attrs, "paymentReference"),
+        narration=_opt_str(attrs, "narration"),
+        paid_at=_opt_str(attrs, "paidAt"),
+        created_at=_opt_str(attrs, "createdAt"),
+        currency=_opt_str(attrs, "currency"),
+        counter_party_name=_opt_str(party, "accountName"),
+        counter_party_account=_opt_str(party, "accountNumber"),
+        counter_party_bank=_opt_str(party.get("bank") if isinstance(party, dict) else None, "name"),
+        settlement_ids=ids,
+        settlements=settlements,
+    )
+
+
+def _is_not_found(exc: AnchorError) -> bool:
+    return (
+        exc.status in (404, 412)
+        and not isinstance(exc, AnchorUnavailable)
+        and "not found" in exc.detail.lower()
     )
 
 
@@ -299,6 +395,40 @@ class AnchorClient:
         if not isinstance(items, list):
             raise _unreadable()
         return [_parse_inbound_item(i) for i in items]
+
+    # ── transactions and payments (bank transfers into a virtual NUBAN) ──
+    async def get_transaction(self, transaction_id: str) -> AnchorTransaction | None:
+        """Anchor answers an unknown id with 412 "not found" (404 tolerated)."""
+        try:
+            body = await self._request(
+                "GET", f"/api/v1/transactions/{quote(transaction_id, safe='')}"
+            )
+        except AnchorError as exc:
+            if _is_not_found(exc):
+                return None
+            raise
+        return _parse_transaction(body.get("data"))
+
+    async def get_payment(self, payment_id: str) -> AnchorPayment | None:
+        try:
+            body = await self._request(
+                "GET", f"/api/v1/payments/{quote(payment_id, safe='')}?include=PaymentSettlement"
+            )
+        except AnchorError as exc:
+            if _is_not_found(exc):
+                return None
+            raise
+        return _parse_payment(body.get("data"), body.get("included"))
+
+    async def list_payments(self, account_id: str, *, size: int = 20) -> list[AnchorPayment]:
+        # accountId filters; settlementAccountId is silently ignored by Anchor.
+        body = await self._request(
+            "GET", f"/api/v1/payments?accountId={quote(account_id, safe='')}&size={size}"
+        )
+        items = body.get("data")
+        if not isinstance(items, list):
+            raise _unreadable()
+        return [_parse_payment(i) for i in items]
 
     # ── customers, KYC, deposit accounts ─────────────────────────────────
     async def create_customer(self, c: CustomerInput) -> Customer:
