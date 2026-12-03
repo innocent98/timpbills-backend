@@ -664,7 +664,7 @@ class AnchorMoneyService:
             log.error("anchor money lock unavailable err=%s", type(exc).__name__)
             return self._defer(claim.row_id, "lock_unavailable", _UNKNOWN_BACKOFF)
         if not acquired:
-            return self._defer(claim.row_id, "lock_busy", _UNKNOWN_BACKOFF)
+            return self._defer_quiet(claim.row_id, _UNKNOWN_BACKOFF)
         try:
             return await self._settle_claimed(claim)
         finally:
@@ -755,6 +755,16 @@ class AnchorMoneyService:
             )
             row.alerted_at = now
 
+    def _defer_quiet(self, row_id: UUID, delay: timedelta) -> SettleOutcome:
+        """Busy per-user lock: not a stuck transfer, so no counter and no alert."""
+        self._db.rollback()
+        row = self._db.get(AnchorBookTransfer, row_id)
+        if row is not None and row.status in (BookStatus.queued, BookStatus.sending):
+            row.status = BookStatus.sending
+            row.next_attempt_at = self._now() + delay
+            self._db.commit()
+        return SettleOutcome.pending
+
     def _defer(self, row_id: UUID, error: str, delay: timedelta) -> SettleOutcome:
         """Leave a row for a later pass. Consecutive deferrals are counted in
         ``last_error`` as ``<code>#<n>``; from the 5th the row alerts (ERROR,
@@ -817,6 +827,10 @@ class AnchorMoneyService:
         row.last_attempt = n
         row.anchor_transfer_id = row.anchor_transfer_id or result.id
         row.next_attempt_at = None
+        if reason.startswith("INSUFFICIENT_BALANCE"):
+            # The sweep only stages a clawback when the mirror covers it, so
+            # Anchor saying "short" means the mirror is above Anchor: drift.
+            log.error("anchor_mirror_above_available tx=%s", tx.reference)
         self._tx.transition(
             tx, to_status=TransactionStatus.failed, reason="anchor_clawback_failed", commit=False
         )
@@ -922,6 +936,30 @@ class AnchorMoneyService:
                 commit=False,
             )
 
+    # Refund reasons whose Paystack-wallet path pushes "back in your wallet" today
+    # (failed purchases). A partial shortfall (the success push already says it),
+    # an admin manual refund and Paystack card refunds send none, so neither
+    # does settle for them.
+    _PUSHING_REFUND_REASONS = (
+        "provider_failed_code_",
+        "provider_permanent_failure",
+        "sogo_",
+        "anchor_debit_late",
+    )
+
+    def _refund_pushes(self, refund_reference: str) -> bool:
+        ev = (
+            self._db.query(TransactionEvent.reason)
+            .join(Transaction, Transaction.id == TransactionEvent.transaction_id)
+            .filter(
+                Transaction.reference == refund_reference,
+                TransactionEvent.from_status.is_(None),  # the creation event
+            )
+            .first()
+        )
+        reason = (ev[0] if ev else "") or ""
+        return reason.startswith(self._PUSHING_REFUND_REASONS)
+
     def _notify_credit(
         self,
         purpose: BookPurpose,
@@ -934,15 +972,23 @@ class AnchorMoneyService:
         """After the commit. A notification fault never undoes a credit."""
         try:
             if purpose == BookPurpose.refund:
-                from app.services.bill_service import _safe_notify_failure_refund
+                from app.services.bill_service import (
+                    _CUSTOMER_FAILURE_REASON,
+                    _safe_notify_failure_refund,
+                )
 
                 original = (
                     self._db.query(Transaction)
                     .filter(Transaction.reference == meta.get("original_reference"))
                     .first()
                 )
-                if original is not None:
-                    _safe_notify_failure_refund(db=self._db, tx=original, amount=amount)
+                if original is not None and self._refund_pushes(tx_reference):
+                    _safe_notify_failure_refund(
+                        db=self._db,
+                        tx=original,
+                        amount=amount,
+                        reason=_CUSTOMER_FAILURE_REASON,
+                    )
             elif purpose == BookPurpose.reward:
                 notify_reward_credited(
                     user_id=user_id,

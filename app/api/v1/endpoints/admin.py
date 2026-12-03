@@ -189,6 +189,7 @@ async def admin_trigger_refund(
         reason=f"admin_manual_refund: {body.reason}",
         tx_svc=bill_svc._tx,  # noqa: SLF001
         wallet_svc=bill_svc._wallet,  # noqa: SLF001
+        commit=False,  # one commit below carries refund, outbox row, audit and walk
     )
     refund, was_created = credit.refund, credit.was_created
 
@@ -209,6 +210,20 @@ async def admin_trigger_refund(
         },
     )
     db.add(audit_event)
+    if (
+        credit.deferred
+        and was_created
+        and tx.status in (TransactionStatus.success, TransactionStatus.failed)
+    ):
+        # Anchor wallet: the original must be ``refund_pending`` in the SAME
+        # commit that stages the transfer. Otherwise a fast worker could settle
+        # (and find nothing to walk) before this endpoint's transition lands.
+        bill_svc._tx.transition(  # noqa: SLF001
+            tx, to_status=TransactionStatus.refund_pending,
+            reason=f"admin_manual_refund: {body.reason}",
+            context={"actor_admin_user_id": str(admin.id)},
+            commit=False,
+        )
     db.commit()
 
     # If we just created the refund row AND the original tx isn't yet

@@ -353,9 +353,25 @@ async def test_admin_manual_refund_anchor_wallet_stages(admin_ctx, login_admin, 
     from app.workers.tasks import anchor_tasks
 
     enq: list[str] = []
-    monkeypatch.setattr(anchor_tasks.send_anchor_book_transfer, "delay", enq.append)
-    monkeypatch.setattr(settings, "ANCHOR_ENABLED", True)
+    seen_at_enqueue: list[str] = []
     client, db, _redis = admin_ctx
+
+    def _delay(rid: str) -> None:
+        # Runs in the after_commit hook: a worker could settle right now. The
+        # original must already be refund_pending in THAT commit.
+        from sqlalchemy.orm import sessionmaker
+
+        enq.append(rid)
+        with sessionmaker(bind=db.get_bind())() as other:  # what a worker would see
+            status = (
+                other.query(Transaction.status)
+                .filter(Transaction.type == TransactionType.airtime)
+                .scalar()
+            )
+            seen_at_enqueue.append(status.value)
+
+    monkeypatch.setattr(anchor_tasks.send_anchor_book_transfer, "delay", _delay)
+    monkeypatch.setattr(settings, "ANCHOR_ENABLED", True)
     csrf = await login_admin()
     target = _seed_target_user(db)
     tx = _seed_failed_bill_tx(db, target.id, amount=Decimal("1500.00"))
@@ -391,6 +407,7 @@ async def test_admin_manual_refund_anchor_wallet_stages(admin_ctx, login_admin, 
     assert row.purpose is BookPurpose.refund and row.status is BookStatus.queued
     assert row.amount_kobo == 150_000
     assert enq == [str(row.id)]
+    assert seen_at_enqueue == ["refund_pending"]  # one commit: refund + outbox + walk
 
     # re-trigger: no second refund, no second outbox row
     r2 = await client.post(

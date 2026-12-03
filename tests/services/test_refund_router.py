@@ -182,8 +182,8 @@ def test_paystack_wallet_credits_directly_unchanged(db_session):
 
 
 @pytest.mark.asyncio
-async def test_refund_race_one_transfer(db_session):
-    """Sync failure, VTPass webhook and reconcile all refund one tx."""
+async def test_repeated_credit_refund_is_idempotent(db_session):
+    """Three sequential calls on one session: one refund row, one transfer."""
     e = _env(db_session)
     orig = _original(e, status=TransactionStatus.failed)
     for reason in ("provider_failed_code_016", "vtpass.webhook", "reconcile.requery"):
@@ -290,3 +290,112 @@ def caplog_errors():
     hid = log.add(lambda m: setattr(cap, "text", cap.text + str(m)), level="ERROR")
     yield cap
     log.remove(hid)
+
+
+@pytest.mark.asyncio
+async def test_refund_race_one_transfer(db_session):
+    """The three real callers (sync failure path, VTPass webhook path, and
+    reconcile_pending_bills) each run in their OWN session against the same
+    failed original, with both bill-service sessions holding a stale
+    ``processing`` copy loaded before the reconciler refunded it."""
+    from unittest.mock import patch
+
+    from sqlalchemy.orm import sessionmaker
+
+    from app.workers.tasks import reconcile_tasks as rt
+    from tests.workers.test_reconcile_bills import _FakeRequeryProvider, _seed_bill
+    from tests.workers.test_reconcile_refund_anchor import _to_anchor
+
+    tx = _seed_bill(db_session, amount=Decimal("500.00"))
+    _to_anchor(db_session, tx.user_id)
+    maker = sessionmaker(bind=db_session.get_bind(), autoflush=False, future=True)
+    sess_a, sess_b = maker(), maker()
+    redis = FakeRedis(decode_responses=True)
+
+    def _svc(sess):
+        return BillService(
+            db=sess,
+            tx_svc=TransactionService(db=sess),
+            wallet_svc=WalletService(db=sess),
+            provider=FakeVTPassClient(),
+            redis=redis,
+        )
+
+    stale_a = sess_a.get(Transaction, tx.id)
+    stale_b = sess_b.get(Transaction, tx.id)
+    assert stale_a.status is stale_b.status is TransactionStatus.processing
+
+    failed = BillPurchaseResponse(
+        request_id=tx.reference,
+        transaction_id="vt1",
+        status=BillDeliveryStatus.failed,
+        code="016",
+        requested_amount_ngn=Decimal("500.00"),
+        delivered_amount_ngn=Decimal("0.00"),
+        description="failed",
+        raw={},
+    )
+    provider = _FakeRequeryProvider()
+    provider.set_response(tx.reference, failed)
+
+    original_close = db_session.close
+    db_session.close = lambda: None
+    try:
+        with (
+            patch.object(rt, "SessionLocal", lambda: db_session),
+            patch.object(rt, "select_vtpass_client", lambda: provider),
+        ):
+            import asyncio
+
+            result = await asyncio.to_thread(rt.reconcile_pending_bills)
+            assert result["settled"] == 1  # reconcile refunds first
+    finally:
+        db_session.close = original_close
+    _svc(sess_a).apply_provider_result(tx=stale_a, amount=Decimal("500.00"), result=failed)
+    _svc(sess_b).apply_provider_result(tx=stale_b, amount=Decimal("500.00"), result=failed)
+    sess_a.close()
+    sess_b.close()
+
+    db_session.expire_all()
+    refunds = db_session.query(Transaction).filter_by(type=TransactionType.refund).all()
+    assert len(refunds) == 1
+    rows = db_session.query(AnchorBookTransfer).all()
+    assert len(rows) == 1 and rows[0].transaction_id == refunds[0].id
+
+    fake = FakeAnchorClient()
+    fake.add_org_account(MASTER, "MASTER")
+    fake.set_balance(MASTER, 10_000_000)
+    money = AnchorMoneyService(db_session, fake, redis)
+    assert await money.settle(rows[0].id) is SettleOutcome.completed
+    assert await money.settle(rows[0].id) is SettleOutcome.already_applied
+    assert len(fake._transfers) == 1
+    db_session.expire_all()
+    bal = db_session.query(Wallet).filter_by(user_id=tx.user_id).one().balance
+    assert bal == Decimal("5000.00")  # 4500 + exactly one 500 credit
+
+
+def _push_reason_case(db_session, pushes, reason):
+    e = _env(db_session)
+    orig = _original(e, status=TransactionStatus.failed)
+    credit_refund(db_session, original_tx=orig, amount=Decimal("100.00"), reason=reason)
+    (row,) = _credit_rows(e)
+    return e, row
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "reason,pushes_expected",
+    [
+        ("provider_failed_code_016", 1),
+        ("provider_permanent_failure: x", 1),
+        ("partial_delivery_shortfall", 0),
+        ("admin_manual_refund: because", 0),
+        ("reconcile.verify.failed", 0),
+    ],
+)
+async def test_settle_push_matches_paystack_wallet_parity(
+    db_session, pushes, reason, pushes_expected
+):
+    e, row = _push_reason_case(db_session, pushes, reason)
+    await e.money.settle(row.id)
+    assert len(pushes) == pushes_expected

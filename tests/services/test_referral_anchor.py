@@ -292,3 +292,40 @@ def test_mixed_wallets_pay_each_by_its_own_route(db_session):
     assert _balance(db_session, referrer) == Decimal("100.00")  # direct credit
     assert _balance(db_session, referee) == Decimal("0.00")  # owed, staged
     assert db_session.query(AnchorBookTransfer).count() == 1
+
+
+def test_referee_retry_failure_never_commits_half_staged_reward(db_session, monkeypatch):
+    """pay_reward stages a processing tx, then something raises: the sweep must
+    roll back so the next row's commit cannot persist a reward without its
+    outbox row."""
+    from app.workers.tasks import referral_tasks
+
+    _seed_settings(db_session)
+    referee_a, referee_b = _user(db_session), _user(db_session)
+    referrer = _user(db_session)
+    ra = _referral(db_session, referrer, referee_a)
+    rb = _referral(db_session, referrer, referee_b)
+    for r in (ra, rb):
+        r.status = ReferralStatus.referee_cap_pending
+    db_session.commit()
+    real = referral_tasks.pay_reward
+    calls = {"n": 0}
+
+    def _flaky(**kw):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            tx = TransactionService(db=db_session).create(
+                user_id=kw["user_id"],
+                type=TransactionType.reward,
+                amount=kw["amount"],
+                commit=False,
+            )
+            assert tx is not None
+            raise RuntimeError("boom after staging the tx")
+        return real(**kw)
+
+    monkeypatch.setattr(referral_tasks, "pay_reward", _flaky)
+    referral_tasks.sweep_referrals_impl(db=db_session)
+    txs = db_session.query(Transaction).filter_by(type=TransactionType.reward).all()
+    rows = db_session.query(AnchorBookTransfer).all()
+    assert len(txs) == len(rows) == 1  # only the second referee's, with its outbox row

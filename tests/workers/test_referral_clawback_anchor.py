@@ -260,3 +260,47 @@ def test_paystack_wallets_clawed_back_as_before(db_session):
     assert report["clawed_back"] == 1
     assert _balance(db_session, referrer) == Decimal("0.00")
     assert db_session.query(AnchorBookTransfer).count() == 0
+
+
+@pytest.mark.asyncio
+async def test_clawback_lock_busy_never_counts_as_stuck(db_session):
+    from loguru import logger as log
+
+    seen: list[str] = []
+    hid = log.add(lambda m: seen.append(str(m)), level="ERROR")
+    try:
+        referrer, referee = _user(db_session, balance="100.00"), _user(db_session, balance="50.00")
+        _pending_clawback(db_session, referrer, referee)
+        money, _fake, redis = _env(db_session, [referrer, referee])
+        sweep_referrals_impl(db=db_session)
+        row = next(r for r in _rows(db_session) if r.user_id == referrer.id)
+        await redis.set(f"anchor:money:{referrer.id}", "purchase", nx=True, ex=180)
+        for _ in range(7):
+            assert await money.settle(row.id) is SettleOutcome.pending
+            db_session.expire_all()
+            db_session.get(AnchorBookTransfer, row.id).next_attempt_at = None
+            db_session.commit()
+        db_session.expire_all()
+        assert "#" not in (db_session.get(AnchorBookTransfer, row.id).last_error or "")
+        assert not any("anchor_book_debit_stuck" in m for m in seen)
+    finally:
+        log.remove(hid)
+
+
+@pytest.mark.asyncio
+async def test_failed_clawback_with_mirror_above_anchor_logs_drift(db_session):
+    from loguru import logger as log
+
+    seen: list[str] = []
+    hid = log.add(lambda m: seen.append(str(m)), level="ERROR")
+    try:
+        referrer, referee = _user(db_session, balance="100.00"), _user(db_session, balance="50.00")
+        _pending_clawback(db_session, referrer, referee)
+        money, fake, _ = _env(db_session, [referrer, referee])
+        fake.set_balance(f"dep-{referee.id}", 0)
+        sweep_referrals_impl(db=db_session)
+        for r in _rows(db_session):
+            await money.settle(r.id)
+        assert any("anchor_mirror_above_available" in m for m in seen)
+    finally:
+        log.remove(hid)

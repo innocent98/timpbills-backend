@@ -172,9 +172,13 @@ def _sweep_referee_cap_pending(
                 role="referee",
             )
         except KycCapExceeded:
+            db.rollback()
             report["referee_retry_capped"] += 1
             continue
         except Exception as exc:  # noqa: BLE001
+            # Discard anything half staged (a processing reward tx without its
+            # outbox row) so the next row's commit can never persist it.
+            db.rollback()
             log.warning(
                 "referral.sweep: referee retry for %s failed: %s", r.id, exc,
             )
@@ -188,7 +192,10 @@ def _sweep_referee_cap_pending(
         )
         if locked is None or locked.status is not ReferralStatus.referee_cap_pending:
             # Someone else moved it between the credit and the lock —
-            # bail rather than overwrite a more recent transition.
+            # bail rather than overwrite a more recent transition. Discard our
+            # uncommitted staging (pay_reward dedupes per referral side, so a
+            # real payment by the other writer is never repeated).
+            db.rollback()
             continue
         locked.status = ReferralStatus.credited
         locked.credited_at = datetime.now(UTC)
