@@ -33,7 +33,8 @@ Phases: 1 foundations, 2 accounts, 3 money in + reconcile, 4 bills/refunds on bo
 - [ ] `nip.inbound.completed` payload not yet captured: the sandbox has no NIP inbound simulation (dashboard "Simulate Transfer" is a book transfer); asking Anchor support
 - [x] Phase 3 hardening from spec: sender IP allow-list (18.133.55.102) + confirm money events via Anchor API fetch before crediting (phase 3 branch; staging allow-list check pending)
 - [x] Phase 2 accounts built (see section below)
-- [x] Phase 3 closed on staging 2026-12-03 (see section below); phase 4 and later (see spec section 10) still ahead
+- [x] Phase 3 closed on staging 2026-12-03 (see section below)
+- [ ] Phase 4 money out: PR open (see section below); phases 5 to 7 still ahead
 
 ## 🟨 Anchor BaaS phase 2, accounts (merged 2026-12-02: #61 `2e5f82e`, staging flag #62 `bf8f00f`), production flag off
 
@@ -83,9 +84,33 @@ Plan: `docs/superpowers/plans/2026-12-03-anchor-phase3-money-in.md`. SOP: `docs/
   - go A: payment `17963261586500-anc_py`; webhook about 41 s late; credit ₦200 → ₦300 at 20:30 WAT; push + email 20:30:08 WAT
   - go B: payment `17963263280211-anc_py`; webhook about 12 s; credit ₦300 → ₦400 at 20:32 WAT; push + email 20:32:22 WAT
 - [ ] Follow-up: Anchor webhook latency varies (1 to 41 s seen on staging 2026-12-03); the 5-minute reconcile `/payments` backstop covers a webhook that never arrives. Not a code change; watch it in production
-- [ ] Follow-up (phase 4): the open ₦500 book-transfer drift on test user 1 (drift `ecf375be`, diff 50000 kobo) belongs to phase 4's book-transfer work, not phase 3
+- [x] Follow-up (phase 4): the open ₦500 book-transfer drift on test user 1 (drift `ecf375be`, diff 50000 kobo): phase 4 Task 0 found its source is our sandbox probe account, not Master; under strict L12 (Adebayo 2026-12-03, "(a) Master only") it is an acknowledged staging-only drift
 - [ ] Live verification: live ₦10,000 inbound (levy, must equal `amount - fee` or it fails closed), then the production flag (phase 4). Allow-list behind the proxy: done. `nip.inbound.completed` payload: not produced by the sandbox
 - Deferred minors: see the ledger and the PR body
+
+## 🟨 Anchor BaaS phase 4, money out (PR open to `develop`, branch `feature/anchor-phase4-money-out`), production flag off (L16)
+
+Plan: `docs/superpowers/plans/2026-12-04-anchor-phase4-money-out.md` (approved 2026-12-03 21:12 WAT, "Approve, A + L12 yes"). SOP: `docs/sop/2026-12-04-anchor-phase4-money-out.md`. Ledger: `timp/docs/ledgers/2026-12-04-anchor-phase4-money-out/`. Probes: `timp/docs/research/anchor-sandbox-captures/2026-12-04-phase4/`.
+
+- [x] Task 0 sandbox probes (31 captures): 201 even when FAILED, 404 unknown transfer, lowercase references only, freeze/unfreeze, `GET /transfers?accountId=` exists; per-account limit probe skipped (Master float too low)
+- [x] Task 0 staging check: no `book.transfer.*` delivered for API transfers (account.frozen/unfrozen were)
+- [ ] Open question 3: Adebayo's dashboard book transfer from Master + Resend, then re-check staging delivery
+- [x] Task 1 schema: `anchor_book_transfers` outbox, `reward`/`reward_clawback` tx types, kill switch app setting `anchor_money_out_enabled`
+- [x] Task 2 Anchor client: `get_transfer`, parties, `start_attempt`, `AnchorSendUnknown`
+- [x] Task 3 `AnchorMoneyService` debit, staged credit, settle, external credit (Opus reviewed, 2 fix rounds)
+- [x] Task 4 purchases (8 types incl. gift cards) by user -> Master book transfer before VTPass/Sogo (Opus reviewed)
+- [x] Task 5 refunds through `refund_router` (6 sites) and referral rewards/clawbacks as Master <-> user transfers (Opus reviewed, 1 fix round)
+- [x] Task 6 `book.transfer.*` webhook, one-minute outbox sweep, 24 h failed-debit revisit, `apply_anchor_book_transfer.py` (Opus reviewed, 1 fix round)
+- [x] Task 7 card top up off for `anchor` wallets (409 + L2 guard), reconciler skips in-flight `sending`, admin outbox list + retry (Opus reviewed)
+- [x] Whole-branch Opus review + one fix wave (outbox-paused alert, honest in-flight 409, reversed late debits, reconcile skips only `sending`)
+- [ ] PR CI green and merged by the lead on Adebayo's word
+- [ ] Task 11 staging captures + FE guide `docs/fe-integration-guide-anchor-money-out.md` (live only, gaps labelled)
+- [ ] Task 12 device smoke on the staging APK
+- [ ] Before prod: partial unique index refund-per-original; DVA inflow on `anchor` wallet flag + ERROR; book transfers in the reconciler backstop (`GET /transfers?accountId=`)
+- [ ] L16 production gate: live ₦10,000 inbound, live ₦100 bill + forced refund on a staff account, Anchor per-account limit raised, Master float, app release hiding card funding in both stores
+- [ ] Open decision (Adebayo): push or message when a card charge lands on an `anchor` wallet (tx closed failed + `needs_ops_review`, ops refunds the card)
+- [ ] L3 option A executed in phase 7 (no-BVN users browse only; card rail and PendingBillIntent deleted)
+- Deferred minors: see the ledger (triage table in the final review entry) and the PR body
 
 ## 🟨 Gift cards on Sogo (merged to `develop` 2026-11-27, #47 `474b432`), flag off
 
