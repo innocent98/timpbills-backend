@@ -31,9 +31,14 @@ KYC_EVENT_TYPES = (
 )
 ACCOUNT_NUMBER_EVENT_TYPE = "accountNumber.created"
 INBOUND_COMPLETED_EVENT_TYPE = "nip.inbound.completed"
+# A bank transfer into a virtual NUBAN arrives as a Payment and sends only this
+# pointer to the settlement transaction (no nip.inbound.* event).
+TRANSACTION_CREATED_EVENT_TYPE = "transaction.created"
 # Money-carrying types the replay sweep re-processes. "nip.inbound.received" is
 # deliberately absent: it is stored, never credited.
-ANCHOR_MONEY_EVENT_TYPES: frozenset[str] = frozenset({INBOUND_COMPLETED_EVENT_TYPE})
+ANCHOR_MONEY_EVENT_TYPES: frozenset[str] = frozenset(
+    {INBOUND_COMPLETED_EVENT_TYPE, TRANSACTION_CREATED_EVENT_TYPE}
+)
 
 
 # Who is driving the handler: live deliveries use "webhook"; the replay sweep
@@ -119,8 +124,32 @@ async def handle_inbound_completed(db: Session, payload: dict) -> InboundResult 
     return result
 
 
+async def handle_transaction_created(db: Session, payload: dict) -> InboundResult | None:
+    """Credit a settled bank-transfer Payment after confirming it with Anchor.
+
+    The payload only points at a transaction; the transaction, then its
+    payment, are fetched and decide everything. Stages rows without committing
+    (the dispatcher commits them together with ``processed``). Only an
+    unsettled payment is retried; ignored outcomes (not a payment settlement,
+    unknown account, not found, amount mismatch) are marked processed.
+    """
+    transaction_id = _relationship_id(payload, "transaction")
+    if transaction_id is None:
+        log.info("anchor event: transaction.created without transaction id")
+        return None
+    result = await AnchorInboundService(db, select_anchor_client()).apply_transaction(
+        transaction_id, source=anchor_credit_source.get()
+    )
+    if result.outcome is InboundOutcome.not_completed:
+        # Settles about 30 s after the payment: stay unprocessed so a
+        # redelivery or the replay sweep retries.
+        raise InboundNotReady(result.outcome)
+    return result
+
+
 EVENT_HANDLERS = {
     **dict.fromkeys(KYC_EVENT_TYPES, handle_kyc_event),
     ACCOUNT_NUMBER_EVENT_TYPE: handle_account_number_created,
     INBOUND_COMPLETED_EVENT_TYPE: handle_inbound_completed,
+    TRANSACTION_CREATED_EVENT_TYPE: handle_transaction_created,
 }

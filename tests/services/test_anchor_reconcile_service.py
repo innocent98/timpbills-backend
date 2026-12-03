@@ -304,3 +304,147 @@ def test_anchor_unavailable_propagates_from_reconcile_account(db_session):
     fake.fail_next(503)
     with pytest.raises(AnchorUnavailable):
         _run(_svc(db_session, fake), acct)
+
+
+# ── payments backstop: bank transfers into a virtual NUBAN ──
+
+
+def test_backstop_credits_missed_payment_then_matched(db_session):
+    user, acct = _setup(db_session)
+    fake = FakeAnchorClient()
+    pid = fake.add_payment(DEP, 10_000)  # no transaction.created ever processed
+    assert _run(_svc(db_session, fake), acct) is ReconcileOutcome.credited_then_matched
+    assert _bal(db_session, user) == Decimal("100.00")
+    tx = db_session.query(Transaction).one()
+    assert tx.meta["credit_source"] == "reconcile"
+    assert tx.meta["anchor_payment_id"] == pid
+    assert _drifts(db_session, user) == []
+
+
+def test_backstop_payment_second_pass_is_idempotent(db_session):
+    user, acct = _setup(db_session)
+    fake = FakeAnchorClient()
+    fake.add_payment(DEP, 10_000)
+    _run(_svc(db_session, fake), acct)
+    assert _run(_svc(db_session, fake), acct) is ReconcileOutcome.matched
+    assert db_session.query(Transaction).count() == 1
+    assert _bal(db_session, user) == Decimal("100.00")
+
+
+def test_backstop_skips_payment_younger_than_5_min_or_unparseable(db_session):
+    user, acct = _setup(db_session)
+    fake = FakeAnchorClient()
+    young = fake.add_payment(DEP, 10_000)
+    junk = fake.add_payment(DEP, 10_000)
+    fake._payments[junk].paid_at = fake._payments[junk].created_at = "not-a-date"
+    assert _run(_svc(db_session, fake, now=YOUNG), acct) is ReconcileOutcome.drift_suspect
+    assert db_session.query(Transaction).count() == 0
+    assert young and _bal(db_session, user) == Decimal("0.00")
+
+
+def test_backstop_skips_unsettled_payment_and_credits_it_once_settled(db_session):
+    user, acct = _setup(db_session)
+    fake = FakeAnchorClient()
+    pid = fake.add_payment(DEP, 10_000, settled=False)
+    _run(_svc(db_session, fake), acct)
+    assert db_session.query(Transaction).count() == 0
+    assert _bal(db_session, user) == Decimal("0.00")
+    fake.settle_payment(pid)
+    assert _run(_svc(db_session, fake), acct) is ReconcileOutcome.credited_then_matched
+    assert _bal(db_session, user) == Decimal("100.00")
+
+
+def test_backstop_payments_for_paystack_wallet_still_credit(db_session):
+    user, acct = _setup(db_session, provider=WalletProvider.paystack)
+    fake = FakeAnchorClient()
+    fake.add_payment(DEP, 10_000)
+    assert _run(_svc(db_session, fake), acct) is ReconcileOutcome.backstop_only
+    assert _bal(db_session, user) == Decimal("100.00")
+
+
+def test_backstop_amount_mismatch_not_credited_and_flagged_as_drift(db_session, log_lines):
+    user, acct = _setup(db_session)
+    fake = FakeAnchorClient()
+    pid = fake.add_payment(DEP, 10_000)  # balance 10_000 at Anchor
+    fake._payments[pid].settlements[0].settled_amount_kobo = 5_000
+    assert _run(_svc(db_session, fake), acct) is ReconcileOutcome.drift_suspect
+    assert db_session.query(Transaction).count() == 0
+    (d,) = _drifts(db_session, user)
+    assert d.diff_kobo == 10_000
+    assert any(lvl == "ERROR" and "anchor_payment_amount_mismatch" in m for lvl, m in log_lines)
+
+
+def test_backstop_ignores_unmapped_payments_quietly(db_session, log_lines):
+    user, acct = _setup(db_session)
+    fake = FakeAnchorClient()
+    fake.add_payment(DEP, 10_000)
+    original = fake.list_payments
+
+    async def with_foreign(account_id, *, size=20):
+        rows = await original(account_id, size=size)
+        stray = rows[0].model_copy(update={"id": "x-anc_py", "account_id": "probe-anc_acc"})
+        return [stray, *rows]
+
+    fake.list_payments = with_foreign
+    assert _run(_svc(db_session, fake), acct) is ReconcileOutcome.credited_then_matched
+    assert db_session.query(Transaction).count() == 1
+    assert not [m for lvl, m in log_lines if lvl == "ERROR"]
+
+
+def test_reconcile_and_webhook_race_on_payment_credits_once(db_session):
+    user, acct = _setup(db_session)
+    fake = FakeAnchorClient()
+    pid = fake.add_payment(DEP, 10_000)
+    original = fake.list_payments
+
+    async def list_then_webhook_wins(account_id, *, size=20):
+        rows = await original(account_id, size=size)
+        await AnchorInboundService(db_session, fake).apply_transaction(
+            fake.transaction_id_for(pid), source="webhook"
+        )
+        db_session.commit()
+        return rows
+
+    fake.list_payments = list_then_webhook_wins
+    out = _run(_svc(db_session, fake), acct)
+    assert out in (ReconcileOutcome.matched, ReconcileOutcome.credited_then_matched)
+    assert _bal(db_session, user) == Decimal("100.00")
+    assert db_session.query(Transaction).count() == 1
+
+
+def test_payment_race_lost_skips_account_and_retries_next_pass(db_session, monkeypatch):
+    user, acct = _setup(db_session)
+    fake = FakeAnchorClient()
+    fake.add_payment(DEP, 10_000)
+
+    async def lost(self, payment_id, *, source):
+        self._db.rollback()
+        raise InboundRaceLost(payment_id)
+
+    monkeypatch.setattr(AnchorInboundService, "apply_payment", lost)
+    assert _run(_svc(db_session, fake), acct) is ReconcileOutcome.skipped
+    monkeypatch.undo()
+    assert _run(_svc(db_session, fake), acct) is ReconcileOutcome.credited_then_matched
+
+
+def test_live_drift_recomputed_in_place_after_late_payment_credit(db_session):
+    user, acct = _setup(db_session)
+    fake = FakeAnchorClient()
+    fake.add_payment(DEP, 10_000)
+    fake.set_balance(DEP, 60_000)  # Anchor holds more than the payment explains
+    # First pass: the payment is too young for the backstop, so the drift is recorded.
+    assert _run(_svc(db_session, fake, now=YOUNG), acct) is ReconcileOutcome.drift_suspect
+    (d,) = _drifts(db_session, user)
+    assert (d.anchor_available_kobo, d.mirror_kobo, d.diff_kobo, d.passes) == (60_000, 0, 60_000, 1)
+    # Later pass: the backstop credits the N100 payment and the same row is recomputed.
+    assert _run(_svc(db_session, fake), acct) is ReconcileOutcome.drift_open
+    (d,) = _drifts(db_session, user)
+    assert (d.anchor_available_kobo, d.mirror_kobo, d.diff_kobo) == (60_000, 10_000, 50_000)
+    assert d.passes == 2 and d.status is DriftStatus.open
+    assert _bal(db_session, user) == Decimal("100.00")
+    # When the remainder is explained the row clears; nothing is double counted.
+    fake.set_balance(DEP, 10_000)
+    assert _run(_svc(db_session, fake), acct) is ReconcileOutcome.matched
+    (d,) = _drifts(db_session, user)
+    assert d.status is DriftStatus.cleared
+    assert db_session.query(Transaction).count() == 1

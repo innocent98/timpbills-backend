@@ -26,6 +26,7 @@ from app.services.anchor_inbound_service import (
     AnchorInboundService,
     InboundOutcome,
     InboundRaceLost,
+    InboundResult,
     dispatch_money_received,
 )
 from app.services.app_setting_service import AppSettingService
@@ -117,8 +118,8 @@ class AnchorReconcileService:
         return outcome
 
     async def _backstop(self, user_id: UUID, deposit_id: str) -> bool:
-        """Credit COMPLETED inbound transfers the webhook never applied.
-        Returns True when at least one was credited."""
+        """Credit COMPLETED inbound transfers and settled bank-transfer payments
+        the webhook never applied. Returns True when at least one was credited."""
         items = await self._client.list_inbound_transfers(deposit_id)
         cutoff = self._now() - BACKSTOP_MIN_AGE
         credited = False
@@ -137,18 +138,40 @@ class AnchorReconcileService:
             result = await AnchorInboundService(self._db, self._client).apply(
                 item.id, source="reconcile"
             )
-            if result.outcome is InboundOutcome.credited:
-                self._db.commit()
-                credited = True
-                log.info(
-                    "anchor_reconcile: credited missed inbound id=%s kobo=%s",
-                    item.id,
-                    int((result.amount or Decimal(0)) * 100),
-                )
-                dispatch_money_received(result)
-            else:
-                self._db.rollback()
+            credited |= self._finish(result, item.id)
+
+        # Bank transfers into the virtual NUBAN arrive as Payments, not as
+        # inbound transfers. apply_payment re-fetches and requires every
+        # settlement COMPLETED, so a young or unsettled payment is skipped here.
+        for payment in await self._client.list_payments(deposit_id, size=20):
+            created = _parse_created_at(payment.paid_at or payment.created_at)
+            if created is None or created > cutoff:
+                continue
+            if (
+                self._db.query(Payment.id)
+                .filter(Payment.provider_reference == f"anchor_py:{payment.id}")
+                .first()
+            ):
+                continue
+            result = await AnchorInboundService(self._db, self._client).apply_payment(
+                payment.id, source="reconcile"
+            )
+            credited |= self._finish(result, payment.id)
         return credited
+
+    def _finish(self, result: InboundResult, item_id: str) -> bool:
+        """Commit and notify a credit; roll back anything else. True if credited."""
+        if result.outcome is not InboundOutcome.credited:
+            self._db.rollback()
+            return False
+        self._db.commit()
+        log.info(
+            "anchor_reconcile: credited missed inbound id=%s kobo=%s",
+            item_id,
+            int((result.amount or Decimal(0)) * 100),
+        )
+        dispatch_money_received(result)
+        return True
 
     def _live_drift(self, user_id: UUID) -> AnchorBalanceDrift | None:
         return (

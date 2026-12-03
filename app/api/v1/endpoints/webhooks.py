@@ -51,6 +51,7 @@ from app.integrations.vtpass.signature import (
 )
 from app.services.anchor_events import EVENT_HANDLERS as ANCHOR_KYC_HANDLERS
 from app.services.anchor_inbound_service import (
+    IGNORED_OUTCOMES,
     InboundNotReady,
     InboundOutcome,
     InboundResult,
@@ -901,6 +902,8 @@ async def _anchor_dispatch(db: Session, we: WebhookEvent, event_type: str, paylo
         if inspect.isawaitable(result):
             result = await result
         we.processed = True
+        if isinstance(result, InboundResult) and result.outcome in IGNORED_OUTCOMES:
+            we.last_error = f"ignored:{result.outcome.value}"
         db.commit()
     except Exception as exc:
         # Never turn a handler failure into a non-200 once the row is

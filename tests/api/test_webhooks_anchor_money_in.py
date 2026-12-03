@@ -386,3 +386,115 @@ async def test_live_delivery_records_credit_source_webhook(client, db_session, f
     iid = fake.add_inbound(DEP, 100000)
     await _post(client, _bare(iid))
     assert db_session.query(Transaction).one().meta["credit_source"] == "webhook"
+
+
+# ── transaction.created: a bank transfer into a virtual NUBAN (Payment path) ──
+
+
+def _txn_created(txn_id: str, eid: str = "ev-tc") -> dict:
+    # Shape of docs/fe-integration-captures/anchor-phase3-staging/13-...json.
+    return {
+        "data": {
+            "id": eid,
+            "type": "transaction.created",
+            "attributes": {"createdAt": "2026-12-03T14:50:31.2"},
+            "relationships": {
+                "account": {"data": {"id": DEP, "type": "DepositAccount"}},
+                "transaction": {"data": {"id": txn_id, "type": "NIPTransaction"}},
+            },
+        },
+        "included": [],
+    }
+
+
+@pytest.mark.asyncio
+async def test_transaction_created_credits_via_fetches(client, db_session, fake, notified):
+    user = _user(db_session)
+    pid = fake.add_payment(DEP, 10000)
+    r = await _post(client, _txn_created(fake.transaction_id_for(pid)))
+    assert r.status_code == 200
+    assert _bal(db_session, user) == Decimal("100.00")
+    (row,) = _rows(db_session)
+    assert row.processed is True and row.last_error is None
+    assert len(notified) == 1
+    tx = db_session.query(Transaction).one()
+    assert tx.meta["anchor_payment_id"] == pid
+    assert tx.meta["credit_source"] == "webhook"
+
+
+@pytest.mark.asyncio
+async def test_transaction_created_redelivery_and_new_event_id_credit_once(
+    client, db_session, fake, notified
+):
+    user = _user(db_session)
+    pid = fake.add_payment(DEP, 10000)
+    tid = fake.transaction_id_for(pid)
+    await _post(client, _txn_created(tid, "ev-a"))
+    again = await _post(client, _txn_created(tid, "ev-a"))  # same event redelivered
+    assert again.json()["data"]["deduped"] is True
+    await _post(client, _txn_created(tid, "ev-b"))  # new event id, same transaction
+    assert _bal(db_session, user) == Decimal("100.00")
+    assert db_session.query(Transaction).count() == 1
+    assert [r.processed for r in _rows(db_session)] == [True, True]
+    assert len(notified) == 1
+
+
+@pytest.mark.asyncio
+async def test_transaction_created_unsettled_stays_unprocessed_then_credits(
+    client, db_session, fake, notified
+):
+    user = _user(db_session)
+    pid = fake.add_payment(DEP, 10000, settled=False)
+    tid = fake.add_transaction(DEP, 10000, payment_id=pid)
+    await _post(client, _txn_created(tid))
+    (row,) = _rows(db_session)
+    assert row.processed is False
+    assert row.last_error == "not_completed" and row.attempts == 1
+    assert _bal(db_session, user) == Decimal("0.00")
+    fake.settle_payment(pid)
+    await _post(client, _txn_created(tid))  # redelivery reprocesses
+    assert _rows(db_session)[0].processed is True
+    assert _bal(db_session, user) == Decimal("100.00")
+    assert len(notified) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("setup", "reason"),
+    [
+        ("unknown_account", "ignored:unknown_account"),
+        ("book", "ignored:not_payment_settlement"),
+        ("missing", "ignored:not_found"),
+        ("mismatch", "ignored:amount_mismatch"),
+    ],
+)
+async def test_transaction_created_ignored_cases_are_processed_with_reason(
+    client, db_session, fake, notified, setup, reason
+):
+    user = _user(db_session)
+    if setup == "unknown_account":
+        pid = fake.add_payment("probe-anc_acc", 10000)
+        tid = fake.transaction_id_for(pid)
+    elif setup == "book":
+        tid = fake.add_transaction(DEP, 5000, type="BookTransaction", direction="Debit")
+    elif setup == "missing":
+        tid = "nope-anc_txn"
+    else:
+        pid = fake.add_payment(DEP, 10000)
+        fake._payments[pid].settlements[0].settled_amount_kobo = 5
+        tid = fake.transaction_id_for(pid)
+    r = await _post(client, _txn_created(tid))
+    assert r.status_code == 200
+    (row,) = _rows(db_session)
+    assert row.processed is True
+    assert row.last_error == reason
+    assert row.attempts == 0
+    assert _bal(db_session, user) == Decimal("0.00")
+    assert notified == []
+
+
+@pytest.mark.asyncio
+async def test_transaction_created_without_transaction_id_is_noop_processed(client, db_session):
+    payload = {"data": {"id": "ev-x", "type": "transaction.created", "relationships": {}}}
+    assert (await _post(client, payload)).status_code == 200
+    assert _rows(db_session)[0].processed is True

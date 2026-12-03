@@ -184,3 +184,63 @@ def test_beat_schedule_has_replay_every_two_minutes():
 
     entry = celery_app.conf.beat_schedule["replay-anchor-events-every-2min"]
     assert entry["task"] == "app.workers.tasks.anchor_tasks.replay_anchor_events"
+
+
+def _stored_txn_created(db, txn_id, *, age=300, attempts=0):
+    raw = {
+        "data": {
+            "id": f"ev-{uuid4().hex[:6]}",
+            "type": "transaction.created",
+            "attributes": {"createdAt": "2026-12-03T14:50:31.2"},
+            "relationships": {
+                "account": {"data": {"id": DEP, "type": "DepositAccount"}},
+                "transaction": {"data": {"id": txn_id, "type": "NIPTransaction"}},
+            },
+        },
+        "included": [],
+    }
+    we = WebhookEvent(
+        provider="anchor",
+        provider_event_id=f"anchor:{raw['data']['id']}",
+        event_type="transaction.created",
+        raw=scrub_anchor_payload(raw),
+        processed=False,
+        attempts=attempts,
+    )
+    db.add(we)
+    db.commit()
+    we.created_at = datetime.now(UTC) - timedelta(seconds=age)
+    db.commit()
+    return we
+
+
+def test_replay_sweep_credits_stored_transaction_created(db_session, fake, notified):
+    from app.db.models.transaction import Transaction
+
+    user = _user(db_session)
+    credited = fake.add_payment(DEP, 10000)
+    probes = [fake.add_payment("probe-anc_acc", 10000) for _ in range(3)]
+    rows = [_stored_txn_created(db_session, fake.transaction_id_for(credited))]
+    rows += [_stored_txn_created(db_session, fake.transaction_id_for(p)) for p in probes]
+    assert _run(db_session) == 4
+    assert _bal(db_session, user) == Decimal("100.00")
+    for r in rows:
+        db_session.refresh(r)
+        assert r.processed is True
+    assert [r.last_error for r in rows] == [None] + ["ignored:unknown_account"] * 3
+    assert len(notified) == 1
+    assert db_session.query(Transaction).one().meta["credit_source"] == "replay"
+    assert _run(db_session) == 0
+
+
+def test_replay_sweep_retries_unsettled_payment_until_settled(db_session, fake, notified):
+    user = _user(db_session)
+    pid = fake.add_payment(DEP, 10000, settled=False)
+    tid = fake.add_transaction(DEP, 10000, payment_id=pid)
+    we = _stored_txn_created(db_session, tid)
+    assert _run(db_session) == 0
+    db_session.refresh(we)
+    assert we.processed is False and we.attempts == 1 and we.last_error == "not_completed"
+    fake.settle_payment(pid)
+    assert _run(db_session) == 1
+    assert _bal(db_session, user) == Decimal("100.00")
