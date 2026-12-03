@@ -1,6 +1,6 @@
 # SOP: credit inbound Anchor Payments (2026-12-03)
 
-> Status: PR to `develop` open, not merged (link added at merge). This fixes a gap in phase 3 (#66, `51a135c`) found live on staging. Production stays off (phase 3 call L7).
+> Status: MERGED to `develop` and live on staging: PR #68 (`41d9cab`, 2026-12-03, on Adebayo's own "merge #68"; CD run 47139795051). This fixes a gap in phase 3 (#66, `51a135c`) found live on staging. Production stays off (phase 3 call L7).
 
 ## What shipped
 A bank transfer into a user's Timpbills account number is now credited to their wallet. On Anchor, this kind of transfer arrives as a **Payment**, announced only by a `transaction.created` webhook. Phase 3 credited only `nip.inbound.completed` and the `/inbound-transfers` list, so this money used to show up only as a balance drift.
@@ -45,7 +45,11 @@ No migration. No mobile change: the transaction meta keeps the phase 3 FE contra
 ## Verification
 - TDD; the RED state was seen at each step. Locally, 139 tests passed in the touched files; `ruff check` is clean.
 - Sonnet task review: approved. Opus whole-diff review: 0 Critical, 3 Important, 7 Minor, with no double-credit path. Fix wave 1 (`92441cc`) addressed I1 to I3 and M1, M3, M4, and an Opus re-review approved it. The remaining minors are in the ledger.
-- **After merge (planned):** the 2-minute replay should process the stored staging rows. Test user 1's payment `179630939911820-anc_py` should be credited ₦100 once, and the three probe-account payments ignored. The live drift for user 1 should then drop from ₦600 to ₦500, which is the book transfer phase 4 handles. Then one code-driven ₦100 `POST /transaction-notification` into user 1, captured end to end, updates the FE guide.
+- **Live on staging (2026-12-03), FE guide captures [S-16] to [S-23]:**
+  - The 2-minute replay at 15:36 UTC processed the 4 stored `transaction.created` rows. Test user 1's `179630939911820-anc_py` was credited ₦100 once (`credit_source: replay`). The three probe-account payments came out `ignored:unknown_account`, each with one WARNING and ids only.
+  - The 15:40 reconcile pass updated the same drift row in place (60,000 to 50,000 kobo, passes 9 to 10). The ₦500 left is the book transfer phase 4 handles.
+  - One code-driven ₦100 `POST /transaction-notification` was credited by the webhook about 2 s after Anchor created the payment, with 0 retries. Push (`fcm`) and email (`resend`) were both `sent`, and the wallet went to ₦200.00.
+  - Live finding: `session_id` is `null` on Payment credits. The app already hides the Session ID row when it is null.
 
 ## Operate / roll back
 - Watch:

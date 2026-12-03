@@ -1,0 +1,5 @@
+# staging worker log, reconcile + replay tasks, last 60 min (task ids only; no PII)
+[2026-12-03 13:58:02,224: INFO/ForkPoolWorker-1] Task app.workers.tasks.anchor_tasks.replay_anchor_events[da707607-61ba-4e1b-8a3e-ba9409ea52c9] succeeded in 1.632780658081174s: 0
+[2026-12-03 14:00:03,473: INFO/ForkPoolWorker-1] Task app.workers.tasks.anchor_tasks.reconcile_anchor_balances[8b192d3d-7184-4556-b807-34d9c531a0d8] succeeded in 3.301290857139975s: {'failed': 0, 'backstop_only': 1}
+[2026-12-03 14:00:03,635: INFO/ForkPoolWorker-1] Task app.workers.tasks.anchor_tasks.replay_anchor_events[f03d28b1-1b3b-400b-a80c-7e25bf35c33b] succeeded in 0.034745329059660435s: 0
+[2026-12-03 14:02:00,507: INFO/ForkPoolWorker-1] Task app.workers.tasks.anchor_tasks.replay_anchor_events[36c6d8ca-16d7-4b45-9e38-d04733e81410] succeeded in 0.016691002063453197s: 0

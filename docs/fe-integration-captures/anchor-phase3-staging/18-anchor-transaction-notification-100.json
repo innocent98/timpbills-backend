@@ -1,0 +1,81 @@
+{
+  "captured_at_utc": "2026-12-03T15:40:51Z",
+  "env": "Anchor sandbox (staging's provider)",
+  "note": "Code-driven sandbox inbound of 10000 kobo (\u20a6100) into test user 1's VirtualNuban, called with our API key (header redacted). The sender is an obvious placeholder.",
+  "request": {
+    "method": "POST",
+    "url": "https://api.sandbox.getanchor.co/api/v1/transaction-notification",
+    "headers": {
+      "x-anchor-key": "PLACEHOLDER_API_KEY"
+    },
+    "body": {
+      "data": {
+        "type": "Notification",
+        "attributes": {
+          "transactionAmount": "10000",
+          "sourceAccount": {
+            "accountName": "PLACEHOLDER SENDER",
+            "accountNumber": "0000000000"
+          }
+        },
+        "relationships": {
+          "destinationAccount": {
+            "data": {
+              "id": "17962574839019-anc_acc_num",
+              "type": "VirtualNuban"
+            }
+          }
+        }
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "data": {
+        "id": "179631245089122-anc_py",
+        "type": "Payment",
+        "attributes": {
+          "createdAt": "2026-12-03T15:40:50.892205448",
+          "amount": 10000,
+          "amountString": "100.00",
+          "paymentReference": "7c988aef-a4a1-4d98-898e-7293681db0ae",
+          "fee": 0,
+          "narration": "Test transaction",
+          "paidAt": "2026-12-03T15:40:50.890234414",
+          "counterParty": {
+            "accountNumber": "0000000000",
+            "accountName": "PLACEHOLDER SENDER",
+            "bank": {
+              "name": "STANBIC IBTC BANK"
+            }
+          },
+          "currency": "NGN",
+          "type": "BankTransfer",
+          "feeString": "0.00"
+        },
+        "relationships": {
+          "virtualNuban": {
+            "data": {
+              "id": "17962574839019-anc_acc_num",
+              "type": "VirtualNuban"
+            }
+          },
+          "program": {
+            "data": {
+              "id": "Default",
+              "type": "Program"
+            }
+          },
+          "settlementAccount": {
+            "data": {
+              "id": "17962574837997-anc_acc",
+              "type": "DepositAccount"
+            }
+          }
+        }
+      }
+    }
+  },
+  "elapsed_s": 1.44
+}

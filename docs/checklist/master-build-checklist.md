@@ -29,7 +29,8 @@ Phases: 1 foundations, 2 accounts, 3 money in + reconcile, 4 bills/refunds on bo
 - [x] Staging: webhook registered in Anchor sandbox, secret + PII keys in `.env.staging.enc` (#58)
 - [x] First delivery (dashboard Test event) captured; form `b64_of_hex` matched; `b64_of_raw`/`hex` removed (follow-up PR)
 - [x] By-reference 404 shape probed (sandbox)
-- [ ] Real money-event payloads (`nip.inbound.completed`, `book.transfer.*`) not yet captured: simulation needs a dashboard login (phase 3 Task 0B asked; parser accepts both envelopes meanwhile)
+- [x] `book.transfer.initiated` / `.successful` payloads captured from the sandbox dashboard 2026-12-03 (`docs/research/anchor-phase4-book-transfer-events/`): pointer only, no amount; delivery to staging not yet seen
+- [ ] `nip.inbound.completed` payload not yet captured: the sandbox has no NIP inbound simulation (dashboard "Simulate Transfer" is a book transfer); asking Anchor support
 - [x] Phase 3 hardening from spec: sender IP allow-list (18.133.55.102) + confirm money events via Anchor API fetch before crediting (phase 3 branch; staging allow-list check pending)
 - [x] Phase 2 accounts built (see section below)
 - [ ] Phase 3 and later (see spec section 10)
@@ -57,7 +58,7 @@ Plan: `docs/superpowers/plans/2026-12-02-anchor-phase2-accounts.md`. SOP: `docs/
 - [ ] UI polish of the phase 2 screens (account ready, confirm phone) after Adebayo's device review 2026-12-03
 - [ ] Not live yet: `kyc_rejected`, `phone_update_refused`, `needs_phone_input`, `id_missing` (sandbox approves everything)
 
-## 🟨 Anchor BaaS phase 3, money in + reconciliation (branch `feature/anchor-phase3-money-in`, PR to `develop` open 2026-12-03, not merged), production flag off (L7)
+## 🟨 Anchor BaaS phase 3, money in + reconciliation (merged 2026-12-03: #66 `51a135c`, live on staging), production flag off (L7)
 
 Plan: `docs/superpowers/plans/2026-12-03-anchor-phase3-money-in.md`. SOP: `docs/sop/2026-12-03-anchor-phase3-money-in.md`. Ledger: `timp/docs/ledgers/2026-12-03-anchor-phase3-money-in/`.
 
@@ -70,9 +71,15 @@ Plan: `docs/superpowers/plans/2026-12-03-anchor-phase3-money-in.md`. SOP: `docs/
 - [x] Task 5 5-minute reconciler, drift list, backstop, Master float alert, provider flip + backfill (Opus reviewed)
 - [x] Task 6 admin drift list + acknowledge, `receiving_enabled`
 - [x] Whole-branch Opus review; fix wave (DVA guard `WALLET_ON_ANCHOR`, backstop for every active account)
-- [ ] PR CI green, merged by Adebayo
-- [ ] Tasks 10-11: staging captures, FE integration guide, device smoke
-- [ ] Live verification: allow-list behind the proxy, real `nip.inbound.completed` payload, live ₦10,000 inbound (levy), then the production flag (phase 4)
+- [x] PR CI green, merged by Adebayo (#66 `51a135c`, 14:43 WAT)
+- [x] Task 10: staging captures + FE guide `docs/fe-integration-guide-anchor-money-in.md` (partial live: money-in credit, push, drift/admin and `WALLET_ON_ANCHOR` still NOT verified live)
+- [ ] Task 10 gaps: one NIP inbound (needs a dashboard or Anchor-support route); staging backfill of test user 1 + ₦500 simulation for the drift and 409 paths
+- [x] **Gap fixed (2026-12-03, #68 `41d9cab`):** credit Payment-type inbound (VirtualNuban, `transaction.created`) plus a `/payments` backstop; verified live on staging (replay credited user 1 once, fresh ₦100 credited in ~2 s with push + email, drift recomputed in place), FE guide captures 16 to 23
+- [ ] **Production gate (#68 Opus I3):** written confirmation from Anchor that one transfer never appears as both an InboundNIPTransfer and a Payment
+- [ ] Admin drift list + acknowledge capture (pending staging admin login)
+- [x] Allow-list verified live (Anchor 18.133.55.102 passes behind the staging proxy); drift raised live on staging
+- [ ] Task 11: device smoke
+- [ ] Live verification: live ₦10,000 inbound (levy, must equal `amount - fee` or it fails closed), then the production flag (phase 4). Allow-list behind the proxy: done. `nip.inbound.completed` payload: not produced by the sandbox
 - Deferred minors: see the ledger and the PR body
 
 ## 🟨 Gift cards on Sogo (merged to `develop` 2026-11-27, #47 `474b432`), flag off

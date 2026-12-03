@@ -1,6 +1,6 @@
 # SOP: Anchor BaaS phase 3, money in and reconciliation (2026-12-03)
 
-> Status: PR to `develop` open, not merged (PR link added at merge). Production flag stays off until phase 4's device smoke and a live ₦10,000 inbound test (lead's call L7).
+> Status: MERGED to `develop` and live on staging: PR #66 (`51a135c`, 2026-12-03 14:43 WAT, CD run 47120617850). Production flag stays off until phase 4's device smoke and a live ₦10,000 inbound test (lead's call L7). FE guide: `docs/fe-integration-guide-anchor-money-in.md` (captures `docs/fe-integration-captures/anchor-phase3-staging/`).
 
 ## What shipped
 Money sent by bank transfer to a user's Anchor NUBAN now credits their Timpbills wallet. The credit is exactly once, whichever path sees it first: the webhook, the 2-minute replay sweep or the 5-minute reconcile backstop. Every 5 minutes, each Anchor-provider wallet is compared with Anchor's balance. A difference is flagged on an admin drift list and is never auto-corrected. The user gets an `anchor_money_received` push and email. Admin can list drifts and acknowledge them. The app account endpoint carries `receiving_enabled`.
@@ -69,6 +69,9 @@ Phase 2 gave users a real NUBAN, but money sent to it went nowhere in Timpbills.
 - Roll back: turn the flag off first, then revert the PR. The migration downgrade drops the drift table and the new columns. Wallets already on `anchor` lose the column; check none hold Anchor-only money before you downgrade.
 
 ## Follow-ups
+- **Gap found on staging 2026-12-03, FIXED by PR #68 (`41d9cab`):** an inbound bank transfer to a customer's account number (a VirtualNuban) arrives as an Anchor Payment, settles as an NIPTransaction, and emits only `transaction.created`, so #66 never credited it (only the drift flagged it). #68 credits it; verified live on staging (FE guide captures [S-16] to [S-23]). See `docs/sop/2026-12-03-anchor-inbound-payments.md`, including its production gate (Anchor to confirm a transfer is never both an inbound transfer and a Payment).
+- Live 2026-12-03: Anchor's deliveries from `18.133.55.102` pass the allow-list behind the staging proxy; the reconciler raises a `suspect` drift.
 - Deferred minors and rulings: see the ledger (also summarised in the PR body).
 - Phase 4: bills and refunds on book transfers, device smoke, live ₦10,000 inbound test, then the production flag.
-- FE integration guide from live staging captures (plan Tasks 10 and 11) after merge.
+- FE integration guide: `docs/fe-integration-guide-anchor-money-in.md`. Live on staging: account status, wallet mirror, DVA read, webhook allow-list refusal, reconciler runs. Also live now: `WALLET_ON_ANCHOR`, the drift raised and recomputed, and (after #68) the money-in credit with push and email. Still NOT verified live: the `nip.inbound.completed` path (the sandbox never produces it) and the admin drift API (capture pending a staging admin login).
+- The staging test-credentials file's user 1 `phone` line no longer matches the account's login phone; fix it outside the repo.

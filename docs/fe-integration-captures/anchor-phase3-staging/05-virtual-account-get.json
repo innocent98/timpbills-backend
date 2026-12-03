@@ -1,0 +1,24 @@
+{
+  "captured_at_utc": "2026-12-03T14:03:22Z",
+  "env": "staging",
+  "note": null,
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/wallet/virtual-account",
+    "body": null
+  },
+  "response": {
+    "status": 404,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "NO_VIRTUAL_ACCOUNT",
+        "message": "No account number set up yet.",
+        "details": null
+      },
+      "request_id": "0e0ac1c47efa47e18c12d2398fea757f"
+    }
+  },
+  "elapsed_s": 0.63
+}

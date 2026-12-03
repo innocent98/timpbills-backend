@@ -1,0 +1,27 @@
+{
+  "note": "Verbatim body Anchor delivered to staging /api/v1/webhooks/anchor at 2026-12-03 14:50:31 UTC from 18.133.55.102 (passed the allow-list, HTTP 200), after one API-key POST /transaction-notification of 10000 kobo into test user 1 VirtualNuban. Stored processed=false: #66 has no handler for transaction.created.",
+  "body": {
+    "data": {
+      "id": "17963094309283336-anc_et_ts",
+      "type": "transaction.created",
+      "attributes": {
+        "createdAt": "2026-12-03T14:50:30.92812871"
+      },
+      "relationships": {
+        "account": {
+          "data": {
+            "id": "17962574837997-anc_acc",
+            "type": "DepositAccount"
+          }
+        },
+        "transaction": {
+          "data": {
+            "id": "1796309430179326-anc_txn",
+            "type": "NIPTransaction"
+          }
+        }
+      }
+    },
+    "included": []
+  }
+}
