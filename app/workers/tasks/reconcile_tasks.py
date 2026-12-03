@@ -40,6 +40,10 @@ from app.integrations.vtpass.client import REQUERY_NOT_FOUND_CODE
 from app.integrations.vtpass.factory import select_vtpass_client
 from app.integrations.vtpass.schemas import BillDeliveryStatus
 from app.services.bill_service import REFUNDABLE_ON_FAILURE, BillService
+from app.services.card_funding_guard import (
+    flag_card_funding_on_anchor,
+    is_card_funding_on_anchor,
+)
 from app.services.notification_service import (
     NotificationEvent,
     build_dva_context,
@@ -159,6 +163,13 @@ async def _reconcile() -> dict:
                     payment.method    = v.authorization.channel
                     payment.last4     = v.authorization.last4
                     payment.bank_name = v.authorization.bank
+                if is_card_funding_on_anchor(db, tx):
+                    # L2: card top up is off for Anchor wallets; never credit
+                    # the mirror, flag for ops (card refunded at Paystack).
+                    if _claim_payment(db, payment.id, PaymentStatus.success):
+                        flag_card_funding_on_anchor(db, tx, tx_svc, source="reconcile")
+                        settled += 1
+                    continue
                 if _claim_payment(db, payment.id, PaymentStatus.success):
                     try:
                         wallet_svc.credit(user_id=tx.user_id, amount=tx.amount)

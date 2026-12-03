@@ -32,7 +32,7 @@ from app.api.deps import (
     require_admin,
     require_admin_csrf,
 )
-from app.db.models._enums import TransactionStatus, TransactionType
+from app.db.models._enums import BookStatus, TransactionStatus, TransactionType
 from app.db.models.admin_user import AdminUser
 from app.db.models.anchor_account import AnchorAccountStatus
 from app.db.models.anchor_balance_drift import DriftStatus
@@ -572,6 +572,62 @@ async def admin_anchor_drift_list(
     data = AdminService(db=db).list_anchor_drifts(
         limit=limit, offset=offset, status=status_enum
     )
+    return success(data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.get("/anchor/book-transfers", response_model=None)
+async def admin_anchor_book_transfer_list(
+    request: Request,
+    admin: Annotated[AdminUser, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    status: str | None = Query(default=None),
+    min_attempts: int = Query(default=0, ge=0),
+):
+    """Anchor book transfer outbox. ``status`` is queued, sending, completed,
+    failed or late_completed (default all); other values are 400
+    ``INVALID_FILTER``. ``min_attempts`` keeps rows tried at least that often."""
+    status_enum = parse_enum_or_400(BookStatus, status, field="status")
+    data = AdminService(db=db).list_anchor_book_transfers(
+        limit=limit, offset=offset, status=status_enum, min_attempts=min_attempts
+    )
+    return success(data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.post(
+    "/anchor/book-transfers/{transfer_id}/retry",
+    response_model=None,
+    dependencies=[Depends(require_admin), Depends(require_admin_csrf)],
+)
+async def admin_anchor_book_transfer_retry(
+    transfer_id: str,
+    request: Request,
+    admin: Annotated[AdminUser, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    """Make a queued or sending credit row due now. Moves no money itself; the
+    outbox sweep sends it on its next tick."""
+    try:
+        data = AdminService(db=db).retry_anchor_book_transfer(
+            transfer_id=transfer_id, admin=admin
+        )
+    except ValueError as exc:
+        code = str(exc)
+        if code == "BOOK_TRANSFER_NOT_FOUND":
+            raise HTTPException(
+                status_code=404,
+                detail={"code": code, "message": "Book transfer not found"},
+            ) from exc
+        if code == "BOOK_TRANSFER_NOT_RETRYABLE":
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": code,
+                    "message": "Only a queued or sending credit transfer can be retried.",
+                },
+            ) from exc
+        raise
     return success(data, request_id=getattr(request.state, "request_id", None))
 
 

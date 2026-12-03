@@ -58,6 +58,10 @@ from app.services.anchor_inbound_service import (
     dispatch_money_received,
 )
 from app.services.bill_service import REFUNDABLE_ON_FAILURE, BillService
+from app.services.card_funding_guard import (
+    flag_card_funding_on_anchor,
+    is_card_funding_on_anchor,
+)
 from app.services.delivered_items import DELIVERABLE_SERVICES, extract_delivered_items
 from app.services.gift_card_service import GiftCardFinaliser, find_gift_card_tx
 from app.services.notification_service import (
@@ -372,7 +376,12 @@ async def paystack_webhook(
             payment.last4     = v.authorization.last4
             payment.bank_name = v.authorization.bank
         # Race guard: reconcile worker may have claimed this payment already.
-        if _claim_payment(db, payment.id, PaymentStatus.success):
+        if is_card_funding_on_anchor(db, tx):
+            # L2: card top up is off for Anchor wallets. Never credit the
+            # mirror; ops refund the card at Paystack.
+            if _claim_payment(db, payment.id, PaymentStatus.success):
+                flag_card_funding_on_anchor(db, tx, tx_svc, source="webhook")
+        elif _claim_payment(db, payment.id, PaymentStatus.success):
             try:
                 wallet_svc.credit(user_id=tx.user_id, amount=tx.amount)
             except KycCapExceeded as exc:

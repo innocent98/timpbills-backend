@@ -7,6 +7,8 @@ class WalletResponse(BaseModel):
     balance: Decimal
     balance_cap: Decimal
     currency: str = "NGN"
+    provider: str = "paystack"
+    card_funding_enabled: bool = True
 
 
 class FundWalletRequest(BaseModel):
