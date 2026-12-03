@@ -16,7 +16,7 @@ from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -840,12 +840,18 @@ def _record_anchor_failure(db: Session, event_row_id, event_type: str, reason: s
     """Bookkeeping after a failed attempt, on a clean session. Never raises."""
     try:
         db.rollback()
+        # Atomic increment in SQL: concurrent failures cannot lose an update,
+        # and exactly one of them observes the value that equals the maximum.
+        db.execute(
+            update(WebhookEvent)
+            .where(WebhookEvent.id == event_row_id)
+            .values(attempts=WebhookEvent.attempts + 1, last_error=reason[:120])
+        )
+        db.commit()
         row = db.get(WebhookEvent, event_row_id)
         if row is None:
             return
-        row.attempts = (row.attempts or 0) + 1
-        row.last_error = reason[:120]
-        db.commit()
+        db.refresh(row)
         if row.attempts == ANCHOR_MAX_ATTEMPTS:
             log.error(
                 "anchor_event_replay_exhausted event_id=%s type=%s",
@@ -899,13 +905,19 @@ def _client_ip(request: Request) -> str | None:
     if not host:
         return None
     try:
-        return str(ipaddress.ip_address(host))
+        ip = ipaddress.ip_address(host)
     except ValueError:
         return None
+    # ::ffff:18.133.55.102 is the same peer as 18.133.55.102.
+    if isinstance(ip, ipaddress.IPv6Address):
+        ip = ip.ipv4_mapped or ip
+    return str(ip)
 
 
 @router.post("/anchor", response_model=None)
-@limiter.limit("60/minute")
+# 600/minute, not 60: the source is already IP-allow-listed and signed, and a
+# throttled money webhook just delays credits until the replay sweep.
+@limiter.limit("600/minute")
 async def anchor_webhook(
     request: Request,
     x_anchor_signature: str | None = Header(default=None, alias="x-anchor-signature"),
@@ -979,7 +991,12 @@ async def anchor_webhook(
                 WebhookEvent.provider_event_id == f"anchor:{event_id}",
             )
         ).scalar_one_or_none()
-        if existing is None or existing.processed:
+        if existing is None:
+            # Insert collided but no row is visible: never answer "deduped"
+            # without a row. 500 makes Anchor retry the delivery.
+            log.error("anchor webhook: duplicate event without a stored row id=%s", event_id)
+            return JSONResponse(status_code=500, content={"error": "event_not_stored"})
+        if existing.processed:
             return success({"ok": True, "deduped": True})
         # Stored but never processed (handler failed or Anchor was behind):
         # reprocess, as the Sogo route does. "deduped" only once it succeeded.

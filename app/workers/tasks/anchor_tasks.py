@@ -182,7 +182,7 @@ async def replay_anchor_events_impl(
     scrubbing). Returns the number of rows that became processed."""
     from app.api.v1.endpoints.webhooks import ANCHOR_MAX_ATTEMPTS, _anchor_dispatch
     from app.db.models.webhook_event import WebhookEvent
-    from app.services.anchor_events import ANCHOR_MONEY_EVENT_TYPES
+    from app.services.anchor_events import ANCHOR_MONEY_EVENT_TYPES, anchor_credit_source
 
     cutoff = datetime.now(UTC) - timedelta(seconds=_REPLAY_MIN_AGE_SECONDS)
     with session_scope() as db:
@@ -207,7 +207,11 @@ async def replay_anchor_events_impl(
                 we = db.get(WebhookEvent, event_id)
                 if we is None or we.processed:
                     continue
-                await _anchor_dispatch(db, we, str(we.event_type), dict(we.raw))
+                token = anchor_credit_source.set("replay")
+                try:
+                    await _anchor_dispatch(db, we, str(we.event_type), dict(we.raw))
+                finally:
+                    anchor_credit_source.reset(token)
                 db.refresh(we)
                 if we.processed:
                     done += 1

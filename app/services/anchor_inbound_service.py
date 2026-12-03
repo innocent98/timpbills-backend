@@ -117,7 +117,7 @@ class AnchorInboundService:
             return InboundResult(InboundOutcome.not_found)
         if not _type_allowed(t.type) or t.amount_kobo <= 0:
             log.warning(
-                "anchor inbound: rejected id={} type={!r} amount_ok={}",
+                "anchor inbound: rejected id=%s type=%r amount_ok=%s",
                 t.id,
                 t.type,
                 t.amount_kobo > 0,
@@ -132,7 +132,7 @@ class AnchorInboundService:
             .first()
         )
         if acct is None:
-            log.warning("anchor inbound: unknown account id={} account={}", t.id, t.account_id)
+            log.warning("anchor inbound: unknown account id=%s account=%s", t.id, t.account_id)
             return InboundResult(InboundOutcome.unknown_account)
 
         # Fast path: already applied (payment row or credit key present).
@@ -246,4 +246,4 @@ def dispatch_money_received(result: InboundResult) -> None:
             ),
         )
     except Exception as exc:  # noqa: BLE001
-        log.warning("anchor inbound: notify failed user={} err={}", result.user_id, exc)
+        log.warning("anchor inbound: notify failed user=%s err=%s", result.user_id, exc)

@@ -7,7 +7,8 @@ the body: Anchor customer payloads can carry a BVN. Unknown ids are no-ops.
 
 from __future__ import annotations
 
-from typing import Any
+from contextvars import ContextVar
+from typing import Any, Literal
 
 from sqlalchemy.orm import Session
 
@@ -33,6 +34,13 @@ INBOUND_COMPLETED_EVENT_TYPE = "nip.inbound.completed"
 # Money-carrying types the replay sweep re-processes. "nip.inbound.received" is
 # deliberately absent: it is stored, never credited.
 ANCHOR_MONEY_EVENT_TYPES: frozenset[str] = frozenset({INBOUND_COMPLETED_EVENT_TYPE})
+
+
+# Who is driving the handler: live deliveries use "webhook"; the replay sweep
+# sets "replay" around its dispatch so the credit records where it came from.
+anchor_credit_source: ContextVar[Literal["webhook", "replay"]] = ContextVar(
+    "anchor_credit_source", default="webhook"
+)
 
 
 def _body(payload: dict) -> dict:
@@ -102,7 +110,7 @@ async def handle_inbound_completed(db: Session, payload: dict) -> InboundResult 
         log.info("anchor event: inbound completed without transfer id")
         return None
     result = await AnchorInboundService(db, select_anchor_client()).apply(
-        transfer_id, source="webhook"
+        transfer_id, source=anchor_credit_source.get()
     )
     if result.outcome in (InboundOutcome.not_completed, InboundOutcome.not_found):
         # Anchor is behind (or the id is not visible yet): stay unprocessed so

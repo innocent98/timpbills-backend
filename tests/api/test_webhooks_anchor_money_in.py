@@ -332,3 +332,57 @@ def test_prod_with_empty_allowlist_refuses_start():
     assert ok.anchor_webhook_allowed_ips() == {"18.133.55.102"}
     # dev/test may run with an empty list (everything is then refused).
     Settings(**{**base, "ENVIRONMENT": "test"}, ANCHOR_WEBHOOK_ALLOWED_IPS="")
+
+
+@pytest.mark.asyncio
+async def test_ipv4_mapped_ipv6_peer_matches_allow_list(client, db_session, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.api.v1.endpoints.webhooks import _client_ip
+
+    req = SimpleNamespace(client=SimpleNamespace(host="::ffff:18.133.55.102"))
+    assert _client_ip(req) == "18.133.55.102"
+    assert _client_ip(SimpleNamespace(client=SimpleNamespace(host="2001:db8::1"))) == "2001:db8::1"
+    assert _client_ip(SimpleNamespace(client=None)) is None
+
+
+@pytest.mark.asyncio
+async def test_race_lost_keeps_row_unprocessed_attempts_one(client, db_session, monkeypatch):
+    from app.api.v1.endpoints import webhooks
+
+    def lost(db, p):
+        raise anchor_inbound_service.InboundRaceLost("t-1")
+
+    monkeypatch.setitem(webhooks.ANCHOR_EVENT_HANDLERS, "nip.inbound.completed", lost)
+    r = await _post(client, _bare("t-1"))
+    assert r.status_code == 200
+    (row,) = _rows(db_session)
+    assert row.processed is False
+    assert row.attempts == 1
+    assert row.last_error == "InboundRaceLost"
+
+
+@pytest.mark.asyncio
+async def test_duplicate_without_visible_row_is_500_not_deduped(client, db_session, monkeypatch):
+    from sqlalchemy.exc import IntegrityError
+
+    original = db_session.commit
+    state = {"n": 0}
+
+    def commit():
+        state["n"] += 1
+        if state["n"] == 1:
+            raise IntegrityError("x", {}, Exception("dup"))
+        return original()
+
+    monkeypatch.setattr(db_session, "commit", commit)
+    r = await _post(client, _bare("t-1"))
+    assert r.status_code == 500, r.text
+
+
+@pytest.mark.asyncio
+async def test_live_delivery_records_credit_source_webhook(client, db_session, fake):
+    _user(db_session)
+    iid = fake.add_inbound(DEP, 100000)
+    await _post(client, _bare(iid))
+    assert db_session.query(Transaction).one().meta["credit_source"] == "webhook"

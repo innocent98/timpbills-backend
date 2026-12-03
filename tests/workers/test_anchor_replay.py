@@ -118,6 +118,9 @@ def test_replay_sweep_credits_after_fetch_timeout(db_session, fake, notified):
     db_session.refresh(we)
     assert we.processed is True
     assert len(notified) == 1
+    from app.db.models.transaction import Transaction
+
+    assert db_session.query(Transaction).one().meta["credit_source"] == "replay"
     assert _run(db_session) == 0  # nothing left
 
 
