@@ -692,3 +692,215 @@ async def test_external_credit_and_settle_share_key(env):
         destination_account_id=DEP,
     )
     assert await env.svc.apply_external_credit(t3) is SettleOutcome.already_applied
+
+
+# ── fix round 1 ─────────────────────────────────────────────────────────────
+
+
+def _pending_transfer(env, ref, kobo, src, dst):
+    env.fake._seq += 1
+    t = TransferResult(
+        id=f"fake-p{env.fake._seq}",
+        reference=ref,
+        status="PENDING",
+        amount_kobo=kobo,
+        kind="BOOK",
+        source_account_id=src,
+        destination_account_id=dst,
+    )
+    env.fake._transfers[ref] = t
+    env.fake._transfers_by_id[t.id] = t
+    return t
+
+
+async def test_failed_then_pending_never_opens_a_new_attempt(env):
+    env.fake.set_balance(MASTER, 0)
+    _o, refund, rid = _staged_credit(env)
+    assert await env.svc.settle(rid) is SettleOutcome.rescheduled  # a1 FAILED
+    base = refund.reference.lower() + "-c"
+    t2 = _pending_transfer(env, f"{base}-a2", 100_000, MASTER, DEP)  # a2 is live
+    for _ in range(3):
+        env.clock["now"] += timedelta(minutes=1)
+        assert await env.svc.settle(rid) is SettleOutcome.pending
+    assert set(env.fake._transfers) == {f"{base}-a1", f"{base}-a2"}
+    row = _row(env)
+    assert row.last_attempt == 2 and row.failure_reason is None
+    # a2 lands: the row completes once
+    done = t2.model_copy(update={"status": "COMPLETED"})
+    env.fake._transfers[t2.reference] = done
+    env.fake._transfers_by_id[t2.id] = done
+    env.clock["now"] += timedelta(minutes=1)
+    assert await env.svc.settle(rid) is SettleOutcome.completed
+    assert _mirror(env) == Decimal("6000.00")
+    assert set(env.fake._transfers) == {f"{base}-a1", f"{base}-a2"}
+
+
+async def test_sync_completion_after_sweep_gave_up_books_late_and_refunds(env):
+    tx, rid = _sending_debit(env)
+    assert await env.svc.settle(rid) is SettleOutcome.failed  # sweep: absent
+    t = await env.fake.create_book_transfer(
+        source_account_id=DEP,
+        destination_account_id=MASTER,
+        amount_kobo=100_000,
+        reference=f"{tx.reference.lower()}-d-a1",
+        reason="x",
+    )
+    out = env.svc._complete_purchase_debit(rid, tx.id, t.model_copy(update={"attempt": 1}))
+    assert out is SettleOutcome.late_completed
+    assert _mirror(env) == Decimal("4000.00")
+    env.db.refresh(tx)
+    assert tx.status == TransactionStatus.failed
+    assert _row(env, tx).status == BookStatus.late_completed
+    credits = env.db.query(AnchorBookTransfer).filter_by(direction=BookDirection.credit).all()
+    assert len(credits) == 1 and credits[0].amount_kobo == 100_000
+
+
+async def test_sync_debit_master_lookup_holds_no_db_transaction(env, monkeypatch):
+    seen = {}
+    real = get_master_account_id
+
+    async def spy(client, redis):
+        seen["in_tx"] = env.db.in_transaction()
+        return await real(client, redis)
+
+    monkeypatch.setattr("app.services.anchor_money_service.get_master_account_id", spy)
+    res = await env.svc.debit_for_purchase(_tx(env))
+    assert res.outcome is DebitOutcome.completed
+    assert seen["in_tx"] is False
+
+
+def test_lock_ttl_covers_worst_case_send():
+    from app.services.anchor_money_service import LOCK_TTL_SECONDS
+
+    assert LOCK_TTL_SECONDS >= 180
+
+
+async def test_deferrals_alert_on_5th_then_hourly(env, caplog):
+    _o, _r, rid = _staged_credit(env)
+    alerts = []
+    for _ in range(7):
+        env.clock["now"] += timedelta(minutes=2)
+        env.fake.fail_next(503)
+        caplog.clear()
+        assert await env.svc.settle(rid) is SettleOutcome.pending
+        alerts.append("anchor_book_credit_stuck" in caplog.text)
+    assert alerts == [False, False, False, False, True, False, False]
+    env.clock["now"] += timedelta(hours=1)
+    env.fake.fail_next(503)
+    await env.svc.settle(rid)
+    assert "anchor_book_credit_stuck" in caplog.text
+    # a recovered Anchor still completes the credit once
+    env.clock["now"] += timedelta(minutes=2)
+    assert await env.svc.settle(rid) is SettleOutcome.completed
+    assert _mirror(env) == Decimal("6000.00")
+
+
+async def test_mirror_short_deferral_alerts_instead_of_looping_silently(env, caplog):
+    tx, rid = _sending_debit(env)
+    await env.fake.create_book_transfer(
+        source_account_id=DEP,
+        destination_account_id=MASTER,
+        amount_kobo=100_000,
+        reference=f"{tx.reference.lower()}-d-a1",
+        reason="x",
+    )
+    env.db.query(Wallet).update({"balance": Decimal("10.00")})
+    env.db.commit()
+    seen = False
+    for i in range(5):
+        env.clock["now"] += timedelta(minutes=2)
+        caplog.clear()
+        assert await env.svc.settle(rid) is SettleOutcome.pending
+        seen = "anchor_book_debit_stuck" in caplog.text
+        assert seen == (i == 4)
+
+
+async def test_late_debit_with_key_already_applied_finishes_once(env):
+    tx, rid = _sending_debit(env)
+    t = await env.fake.create_book_transfer(
+        source_account_id=DEP,
+        destination_account_id=MASTER,
+        amount_kobo=100_000,
+        reference=f"{tx.reference.lower()}-d-a1",
+        reason="x",
+    )
+    env.db.add(
+        WalletCreditKey(key=f"anchor_bk:{t.id}", user_id=env.user.id, amount=Decimal("1000"))
+    )
+    env.db.commit()
+    assert await env.svc.settle(rid) is SettleOutcome.late_completed
+    assert _mirror(env) == Decimal("5000.00")  # no second mirror debit
+    assert env.db.query(AnchorBookTransfer).filter_by(direction=BookDirection.credit).count() == 1
+    assert await env.svc.settle(rid) is SettleOutcome.already_applied
+
+
+async def test_clawback_with_key_already_applied_completes_row(env):
+    tx = _tx(env, "300.00", type_=TransactionType.reward_clawback)
+    row = env.svc.stage_debit(
+        user_id=env.user.id, tx=tx, purpose=BookPurpose.clawback, amount=Decimal("300.00")
+    )
+    env.db.commit()
+    rid = row.id
+    base = tx.reference.lower() + "-d"
+    # Anchor already moved it and the mirror key exists, row still queued
+    t = await env.fake.create_book_transfer(
+        source_account_id=DEP,
+        destination_account_id=MASTER,
+        amount_kobo=30_000,
+        reference=f"{base}-a1",
+        reason="x",
+    )
+    env.db.add(WalletCreditKey(key=f"anchor_bk:{t.id}", user_id=env.user.id, amount=Decimal("300")))
+    env.db.commit()
+    assert await env.svc.settle(rid) is SettleOutcome.completed
+    assert _mirror(env) == Decimal("5000.00")
+    assert _row(env).status == BookStatus.completed
+
+
+async def test_clawback_completed_debits_mirror_once(env):
+    tx = _tx(env, "300.00", type_=TransactionType.reward_clawback)
+    row = env.svc.stage_debit(
+        user_id=env.user.id, tx=tx, purpose=BookPurpose.clawback, amount=Decimal("300.00")
+    )
+    env.db.commit()
+    assert await env.svc.settle(row.id) is SettleOutcome.completed
+    assert await env.svc.settle(row.id) is SettleOutcome.already_applied
+    assert _mirror(env) == Decimal("4700.00")
+
+
+async def test_raw_integrity_error_in_finish_becomes_deferral_not_500(env, monkeypatch):
+    from sqlalchemy.exc import IntegrityError
+
+    tx, rid = _sending_debit(env)
+    await env.fake.create_book_transfer(
+        source_account_id=DEP,
+        destination_account_id=MASTER,
+        amount_kobo=100_000,
+        reference=f"{tx.reference.lower()}-d-a1",
+        reason="x",
+    )
+
+    def boom(*a, **k):
+        raise IntegrityError("x", {}, Exception("dup payments.provider_reference"))
+
+    monkeypatch.setattr(env.svc._wallet, "debit", boom)
+    assert await env.svc.settle(rid) is SettleOutcome.pending
+    assert _mirror(env) == Decimal("5000.00")
+
+
+async def test_late_debit_with_existing_success_refund_stages_no_second_credit(env):
+    tx, rid = _sending_debit(env)
+    TransactionService(db=env.db).transition(tx, to_status=TransactionStatus.failed, reason="t")
+    TransactionService(db=env.db).create_refund(
+        original_tx=tx, amount=Decimal("1000.00"), reason="legacy"
+    )
+    env.db.commit()
+    await env.fake.create_book_transfer(
+        source_account_id=DEP,
+        destination_account_id=MASTER,
+        amount_kobo=100_000,
+        reference=f"{tx.reference.lower()}-d-a1",
+        reason="x",
+    )
+    assert await env.svc.settle(rid) is SettleOutcome.late_completed
+    assert env.db.query(AnchorBookTransfer).filter_by(direction=BookDirection.credit).count() == 0

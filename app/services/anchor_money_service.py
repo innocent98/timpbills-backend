@@ -18,6 +18,7 @@ never log Anchor bodies, keys, account numbers or PII (ids, outcome, kobo).
 from __future__ import annotations
 
 import enum
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -27,6 +28,7 @@ from uuid import UUID, uuid4
 
 from redis.exceptions import RedisError, WatchError
 from sqlalchemy import event, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -66,6 +68,7 @@ from app.services.transaction_service import InvalidStateTransition, Transaction
 from app.services.wallet_service import (
     InsufficientBalance,
     OverCapPolicy,
+    WalletKeyAlreadyApplied,
     WalletService,
     WalletSpendLocked,
 )
@@ -84,7 +87,8 @@ __all__ = [
     "credit_backoff",
 ]
 
-LOCK_TTL_SECONDS = 90
+# Worst case of one send (lookup + create + follow-up lookup) is ~104 s.
+LOCK_TTL_SECONDS = 180
 PURCHASE_GRACE = timedelta(minutes=2)
 _LEASE = timedelta(seconds=60)
 _UNKNOWN_BACKOFF = timedelta(seconds=60)
@@ -293,6 +297,8 @@ class AnchorMoneyService:
             log.error("anchor_debit_no_account user_id=%s", user_id)
             self._fail_tx(tx, "anchor_no_account")
             return DebitResult(DebitOutcome.failed, CODE_UNAVAILABLE)
+        # End the read transaction before the Master lookup (an HTTP call).
+        self._db.commit()
         try:
             master_id = await get_master_account_id(self._client, self._redis)
         except PaymentsUnavailable:
@@ -346,15 +352,21 @@ class AnchorMoneyService:
 
         if result.status == "COMPLETED":
             try:
-                self._complete_purchase_debit(row_id, tx_id, result)
-            except BookRaceLost:
+                done = self._complete_purchase_debit(row_id, tx_id, result)
+            except (BookRaceLost, IntegrityError):
                 self._db.rollback()
                 return DebitResult(DebitOutcome.unknown, transfer_id=result.id)
             except InsufficientBalance:
                 log.error("anchor_mirror_debit_short tx=%s transfer=%s", tx_ref, result.id)
                 self._mark_row(row_id, last_error="mirror_short", transfer_id=result.id)
                 return DebitResult(DebitOutcome.unknown, transfer_id=result.id)
-            return DebitResult(DebitOutcome.completed, transfer_id=result.id)
+            if done is SettleOutcome.completed:
+                return DebitResult(DebitOutcome.completed, transfer_id=result.id)
+            if done is SettleOutcome.late_completed:
+                # The sweep already gave up on this row: the debit is mirrored,
+                # the purchase is failed and a refund is staged.
+                return DebitResult(DebitOutcome.failed, CODE_UNAVAILABLE, transfer_id=result.id)
+            return DebitResult(DebitOutcome.unknown, transfer_id=result.id)
         if result.status == "PENDING":
             self._mark_row(row_id, last_error="pending", transfer_id=result.id)
             return DebitResult(DebitOutcome.unknown, transfer_id=result.id)
@@ -443,16 +455,38 @@ class AnchorMoneyService:
         self._db.add(payment)
         return payment
 
-    def _complete_purchase_debit(self, row_id: UUID, tx_id: UUID, result: TransferResult) -> None:
-        """Mirror debit + Payment + tx ``processing`` + row ``completed``, one commit."""
-        row = self._db.get(AnchorBookTransfer, row_id)
-        tx = self._db.get(Transaction, tx_id)
-        assert row is not None and tx is not None
+    def _lock_row_and_tx(self, row_id: UUID, tx_id: UUID) -> tuple[AnchorBookTransfer, Transaction]:
+        row = self._db.execute(
+            select(AnchorBookTransfer)
+            .where(AnchorBookTransfer.id == row_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).scalar_one()
+        tx = self._db.execute(
+            select(Transaction)
+            .where(Transaction.id == tx_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).scalar_one()
+        return row, tx
+
+    def _complete_purchase_debit(
+        self, row_id: UUID, tx_id: UUID, result: TransferResult
+    ) -> SettleOutcome:
+        """Mirror debit + Payment + tx ``processing`` + row ``completed``, one
+        commit, under the row lock. If the sweep already finished the row (the
+        request outlived the 2 minute grace) the debit is booked the late way:
+        mirror debit, row ``late_completed``, refund staged."""
+        row, tx = self._lock_row_and_tx(row_id, tx_id)
+        n = result.attempt or row.last_attempt
+        if row.status == BookStatus.completed:
+            self._db.rollback()
+            return SettleOutcome.already_applied
+        if row.status != BookStatus.sending or tx.status != TransactionStatus.pending:
+            return self._late_debit_core(row, tx, result, n)
         key = f"anchor_bk:{result.id}"
         user_id, amount = tx.user_id, Decimal(tx.amount)
         if self._key_applied(key):
-            # Already mirrored by a concurrent finisher: only make sure we end
-            # in a consistent state, never debit twice.
             raise BookRaceLost(key)
         payment = self._add_payment(tx_id, key)
         try:
@@ -460,11 +494,13 @@ class AnchorMoneyService:
         except InsufficientBalance:
             self._db.rollback()
             raise
+        except WalletKeyAlreadyApplied as exc:
+            raise BookRaceLost(key) from exc
         if payment not in self._db:
             raise BookRaceLost(key)
         row.status = BookStatus.completed
         row.anchor_transfer_id = result.id
-        row.last_attempt = result.attempt or row.last_attempt
+        row.last_attempt = n
         row.completed_at = self._now()
         row.failure_reason = None
         row.next_attempt_at = None
@@ -473,6 +509,7 @@ class AnchorMoneyService:
             tx, to_status=TransactionStatus.processing, reason="anchor_debit", commit=False
         )
         self._db.commit()
+        return SettleOutcome.completed
 
     # ── staging (credits, clawbacks): never commits ─────────────────────────
 
@@ -593,6 +630,7 @@ class AnchorMoneyService:
         )
         try:
             deposit_id = self._deposit_account_id(claim.user_id)
+            self._db.rollback()  # no DB transaction open across the Anchor calls
             if deposit_id is None:
                 log.error("anchor_settle_no_account row=%s", claim.row_id)
                 return self._defer(claim.row_id, "no_account", _UNKNOWN_BACKOFF)
@@ -629,17 +667,44 @@ class AnchorMoneyService:
         for _ in range(2):
             try:
                 return self._finish(claim, result, start)
-            except BookRaceLost:
+            except (BookRaceLost, IntegrityError):
                 self._db.rollback()
         return self._defer(claim.row_id, "race_lost", _UNKNOWN_BACKOFF)
 
     def _defer(self, row_id: UUID, error: str, delay: timedelta) -> SettleOutcome:
+        """Leave a row for a later pass. Consecutive deferrals are counted in
+        ``last_error`` as ``<code>#<n>``; from the 5th the row alerts (ERROR,
+        at most hourly per row) exactly like a stuck credit."""
         self._db.rollback()
         row = self._db.get(AnchorBookTransfer, row_id)
         if row is not None and row.status in (BookStatus.queued, BookStatus.sending):
+            now = self._now()
+            prev = 0
+            m = re.search(r"#(\d+)$", row.last_error or "")
+            if m:
+                prev = int(m.group(1))
+            count = prev + 1
             row.status = BookStatus.sending
-            row.last_error = error
-            row.next_attempt_at = self._now() + delay
+            row.last_error = f"{error[:40]}#{count}"
+            row.next_attempt_at = now + delay
+            if count >= _STUCK_AT_FAILURES:
+                alerted = _aware(row.alerted_at)
+                if alerted is None or now - alerted >= _ALERT_EVERY:
+                    event_name = (
+                        "anchor_book_credit_stuck"
+                        if row.direction == BookDirection.credit
+                        else "anchor_book_debit_stuck"
+                    )
+                    log.error(
+                        "%s row=%s purpose=%s deferrals=%s error=%s kobo=%s",
+                        event_name,
+                        row.id,
+                        row.purpose.value,
+                        count,
+                        error[:40],
+                        row.amount_kobo,
+                    )
+                    row.alerted_at = now
             self._db.commit()
         return SettleOutcome.pending
 
@@ -675,6 +740,9 @@ class AnchorMoneyService:
         if result.status == "PENDING":
             row.anchor_transfer_id = row.anchor_transfer_id or result.id
             row.last_attempt = n
+            # The attempt now known is live (not failed): the next pass must
+            # re-check attempt n, never open n + 1 beside it.
+            row.failure_reason = None
             row.last_error = "pending"
             row.next_attempt_at = self._now() + _UNKNOWN_BACKOFF
             self._db.commit()
@@ -820,23 +888,34 @@ class AnchorMoneyService:
     ) -> SettleOutcome:
         """COMPLETED long after the request gave up (R9): mirror the debit, fail
         the purchase, stage a refund for the same amount."""
+        return self._late_debit_core(row, tx, result, n)
+
+    def _late_debit_core(
+        self, row: AnchorBookTransfer, tx: Transaction, result: TransferResult, n: int
+    ) -> SettleOutcome:
         key = f"anchor_bk:{result.id}"
+        amount = Decimal(row.amount_kobo) / 100
+        user_id, row_id = row.user_id, row.id
         if self._key_applied(key):
-            raise BookRaceLost(key)
-        amount = Decimal(claim.amount_kobo) / 100
-        payment = None
-        if self._db.query(Payment.id).filter(Payment.transaction_id == tx.id).first() is None:
-            payment = self._add_payment(tx.id, key)
-        try:
-            self._wallet.debit(
-                user_id=claim.user_id, amount=amount, idempotency_key=key, commit=False
-            )
-        except InsufficientBalance:
-            self._db.rollback()
-            log.error("anchor_mirror_debit_short row=%s transfer=%s", claim.row_id, result.id)
-            return self._defer(claim.row_id, "mirror_short", _UNKNOWN_BACKOFF)
-        if payment is not None and payment not in self._db:
-            raise BookRaceLost(key)
+            # The mirror already moved for this transfer: never debit twice, but
+            # still finish the row and make sure the refund is staged once.
+            log.warning("anchor_late_debit_key_applied row=%s", row_id)
+        else:
+            payment = None
+            if self._db.query(Payment.id).filter(Payment.transaction_id == tx.id).first() is None:
+                payment = self._add_payment(tx.id, key)
+            try:
+                self._wallet.debit(
+                    user_id=user_id, amount=amount, idempotency_key=key, commit=False
+                )
+            except InsufficientBalance:
+                self._db.rollback()
+                log.error("anchor_mirror_debit_short row=%s transfer=%s", row_id, result.id)
+                return self._defer(row_id, "mirror_short", _UNKNOWN_BACKOFF)
+            except WalletKeyAlreadyApplied as exc:
+                raise BookRaceLost(key) from exc
+            if payment is not None and payment not in self._db:
+                raise BookRaceLost(key)
         row.status = BookStatus.late_completed
         row.anchor_transfer_id = result.id
         row.last_attempt = n
@@ -847,15 +926,16 @@ class AnchorMoneyService:
             self._tx.transition(
                 tx, to_status=TransactionStatus.failed, reason="anchor_debit_late", commit=False
             )
-        refund, _created = self._tx.create_refund(
+        refund, created = self._tx.create_refund(
             original_tx=tx,
             amount=amount,
             reason="anchor_debit_late",
             status=TransactionStatus.processing,
         )
-        self.stage_credit(
-            user_id=claim.user_id, tx=refund, purpose=BookPurpose.refund, amount=amount
-        )
+        if created or refund.status == TransactionStatus.processing:
+            self.stage_credit(user_id=user_id, tx=refund, purpose=BookPurpose.refund, amount=amount)
+        else:
+            log.error("anchor_late_debit_refund_exists row=%s", row_id)
         self._db.commit()
         return SettleOutcome.late_completed
 
@@ -896,22 +976,26 @@ class AnchorMoneyService:
         n: int,
     ) -> SettleOutcome:
         key = f"anchor_bk:{result.id}"
-        if self._key_applied(key):
-            raise BookRaceLost(key)
         amount = Decimal(claim.amount_kobo) / 100
-        payment = None
-        if self._db.query(Payment.id).filter(Payment.transaction_id == tx.id).first() is None:
-            payment = self._add_payment(tx.id, key)
-        try:
-            self._wallet.debit(
-                user_id=claim.user_id, amount=amount, idempotency_key=key, commit=False
-            )
-        except InsufficientBalance:
-            self._db.rollback()
-            log.error("anchor_mirror_debit_short row=%s transfer=%s", claim.row_id, result.id)
-            return self._defer(claim.row_id, "mirror_short", _UNKNOWN_BACKOFF)
-        if payment is not None and payment not in self._db:
-            raise BookRaceLost(key)
+        if self._key_applied(key):
+            # Mirror already moved for this transfer: finish the row, no second debit.
+            log.warning("anchor_clawback_key_applied row=%s", claim.row_id)
+        else:
+            payment = None
+            if self._db.query(Payment.id).filter(Payment.transaction_id == tx.id).first() is None:
+                payment = self._add_payment(tx.id, key)
+            try:
+                self._wallet.debit(
+                    user_id=claim.user_id, amount=amount, idempotency_key=key, commit=False
+                )
+            except InsufficientBalance:
+                self._db.rollback()
+                log.error("anchor_mirror_debit_short row=%s transfer=%s", claim.row_id, result.id)
+                return self._defer(claim.row_id, "mirror_short", _UNKNOWN_BACKOFF)
+            except WalletKeyAlreadyApplied as exc:
+                raise BookRaceLost(key) from exc
+            if payment is not None and payment not in self._db:
+                raise BookRaceLost(key)
         row.status = BookStatus.completed
         row.anchor_transfer_id = result.id
         row.last_attempt = n
@@ -945,7 +1029,7 @@ class AnchorMoneyService:
         for _ in range(2):
             try:
                 return self._apply_external(transfer, user_id, key)
-            except BookRaceLost:
+            except (BookRaceLost, IntegrityError):
                 self._db.rollback()
         raise BookRaceLost(key)
 

@@ -47,6 +47,11 @@ class KycCapExceeded(Exception):
     pass
 
 
+class WalletKeyAlreadyApplied(Exception):
+    """``debit`` was given an idempotency key that is already reserved: the
+    debit already happened (or is being applied by another writer)."""
+
+
 class WalletNotFound(Exception):
     pass
 
@@ -192,10 +197,11 @@ class WalletService:
 
         ``idempotency_key`` reserves a ``wallet_credit_keys`` marker in the same
         DB transaction, exactly like ``credit``: a repeat with the same key is a
-        no-op that returns the current balance. A key already present is
+        ``WalletKeyAlreadyApplied`` (never a silent success, so a caller cannot
+        mistake "already applied" for "debited"). A key already present is
         detected up front (no rollback). Only a lost insert race hits the
-        collision branch, which, as in ``credit``, rolls back the WHOLE session,
-        so callers check the key themselves before staging anything else.
+        collision branch, which, as in ``credit``, rolls back the WHOLE session
+        before raising, so callers check the key themselves before staging.
 
         ``commit=False`` only flushes, so the caller can commit the debit with
         its own state change. Defaults keep every existing caller unchanged.
@@ -212,7 +218,7 @@ class WalletService:
             .first()
             is not None
         ):
-            return w.balance if w is not None else Decimal("0.00")
+            raise WalletKeyAlreadyApplied(idempotency_key)
         if w is None or w.balance < amount:
             raise InsufficientBalance()
         if idempotency_key is not None:
@@ -223,10 +229,7 @@ class WalletService:
                 self._db.flush()
             except IntegrityError:
                 self._db.rollback()
-                existing = (
-                    self._db.query(Wallet).filter(Wallet.user_id == user_id).first()
-                )
-                return existing.balance if existing is not None else Decimal("0.00")
+                raise WalletKeyAlreadyApplied(idempotency_key) from None
         w.balance = w.balance - amount
         if commit:
             self._db.commit()

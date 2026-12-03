@@ -17,7 +17,11 @@ from app.db.models.transaction import Transaction
 from app.db.models.user import KycLevel, User
 from app.db.models.wallet import Wallet
 from app.db.models.wallet_credit_key import WalletCreditKey
-from app.services.wallet_service import InsufficientBalance, WalletService
+from app.services.wallet_service import (
+    InsufficientBalance,
+    WalletKeyAlreadyApplied,
+    WalletService,
+)
 
 
 def _user(db, balance="1000.00", kyc=KycLevel.tier_1):
@@ -56,8 +60,8 @@ def test_debit_key_collision_no_double_debit(db_session):
     u = _user(db_session)
     svc = WalletService(db=db_session)
     svc.debit(user_id=u.id, amount=Decimal("100"), idempotency_key="k1")
-    again = svc.debit(user_id=u.id, amount=Decimal("100"), idempotency_key="k1")
-    assert again == Decimal("900.00")
+    with pytest.raises(WalletKeyAlreadyApplied):
+        svc.debit(user_id=u.id, amount=Decimal("100"), idempotency_key="k1")
     assert db_session.query(Wallet).one().balance == Decimal("900.00")
 
 
@@ -99,3 +103,20 @@ def test_projected_headroom_counts_queued_credits(db_session):
     )
     db_session.commit()
     assert WalletService(db=db_session).projected_cap_headroom(u.id) == Decimal("298500.00")
+
+
+def test_debit_lost_insert_race_rolls_back_and_raises(db_session, monkeypatch):
+    from sqlalchemy.exc import IntegrityError
+
+    u = _user(db_session)
+    svc = WalletService(db=db_session)
+    real_flush = db_session.flush
+
+    def boom(*a, **k):
+        raise IntegrityError("x", {}, Exception("dup"))
+
+    monkeypatch.setattr(db_session, "flush", boom)
+    with pytest.raises(WalletKeyAlreadyApplied):
+        svc.debit(user_id=u.id, amount=Decimal("100"), idempotency_key="k9", commit=False)
+    monkeypatch.setattr(db_session, "flush", real_flush)
+    assert db_session.query(Wallet).one().balance == Decimal("1000.00")
