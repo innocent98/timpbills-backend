@@ -1,0 +1,35 @@
+{
+  "step": "kyc-start-bvn-full",
+  "captured_at": "2026-12-02T20:01:28Z",
+  "elapsed_s": 0.03,
+  "request": {
+    "method": "POST",
+    "url": "http://127.0.0.1:8021/api/v1/kyc/verify/start",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER_ACCESS_TOKEN"
+    },
+    "body": {
+      "verification_type": "bvn",
+      "id_number": "PLACEHOLDER_BVN_A",
+      "date_of_birth": "1996-03-20",
+      "gender": "female",
+      "address": {
+        "line1": "1 Test Street",
+        "city": "Ikeja",
+        "state": "Lagos",
+        "postal_code": "100001"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "reference_id": "KYC-BVN-3b1ef4f8d36da6df"
+      },
+      "error": null,
+      "request_id": "ec1c629787bb4ca183e90563e31ad38b"
+    }
+  }
+}
