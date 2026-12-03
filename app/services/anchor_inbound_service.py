@@ -1,7 +1,9 @@
 """Confirm an Anchor inbound transfer with Anchor, then credit the wallet once.
 
 The webhook payload is only a pointer: amount, status, account and sender come
-from ``GET /inbound-transfers/{id}``. ``apply`` stages everything on the
+from ``GET /inbound-transfers/{id}`` (``apply``), or, for a bank transfer into
+a virtual NUBAN, from ``GET /transactions/{id}`` and ``GET /payments/{id}``
+(``apply_transaction`` / ``apply_payment``). Each stages everything on the
 session and never commits; the caller commits (and then calls
 ``dispatch_money_received``).
 """
@@ -40,6 +42,9 @@ Source = Literal["webhook", "replay", "reconcile"]
 _NIP_TYPE = "InboundNIPTransfer"
 _SANDBOX_TYPE = "SandboxFundingTransfer"
 _SANDBOX_HOST = "api.sandbox.getanchor.co"
+_NIP_TXN_TYPE = "NIPTransaction"
+_SETTLEMENT = "Settlement"
+_CREDIT = "Credit"
 
 
 class InboundOutcome(str, enum.Enum):
@@ -49,6 +54,20 @@ class InboundOutcome(str, enum.Enum):
     not_completed = "not_completed"
     not_found = "not_found"
     rejected_type = "rejected_type"
+    not_payment_settlement = "not_payment_settlement"
+    amount_mismatch = "amount_mismatch"
+
+
+# Outcomes the webhook dispatcher marks processed with an "ignored:<outcome>"
+# note: retrying cannot change them.
+IGNORED_OUTCOMES = frozenset(
+    {
+        InboundOutcome.unknown_account,
+        InboundOutcome.not_found,
+        InboundOutcome.not_payment_settlement,
+        InboundOutcome.amount_mismatch,
+    }
+)
 
 
 class InboundNotReady(Exception):
@@ -146,27 +165,47 @@ class AnchorInboundService:
         ):
             return InboundResult(InboundOutcome.already_applied)
 
-        # Wallets are created lazily and get_or_create COMMITS. Make sure the
-        # wallet exists (flush only) so credit() never commits our staged rows.
         self._ensure_wallet(acct.user_id)
+        return self._credit(
+            user_id=acct.user_id,
+            amount=Decimal(t.amount_kobo) / 100,
+            ref=ref,
+            key=key,
+            meta={
+                "funding_channel": "anchor_nip",
+                "sender_name": t.source_account_name,
+                "sender_bank": t.source_bank_name,
+                "sender_account_masked": _mask_account(t.source_account_number),
+                "session_id": t.session_id,
+                "narration": redact_digits(t.description or ""),
+                "anchor_inbound_id": t.id,
+                "credit_source": source,
+            },
+            source=source,
+            context={"anchor_inbound_id": t.id},
+            race_id=t.id,
+        )
 
-        amount = Decimal(t.amount_kobo) / 100
-        sender_name = t.source_account_name
-        meta = {
-            "funding_channel": "anchor_nip",
-            "sender_name": sender_name,
-            "sender_bank": t.source_bank_name,
-            "sender_account_masked": _mask_account(t.source_account_number),
-            "session_id": t.session_id,
-            "narration": redact_digits(t.description or ""),
-            "anchor_inbound_id": t.id,
-            "credit_source": source,
-        }
+    def _credit(
+        self,
+        *,
+        user_id: UUID,
+        amount: Decimal,
+        ref: str,
+        key: str,
+        meta: dict,
+        source: Source,
+        context: dict,
+        race_id: str,
+    ) -> InboundResult:
+        """Stage the funding transaction, payment row and wallet credit (never
+        commits). ``ref`` and ``key`` are the two unique idempotency keys; the
+        wallet must already exist (flush-only ``_ensure_wallet``)."""
         tx_svc = TransactionService(db=self._db)
         try:
             with self._db.begin_nested():
                 tx = tx_svc.create(
-                    user_id=acct.user_id,
+                    user_id=user_id,
                     type=TransactionType.wallet_funding,
                     amount=amount,
                     meta=meta,
@@ -179,7 +218,7 @@ class AnchorInboundService:
                         provider_reference=ref,
                         status=PaymentStatus.success,
                         method="bank_transfer",
-                        bank_name=t.source_bank_name,
+                        bank_name=meta.get("sender_bank"),
                     )
                 )
                 self._db.flush()
@@ -192,7 +231,7 @@ class AnchorInboundService:
             raise
 
         new_balance = WalletService(db=self._db).credit(
-            user_id=acct.user_id,
+            user_id=user_id,
             amount=amount,
             over_cap=OverCapPolicy.LOCK,
             idempotency_key=key,
@@ -200,21 +239,132 @@ class AnchorInboundService:
         )
         if tx not in self._db:
             # credit()'s key-collision branch rolled the whole session back.
-            raise InboundRaceLost(t.id)
+            raise InboundRaceLost(race_id)
         tx_svc.transition(
             tx,
             to_status=TransactionStatus.success,
             reason=f"anchor.inbound.{source}",
-            context={"anchor_inbound_id": t.id},
+            context=context,
             commit=False,
         )
         return InboundResult(
             InboundOutcome.credited,
             tx_reference=tx.reference,
-            user_id=acct.user_id,
+            user_id=user_id,
             amount=amount,
             new_balance=new_balance,
-            sender_name=sender_name,
+            sender_name=meta.get("sender_name"),
+        )
+
+    # ── bank transfer into a virtual NUBAN: transaction -> payment ───────
+    async def apply_transaction(self, transaction_id: str, *, source: Source) -> InboundResult:
+        """``transaction.created`` pointer: only a NIP settlement credit with a
+        payment relationship can move money; anything else is ignored."""
+        txn = await self._client.get_transaction(transaction_id)
+        if txn is None:
+            log.warning("anchor_payment_not_found transaction=%s", transaction_id)
+            return InboundResult(InboundOutcome.not_found)
+        if not (
+            txn.type == _NIP_TXN_TYPE
+            and txn.transaction_type == _SETTLEMENT
+            and txn.direction == _CREDIT
+            and txn.payment_id
+        ):
+            log.info(
+                "anchor_payment_ignored transaction=%s type=%r transaction_type=%r direction=%r",
+                txn.id,
+                txn.type,
+                txn.transaction_type,
+                txn.direction,
+            )
+            return InboundResult(InboundOutcome.not_payment_settlement)
+        return await self.apply_payment(
+            txn.payment_id, source=source, expected_account_id=txn.account_id
+        )
+
+    async def apply_payment(
+        self, payment_id: str, *, source: Source, expected_account_id: str | None = None
+    ) -> InboundResult:
+        p = await self._client.get_payment(payment_id)
+        if p is None:
+            log.warning("anchor_payment_not_found payment=%s", payment_id)
+            return InboundResult(InboundOutcome.not_found)
+
+        acct = (
+            self._db.query(AnchorAccount)
+            .filter(AnchorAccount.deposit_account_id == p.account_id)
+            .first()
+        )
+        if acct is None:
+            # Not ours (e.g. sandbox probe accounts): ignore, never retry.
+            log.warning("anchor_payment_unknown_account payment=%s account=%s", p.id, p.account_id)
+            return InboundResult(InboundOutcome.unknown_account)
+
+        # Fast path before staging anything: a credit-key collision inside
+        # WalletService.credit rolls back the whole session.
+        ref = f"anchor_py:{p.id}"
+        if (
+            self._db.query(Payment.id).filter(Payment.provider_reference == ref).first()
+            or self._db.query(WalletCreditKey.id).filter(WalletCreditKey.key == ref).first()
+        ):
+            return InboundResult(InboundOutcome.already_applied)
+
+        if expected_account_id is not None and expected_account_id != p.account_id:
+            log.error(
+                "anchor_payment_account_mismatch payment=%s transaction_account=%s "
+                "payment_account=%s",
+                p.id,
+                expected_account_id,
+                p.account_id,
+            )
+            return InboundResult(InboundOutcome.amount_mismatch)
+        if p.currency not in (None, "NGN"):
+            log.error(
+                "anchor_payment_currency_unsupported payment=%s currency=%s", p.id, p.currency
+            )
+            return InboundResult(InboundOutcome.amount_mismatch)
+
+        # Settles about 30 s after creation: not ready until every settlement
+        # is listed and COMPLETED.
+        if (
+            not p.settlement_ids
+            or len(p.settlements) != len(p.settlement_ids)
+            or any(s.status != "COMPLETED" for s in p.settlements)
+        ):
+            return InboundResult(InboundOutcome.not_completed)
+
+        settled = sum(s.settled_amount_kobo for s in p.settlements)
+        if settled <= 0 or settled != p.amount_kobo - p.fee_kobo:
+            log.error(
+                "anchor_payment_amount_mismatch payment=%s amount_kobo=%s fee_kobo=%s "
+                "settled_kobo=%s",
+                p.id,
+                p.amount_kobo,
+                p.fee_kobo,
+                settled,
+            )
+            return InboundResult(InboundOutcome.amount_mismatch)
+
+        self._ensure_wallet(acct.user_id)
+        return self._credit(
+            user_id=acct.user_id,
+            amount=Decimal(settled) / 100,
+            ref=ref,
+            key=ref,
+            meta={
+                "funding_channel": "anchor_nip",
+                "sender_name": p.counter_party_name,
+                "sender_bank": p.counter_party_bank,
+                "sender_account_masked": _mask_account(p.counter_party_account),
+                "session_id": None,
+                "narration": redact_digits(p.narration or ""),
+                "anchor_payment_id": p.id,
+                "payment_reference": p.reference,
+                "credit_source": source,
+            },
+            source=source,
+            context={"anchor_payment_id": p.id},
+            race_id=p.id,
         )
 
 
