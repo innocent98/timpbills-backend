@@ -1,0 +1,32 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/bills/airtime",
+    "headers": {
+      "Content-Type": "application/json",
+      "Authorization": "PLACEHOLDER_TOKEN",
+      "Idempotency-Key": "PLACEHOLDER_UUID_V4",
+      "X-Pin-Token": "PLACEHOLDER_TOKEN"
+    },
+    "body": {
+      "network": "mtn",
+      "phone": "08011111111",
+      "amount": "100"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "202612032248TMP3c2eecAS2NMWSG9T",
+        "status": "success",
+        "delivered_amount": "100.00",
+        "requested_amount": "100",
+        "partial": false
+      },
+      "error": null,
+      "request_id": "7e12fe1e1a4644d8a4a3e446e8832dd6"
+    }
+  }
+}

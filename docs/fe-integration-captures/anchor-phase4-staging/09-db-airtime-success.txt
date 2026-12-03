@@ -1,0 +1,26 @@
+-- staging DB, read-only, 2026-12-03T21:49:27Z. The ₦100 airtime purchase 202612032248TMP3c2eecAS2NMWSG9T.
+  type   | status  | amount | paid_from |          created_at           
+---------+---------+--------+-----------+-------------------------------
+ airtime | success | 100.00 | anchor    | 2026-12-03 21:48:35.966811+00
+(1 row)
+
+ provider | method | status  | provider_ref  
+----------+--------+---------+---------------
+ anchor   |        | success | anchor_bk:...
+(1 row)
+
+ direction | purpose  |  status   | amount_kobo |          base_reference           | last_attempt | anchor_id_tail | failure_reason | last_error |          created_at           |         completed_at          
+-----------+----------+-----------+-------------+-----------------------------------+--------------+----------------+----------------+------------+-------------------------------+-------------------------------
+ debit     | purchase | completed |       10000 | 202612032248tmp3c2eecas2nmwsg9t-d |            1 | -anc_trsf      |                |            | 2026-12-03 21:48:36.424643+00 | 2026-12-03 21:48:37.260175+00
+(1 row)
+
+ anchor_bk_key |         created_at          
+---------------+-----------------------------
+ t             | 2026-12-03 21:48:37.2527+00
+(1 row)
+
+ balance 
+---------
+  300.00
+(1 row)
+

@@ -34,7 +34,7 @@ Phases: 1 foundations, 2 accounts, 3 money in + reconcile, 4 bills/refunds on bo
 - [x] Phase 3 hardening from spec: sender IP allow-list (18.133.55.102) + confirm money events via Anchor API fetch before crediting (phase 3 branch; staging allow-list check pending)
 - [x] Phase 2 accounts built (see section below)
 - [x] Phase 3 closed on staging 2026-12-03 (see section below)
-- [ ] Phase 4 money out: PR open (see section below); phases 5 to 7 still ahead
+- [x] Phase 4 money out: merged to `develop` (#71, `4bf8d4f`, 2026-12-03) and live on staging (see section below); phases 5 to 7 still ahead
 
 ## 🟨 Anchor BaaS phase 2, accounts (merged 2026-12-02: #61 `2e5f82e`, staging flag #62 `bf8f00f`), production flag off
 
@@ -88,7 +88,7 @@ Plan: `docs/superpowers/plans/2026-12-03-anchor-phase3-money-in.md`. SOP: `docs/
 - [ ] Live verification: live ₦10,000 inbound (levy, must equal `amount - fee` or it fails closed), then the production flag (phase 4). Allow-list behind the proxy: done. `nip.inbound.completed` payload: not produced by the sandbox
 - Deferred minors: see the ledger and the PR body
 
-## 🟨 Anchor BaaS phase 4, money out (PR open to `develop`, branch `feature/anchor-phase4-money-out`), production flag off (L16)
+## 🟨 Anchor BaaS phase 4, money out (merged to `develop` 2026-12-03, #71 `4bf8d4f`, live on staging), production flag off (L16)
 
 Plan: `docs/superpowers/plans/2026-12-04-anchor-phase4-money-out.md` (approved 2026-12-03 21:12 WAT, "Approve, A + L12 yes"). SOP: `docs/sop/2026-12-04-anchor-phase4-money-out.md`. Ledger: `timp/docs/ledgers/2026-12-04-anchor-phase4-money-out/`. Probes: `timp/docs/research/anchor-sandbox-captures/2026-12-04-phase4/`.
 
@@ -103,8 +103,10 @@ Plan: `docs/superpowers/plans/2026-12-04-anchor-phase4-money-out.md` (approved 2
 - [x] Task 6 `book.transfer.*` webhook, one-minute outbox sweep, 24 h failed-debit revisit, `apply_anchor_book_transfer.py` (Opus reviewed, 1 fix round)
 - [x] Task 7 card top up off for `anchor` wallets (409 + L2 guard), reconciler skips in-flight `sending`, admin outbox list + retry (Opus reviewed)
 - [x] Whole-branch Opus review + one fix wave (outbox-paused alert, honest in-flight 409, reversed late debits, reconcile skips only `sending`)
-- [ ] PR CI green and merged by the lead on Adebayo's word
-- [ ] Task 11 staging captures + FE guide `docs/fe-integration-guide-anchor-money-out.md` (live only, gaps labelled)
+- [x] PR CI green and merged by the lead on Adebayo's word (#71, merge `4bf8d4f`, 2026-12-03)
+- [x] Task 11 staging captures [P-01] to [P-20] + FE guide `docs/fe-integration-guide-anchor-money-out.md` (live only, gaps labelled; 2026-12-03)
+- [ ] Not verified live (needs approval or a setup): gift card purchase from Anchor (user 1 holds ₦300, cheapest card ₦16,995), `ACCOUNT_FROZEN` (freeze a test user), `PAYMENTS_UNAVAILABLE`, rewards/clawbacks, refund `processing` state
+- [ ] Ops script polish: longer id tails, no `PYTHONPATH` footgun
 - [ ] Task 12 device smoke on the staging APK
 - [ ] Before prod: partial unique index refund-per-original; DVA inflow on `anchor` wallet flag + ERROR; book transfers in the reconciler backstop (`GET /transfers?accountId=`)
 - [ ] L16 production gate: live ₦10,000 inbound, live ₦100 bill + forced refund on a staff account, Anchor per-account limit raised, Master float, app release hiding card funding in both stores
