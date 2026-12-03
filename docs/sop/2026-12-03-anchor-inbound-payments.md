@@ -60,6 +60,7 @@ No migration. No mobile change: the transaction meta keeps the phase 3 FE contra
 - Roll back by reverting the PR. Credits already made stay; they are correct ledger entries with unique keys.
 
 ## Follow-ups
+- Device smoke passed 2026-12-03 (two more ₦100 credits on the staging APK; see the phase 3 SOP Verification). Anchor's `transaction.created` latency was 1 to 41 s; the 5-minute `/payments` backstop covers a lost webhook.
 - **Production gate (Opus I3):** before turning production on, get Anchor's written confirmation that one bank transfer never shows up both as an `InboundNIPTransfer` and as a `Payment`. Both credit paths are live, each with its own keys (`anchor:` and `anchor_py:`), so such an overlap would credit twice. The `anchor_drift_overcredit` ERROR is the guard until then.
 - **Live levy (M5):** if production settles `amount - fee - levy` and the levy is not in `fee`, every inbound of ₦10,000 or more becomes `amount_mismatch` (fails closed, with ERROR and drift). Check this first in the live ₦10,000 test.
 - **Stale settlements (M2):** a settlement left FAILED or REVERSED keeps the payment `not_completed`. The webhook row gives up after 10 attempts with an ERROR, then the backstop retries quietly. Confirm Anchor's terminal settlement statuses.
