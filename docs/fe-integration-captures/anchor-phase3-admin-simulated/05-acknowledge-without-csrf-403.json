@@ -1,0 +1,25 @@
+{
+  "label": "SIMULATED (local test client), not staging-live. No staging admin account exists, and creating one needs the owner's explicit OK. Backend develop bae8f45 run in-process (httpx ASGITransport) against a throwaway in-memory test database, with a fixture admin session. The seeded drift row mirrors staging test user 1's live row [S-19]/[S-24]: open, Anchor 70000 kobo, mirror 20000, diff 50000, passes 11. The user and admin are fixtures with placeholder details.",
+  "note": "Admin session cookie, no X-CSRF-Token header.",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/anchor/drifts/{drift_id}/acknowledge",
+    "headers": {},
+    "body": {
+      "note": "Book transfer from the probe account; phase 4 handles book transfers."
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "CSRF_FAILED",
+        "message": "CSRF check failed",
+        "details": null
+      },
+      "request_id": "e9a97ff4ffee49dca3fac832e63ab0a8"
+    }
+  }
+}

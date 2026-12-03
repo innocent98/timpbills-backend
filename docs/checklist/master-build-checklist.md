@@ -76,7 +76,8 @@ Plan: `docs/superpowers/plans/2026-12-03-anchor-phase3-money-in.md`. SOP: `docs/
 - [ ] Task 10 gaps: one NIP inbound (needs a dashboard or Anchor-support route); staging backfill of test user 1 + ₦500 simulation for the drift and 409 paths
 - [x] **Gap fixed (2026-12-03, #68 `41d9cab`):** credit Payment-type inbound (VirtualNuban, `transaction.created`) plus a `/payments` backstop; verified live on staging (replay credited user 1 once, fresh ₦100 credited in ~2 s with push + email, drift recomputed in place), FE guide captures 16 to 23
 - [ ] **Production gate (#68 Opus I3):** written confirmation from Anchor that one transfer never appears as both an InboundNIPTransfer and a Payment
-- [ ] Admin drift list + acknowledge capture (pending staging admin login)
+- [x] Admin drift list + acknowledge capture: SIMULATED via the local test client (no staging admin account; Adebayo: "simulate the admin capture"), captures A-01 to A-11, PR `docs/anchor-phase3-admin-drift-capture`
+- [ ] Staging-live admin capture, if a staging admin account is ever created (needs Adebayo's OK)
 - [x] Allow-list verified live (Anchor 18.133.55.102 passes behind the staging proxy); drift raised live on staging
 - [ ] Task 11: device smoke
 - [ ] Live verification: live ₦10,000 inbound (levy, must equal `amount - fee` or it fails closed), then the production flag (phase 4). Allow-list behind the proxy: done. `nip.inbound.completed` payload: not produced by the sandbox

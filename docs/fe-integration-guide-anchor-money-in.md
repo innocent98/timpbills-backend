@@ -131,18 +131,63 @@ When the user's wallet has moved to Anchor (`wallets.provider = anchor`, which t
 
 App rule: when `receiving_enabled` is `true`, do not offer "Get an account number" (Paystack) at all. On a 409 `WALLET_ON_ANCHOR`, send the user to their Timpbills account number with the message as returned.
 
-## 7. Admin console: balance drifts **NOT verified live (admin capture pending: staging admin login being added)**
-For the admin web console, not the mobile app. Source: `app/services/admin_service.py:566-631`, `app/api/v1/endpoints/admin.py:535-585`, `tests/api/test_admin_anchor_drifts.py`. The admin API bodies are not captured yet: the capture was first skipped, then put back in scope once Adebayo adds a staging admin login. The drift rows behind this API were raised live on staging [S-11], [S-12]: test user 1, Anchor 50,000 kobo against a mirror of 0, `suspect` at the 14:50 UTC run.
+## 7. Admin console: balance drifts **SIMULATED (local test client), not staging-live**
+For the admin web console, not the mobile app. Source: `app/services/admin_service.py:566-631`, `app/api/v1/endpoints/admin.py:535-585`, `tests/api/test_admin_anchor_drifts.py`.
+
+**Where the bodies come from.** Staging has no admin account, so Adebayo asked for a simulated capture. Bodies marked `[A-NN]` come from the backend's own test client (develop `bae8f45`, in-process, throwaway test database, fixture admin). They are in `docs/fe-integration-captures/anchor-phase3-admin-simulated/` (see its README). The seeded row mirrors test user 1's live staging drift [S-19]/[S-24]. The drift rows themselves were raised live on staging [S-11], [S-14], [S-19], [S-24]; only the admin API responses are simulated.
 
 ### List: `GET /api/v1/admin/anchor/drifts?status=&limit=20&offset=0`
-Admin auth. `status` filter: `suspect`, `open`, `cleared` or `acknowledged`. `limit` from 1 to 100. Newest sighting first. Each item:
+Admin auth (session cookie). `status` filter: `suspect`, `open`, `cleared` or `acknowledged`; the default is `open`. `limit` from 1 to 100. Newest sighting first.
 ```json
-{"id": "PLACEHOLDER-UUID", "user_id": "PLACEHOLDER-UUID", "user_email": "PLACEHOLDER_EMAIL", "status": "open", "anchor_available": "500.00", "mirror": "0.00", "diff": "500.00", "first_seen_at": "...", "last_seen_at": "...", "passes": 2, "note": null}
+{
+  "success": true,
+  "data": {
+    "items": [
+      {
+        "id": "4f9e5626-7c84-4a15-a0b8-58a3079dc2c3",
+        "user_id": "c8584c61-821c-400c-8d27-9ea7f9bd70ec",
+        "user_email": "placeholder.user1@example.test",
+        "status": "open",
+        "anchor_available": "700.00",
+        "mirror": "200.00",
+        "diff": "500.00",
+        "first_seen_at": "2026-12-03T14:50:01",
+        "last_seen_at": "2026-12-03T15:45:08",
+        "passes": 11,
+        "note": null
+      }
+    ],
+    "total": 1,
+    "limit": 20,
+    "offset": 0
+  },
+  "error": null,
+  "request_id": "e374f5676de14e1db808c60454edbea9"
+}
 ```
-`diff` is Anchor minus the wallet, as a naira string. Positive means Anchor holds more than the wallet shows.
+[A-02] (SIMULATED). `diff` is Anchor minus the wallet, as a naira string. Positive means Anchor holds more than the wallet shows.
+
+Traps:
+- **Amounts are naira strings here, but kobo integers in the database and logs.** `anchor_available: "700.00"` is the row's 70,000 kobo. Never multiply or divide in the console.
+- **Timestamps.** The simulated bodies show no timezone because the test database drops it. On staging the columns are timezone-aware, so expect `+00:00` (from code, **NOT verified live**). Parse both forms as UTC.
+- A bad `status` gives 400 `INVALID_FILTER` with the message `Invalid value for status: 'bogus'` [A-03]. No session gives 401 `ADMIN_AUTH_REQUIRED` [A-01].
+- The admin user detail (`GET /api/v1/admin/users/{id}`) carries `data.anchor.wallet_provider` and `data.anchor.open_drift` (a naira string, or null when no drift is `open`) [A-04].
 
 ### Acknowledge: `POST /api/v1/admin/anchor/drifts/{drift_id}/acknowledge`
-Admin auth plus the admin CSRF header. Body `{"note": "..."}`, 3 to 500 characters. It changes no money. Errors: **404 `DRIFT_NOT_FOUND`** (unknown or malformed id), **409 `DRIFT_NOT_OPEN`** (only `open` drifts can be acknowledged). Success returns `{"id", "status", "acknowledged_by", "acknowledged_at", "note"}`.
+Admin session plus the `X-CSRF-Token` header. Body `{"note": "..."}`, 3 to 500 characters. It changes no money. Success:
+```json
+{"success": true, "data": {"id": "4f9e5626-7c84-4a15-a0b8-58a3079dc2c3", "status": "acknowledged", "acknowledged_by": "259dce16-faeb-4796-856c-0fd4c6e6f75d", "acknowledged_at": "2026-12-03T16:08:37.723567", "note": "Book transfer from the probe account; phase 4 handles book transfers."}, "error": null, "request_id": "66cf130b7c0e4648a53df7e15be2968f"}
+```
+[A-08] (SIMULATED). The errors, each captured:
+
+| case | status | `error.code` | `error.message` |
+|---|---|---|---|
+| no `X-CSRF-Token` [A-05] | 403 | `CSRF_FAILED` | `CSRF check failed` |
+| note under 3 characters [A-06] | 422 | `VALIDATION_ERROR` | `Validation failed` (`details[0].type` `string_too_short`) |
+| unknown id [A-07] | 404 | `DRIFT_NOT_FOUND` | `Drift not found` |
+| already acknowledged, or not `open` [A-09] | 409 | `DRIFT_NOT_OPEN` | `Only an open drift can be acknowledged.` |
+
+After it is acknowledged, the row leaves the default list [A-10] and appears under `?status=acknowledged` with its note [A-11].
 
 UX: label it "Acknowledge", never "Fix" or "Resolve". The balance is not corrected by this button. A drift that persists comes back as a new `suspect` row after it is acknowledged.
 
@@ -185,4 +230,5 @@ UX: label it "Acknowledge", never "Fix" or "Resolve". The balance is not correct
 | `anchor_money_received` push and email delivered | verified live (delivery status) | [S-19], [S-20] notification_logs |
 | Push copy text | NOT verified live | code only (not stored) |
 | Drift raised by the reconciler (`suspect`, then `open` on the next pass, diff updated on the same row) | verified live | [S-11], [S-12], [S-14], [S-15] |
-| Admin drift list and acknowledge API | NOT verified live (capture pending the staging admin login) | code + tests |
+| Admin drift list, filter and acknowledge API, all error codes | **SIMULATED** (local test client; no staging admin account) | [A-01] to [A-11] |
+| Admin timestamps carry `+00:00` on Postgres | NOT verified live | code only |
