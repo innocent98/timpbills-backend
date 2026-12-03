@@ -65,6 +65,7 @@ from app.services.notification_service import (
     build_dva_context,
     build_wallet_funded_context,
 )
+from app.services.refund_router import credit_refund_ex
 from app.services.transaction_service import InvalidStateTransition, TransactionService
 from app.services.wallet_service import KycCapExceeded, OverCapPolicy, WalletService
 from app.utils.masking import scrub_anchor_payload, scrub_sogo_payload, scrub_vtpass_payload
@@ -430,44 +431,45 @@ async def paystack_webhook(
             # user (outbound services). A declined wallet-funding charge
             # never collected money, so there is nothing to refund.
             if tx.type in _REFUNDABLE_ON_FAILURE:
-                refund, was_created = tx_svc.create_refund(
-                    original_tx=tx,
-                    amount=tx.amount,
-                    reason=f"paystack.webhook.{event_type}",
-                )
-                # Idempotency guard — if reconcile already refunded this
-                # tx, was_created is False and we must NOT credit again.
-                # See S3C-P1.
-                if was_created:
-                    try:
-                        wallet_svc.credit(
-                            user_id=tx.user_id, amount=refund.amount,
-                        )
-                    except KycCapExceeded as exc:
-                        # The user's tier may have been lowered between
-                        # the original debit and this refund attempt. If
-                        # we let the exception bubble as 500, Paystack
-                        # retries, the WebhookEvent dedupe swallows the
-                        # retry, and the refund row stays orphaned
-                        # (rolled back together with the credit) — user
-                        # silently left without their money.
-                        # Instead: roll back, return 422 so Paystack
-                        # keeps retrying on its cadence until ops
-                        # raises the user's cap. See S3C-P4a.
-                        db.rollback()
-                        log.warning(
-                            "paystack webhook: refund credit would exceed "
-                            "KYC cap — user=%s ref=%s event=%s err=%s",
-                            tx.user_id, reference, event_id, exc,
-                        )
-                        raise HTTPException(status_code=422, detail={
-                            "code": "KYC_LIMIT_EXCEEDED",
-                            "message": (
-                                "Refund would exceed the user's KYC balance "
-                                "cap. Ops must raise the tier before the "
-                                "refund can land; Paystack will retry."
-                            ),
-                        })
+                # Routed by wallet provider (refund_router): an Anchor wallet
+                # gets a processing refund + staged book transfer, never a bare
+                # mirror credit. Idempotency guard — if reconcile already
+                # refunded this tx the refund row exists and nothing is
+                # credited again. See S3C-P1.
+                try:
+                    credit_refund_ex(
+                        db,
+                        original_tx=tx,
+                        amount=tx.amount,
+                        reason=f"paystack.webhook.{event_type}",
+                        tx_svc=tx_svc,
+                        wallet_svc=wallet_svc,
+                    )
+                except KycCapExceeded as exc:
+                    # The user's tier may have been lowered between
+                    # the original debit and this refund attempt. If
+                    # we let the exception bubble as 500, Paystack
+                    # retries, the WebhookEvent dedupe swallows the
+                    # retry, and the refund row stays orphaned
+                    # (rolled back together with the credit) — user
+                    # silently left without their money.
+                    # Instead: roll back, return 422 so Paystack
+                    # keeps retrying on its cadence until ops
+                    # raises the user's cap. See S3C-P4a.
+                    db.rollback()
+                    log.warning(
+                        "paystack webhook: refund credit would exceed "
+                        "KYC cap — user=%s ref=%s event=%s err=%s",
+                        tx.user_id, reference, event_id, exc,
+                    )
+                    raise HTTPException(status_code=422, detail={
+                        "code": "KYC_LIMIT_EXCEEDED",
+                        "message": (
+                            "Refund would exceed the user's KYC balance "
+                            "cap. Ops must raise the tier before the "
+                            "refund can land; Paystack will retry."
+                        ),
+                    })
 
     we.processed = True
     db.commit()

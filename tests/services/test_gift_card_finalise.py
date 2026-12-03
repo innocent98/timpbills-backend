@@ -410,3 +410,77 @@ def test_concurrent_duplicate_failure_event_refunds_once(db_session, sent, monke
     )
     assert len(_refunds(db_session)) == 1
     assert _balance(db_session, user) == Decimal("1000.00") + PRICE
+
+
+# ── Anchor wallets (refund routing) ─────────────────────────────────────
+
+
+def _make_anchor(db, user):
+    from app.db.models._enums import WalletProvider
+    from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
+
+    w = db.query(Wallet).filter_by(user_id=user.id).one()
+    w.provider = WalletProvider.anchor
+    db.add(
+        AnchorAccount(
+            user_id=user.id,
+            status=AnchorAccountStatus.active,
+            deposit_account_id="dep-gc-0001",
+            account_number="5500000009",
+        )
+    )
+    db.commit()
+
+
+def test_gift_card_failed_refund_stages_in_finaliser_commit(db_session, sent, monkeypatch):
+    """Anchor wallet: the refund row (processing), the outbox row, the failed
+    transition and the refund marker land in ONE commit; no mirror credit and no
+    push yet (settle sends it)."""
+    from app.db.models._enums import BookDirection, BookPurpose, BookStatus
+    from app.db.models.anchor_book_transfer import AnchorBookTransfer
+    from app.workers.tasks import anchor_tasks
+
+    enq: list[str] = []
+    monkeypatch.setattr(anchor_tasks.send_anchor_book_transfer, "delay", enq.append)
+    monkeypatch.setattr("app.core.config.settings.ANCHOR_ENABLED", True)
+    user, tx, fin = _setup(db_session)
+    _make_anchor(db_session, user)
+    before = _balance(db_session, user)
+
+    assert fin.apply_sogo_status(tx, "failed", sogo_reference=None, source="webhook") == "refunded"
+
+    db_session.expire_all()
+    (refund,) = _refunds(db_session)
+    assert refund.status is TransactionStatus.processing
+    assert tx.status is TransactionStatus.failed
+    assert tx.meta["refund_reference"] == refund.reference
+    assert _balance(db_session, user) == before  # nothing credited by the finaliser
+    (row,) = db_session.query(AnchorBookTransfer).all()
+    assert row.transaction_id == refund.id
+    assert row.direction is BookDirection.credit and row.purpose is BookPurpose.refund
+    assert row.status is BookStatus.queued and row.amount_kobo == 4_085_000
+    assert enq == [str(row.id)]  # enqueued by the commit hook
+    assert sent == []  # push comes from settle
+
+    # a duplicate delivery stages nothing more
+    assert fin.apply_sogo_status(tx, "failed", sogo_reference=None, source="reconcile") == (
+        "already_processed"
+    )
+    assert db_session.query(AnchorBookTransfer).count() == 1
+
+
+def test_gift_card_healed_refund_on_anchor_wallet_stages(db_session, sent, monkeypatch):
+    from app.db.models.anchor_book_transfer import AnchorBookTransfer
+    from app.workers.tasks import anchor_tasks
+
+    monkeypatch.setattr(anchor_tasks.send_anchor_book_transfer, "delay", lambda rid: None)
+    user, tx, fin = _setup(db_session)
+    _make_anchor(db_session, user)
+    TransactionService(db=db_session).transition(
+        tx, to_status=TransactionStatus.failed, reason="crash"
+    )
+    assert fin.apply_sogo_status(tx, "failed", sogo_reference=None, source="reconcile") == (
+        "refund_healed"
+    )
+    assert db_session.query(AnchorBookTransfer).count() == 1
+    assert sent == []

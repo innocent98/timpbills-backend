@@ -115,6 +115,7 @@ from app.services.notification_service import (
     NotificationEvent,
     build_bill_context,
 )
+from app.services.refund_router import credit_refund_ex
 from app.services.transaction_service import TransactionService
 from app.services.wallet_service import (
     InsufficientBalance,
@@ -1590,13 +1591,15 @@ class BillService:
                 locked_tx, to_status=TransactionStatus.failed,
                 reason=f"provider_permanent_failure: {permanent_err}",
             )
-            self._refund_and_credit(
+            deferred = self._refund_and_credit(
                 locked_tx, amount=amount,
                 reason=f"provider_permanent_failure: {permanent_err}",
             )
-            _safe_notify_failure_refund(
-                db=self._db, tx=locked_tx, amount=amount, reason=_CUSTOMER_FAILURE_REASON,
-            )
+            if not deferred:
+                _safe_notify_failure_refund(
+                    db=self._db, tx=locked_tx, amount=amount,
+                    reason=_CUSTOMER_FAILURE_REASON,
+                )
             return BillResult(
                 tx=locked_tx,
                 response=_placeholder_failed(
@@ -1729,7 +1732,7 @@ class BillService:
             return BillResult(tx=tx, response=result)
 
         # FAILED
-        self._refund_and_credit(
+        deferred = self._refund_and_credit(
             tx, amount=amount,
             reason=f"provider_failed_code_{result.code}",
         )
@@ -1738,14 +1741,15 @@ class BillService:
             reason=f"provider_failed_code_{result.code}",
             context={"description": result.description},
         )
-        _safe_notify_failure_refund(
-            db=self._db, tx=tx, amount=amount, reason=_CUSTOMER_FAILURE_REASON,
-        )
+        if not deferred:
+            _safe_notify_failure_refund(
+                db=self._db, tx=tx, amount=amount, reason=_CUSTOMER_FAILURE_REASON,
+            )
         return BillResult(tx=tx, response=result)
 
     def _refund_and_credit(
         self, tx: Transaction, *, amount: Decimal, reason: str
-    ) -> None:
+    ) -> bool:
         """Create a refund tx and credit the wallet with that amount.
 
         Safe against repeated invocation: ``create_refund`` is idempotent
@@ -1754,12 +1758,17 @@ class BillService:
         concurrent callers with the same reason (e.g. sync-purchase and
         webhook racing on the same failed tx) can't double-credit — an
         earlier heuristic that inferred "freshness" from the event list
-        was fragile; see S3C-P1 commit."""
-        refund, was_created = self._tx.create_refund(
-            original_tx=tx, amount=amount, reason=reason,
-        )
-        if was_created:
-            self._wallet.credit(user_id=tx.user_id, amount=refund.amount)
+        was fragile; see S3C-P1 commit.
+
+        Routing follows the wallet provider (``refund_router``): an Anchor
+        wallet gets a ``processing`` refund + a staged Master -> user book
+        transfer, credited and pushed by ``AnchorMoneyService.settle``.
+        Returns True when the credit is deferred that way, so the caller
+        skips the failure-time "back in your wallet" push."""
+        return credit_refund_ex(
+            self._db, original_tx=tx, amount=amount, reason=reason,
+            tx_svc=self._tx, wallet_svc=self._wallet,
+        ).deferred
 
 
 def _intl_charge(

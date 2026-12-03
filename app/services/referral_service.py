@@ -44,9 +44,13 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.core.logger import log
+from app.db.models._enums import BookPurpose, TransactionStatus, TransactionType
 from app.db.models.referral import Referral, ReferralStatus
+from app.db.models.transaction import Transaction
 from app.db.models.user import User
+from app.services.anchor_money_service import AnchorMoneyService
 from app.services.app_setting_service import AppSettingService
+from app.services.transaction_service import TransactionService
 from app.services.wallet_service import KycCapExceeded, WalletService
 
 # ── Public types ───────────────────────────────────────────────────────
@@ -96,6 +100,70 @@ class VoidReason:
     referrer_wallet_cap_exceeded  = "referrer_wallet_cap_exceeded"
     self_referral_bank_match      = "self_referral_bank_match"
     referee_deleted               = "referee_deleted"
+
+
+# ── Reward routing (Anchor wallets) ────────────────────────────────────
+
+
+def _find_reward_tx(
+    db: Session, *, user_id: UUID, referral_id: UUID, role: str
+) -> Transaction | None:
+    """The reward tx already staged for this referral side, if any (a crash
+    between staging and the referral row's commit must never pay twice)."""
+    rows = (
+        db.query(Transaction)
+        .filter(Transaction.user_id == user_id, Transaction.type == TransactionType.reward)
+        .all()
+    )
+    for t in rows:
+        m = t.meta or {}
+        if m.get("referral_id") == str(referral_id) and m.get("role") == role:
+            return t
+    return None
+
+
+def pay_reward(
+    *,
+    db: Session,
+    wallet_svc: WalletService,
+    user_id: UUID,
+    amount: Decimal,
+    referral_id: UUID,
+    role: str,
+) -> bool:
+    """Pay one referral reward. Returns True when it is DEFERRED (Anchor wallet).
+
+    * ``paystack`` wallet: today's ``WalletService.credit`` (commits; raises
+      ``KycCapExceeded`` over cap). Unchanged.
+    * ``anchor`` wallet (L9, L10): the KYC cap pre-check still voids/defers the
+      reward BEFORE any money moves, but its projection includes credits already
+      queued for this user (``projected_cap_headroom``). Then a ``reward`` tx
+      (``processing``) and a staged Master -> user book transfer, NOT committed:
+      the caller's next commit makes the money owed and durable, and enqueues the
+      send. The mirror is credited and the push sent by ``settle``.
+    """
+    anchor = AnchorMoneyService(db, None, None)  # routing + staging only
+    if not anchor.uses_anchor(user_id):
+        wallet_svc.credit(user_id=user_id, amount=amount)
+        return False
+    if _find_reward_tx(db, user_id=user_id, referral_id=referral_id, role=role) is not None:
+        return True
+    headroom = wallet_svc.projected_cap_headroom(user_id)
+    if headroom is not None and amount > headroom:
+        raise KycCapExceeded("referral reward would exceed the wallet cap")
+    tx_svc = TransactionService(db=db)
+    tx = tx_svc.create(
+        user_id=user_id,
+        type=TransactionType.reward,
+        amount=amount,
+        meta={"referral_id": str(referral_id), "role": role},
+        commit=False,
+    )
+    tx_svc.transition(
+        tx, to_status=TransactionStatus.processing, reason="referral_reward", commit=False
+    )
+    anchor.stage_credit(user_id=user_id, tx=tx, purpose=BookPurpose.reward, amount=amount)
+    return True
 
 
 # ── Service ────────────────────────────────────────────────────────────
@@ -217,7 +285,14 @@ class ReferralService:
         # 5a. Credit referrer first. If their KYC cap blocks it, void
         # the row with a specific reason and still pay the referee.
         try:
-            self._wallet.credit(user_id=row.referrer_user_id, amount=referrer_reward)
+            referrer_deferred = pay_reward(
+                db=self._db,
+                wallet_svc=self._wallet,
+                user_id=row.referrer_user_id,
+                amount=referrer_reward,
+                referral_id=row.id,
+                role="referrer",
+            )
         except KycCapExceeded:
             self._void(row, VoidReason.referrer_wallet_cap_exceeded)
             self._credit_referee_best_effort(row)
@@ -236,7 +311,14 @@ class ReferralService:
         # already credited — mark referee_cap_pending so the sweeper can
         # retry once their KYC is upgraded.
         try:
-            self._wallet.credit(user_id=row.referee_user_id, amount=referee_reward)
+            referee_deferred = pay_reward(
+                db=self._db,
+                wallet_svc=self._wallet,
+                user_id=row.referee_user_id,
+                amount=referee_reward,
+                referral_id=row.id,
+                role="referee",
+            )
         except KycCapExceeded:
             row.status = ReferralStatus.referee_cap_pending
             self._db.commit()
@@ -251,23 +333,27 @@ class ReferralService:
         self._db.commit()
 
         # Post-commit side effects — pushes fired after the row + wallets
-        # are durable so a notification crash never undoes the credit.
-        self._fire_push(
-            event="referral_credited",
-            user_id=row.referrer_user_id,
-            context={
-                "referral_id": str(row.id),
-                "amount_naira": str(referrer_reward),
-            },
-        )
-        self._fire_push(
-            event="welcome_bonus",
-            user_id=row.referee_user_id,
-            context={
-                "referral_id": str(row.id),
-                "amount_naira": str(referee_reward),
-            },
-        )
+        # are durable so a notification crash never undoes the credit. An
+        # Anchor recipient's push ("Referral reward") is sent by settle once
+        # the money has really landed, never here.
+        if not referrer_deferred:
+            self._fire_push(
+                event="referral_credited",
+                user_id=row.referrer_user_id,
+                context={
+                    "referral_id": str(row.id),
+                    "amount_naira": str(referrer_reward),
+                },
+            )
+        if not referee_deferred:
+            self._fire_push(
+                event="welcome_bonus",
+                user_id=row.referee_user_id,
+                context={
+                    "referral_id": str(row.id),
+                    "amount_naira": str(referee_reward),
+                },
+            )
 
         return ReferralCreditResult(
             ReferralCreditOutcome.credited,
@@ -324,7 +410,14 @@ class ReferralService:
         ops sees it."""
         reward = self._settings.get_decimal("REFERRAL_REWARD_REFEREE_NAIRA")
         try:
-            self._wallet.credit(user_id=row.referee_user_id, amount=reward)
+            pay_reward(
+                db=self._db,
+                wallet_svc=self._wallet,
+                user_id=row.referee_user_id,
+                amount=reward,
+                referral_id=row.id,
+                role="referee",
+            )
         except KycCapExceeded:
             log.warning(
                 "referral: referee credit blocked by KYC cap in void path "

@@ -49,6 +49,7 @@ from app.schemas.admin_user_update import AdminUserUpdateRequest
 from app.services.admin_service import AdminService
 from app.services.auth_service import AuthService
 from app.services.bill_service import BillService
+from app.services.refund_router import credit_refund_ex
 from app.services.token_store import TokenStore
 from app.utils.responses import success
 
@@ -178,12 +179,18 @@ async def admin_trigger_refund(
     # back `was_created` — the BillService wrapper drops it. Same
     # idempotency-by-original_reference semantics as the live failure
     # path; a second admin trigger after a webhook refund is a no-op.
-    refund, was_created = bill_svc._tx.create_refund(  # noqa: SLF001
-        original_tx=tx, amount=tx.amount,
+    # An Anchor wallet gets a ``processing`` refund + a staged Master -> user
+    # book transfer here (``refund_router``); the money, the refund's success and
+    # the original's walk to ``refunded`` all happen when Anchor confirms.
+    credit = credit_refund_ex(
+        db,
+        original_tx=tx,
+        amount=tx.amount,
         reason=f"admin_manual_refund: {body.reason}",
+        tx_svc=bill_svc._tx,  # noqa: SLF001
+        wallet_svc=bill_svc._wallet,  # noqa: SLF001
     )
-    if was_created:
-        bill_svc._wallet.credit(user_id=tx.user_id, amount=refund.amount)  # noqa: SLF001
+    refund, was_created = credit.refund, credit.was_created
 
     # Audit row on the original tx — every admin action gets one, even
     # the no-op idempotent path. context records the admin actor + the
@@ -215,11 +222,14 @@ async def admin_trigger_refund(
             reason=f"admin_manual_refund: {body.reason}",
             context={"actor_admin_user_id": str(admin.id)},
         )
-        bill_svc._tx.transition(  # noqa: SLF001
-            tx, to_status=TransactionStatus.refunded,
-            reason=f"admin_manual_refund: {body.reason}",
-            context={"actor_admin_user_id": str(admin.id)},
-        )
+        # Anchor wallet: the money has not landed yet, so the original stays
+        # ``refund_pending`` and settle walks it to ``refunded`` on COMPLETED.
+        if not credit.deferred:
+            bill_svc._tx.transition(  # noqa: SLF001
+                tx, to_status=TransactionStatus.refunded,
+                reason=f"admin_manual_refund: {body.reason}",
+                context={"actor_admin_user_id": str(admin.id)},
+            )
 
     return success(
         {

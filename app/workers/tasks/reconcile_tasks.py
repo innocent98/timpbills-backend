@@ -44,6 +44,7 @@ from app.services.notification_service import (
     NotificationEvent,
     build_dva_context,
 )
+from app.services.refund_router import credit_refund
 from app.services.transaction_service import TransactionService
 from app.services.wallet_service import (
     InsufficientBalance,
@@ -128,15 +129,14 @@ async def _reconcile() -> dict:
                     # idempotency guard as the verify.failed branch so a
                     # webhook that already refunded isn't double-credited.
                     if tx.type in _REFUNDABLE_ON_FAILURE:
-                        refund, was_created = tx_svc.create_refund(
+                        credit_refund(
+                            db,
                             original_tx=tx,
                             amount=tx.amount,
                             reason="reconcile.abandoned",
+                            tx_svc=tx_svc,
+                            wallet_svc=wallet_svc,
                         )
-                        if was_created:
-                            wallet_svc.credit(
-                                user_id=tx.user_id, amount=refund.amount,
-                            )
                     abandoned += 1
                 continue
             try:
@@ -188,18 +188,18 @@ async def _reconcile() -> dict:
                     )
                     # See webhooks.py: only refund outbound tx types.
                     if tx.type in _REFUNDABLE_ON_FAILURE:
-                        refund, was_created = tx_svc.create_refund(
+                        # Idempotency guard lives in credit_refund: if the
+                        # webhook already refunded this tx nothing is
+                        # credited again (S3C-P1). An Anchor wallet gets a
+                        # staged book transfer, never a bare mirror credit.
+                        credit_refund(
+                            db,
                             original_tx=tx,
                             amount=tx.amount,
                             reason="reconcile.verify.failed",
+                            tx_svc=tx_svc,
+                            wallet_svc=wallet_svc,
                         )
-                        # Idempotency guard — if the webhook already
-                        # refunded this tx, was_created is False and we
-                        # must NOT credit again. See S3C-P1.
-                        if was_created:
-                            wallet_svc.credit(
-                                user_id=tx.user_id, amount=refund.amount,
-                            )
                     settled += 1
             # verify=="abandoned" but still within the abandon horizon →
             # leave pending; the over-age sweep above will close it out once
@@ -284,6 +284,7 @@ def reconcile_pending_bills() -> dict:
 
 async def _reconcile_bills() -> dict:
     db = SessionLocal()
+    task_redis = None
     try:
         cutoff = datetime.now(UTC) - timedelta(seconds=30)
         pending_bills = (
@@ -307,15 +308,19 @@ async def _reconcile_bills() -> dict:
         provider = select_vtpass_client()
         tx_svc = TransactionService(db=db)
         wallet_svc = WalletService(db=db)
-        # Reconcile worker only calls `apply_provider_result` on bill_svc —
-        # the redis client is unused here, but BillService requires one
-        # since B4's validate_meter path shares the instance. Pull the
-        # same singleton the API layer uses so we don't fan out Redis
-        # connections unnecessarily.
-        from app.api.deps import get_redis
+        # Reconcile worker only calls `apply_provider_result` on bill_svc, but
+        # BillService requires a redis client (B4's validate_meter path) and
+        # builds its AnchorMoneyService from it lazily. This runs inside its
+        # own ``asyncio.run`` loop, so the API's process-wide singleton
+        # (``deps.get_redis``, bound to whichever loop first used it) must NOT
+        # be used: own client per run, closed in ``finally`` (same as
+        # ``anchor_tasks._settle_then_close``). Connects lazily, so no cost
+        # when nothing needs it.
+        from redis.asyncio import Redis
+        task_redis = Redis.from_url(settings.REDIS_URL, decode_responses=True)
         bill_svc = BillService(
             db=db, tx_svc=tx_svc, wallet_svc=wallet_svc, provider=provider,
-            redis=get_redis(),
+            redis=task_redis,
         )
 
         settled = 0
@@ -475,6 +480,8 @@ async def _reconcile_bills() -> dict:
         }
     finally:
         db.close()
+        if task_redis is not None:
+            await task_redis.aclose()
 
 
 # ─── DVA inbound-funding reconciliation (backend must-fix #2) ─────────────

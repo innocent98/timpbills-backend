@@ -185,11 +185,39 @@ event.listen(Session, "after_rollback", _clear_outbox)
 
 
 def notify_reward_credited(
-    *, user_id: UUID, tx_reference: str, amount: Decimal, new_balance: Decimal
+    *,
+    user_id: UUID,
+    tx_reference: str,
+    amount: Decimal,
+    new_balance: Decimal,
+    db: Session | None = None,
 ) -> None:
-    """HOOK for Task 5: the reward push (copy is Task 5's). Called after the
-    settle commit. Intentionally log-only until Task 5 fills it."""
-    log.info("anchor_reward_notify_hook user_id=%s tx=%s", user_id, tx_reference)
+    """The reward push, called by settle after the commit that credited the
+    mirror ("Referral reward" / "₦X referral reward is in your account.")."""
+    try:
+        from app.db.models.user import User  # noqa: PLC0415
+        from app.db.session import SessionLocal  # noqa: PLC0415
+        from app.services.notification_service import (  # noqa: PLC0415
+            NotificationEvent,
+            build_referral_reward_context,
+        )
+        from app.workers.tasks.notification_tasks import dispatch_delay  # noqa: PLC0415
+
+        if db is not None:
+            user = db.query(User).filter(User.id == user_id).first()
+            email = user.email if user is not None else None
+        else:
+            with SessionLocal() as s:
+                user = s.query(User).filter(User.id == user_id).first()
+                email = user.email if user is not None else None
+        dispatch_delay(
+            user_id=str(user_id),
+            user_email=email,
+            event=NotificationEvent.referral_reward_credited,
+            context=build_referral_reward_context(amount=amount, reference=tx_reference),
+        )
+    except Exception as exc:  # noqa: BLE001
+        log.warning("anchor reward notify failed user=%s err=%s", user_id, type(exc).__name__)
 
 
 @dataclass
@@ -620,7 +648,32 @@ class AnchorMoneyService:
         claim = self._claim(rid)
         if isinstance(claim, SettleOutcome):
             return claim
+        if claim.direction == BookDirection.debit and claim.purpose == BookPurpose.clawback:
+            return await self._settle_clawback_locked(claim)
+        return await self._settle_claimed(claim)
 
+    async def _settle_clawback_locked(self, claim: _Claim) -> SettleOutcome:
+        """M12: a clawback debit takes the same per-user lock a purchase debit
+        takes, so the two never race on one deposit account. Busy -> try again
+        on the next pass."""
+        lock_key = f"anchor:money:{claim.user_id}"
+        token = uuid4().hex
+        try:
+            acquired = await self._redis.set(lock_key, token, nx=True, ex=LOCK_TTL_SECONDS)
+        except RedisError as exc:
+            log.error("anchor money lock unavailable err=%s", type(exc).__name__)
+            return self._defer(claim.row_id, "lock_unavailable", _UNKNOWN_BACKOFF)
+        if not acquired:
+            return self._defer(claim.row_id, "lock_busy", _UNKNOWN_BACKOFF)
+        try:
+            return await self._settle_claimed(claim)
+        finally:
+            try:
+                await self._release_lock(lock_key, token)
+            except RedisError as exc:
+                log.warning("anchor money lock release failed err=%s", type(exc).__name__)
+
+    async def _settle_claimed(self, claim: _Claim) -> SettleOutcome:
         # Which attempt number to look up or send. A definite failure recorded
         # for attempt n moves on to n + 1 (R8); otherwise re-check attempt n.
         if claim.had_failure:
@@ -841,12 +894,33 @@ class AnchorMoneyService:
                 commit=False,
             )
         tx_reference, meta = tx.reference, dict(tx.meta or {})
+        self._walk_original_to_refunded(claim.purpose, meta)
         if new_balance is None:
             new_balance = self._wallet.balance(user_id=user_id)
         self._db.commit()
         if outcome is SettleOutcome.completed:
             self._notify_credit(claim.purpose, user_id, tx_reference, meta, amount, new_balance)
         return outcome
+
+    def _walk_original_to_refunded(self, purpose: BookPurpose, refund_meta: dict) -> None:
+        """An admin manual refund leaves the original ``refund_pending`` until the
+        money lands; this is that landing (same end state as the Paystack path).
+        Ordinary bill refunds leave the original ``failed`` / ``success``, as
+        they always have."""
+        if purpose != BookPurpose.refund:
+            return
+        original = (
+            self._db.query(Transaction)
+            .filter(Transaction.reference == refund_meta.get("original_reference"))
+            .first()
+        )
+        if original is not None and original.status == TransactionStatus.refund_pending:
+            self._tx.transition(
+                original,
+                to_status=TransactionStatus.refunded,
+                reason="anchor_refund_completed",
+                commit=False,
+            )
 
     def _notify_credit(
         self,
@@ -875,6 +949,7 @@ class AnchorMoneyService:
                     tx_reference=tx_reference,
                     amount=amount,
                     new_balance=new_balance,
+                    db=self._db,
                 )
         except Exception as exc:  # noqa: BLE001
             log.warning(

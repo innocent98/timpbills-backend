@@ -23,16 +23,21 @@ durable.
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from uuid import UUID
 
 from sqlalchemy.orm import Session
 
 from app.core.logger import log
-from app.db.models._enums import TransactionStatus
+from app.db.models._enums import BookPurpose, TransactionStatus, TransactionType
 from app.db.models.referral import Referral, ReferralStatus
 from app.db.models.transaction import Transaction
+from app.db.models.wallet import Wallet
 from app.db.session import SessionLocal
+from app.services.anchor_money_service import AnchorMoneyService
 from app.services.app_setting_service import AppSettingService
-from app.services.referral_service import ReferralCreditOutcome, ReferralService
+from app.services.referral_service import ReferralCreditOutcome, ReferralService, pay_reward
+from app.services.transaction_service import TransactionService
 from app.services.wallet_service import (
     InsufficientBalance,
     KycCapExceeded,
@@ -72,6 +77,7 @@ def sweep_referrals_impl(*, db: Session) -> dict[str, int]:
         "clawed_back":            0,
         "clawback_reverted":      0,
         "clawback_deferred":      0,
+        "clawback_staged":        0,
     }
 
     settings_svc = AppSettingService(db=db, ttl_seconds=0)
@@ -157,7 +163,14 @@ def _sweep_referee_cap_pending(
     reward = settings_svc.get_decimal("REFERRAL_REWARD_REFEREE_NAIRA")
     for r in rows:
         try:
-            wallet_svc.credit(user_id=r.referee_user_id, amount=reward)
+            pay_reward(
+                db=db,
+                wallet_svc=wallet_svc,
+                user_id=r.referee_user_id,
+                amount=reward,
+                referral_id=r.id,
+                role="referee",
+            )
         except KycCapExceeded:
             report["referee_retry_capped"] += 1
             continue
@@ -211,6 +224,7 @@ def _sweep_clawback_pending(
         return
     referrer_reward = settings_svc.get_decimal("REFERRAL_REWARD_REFERRER_NAIRA")
     referee_reward = settings_svc.get_decimal("REFERRAL_REWARD_REFEREE_NAIRA")
+    anchor_svc = AnchorMoneyService(db, None, None)  # routing + staging only
     for r in rows:
         if r.qualifying_tx_id is None:
             # Defensive — clawback_pending without a tx is malformed.
@@ -235,29 +249,49 @@ def _sweep_clawback_pending(
                 report["clawback_reverted"] += 1
             continue
 
-        # Refund stands → debit both wallets. Insufficient balance on
-        # either side defers the row (leave in clawback_pending) — we
-        # do not create negative balances; the wallet table CHECK
-        # constraint forbids it.
-        try:
-            wallet_svc.debit(user_id=r.referrer_user_id, amount=referrer_reward)
-        except InsufficientBalance:
-            log.warning(
-                "referral.sweep: clawback referrer %s short on funds — deferring %s",
-                r.referrer_user_id, r.id,
+        # Refund stands → claw back both rewards. Anchor sides first (L10): a
+        # clawback is a staged user -> Master book transfer that settles
+        # asynchronously, so a Paystack side is only debited once every Anchor
+        # side is done (never twice across passes). Insufficient balance on
+        # either side defers the row (leave in clawback_pending) — we do not
+        # create negative balances; the wallet table CHECK constraint forbids it.
+        sides = (
+            ("referrer", r.referrer_user_id, referrer_reward),
+            ("referee", r.referee_user_id, referee_reward),
+        )
+        anchor_sides = [x for x in sides if anchor_svc.uses_anchor(x[1])]
+        legacy_sides = [x for x in sides if not anchor_svc.uses_anchor(x[1])]
+        blocked = False
+        for role, user_id, amount in anchor_sides:
+            state = _clawback_anchor_side(
+                db, anchor_svc, referral_id=r.id, user_id=user_id, amount=amount, role=role,
             )
+            if state == "staged":
+                report["clawback_staged"] += 1
+            if state != "done":
+                blocked = True
+        if blocked:
             report["clawback_deferred"] += 1
             continue
-        try:
-            wallet_svc.debit(user_id=r.referee_user_id, amount=referee_reward)
-        except InsufficientBalance:
-            # Referrer was already debited above; re-credit them so we
-            # leave the row in a clean clawback_pending state for retry.
-            wallet_svc.credit(user_id=r.referrer_user_id, amount=referrer_reward)
-            log.warning(
-                "referral.sweep: clawback referee %s short on funds — deferring %s",
-                r.referee_user_id, r.id,
-            )
+
+        debited: list[tuple[UUID, Decimal]] = []
+        short = False
+        for _role, user_id, amount in legacy_sides:
+            try:
+                wallet_svc.debit(user_id=user_id, amount=amount)
+            except InsufficientBalance:
+                log.warning(
+                    "referral.sweep: clawback user %s short on funds — deferring %s",
+                    user_id, r.id,
+                )
+                short = True
+                break
+            debited.append((user_id, amount))
+        if short:
+            # Anything already debited in this pass is re-credited so the row
+            # stays clean for the retry.
+            for user_id, amount in debited:
+                wallet_svc.credit(user_id=user_id, amount=amount)
             report["clawback_deferred"] += 1
             continue
 
@@ -273,3 +307,72 @@ def _sweep_clawback_pending(
         locked.clawed_back_at = datetime.now(UTC)
         db.commit()
         report["clawed_back"] += 1
+
+
+
+def _find_clawback_tx(
+    db: Session, *, user_id: UUID, referral_id: UUID, role: str
+) -> Transaction | None:
+    """Latest ``reward_clawback`` tx for this referral side, if any."""
+    rows = (
+        db.query(Transaction)
+        .filter(
+            Transaction.user_id == user_id,
+            Transaction.type == TransactionType.reward_clawback,
+        )
+        .order_by(Transaction.created_at.asc())
+        .all()
+    )
+    found = None
+    for t in rows:
+        m = t.meta or {}
+        if m.get("referral_id") == str(referral_id) and m.get("role") == role:
+            found = t
+    return found
+
+
+def _clawback_anchor_side(
+    db: Session,
+    anchor_svc: AnchorMoneyService,
+    *,
+    referral_id: UUID,
+    user_id: UUID,
+    amount: Decimal,
+    role: str,
+) -> str:
+    """One Anchor-wallet side of a clawback. Returns ``done`` (clawed back),
+    ``inflight`` (staged earlier, Anchor has not confirmed yet), ``staged``
+    (staged now, committed here so the send is enqueued) or ``short`` (mirror
+    balance too low, or the last attempt failed: retried on the next sweep).
+
+    A clawback is ``reward_clawback`` tx + ``stage_debit`` (user -> Master). The
+    send takes the per-user money lock (M12), so it never races a purchase.
+    Anchor ``INSUFFICIENT_BALANCE`` fails that tx; the next sweep stages a new
+    one, exactly like today's ``InsufficientBalance`` deferral."""
+    last = _find_clawback_tx(db, user_id=user_id, referral_id=referral_id, role=role)
+    if last is not None:
+        if last.status is TransactionStatus.success:
+            return "done"
+        if last.status in (TransactionStatus.pending, TransactionStatus.processing):
+            return "inflight"
+    wallet = db.query(Wallet).filter(Wallet.user_id == user_id).first()
+    if wallet is None or wallet.balance < amount:
+        log.warning(
+            "referral.sweep: clawback user %s short on funds — deferring %s",
+            user_id, referral_id,
+        )
+        return "short"
+    tx_svc = TransactionService(db=db)
+    tx = tx_svc.create(
+        user_id=user_id,
+        type=TransactionType.reward_clawback,
+        amount=amount,
+        meta={"referral_id": str(referral_id), "role": role},
+        commit=False,
+    )
+    tx_svc.transition(
+        tx, to_status=TransactionStatus.processing, reason="referral_clawback", commit=False
+    )
+    anchor_svc.stage_debit(user_id=user_id, tx=tx, purpose=BookPurpose.clawback, amount=amount)
+    db.commit()  # the commit enqueues the send; the outbox sweep is the backstop
+    return "staged"

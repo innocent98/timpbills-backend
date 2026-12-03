@@ -332,3 +332,83 @@ async def test_admin_refund_rejects_in_flight_gift_card(admin_ctx, login_admin, 
     assert db.query(Transaction).filter_by(type=TransactionType.refund).count() == 0
     wallet = db.query(Wallet).filter(Wallet.user_id == target.id).one()
     assert wallet.balance == Decimal("0.00")
+
+
+# ── 6. Anchor wallets ───────────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_admin_manual_refund_anchor_wallet_stages(admin_ctx, login_admin, monkeypatch):
+    """An Anchor wallet is never credited by the endpoint: a processing refund
+    and a staged Master -> user transfer commit together; the original waits in
+    ``refund_pending`` and walks to ``refunded`` when Anchor confirms."""
+    from fakeredis.aioredis import FakeRedis
+
+    from app.core.config import settings
+    from app.db.models._enums import BookPurpose, BookStatus, WalletProvider
+    from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
+    from app.db.models.anchor_book_transfer import AnchorBookTransfer
+    from app.integrations.anchor.fake import FakeAnchorClient
+    from app.services.anchor_money_service import AnchorMoneyService, SettleOutcome
+    from app.workers.tasks import anchor_tasks
+
+    enq: list[str] = []
+    monkeypatch.setattr(anchor_tasks.send_anchor_book_transfer, "delay", enq.append)
+    monkeypatch.setattr(settings, "ANCHOR_ENABLED", True)
+    client, db, _redis = admin_ctx
+    csrf = await login_admin()
+    target = _seed_target_user(db)
+    tx = _seed_failed_bill_tx(db, target.id, amount=Decimal("1500.00"))
+    w = db.query(Wallet).filter(Wallet.user_id == target.id).one()
+    w.provider = WalletProvider.anchor
+    db.add(
+        AnchorAccount(
+            user_id=target.id,
+            status=AnchorAccountStatus.active,
+            deposit_account_id="dep-adm-0001",
+            account_number="5500000010",
+        )
+    )
+    db.commit()
+
+    r = await client.post(
+        f"/api/v1/admin/refunds/{tx.reference}/trigger",
+        json={"reason": "Customer reported never received airtime"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()["data"]
+    assert body["was_created"] is True
+    assert body["transaction_status"] == "refund_pending"
+    assert body["refund_amount"] == "1500.00"
+
+    db.expire_all()
+    assert db.query(Wallet).filter(Wallet.user_id == target.id).one().balance == Decimal("0.00")
+    refund = db.query(Transaction).filter_by(user_id=target.id, type=TransactionType.refund).one()
+    assert refund.status is TransactionStatus.processing
+    row = db.query(AnchorBookTransfer).one()
+    assert row.transaction_id == refund.id
+    assert row.purpose is BookPurpose.refund and row.status is BookStatus.queued
+    assert row.amount_kobo == 150_000
+    assert enq == [str(row.id)]
+
+    # re-trigger: no second refund, no second outbox row
+    r2 = await client.post(
+        f"/api/v1/admin/refunds/{tx.reference}/trigger",
+        json={"reason": "Customer reported never received airtime"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert r2.status_code == 200 and r2.json()["data"]["was_created"] is False
+    assert db.query(AnchorBookTransfer).count() == 1
+
+    fake = FakeAnchorClient()
+    fake.add_org_account("master-adm", "MASTER")
+    fake.set_balance("master-adm", 10_000_000)
+    money = AnchorMoneyService(db, fake, FakeRedis(decode_responses=True))
+    assert await money.settle(row.id) is SettleOutcome.completed
+    db.expire_all()
+    assert db.query(Wallet).filter(Wallet.user_id == target.id).one().balance == Decimal(
+        "1500.00"
+    )
+    assert db.get(Transaction, refund.id).status is TransactionStatus.success
+    assert db.get(Transaction, tx.id).status is TransactionStatus.refunded
