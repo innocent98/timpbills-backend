@@ -235,6 +235,34 @@ async def test_list_payments_uses_account_id_and_parses(make_client):
     assert p.settlements == []  # the list carries ids only
 
 
-async def test_list_payments_unreadable_raises(make_client):
+async def test_list_payments_non_list_data_raises(make_client):
     with pytest.raises(AnchorUnavailable):
         await make_client(lambda req: _json(200, {"data": {"nope": 1}})).list_payments("x")
+
+
+async def test_list_payments_skips_unreadable_item_with_id_only_warning(make_client):
+    from loguru import logger
+
+    bad = _payment_item()
+    bad["id"] = "bad-anc_py"
+    del bad["attributes"]["fee"]
+    records = []
+    sink = logger.add(lambda m: records.append((m.record["level"].name, m.record["message"])))
+    try:
+        out = await make_client(
+            lambda req: _json(200, {"data": [bad, _payment_item()]})
+        ).list_payments("x")
+    finally:
+        logger.remove(sink)
+    assert [p.id for p in out] == ["100000000000002-anc_py"]
+    warn = [
+        m for lvl, m in records if lvl == "WARNING" and "anchor_payment_list_item_unreadable" in m
+    ]
+    assert len(warn) == 1 and "bad-anc_py" in warn[0] and "PLACEHOLDER" not in warn[0]
+
+
+async def test_endpoint_404_is_not_treated_as_not_found(make_client):
+    body = {"errors": [{"status": "404", "detail": "Endpoint not found"}]}
+    for call in ("get_transaction", "get_payment"):
+        with pytest.raises(AnchorError):
+            await getattr(make_client(lambda req: _json(404, body)), call)("x")

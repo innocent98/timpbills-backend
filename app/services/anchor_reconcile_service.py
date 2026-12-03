@@ -22,6 +22,7 @@ from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
 from app.db.models.anchor_balance_drift import AnchorBalanceDrift, DriftStatus
 from app.db.models.payment import Payment
 from app.db.models.wallet import Wallet
+from app.integrations.anchor.errors import AnchorError
 from app.services.anchor_inbound_service import (
     AnchorInboundService,
     InboundOutcome,
@@ -153,9 +154,18 @@ class AnchorReconcileService:
                 .first()
             ):
                 continue
-            result = await AnchorInboundService(self._db, self._client).apply_payment(
-                payment.id, source="reconcile"
-            )
+            try:
+                result = await AnchorInboundService(self._db, self._client).apply_payment(
+                    payment.id, source="reconcile"
+                )
+            except AnchorError as exc:
+                # One unreadable or failing payment must not stop the others
+                # or the drift step; the next pass retries it.
+                self._db.rollback()
+                log.warning(
+                    "anchor_reconcile: payment skipped id=%s status=%s", payment.id, exc.status
+                )
+                continue
             credited |= self._finish(result, payment.id)
         return credited
 
@@ -191,6 +201,14 @@ class AnchorReconcileService:
         diff = anchor_kobo - mirror
         drift = self._live_drift(acct.user_id)
         if drift is None:
+            if diff < 0:
+                wallet = self._wallet(acct.user_id)
+                log.error(
+                    "anchor_drift_overcredit wallet_id=%s anchor_kobo=%s mirror_kobo=%s",
+                    wallet.id if wallet else None,
+                    anchor_kobo,
+                    mirror,
+                )
             self._db.add(
                 AnchorBalanceDrift(
                     user_id=acct.user_id,

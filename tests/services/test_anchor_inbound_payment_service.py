@@ -246,7 +246,8 @@ def test_unknown_account_ignored_with_warning_no_credit(db_session, log_lines):
     assert _bal(db_session, user) == Decimal("0.00")
 
 
-def test_inactive_anchor_account_is_unknown(db_session):
+def test_inactive_mapped_account_is_still_credited_once(db_session):
+    """Money that landed is ledger truth; a freeze is a spend control."""
     user = _setup(db_session)
     db_session.query(AnchorAccount).filter_by(
         user_id=user.id
@@ -254,7 +255,35 @@ def test_inactive_anchor_account_is_unknown(db_session):
     db_session.commit()
     fake = FakeAnchorClient()
     pid = fake.add_payment(DEP, 10000)
-    assert _pay(db_session, fake, pid).outcome is InboundOutcome.unknown_account
+    assert _pay(db_session, fake, pid).outcome is InboundOutcome.credited
+    db_session.commit()
+    assert _pay(db_session, fake, pid, source="replay").outcome is InboundOutcome.already_applied
+    assert _bal(db_session, user) == Decimal("100.00")
+
+
+def test_transaction_account_differs_from_payment_account_not_credited(db_session, log_lines):
+    user = _setup(db_session)
+    fake = FakeAnchorClient()
+    pid = fake.add_payment(DEP, 10000)
+    tid = fake.add_transaction(DEP, 10000, payment_id=pid)
+    fake._transactions[tid].account_id = "other-anc_acc"
+    res = _txn(db_session, fake, tid)
+    assert res.outcome is InboundOutcome.amount_mismatch
+    assert any(lvl == "ERROR" and "anchor_payment_account_mismatch" in m for lvl, m in log_lines)
+    assert db_session.query(Transaction).count() == 0
+    assert _bal(db_session, user) == Decimal("0.00")
+
+
+def test_non_ngn_currency_not_credited(db_session, log_lines):
+    user = _setup(db_session)
+    fake = FakeAnchorClient()
+    pid = fake.add_payment(DEP, 10000)
+    fake._payments[pid].currency = "USD"
+    res = _pay(db_session, fake, pid)
+    assert res.outcome is InboundOutcome.amount_mismatch
+    assert any(
+        lvl == "ERROR" and "anchor_payment_currency_unsupported" in m for lvl, m in log_lines
+    )
     assert _bal(db_session, user) == Decimal("0.00")
 
 

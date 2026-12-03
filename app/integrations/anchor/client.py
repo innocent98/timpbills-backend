@@ -15,6 +15,7 @@ from urllib.parse import quote
 import httpx
 
 from app.core.config import settings
+from app.core.logger import log
 from app.integrations.anchor.errors import (
     AnchorBvnInUse,
     AnchorDuplicateReference,
@@ -253,10 +254,13 @@ def _parse_payment(item: Any, included: Any = None) -> AnchorPayment:
 
 
 def _is_not_found(exc: AnchorError) -> bool:
+    detail = exc.detail.lower()
     return (
         exc.status in (404, 412)
         and not isinstance(exc, AnchorUnavailable)
-        and "not found" in exc.detail.lower()
+        and "not found" in detail
+        # "Endpoint not found" means a wrong URL, not a missing record: retry.
+        and "endpoint" not in detail
     )
 
 
@@ -428,7 +432,15 @@ class AnchorClient:
         items = body.get("data")
         if not isinstance(items, list):
             raise _unreadable()
-        return [_parse_payment(i) for i in items]
+        out: list[AnchorPayment] = []
+        for i in items:
+            try:
+                out.append(_parse_payment(i))
+            except AnchorError:
+                # One malformed item must not hide the rest of the page.
+                bad_id = _opt_str(i, "id")
+                log.warning("anchor_payment_list_item_unreadable id=%s", bad_id)
+        return out
 
     # ── customers, KYC, deposit accounts ─────────────────────────────────
     async def create_customer(self, c: CustomerInput) -> Customer:

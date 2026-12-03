@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.logger import log
 from app.db.models._enums import TransactionStatus, TransactionType
-from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
+from app.db.models.anchor_account import AnchorAccount
 from app.db.models.payment import Payment, PaymentStatus
 from app.db.models.user import User
 from app.db.models.wallet import Wallet
@@ -278,9 +278,13 @@ class AnchorInboundService:
                 txn.direction,
             )
             return InboundResult(InboundOutcome.not_payment_settlement)
-        return await self.apply_payment(txn.payment_id, source=source)
+        return await self.apply_payment(
+            txn.payment_id, source=source, expected_account_id=txn.account_id
+        )
 
-    async def apply_payment(self, payment_id: str, *, source: Source) -> InboundResult:
+    async def apply_payment(
+        self, payment_id: str, *, source: Source, expected_account_id: str | None = None
+    ) -> InboundResult:
         p = await self._client.get_payment(payment_id)
         if p is None:
             log.warning("anchor_payment_not_found payment=%s", payment_id)
@@ -288,10 +292,7 @@ class AnchorInboundService:
 
         acct = (
             self._db.query(AnchorAccount)
-            .filter(
-                AnchorAccount.deposit_account_id == p.account_id,
-                AnchorAccount.status == AnchorAccountStatus.active,
-            )
+            .filter(AnchorAccount.deposit_account_id == p.account_id)
             .first()
         )
         if acct is None:
@@ -307,6 +308,21 @@ class AnchorInboundService:
             or self._db.query(WalletCreditKey.id).filter(WalletCreditKey.key == ref).first()
         ):
             return InboundResult(InboundOutcome.already_applied)
+
+        if expected_account_id is not None and expected_account_id != p.account_id:
+            log.error(
+                "anchor_payment_account_mismatch payment=%s transaction_account=%s "
+                "payment_account=%s",
+                p.id,
+                expected_account_id,
+                p.account_id,
+            )
+            return InboundResult(InboundOutcome.amount_mismatch)
+        if p.currency not in (None, "NGN"):
+            log.error(
+                "anchor_payment_currency_unsupported payment=%s currency=%s", p.id, p.currency
+            )
+            return InboundResult(InboundOutcome.amount_mismatch)
 
         # Settles about 30 s after creation: not ready until every settlement
         # is listed and COMPLETED.

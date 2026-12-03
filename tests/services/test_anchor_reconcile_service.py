@@ -190,7 +190,7 @@ def test_first_mismatch_suspect_no_error_log(db_session, log_lines):
     (d,) = _drifts(db_session, user)
     assert d.status is DriftStatus.suspect
     assert d.diff_kobo == -10_000 and d.passes == 1
-    assert not [m for lvl, m in log_lines if lvl == "ERROR"]
+    assert not [m for lvl, m in log_lines if lvl == "ERROR" and "anchor_drift_open" in m]
 
 
 def test_second_mismatch_open_logs_error_once(db_session, log_lines):
@@ -200,19 +200,19 @@ def test_second_mismatch_open_logs_error_once(db_session, log_lines):
     svc = _svc(db_session, fake)
     _run(svc, acct)
     assert _run(svc, acct) is ReconcileOutcome.drift_open
-    errors = [m for lvl, m in log_lines if lvl == "ERROR"]
+    errors = [m for lvl, m in log_lines if lvl == "ERROR" and "anchor_drift_open" in m]
     assert errors == [f"anchor_drift_open user_id={user.id} diff_kobo=-10000"]
     (d,) = _drifts(db_session, user)
     assert d.status is DriftStatus.open and d.passes == 2
     # Same diff on a third pass: still open, no new error line.
     assert _run(svc, acct) is ReconcileOutcome.drift_open
-    assert len([m for lvl, m in log_lines if lvl == "ERROR"]) == 1
+    assert len([m for lvl, m in log_lines if lvl == "ERROR" and "anchor_drift_open" in m]) == 1
     (d,) = _drifts(db_session, user)
     assert d.passes == 3
     # Diff changes: logged again.
     fake.set_balance(DEP, 80_000)
     _run(svc, acct)
-    assert len([m for lvl, m in log_lines if lvl == "ERROR"]) == 2
+    assert len([m for lvl, m in log_lines if lvl == "ERROR" and "anchor_drift_open" in m]) == 2
     assert len(_drifts(db_session, user)) == 1
 
 
@@ -448,3 +448,50 @@ def test_live_drift_recomputed_in_place_after_late_payment_credit(db_session):
     (d,) = _drifts(db_session, user)
     assert d.status is DriftStatus.cleared
     assert db_session.query(Transaction).count() == 1
+
+
+def test_backstop_credits_payment_and_runs_drift_step(db_session):
+    user, acct = _setup(db_session)
+    fake = FakeAnchorClient()
+    fake.add_payment(DEP, 10_000)
+    fake.set_balance(DEP, 30_000)
+    original = fake.list_payments
+
+    async def list_skipping_bad(account_id, *, size=20):
+        return await original(account_id, size=size)  # real client drops the bad item
+
+    fake.list_payments = list_skipping_bad
+    assert _run(_svc(db_session, fake), acct) is ReconcileOutcome.drift_suspect
+    assert _bal(db_session, user) == Decimal("100.00")
+    (d,) = _drifts(db_session, user)
+    assert d.diff_kobo == 20_000
+
+
+def test_get_payment_error_for_one_payment_does_not_stop_the_next(db_session, log_lines):
+    from app.integrations.anchor.errors import AnchorUnavailable
+
+    user, acct = _setup(db_session)
+    fake = FakeAnchorClient()
+    first = fake.add_payment(DEP, 10_000)
+    second = fake.add_payment(DEP, 20_000)  # listed first (newest first)
+    original = fake.get_payment
+
+    async def flaky(payment_id):
+        if payment_id == second:
+            raise AnchorUnavailable(503, "down")
+        return await original(payment_id)
+
+    fake.get_payment = flaky
+    out = _run(_svc(db_session, fake), acct)
+    assert out is ReconcileOutcome.drift_suspect  # Anchor holds 30_000, mirror 10_000
+    assert _bal(db_session, user) == Decimal("100.00")
+    assert first and any(lvl == "WARNING" and second in m for lvl, m in log_lines)
+
+
+def test_first_pass_over_credit_logs_error(db_session, log_lines):
+    user, acct = _setup(db_session, balance="1000.00")
+    fake = FakeAnchorClient()
+    fake.set_balance(DEP, 90_000)  # mirror above Anchor
+    _run(_svc(db_session, fake), acct)
+    errs = [m for lvl, m in log_lines if lvl == "ERROR" and "anchor_drift_overcredit" in m]
+    assert len(errs) == 1 and "10000" in errs[0]
