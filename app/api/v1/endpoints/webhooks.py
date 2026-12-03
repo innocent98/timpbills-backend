@@ -8,8 +8,10 @@
    For OUTBOUND tx types (airtime/data/etc.) a refund is also issued;
    for wallet_funding we must NOT refund — the user was never debited.
 """
+import inspect
+import ipaddress
 import json
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
@@ -46,6 +48,12 @@ from app.integrations.vtpass.signature import (
     verify_vtpass_secret,
 )
 from app.services.anchor_events import EVENT_HANDLERS as ANCHOR_KYC_HANDLERS
+from app.services.anchor_inbound_service import (
+    InboundNotReady,
+    InboundOutcome,
+    InboundResult,
+    dispatch_money_received,
+)
 from app.services.bill_service import REFUNDABLE_ON_FAILURE, BillService
 from app.services.delivered_items import DELIVERABLE_SERVICES, extract_delivered_items
 from app.services.gift_card_service import GiftCardFinaliser, find_gift_card_tx
@@ -817,42 +825,83 @@ def _safe_log_value(value: str) -> str:
     return repr(value[:64])[:70]
 
 
-# Later phases register handlers here, keyed by Anchor event type (e.g.
-# "nip.inbound.completed"). Each takes (db, payload). Empty in phase 1:
-# unknown types are stored and acknowledged.
-ANCHOR_EVENT_HANDLERS: dict[str, Callable[[Session, dict], None]] = dict(ANCHOR_KYC_HANDLERS)
+# Handlers keyed by Anchor event type. Each takes (db, payload) and may be sync
+# or async. A money handler stages its rows without committing and returns an
+# InboundResult; the dispatcher commits once (staged rows + ``processed``).
+AnchorHandler = Callable[[Session, dict], None | Awaitable[InboundResult | None]]
+ANCHOR_EVENT_HANDLERS: dict[str, AnchorHandler] = dict(ANCHOR_KYC_HANDLERS)
+
+# The attempt that reaches this count logs the exhausted ERROR; the replay
+# sweep stops selecting the row (attempts < this).
+ANCHOR_MAX_ATTEMPTS = 10
 
 
-def _anchor_dispatch(db: Session, we: WebhookEvent, event_type: str, payload: dict) -> None:
+def _record_anchor_failure(db: Session, event_row_id, event_type: str, reason: str) -> None:
+    """Bookkeeping after a failed attempt, on a clean session. Never raises."""
+    try:
+        db.rollback()
+        row = db.get(WebhookEvent, event_row_id)
+        if row is None:
+            return
+        row.attempts = (row.attempts or 0) + 1
+        row.last_error = reason[:120]
+        db.commit()
+        if row.attempts == ANCHOR_MAX_ATTEMPTS:
+            log.error(
+                "anchor_event_replay_exhausted event_id=%s type=%s",
+                row.id, _safe_log_value(event_type),
+            )
+    except Exception:
+        db.rollback()
+        log.exception("anchor webhook: failure bookkeeping failed type=%s", _safe_log_value(event_type))
+
+
+async def _anchor_dispatch(db: Session, we: WebhookEvent, event_type: str, payload: dict) -> None:
     """Run the registered handler (if any) after the event row is committed.
 
-    ``processed`` becomes True only when a handler ran successfully; types with
-    no handler stay ``processed=False`` so later phases or a sweeper can see them.
+    ``processed`` becomes True only when a handler ran successfully, in the
+    same commit as the rows the handler staged. Types with no handler stay
+    ``processed=False``. On failure: rollback, ``attempts += 1``, ``last_error``
+    set to the outcome or exception class name (never a body), still 200.
 
-    OBLIGATION for any phase that registers a MONEY-MOVING handler: this
-    commit-then-dispatch shape is only safe for side-effect-free handlers.
-    A handler failure is swallowed (we must return 200 or Anchor retries a
-    delivery we already stored), and the retry would then be answered
-    "deduped" without the work done. Such a handler must therefore either
-    (a) run in the same transaction as the WebhookEvent insert, or (b) the row
-    must be replayable (a processed=False sweep). "deduped" must only be
-    returned for rows that are processed, or after the handler succeeded
-    (reprocess unprocessed duplicates, as the Sogo route does). The business
-    layer must also be idempotent on its own (unique key on the Anchor
-    transfer id), never relying on webhook dedupe alone.
+    A failed or not-ready money event stays ``processed=False`` so that a
+    redelivery is reprocessed (never answered "deduped") and the replay sweep
+    (``replay_anchor_events``) retries it. The business layer is idempotent on
+    its own (Payment.provider_reference and the wallet credit key), never
+    relying on webhook dedupe alone.
     """
     handler = ANCHOR_EVENT_HANDLERS.get(event_type)
     if handler is None:
         return
+    event_row_id = we.id
     try:
-        handler(db, payload)
+        result = handler(db, payload)
+        if inspect.isawaitable(result):
+            result = await result
         we.processed = True
         db.commit()
-    except Exception:
+    except Exception as exc:
         # Never turn a handler failure into a non-200 once the row is
         # committed. Log the type only, never the body.
-        db.rollback()
-        log.exception("anchor webhook: handler failed type=%s", _safe_log_value(event_type))
+        log.warning(
+            "anchor webhook: handler failed type=%s err=%s",
+            _safe_log_value(event_type), type(exc).__name__,
+        )
+        reason = exc.outcome.value if isinstance(exc, InboundNotReady) else type(exc).__name__
+        _record_anchor_failure(db, event_row_id, event_type, reason)
+        return
+    if isinstance(result, InboundResult) and result.outcome is InboundOutcome.credited:
+        dispatch_money_received(result)
+
+
+def _client_ip(request: Request) -> str | None:
+    host = request.client.host if request.client else None
+    if not host:
+        return None
+    try:
+        return str(ipaddress.ip_address(host))
+    except ValueError:
+        return None
 
 
 @router.post("/anchor", response_model=None)
@@ -862,6 +911,16 @@ async def anchor_webhook(
     x_anchor_signature: str | None = Header(default=None, alias="x-anchor-signature"),
     db: Session = Depends(get_db),
 ):
+    # Source allow-list first: before the body is read or anything is written.
+    # request.client.host is gunicorn/uvicorn's trusted-proxy resolution
+    # (app/core/gunicorn_worker.py), so a forged X-Forwarded-For does not count.
+    client_ip = _client_ip(request)
+    if client_ip is None or client_ip not in settings.anchor_webhook_allowed_ips():
+        log.warning("anchor webhook: source not allowed ip=%s", client_ip)
+        raise HTTPException(status_code=403, detail={
+            "code": "FORBIDDEN_SOURCE", "message": "Source address not allowed",
+        })
+
     secret = settings.ANCHOR_WEBHOOK_SECRET
     if not secret:
         log.error("anchor webhook: server misconfigured: secret not set")
@@ -914,7 +973,18 @@ async def anchor_webhook(
         db.commit()
     except IntegrityError:
         db.rollback()
-        return success({"ok": True, "deduped": True})
+        existing = db.execute(
+            select(WebhookEvent).where(
+                WebhookEvent.provider == "anchor",
+                WebhookEvent.provider_event_id == f"anchor:{event_id}",
+            )
+        ).scalar_one_or_none()
+        if existing is None or existing.processed:
+            return success({"ok": True, "deduped": True})
+        # Stored but never processed (handler failed or Anchor was behind):
+        # reprocess, as the Sogo route does. "deduped" only once it succeeded.
+        await _anchor_dispatch(db, existing, event_type, payload)
+        return success({"ok": True})
 
-    _anchor_dispatch(db, we, event_type, payload)
+    await _anchor_dispatch(db, we, event_type, payload)
     return success({"ok": True})

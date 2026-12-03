@@ -1,3 +1,4 @@
+import ipaddress
 import json
 import re
 from decimal import Decimal
@@ -190,6 +191,10 @@ class Settings(BaseSettings):
     ANCHOR_API_KEY: str | None = None
     ANCHOR_WEBHOOK_SECRET: str | None = None
     ANCHOR_ENABLED: bool = False
+    # Comma-separated source IPs allowed to POST /webhooks/anchor (checked
+    # against the proxy-resolved client address, before the signature).
+    # Default is Anchor's published webhook egress IP.
+    ANCHOR_WEBHOOK_ALLOWED_IPS: str = "18.133.55.102"
     # Key ring for BVN/NIN encryption: "k1:<base64 32 bytes>,k2:<...>".
     PII_ENCRYPTION_KEYS: str | None = None
     PII_ACTIVE_KEY_ID: str = "k1"
@@ -443,6 +448,32 @@ class Settings(BaseSettings):
             )
         _parse_bvn_aliases(raw.get_secret_value())
         return self
+
+    @model_validator(mode="after")
+    def _refuse_empty_anchor_webhook_allow_list_in_production(self) -> "Settings":
+        """An empty allow-list rejects every Anchor delivery (fail closed), so
+        outside dev/test it is a misconfiguration: refuse to start."""
+        if self.ENVIRONMENT.strip().lower() in FAKE_ELIGIBLE_ENVS:
+            return self
+        if not self.anchor_webhook_allowed_ips():
+            raise ValueError(
+                "ANCHOR_WEBHOOK_ALLOWED_IPS must list at least one IP outside "
+                f"ENVIRONMENT in {sorted(FAKE_ELIGIBLE_ENVS)}."
+            )
+        return self
+
+    def anchor_webhook_allowed_ips(self) -> frozenset[str]:
+        """Normalised allowed source IPs; entries that are not IPs are dropped."""
+        out: set[str] = set()
+        for part in self.ANCHOR_WEBHOOK_ALLOWED_IPS.split(","):
+            part = part.strip()
+            if not part:
+                continue
+            try:
+                out.add(str(ipaddress.ip_address(part)))
+            except ValueError:
+                continue
+        return frozenset(out)
 
     def dojah_base_url(self) -> str:
         """The Dojah host every server-side call goes to. Sandbox keys

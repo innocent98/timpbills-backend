@@ -168,3 +168,65 @@ def sweep_anchor_accounts() -> int:
         return asyncio.run(
             _sweep_then_close(db, _session_scope, lambda s: AnchorAccountService(s, client))
         )
+
+
+_REPLAY_MIN_AGE_SECONDS = 60
+_REPLAY_LIMIT = 50
+
+
+async def replay_anchor_events_impl(
+    session_scope: Callable[[], AbstractContextManager[Session]],
+) -> int:
+    """Re-run stored, unprocessed money events (oldest first, max 50), each in
+    its own session, from the stored scrubbed ``raw`` (the transfer id survives
+    scrubbing). Returns the number of rows that became processed."""
+    from app.api.v1.endpoints.webhooks import ANCHOR_MAX_ATTEMPTS, _anchor_dispatch
+    from app.db.models.webhook_event import WebhookEvent
+    from app.services.anchor_events import ANCHOR_MONEY_EVENT_TYPES
+
+    cutoff = datetime.now(UTC) - timedelta(seconds=_REPLAY_MIN_AGE_SECONDS)
+    with session_scope() as db:
+        ids = [
+            r[0]
+            for r in db.query(WebhookEvent.id)
+            .filter(
+                WebhookEvent.provider == "anchor",
+                WebhookEvent.processed.is_(False),
+                WebhookEvent.event_type.in_(ANCHOR_MONEY_EVENT_TYPES),
+                WebhookEvent.created_at < cutoff,
+                WebhookEvent.attempts < ANCHOR_MAX_ATTEMPTS,
+            )
+            .order_by(WebhookEvent.created_at.asc())
+            .limit(_REPLAY_LIMIT)
+            .all()
+        ]
+    done = 0
+    for event_id in ids:
+        try:
+            with session_scope() as db:
+                we = db.get(WebhookEvent, event_id)
+                if we is None or we.processed:
+                    continue
+                await _anchor_dispatch(db, we, str(we.event_type), dict(we.raw))
+                db.refresh(we)
+                if we.processed:
+                    done += 1
+        except Exception:
+            log.exception("replay_anchor_events: failed event_id=%s", event_id)
+    return done
+
+
+async def _replay_then_close(
+    session_scope: Callable[[], AbstractContextManager[Session]],
+) -> int:
+    try:
+        return await replay_anchor_events_impl(session_scope)
+    finally:
+        await shutdown_http()
+
+
+@celery_app.task(name="app.workers.tasks.anchor_tasks.replay_anchor_events")
+def replay_anchor_events() -> int:
+    if not settings.ANCHOR_ENABLED:
+        return 0
+    return asyncio.run(_replay_then_close(_session_scope))

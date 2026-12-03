@@ -81,6 +81,12 @@ celery_app.conf.beat_schedule = {
         "task": "app.workers.tasks.anchor_tasks.sweep_anchor_accounts",
         "schedule": crontab(minute="*/2"),
     },
+    # Anchor money in: re-run stored inbound events whose first processing
+    # failed or found Anchor behind. Idempotent on the Anchor transfer id.
+    "replay-anchor-events-every-2min": {
+        "task": "app.workers.tasks.anchor_tasks.replay_anchor_events",
+        "schedule": crontab(minute="*/2"),
+    },
     "sweep-referrals-nightly": {
         "task": "app.workers.tasks.referral_tasks.sweep_referrals",
         "schedule": crontab(hour=2, minute=15),  # 02:15 UTC
