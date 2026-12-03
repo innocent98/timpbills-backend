@@ -36,8 +36,16 @@ INBOUND_COMPLETED_EVENT_TYPE = "nip.inbound.completed"
 TRANSACTION_CREATED_EVENT_TYPE = "transaction.created"
 # Money-carrying types the replay sweep re-processes. "nip.inbound.received" is
 # deliberately absent: it is stored, never credited.
+BOOK_TRANSFER_SUCCESSFUL_EVENT_TYPE = "book.transfer.successful"
+BOOK_TRANSFER_FAILED_EVENT_TYPE = "book.transfer.failed"
+# "book.transfer.initiated" is stored and never handled: it carries no money.
 ANCHOR_MONEY_EVENT_TYPES: frozenset[str] = frozenset(
-    {INBOUND_COMPLETED_EVENT_TYPE, TRANSACTION_CREATED_EVENT_TYPE}
+    {
+        INBOUND_COMPLETED_EVENT_TYPE,
+        TRANSACTION_CREATED_EVENT_TYPE,
+        BOOK_TRANSFER_SUCCESSFUL_EVENT_TYPE,
+        BOOK_TRANSFER_FAILED_EVENT_TYPE,
+    }
 )
 
 
@@ -147,9 +155,67 @@ async def handle_transaction_created(db: Session, payload: dict) -> InboundResul
     return result
 
 
+def _new_redis() -> Any:
+    """Own Redis connection per handler run: the replay sweep runs each task in
+    a fresh event loop, so the shared connection cannot be reused there."""
+    from redis.asyncio import Redis
+
+    from app.core.config import settings
+
+    return Redis.from_url(settings.REDIS_URL, decode_responses=True)
+
+
+async def handle_book_transfer(db: Session, payload: dict) -> None:
+    """Act on a book transfer after confirming it with Anchor (L11).
+
+    The payload is only a pointer (``relationships.transfer``). Fetches the
+    transfer, then: our outbox row -> ``settle`` (a purchase debit row already
+    marked failed whose transfer is COMPLETED takes the late-debit path); no
+    row -> a COMPLETED Master to active-user transfer is credited as a confirmed
+    external credit (L12), anything else touching our accounts raises the
+    ``anchor_book_unmatched`` ERROR and moves no money.
+
+    ``settle`` and ``apply_external_credit`` commit their own work; the
+    dispatcher then marks the event processed. Every money commit is keyed on
+    the Anchor transfer id and idempotent, so a crash between the two only
+    replays a no-op. Unknown or PENDING transfers stay replayable.
+    """
+    from app.services.anchor_book_events import BookAction, apply_planned, plan_book_transfer
+    from app.services.anchor_money_service import AnchorMoneyService, SettleOutcome
+
+    transfer_id = _relationship_id(payload, "transfer")
+    if transfer_id is None:
+        log.info("anchor event: book transfer without transfer id")
+        return None
+    client = select_anchor_client()
+    transfer = await client.get_transfer(transfer_id)
+    if transfer is None:
+        raise InboundNotReady(InboundOutcome.not_found)
+    if transfer.status == "PENDING":
+        raise InboundNotReady(InboundOutcome.not_completed)
+    redis = _new_redis()
+    try:
+        plan = await plan_book_transfer(db, client, redis, transfer)
+        outcome = await apply_planned(db, AnchorMoneyService(db, client, redis), transfer, plan)
+    finally:
+        await redis.aclose()
+    if plan.action is BookAction.late_purchase_debit and outcome is SettleOutcome.pending:
+        # The late debit could not be booked yet (mirror short, race): retry.
+        raise InboundNotReady(InboundOutcome.not_completed)
+    log.info(
+        "anchor event: book transfer id=%s action=%s outcome=%s",
+        transfer_id,
+        plan.action.value,
+        outcome.value,
+    )
+    return None
+
+
 EVENT_HANDLERS = {
     **dict.fromkeys(KYC_EVENT_TYPES, handle_kyc_event),
     ACCOUNT_NUMBER_EVENT_TYPE: handle_account_number_created,
     INBOUND_COMPLETED_EVENT_TYPE: handle_inbound_completed,
     TRANSACTION_CREATED_EVENT_TYPE: handle_transaction_created,
+    BOOK_TRANSFER_SUCCESSFUL_EVENT_TYPE: handle_book_transfer,
+    BOOK_TRANSFER_FAILED_EVENT_TYPE: handle_book_transfer,
 }

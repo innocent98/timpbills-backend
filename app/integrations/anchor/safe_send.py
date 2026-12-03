@@ -12,6 +12,7 @@ from app.integrations.anchor.errors import (
     AnchorDuplicateReference,
     AnchorError,
     AnchorReferenceConflict,
+    AnchorSendUnknown,
     AnchorUnavailable,
 )
 from app.integrations.anchor.schemas import TransferResult
@@ -57,11 +58,20 @@ async def send_book_transfer_safely(
     amount_kobo: int,
     reason: str,
     max_attempts: int = 3,
+    start_attempt: int = 1,
 ) -> TransferResult:
+    """Returns the result with `attempt` set to the attempt number used.
+
+    Raises AnchorSendUnknown only when a create was attempted and neither it nor
+    the follow-up lookup answered. A plain AnchorUnavailable means nothing was
+    sent (the pre-create lookup failed). `start_attempt` lets a long-lived retry
+    row skip looking up every old attempt."""
     if max_attempts < 1:
         raise ValueError("max_attempts must be >= 1")
+    if start_attempt < 1:
+        raise ValueError("start_attempt must be >= 1")
     last_failed: TransferResult | None = None
-    for n in range(1, max_attempts + 1):
+    for n in range(start_attempt, start_attempt + max_attempts):
         reference = f"{base_reference}-a{n}"
         existing = await client.get_transfer_by_reference(reference)
         if existing is not None:
@@ -75,6 +85,7 @@ async def send_book_transfer_safely(
                 amount_kobo=amount_kobo,
                 reason=reason,
             )
+        existing = existing.model_copy(update={"attempt": n})
         # PENDING / COMPLETED / REVERSED: never send attempt n+1 while n is live.
         if existing.status != "FAILED":
             return existing
@@ -105,9 +116,9 @@ async def _create_or_resolve(
     except AnchorDuplicateReference as exc:
         # A transfer with this reference exists; if we cannot see it the outcome
         # is unknown, not a definite failure.
-        found = await client.get_transfer_by_reference(reference)
+        found = await _lookup_after_create(client, reference)
         if found is None:
-            raise AnchorUnavailable(exc.status, exc.detail) from exc
+            raise AnchorSendUnknown(exc.status, exc.detail) from exc
         return _owned(found, reference, amount_kobo)
     except AnchorError as exc:
         # Unknown outcome: transport trouble, 502/503/504 (AnchorUnavailable) or
@@ -115,11 +126,16 @@ async def _create_or_resolve(
         # (incl. 429) mean Anchor rejected the request: propagate as-is.
         if not (isinstance(exc, AnchorUnavailable) or exc.status >= 500 or exc.status == 408):
             raise
-        # Ask Anchor by reference. If the lookup itself is unavailable it
-        # propagates (caller leaves the tx processing for the reconciler).
-        found = await client.get_transfer_by_reference(reference)
+        found = await _lookup_after_create(client, reference)
         if found is not None:
             return _owned(found, reference, amount_kobo)
-        if isinstance(exc, AnchorUnavailable):
-            raise
-        raise AnchorUnavailable(exc.status, exc.detail) from exc
+        raise AnchorSendUnknown(exc.status, exc.detail) from exc
+
+
+async def _lookup_after_create(client: _TransferClient, reference: str) -> TransferResult | None:
+    """The follow-up lookup after a create was attempted. If it cannot answer
+    either, the outcome is unknown (the caller leaves it for the reconciler)."""
+    try:
+        return await client.get_transfer_by_reference(reference)
+    except AnchorError as exc:
+        raise AnchorSendUnknown(exc.status, exc.detail) from exc

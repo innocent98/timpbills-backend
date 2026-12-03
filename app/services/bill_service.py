@@ -88,6 +88,18 @@ from app.integrations.vtpass.schemas import (
     ServiceCatalog,
     SmartcardValidation,
 )
+from app.services.anchor_money_errors import (
+    AccountFrozen,
+    PaymentDeclined,
+    PaymentsUnavailable,
+)
+from app.services.anchor_money_service import (
+    CODE_DECLINED,
+    CODE_FROZEN,
+    CODE_INSUFFICIENT,
+    AnchorMoneyService,
+    DebitOutcome,
+)
 from app.services.delivered_items import (
     DELIVERABLE_SERVICES,
     extract_delivered_items,
@@ -103,6 +115,7 @@ from app.services.notification_service import (
     NotificationEvent,
     build_bill_context,
 )
+from app.services.refund_router import credit_refund_ex
 from app.services.transaction_service import TransactionService
 from app.services.wallet_service import (
     InsufficientBalance,
@@ -268,6 +281,7 @@ class BillService:
         provider: BillProvider,
         redis: Redis,
         sogo=None,
+        anchor_money=None,
     ) -> None:
         self._db = db
         self._tx = tx_svc
@@ -275,6 +289,7 @@ class BillService:
         self._provider = provider
         self._redis = redis
         self._sogo = sogo
+        self._anchor_money = anchor_money
         # Optional per-request hook called with tx.reference right after the
         # tx row exists. The bills endpoints use it to stamp the reference on
         # the idempotency sentinel, so a crash after the debit still leaves a
@@ -1379,6 +1394,42 @@ class BillService:
 
     # ── Orchestration internals ─────────────────────────────────────────
 
+    def _anchor(self) -> AnchorMoneyService:
+        """The Anchor money service. Injected by the API dependency; built
+        lazily for every other caller so no purchase can skip the Anchor
+        routing check."""
+        if self._anchor_money is None:
+            from app.integrations.anchor.factory import select_anchor_client
+            self._anchor_money = AnchorMoneyService(
+                self._db, select_anchor_client(), self._redis
+            )
+        anchor: AnchorMoneyService = self._anchor_money
+        return anchor
+
+    async def _debit_anchor(
+        self, anchor: AnchorMoneyService, tx: Transaction
+    ) -> BillResult | None:
+        """Anchor wallets: book transfer user -> Master BEFORE the provider.
+        Returns None when the debit completed (continue to the provider), a
+        pending placeholder when the outcome is unknown (the provider is
+        never called), and raises the mapped error when it failed. The
+        money service has already failed and committed the tx in every
+        failure case, so nothing more is written here."""
+        debit = await anchor.debit_for_purchase(tx)
+        if debit.outcome is DebitOutcome.completed:
+            return None
+        if debit.outcome is DebitOutcome.unknown:
+            return BillResult(
+                tx=tx, response=_placeholder_pending(tx.reference, Decimal(tx.amount))
+            )
+        if debit.code == CODE_INSUFFICIENT:
+            raise InsufficientBalance()
+        if debit.code == CODE_FROZEN:
+            raise AccountFrozen()
+        if debit.code == CODE_DECLINED:
+            raise PaymentDeclined()
+        raise PaymentsUnavailable()
+
     async def _execute_bill(
         self,
         *,
@@ -1389,6 +1440,13 @@ class BillService:
         provider_fn: Callable[[str], Awaitable[BillPurchaseResponse]],
         fee: Decimal = Decimal("0.00"),
     ) -> BillResult:
+        # Anchor wallets (L1): kill switch / flag off stops the purchase before
+        # any tx row or money exists (503 PAYMENTS_UNAVAILABLE).
+        anchor = self._anchor()
+        on_anchor = anchor.uses_anchor(user_id)
+        if on_anchor:
+            anchor.guard_enabled()
+
         # 1. Create the tx (pending). Commits immediately. ``amount`` is the
         # full debit; ``fee`` is the part of it the provider never sees.
         tx = self._tx.create(
@@ -1400,44 +1458,52 @@ class BillService:
             except Exception as exc:  # noqa: BLE001 - never block a purchase
                 log.warning("on_tx_created hook failed tx=%s err=%s", tx.reference, exc)
 
-        # Spend-lock gate: over-cap landed money never blocks inbound credit,
-        # but every outbound move is refused until the next KYC upgrade clears
-        # the lock. Checked before the debit so no money moves. The tx stays
-        # pending with an audit reason so ops can see why we stopped.
-        try:
-            self._wallet.raise_if_spend_locked(user_id=user_id)
-        except WalletSpendLocked:
-            self._tx.transition(
-                tx, to_status=TransactionStatus.failed,
-                reason="wallet_spend_locked_before_provider",
-            )
-            raise
+        if on_anchor:
+            # Spend lock, mirror pre-check, per-user lock and the book transfer
+            # all live in debit_for_purchase (L5); a completed debit leaves the
+            # tx ``processing`` with its Payment row already written.
+            early = await self._debit_anchor(anchor, tx)
+            if early is not None:
+                return early
+        else:
+            # Spend-lock gate: over-cap landed money never blocks inbound credit,
+            # but every outbound move is refused until the next KYC upgrade clears
+            # the lock. Checked before the debit so no money moves. The tx stays
+            # pending with an audit reason so ops can see why we stopped.
+            try:
+                self._wallet.raise_if_spend_locked(user_id=user_id)
+            except WalletSpendLocked:
+                self._tx.transition(
+                    tx, to_status=TransactionStatus.failed,
+                    reason="wallet_spend_locked_before_provider",
+                )
+                raise
 
-        # 2. Debit wallet. Atomic + row-locked. Raises InsufficientBalance.
-        try:
-            self._wallet.debit(user_id=user_id, amount=amount)
-        except InsufficientBalance:
-            # Mark the tx failed with an audit reason so ops can see why
-            # we never called the provider.
-            self._tx.transition(
-                tx, to_status=TransactionStatus.failed,
-                reason="insufficient_balance_before_provider",
-            )
-            raise
+            # 2. Debit wallet. Atomic + row-locked. Raises InsufficientBalance.
+            try:
+                self._wallet.debit(user_id=user_id, amount=amount)
+            except InsufficientBalance:
+                # Mark the tx failed with an audit reason so ops can see why
+                # we never called the provider.
+                self._tx.transition(
+                    tx, to_status=TransactionStatus.failed,
+                    reason="insufficient_balance_before_provider",
+                )
+                raise
 
-        # 3. Record the wallet-debit Payment row (mirror of Sprint 2's
-        #    Paystack Payment rows — single source of truth for "where did
-        #    money move?"). provider="wallet", provider_reference=tx.reference.
-        self._db.add(Payment(
-            transaction_id=tx.id,
-            provider="wallet",
-            provider_reference=tx.reference,
-            status=PaymentStatus.success,
-        ))
-        self._tx.transition(
-            tx, to_status=TransactionStatus.processing,
-            reason="wallet_debit",
-        )
+            # 3. Record the wallet-debit Payment row (mirror of Sprint 2's
+            #    Paystack Payment rows — single source of truth for "where did
+            #    money move?"). provider="wallet", provider_reference=tx.reference.
+            self._db.add(Payment(
+                transaction_id=tx.id,
+                provider="wallet",
+                provider_reference=tx.reference,
+                status=PaymentStatus.success,
+            ))
+            self._tx.transition(
+                tx, to_status=TransactionStatus.processing,
+                reason="wallet_debit",
+            )
 
         # 4. Call the provider.
         permanent_err: ProviderPermanentFailure | None = None
@@ -1525,13 +1591,15 @@ class BillService:
                 locked_tx, to_status=TransactionStatus.failed,
                 reason=f"provider_permanent_failure: {permanent_err}",
             )
-            self._refund_and_credit(
+            deferred = self._refund_and_credit(
                 locked_tx, amount=amount,
                 reason=f"provider_permanent_failure: {permanent_err}",
             )
-            _safe_notify_failure_refund(
-                db=self._db, tx=locked_tx, amount=amount, reason=_CUSTOMER_FAILURE_REASON,
-            )
+            if not deferred:
+                _safe_notify_failure_refund(
+                    db=self._db, tx=locked_tx, amount=amount,
+                    reason=_CUSTOMER_FAILURE_REASON,
+                )
             return BillResult(
                 tx=locked_tx,
                 response=_placeholder_failed(
@@ -1664,7 +1732,7 @@ class BillService:
             return BillResult(tx=tx, response=result)
 
         # FAILED
-        self._refund_and_credit(
+        deferred = self._refund_and_credit(
             tx, amount=amount,
             reason=f"provider_failed_code_{result.code}",
         )
@@ -1673,14 +1741,15 @@ class BillService:
             reason=f"provider_failed_code_{result.code}",
             context={"description": result.description},
         )
-        _safe_notify_failure_refund(
-            db=self._db, tx=tx, amount=amount, reason=_CUSTOMER_FAILURE_REASON,
-        )
+        if not deferred:
+            _safe_notify_failure_refund(
+                db=self._db, tx=tx, amount=amount, reason=_CUSTOMER_FAILURE_REASON,
+            )
         return BillResult(tx=tx, response=result)
 
     def _refund_and_credit(
         self, tx: Transaction, *, amount: Decimal, reason: str
-    ) -> None:
+    ) -> bool:
         """Create a refund tx and credit the wallet with that amount.
 
         Safe against repeated invocation: ``create_refund`` is idempotent
@@ -1689,12 +1758,17 @@ class BillService:
         concurrent callers with the same reason (e.g. sync-purchase and
         webhook racing on the same failed tx) can't double-credit — an
         earlier heuristic that inferred "freshness" from the event list
-        was fragile; see S3C-P1 commit."""
-        refund, was_created = self._tx.create_refund(
-            original_tx=tx, amount=amount, reason=reason,
-        )
-        if was_created:
-            self._wallet.credit(user_id=tx.user_id, amount=refund.amount)
+        was fragile; see S3C-P1 commit.
+
+        Routing follows the wallet provider (``refund_router``): an Anchor
+        wallet gets a ``processing`` refund + a staged Master -> user book
+        transfer, credited and pushed by ``AnchorMoneyService.settle``.
+        Returns True when the credit is deferred that way, so the caller
+        skips the failure-time "back in your wallet" push."""
+        return credit_refund_ex(
+            self._db, original_tx=tx, amount=amount, reason=reason,
+            tx_svc=self._tx, wallet_svc=self._wallet,
+        ).deferred
 
 
 def _intl_charge(

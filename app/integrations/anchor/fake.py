@@ -45,6 +45,7 @@ class FakeAnchorClient:
     def __init__(self) -> None:
         self._balances: dict[str, int] = {}
         self._transfers: dict[str, TransferResult] = {}
+        self._transfers_by_id: dict[str, TransferResult] = {}
         self._org_accounts: list[OrgAccount] = []
         self._fail_next: int | None = None
         self._fail_after_record: bool = False
@@ -72,6 +73,13 @@ class FakeAnchorClient:
         Anchor but the caller saw a timeout/5xx. Other calls ignore the flag."""
         self._fail_next = status
         self._fail_after_record = after_record
+
+    def freeze(self, account_id: str) -> None:
+        """Debits from this account become FAILED ACCOUNT_FROZEN (no balance moves)."""
+        self.frozen[account_id] = "test"
+
+    def unfreeze(self, account_id: str) -> None:
+        self.frozen.pop(account_id, None)
 
     def set_kyc_outcome(self, outcome: KycOutcome) -> None:
         """Outcome applied to the status of customers verified from now on."""
@@ -131,15 +139,25 @@ class FakeAnchorClient:
             raise AnchorDuplicateReference(
                 400, f"Transfer with reference {reference} already exists"
             )
+        if reference != reference.lower():
+            # The real API answers 400 "Invalid input ... for field reference".
+            raise AnchorError(400, "Invalid input supplied for field reference")
         self._seq += 1
-        failed = self._balances.get(source_account_id, 0) < amount_kobo
+        frozen = source_account_id in self.frozen
+        insufficient = self._balances.get(source_account_id, 0) < amount_kobo
+        failed = frozen or insufficient
         result = TransferResult(
             id=f"fake-{self._seq}-anc_trsf",
             reference=reference,
             status="FAILED" if failed else "COMPLETED",
             amount_kobo=amount_kobo,
-            failure_reason="INSUFFICIENT_BALANCE" if failed else None,
+            failure_reason=(
+                "ACCOUNT_FROZEN" if frozen else "INSUFFICIENT_BALANCE" if insufficient else None
+            ),
             kind="BOOK",
+            source_account_id=source_account_id,
+            destination_account_id=destination_account_id,
+            created_at="2026-12-03T10:00:00",
         )
         if not failed:
             self._balances[source_account_id] = (
@@ -149,6 +167,7 @@ class FakeAnchorClient:
                 self._balances.get(destination_account_id, 0) + amount_kobo
             )
         self._transfers[reference] = result
+        self._transfers_by_id[result.id] = result
         if deferred_status is not None:
             self._raise_for(deferred_status)
         return result
@@ -163,6 +182,17 @@ class FakeAnchorClient:
                 raise
             return None
         return self._transfers.get(reference)
+
+    async def get_transfer(self, transfer_id: str) -> TransferResult | None:
+        try:
+            self._maybe_fail()
+        except AnchorUnavailable:
+            raise
+        except AnchorError as exc:
+            if exc.status not in (404, 412):  # real client maps "not found" to None
+                raise
+            return None
+        return self._transfers_by_id.get(transfer_id)
 
     # ── inbound transfers (money in) ─────────────────────────────────────
     def add_inbound(

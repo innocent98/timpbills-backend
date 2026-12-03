@@ -56,7 +56,7 @@ No migration. No mobile change: the transaction meta keeps the phase 3 FE contra
   - `anchor_payment_amount_mismatch` (ERROR);
   - `anchor_payment_unknown_account` (WARNING; expected for sandbox probe accounts);
   - `anchor_drift_open`;
-  - `anchor_drift_overcredit` (ERROR). Until phase 4 moves card top-ups into Anchor, a card top-up on an `anchor` wallet also trips this, so check the user's recent card funding before treating it as a double credit.
+  - `anchor_drift_overcredit` (ERROR). Phase 4 (`docs/sop/2026-12-04-anchor-phase4-money-out.md`) turned card top up off for `anchor` wallets (L2; spec 5.9 and the 5.10 card floor are superseded): a late card charge is flagged `needs_ops_review` and never credited, so it no longer trips this. A Paystack DVA inflow into an `anchor` wallet still can (known gap), so check the user's DVA activity before treating it as a double credit.
 - Roll back by reverting the PR. Credits already made stay; they are correct ledger entries with unique keys.
 
 ## Follow-ups

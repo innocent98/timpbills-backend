@@ -103,3 +103,10 @@ def test_sweep_task_skips_when_flag_off(monkeypatch):
     monkeypatch.setattr(anchor_tasks, "_session_scope", boom)
     monkeypatch.setattr(anchor_tasks, "sweep_anchor_accounts_impl", boom)
     assert anchor_tasks.sweep_anchor_accounts() == 0
+
+
+def test_send_book_transfer_task_skipped_when_anchor_disabled(monkeypatch):
+    from app.workers.tasks import anchor_tasks
+
+    monkeypatch.setattr(settings, "ANCHOR_ENABLED", False)
+    assert anchor_tasks.send_anchor_book_transfer("00000000-0000-0000-0000-000000000000") is None

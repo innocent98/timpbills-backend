@@ -110,6 +110,9 @@ def _parse_transfer(body: Any) -> TransferResult:
         amount_kobo=amount,
         failure_reason=reason if isinstance(reason, str) else None,
         kind=kind,  # type: ignore[arg-type]
+        source_account_id=_rel_id(data.get("relationships"), "account"),
+        destination_account_id=_rel_id(data.get("relationships"), "destinationAccount"),
+        created_at=_opt_str(attrs, "createdAt"),
     )
 
 
@@ -368,6 +371,16 @@ class AnchorClient:
             )
         except AnchorError as exc:
             if exc.status == 404 and not isinstance(exc, AnchorUnavailable):
+                return None
+            raise
+        return _parse_transfer(body)
+
+    async def get_transfer(self, transfer_id: str) -> TransferResult | None:
+        """GET /transfers/{id}; an unknown id is 404 "Transfer was not found." -> None."""
+        try:
+            body = await self._request("GET", f"/api/v1/transfers/{quote(transfer_id, safe='')}")
+        except AnchorError as exc:
+            if _is_not_found(exc):
                 return None
             raise
         return _parse_transfer(body)

@@ -310,3 +310,191 @@ def reconcile_anchor_balances() -> dict[str, int]:
     if not settings.ANCHOR_ENABLED:
         return {}
     return asyncio.run(_reconcile_then_close(_session_scope, select_anchor_client()))
+
+
+async def _settle_then_close(row_id: str, client: Any) -> str:
+    """Own Redis connection per run (the shared one is bound to another loop);
+    the shared httpx client is closed before the loop ends."""
+    from redis.asyncio import Redis
+
+    from app.services.anchor_money_service import AnchorMoneyService
+
+    redis = Redis.from_url(settings.REDIS_URL, decode_responses=True)
+    db = SessionLocal()
+    try:
+        outcome = await AnchorMoneyService(db, client, redis).settle(UUID(row_id))
+        return outcome.value
+    finally:
+        db.close()
+        await redis.aclose()
+        await shutdown_http()
+
+
+@celery_app.task(name="app.workers.tasks.anchor_tasks.send_anchor_book_transfer")
+def send_anchor_book_transfer(row_id: str) -> str | None:
+    """Send or finish one outbox row (enqueued after the staging commit)."""
+    from app.integrations.anchor.factory import select_anchor_client
+
+    if not settings.ANCHOR_ENABLED:
+        log.info("send_anchor_book_transfer: ANCHOR_ENABLED is off, skipping row=%s", row_id)
+        return None
+    return asyncio.run(_settle_then_close(row_id, select_anchor_client()))
+
+
+_BOOK_SWEEP_LIMIT = 100
+_BOOK_SWEEP_NULL_MIN_AGE = timedelta(seconds=30)
+
+
+async def settle_anchor_book_transfers_impl(
+    session_scope: Callable[[], AbstractContextManager[Session]],
+    client: Any,
+    redis: Any,
+    now: Callable[[], datetime] = lambda: datetime.now(UTC),
+) -> int:
+    """The outbox backstop: settle open rows whose task never ran or deferred.
+
+    Rows ``queued``/``sending`` that are due (``next_attempt_at <= now``, or
+    never scheduled and older than 30 s), oldest first, max 100, each in its
+    own session. ``settle`` alerts per L8 (ERROR from the 5th deferral, then at
+    most hourly per row), so this sweep never alerts itself. Returns the number
+    of rows it ran ``settle`` on."""
+    from app.db.models._enums import BookStatus
+    from app.db.models.anchor_book_transfer import AnchorBookTransfer
+    from app.services.anchor_money_service import AnchorMoneyService
+
+    current = now()
+    with session_scope() as db:
+        ids = [
+            r[0]
+            for r in db.query(AnchorBookTransfer.id)
+            .filter(
+                AnchorBookTransfer.status.in_((BookStatus.queued, BookStatus.sending)),
+                or_(
+                    AnchorBookTransfer.next_attempt_at <= current,
+                    and_(
+                        AnchorBookTransfer.next_attempt_at.is_(None),
+                        AnchorBookTransfer.created_at < current - _BOOK_SWEEP_NULL_MIN_AGE,
+                    ),
+                ),
+            )
+            .order_by(AnchorBookTransfer.created_at.asc())
+            .limit(_BOOK_SWEEP_LIMIT)
+            .all()
+        ]
+    ran = 0
+    for row_id in ids:
+        try:
+            with session_scope() as db:
+                await AnchorMoneyService(db, client, redis, now=now).settle(row_id)
+            ran += 1
+        except Exception:
+            log.exception("settle_anchor_book_transfers: failed row=%s", row_id)
+    return ran + await _revisit_failed_purchase_debits(session_scope, client, redis, now)
+
+
+async def _revisit_failed_purchase_debits(
+    session_scope: Callable[[], AbstractContextManager[Session]],
+    client: Any,
+    redis: Any,
+    now: Callable[[], datetime],
+) -> int:
+    """M4: purchase debits that ended ``failed`` as absent (never confirmed at
+    Anchor) are looked up again for 24 h, at most every 10 minutes per row; one
+    that turns out COMPLETED is booked late with its refund staged."""
+    from app.db.models._enums import BookDirection, BookPurpose, BookStatus
+    from app.db.models.anchor_book_transfer import AnchorBookTransfer
+    from app.services.anchor_book_events import REVISIT_WINDOW, revisit_failed_purchase_debit
+    from app.services.anchor_money_service import AnchorMoneyService
+
+    current = now()
+    with session_scope() as db:
+        ids = [
+            r[0]
+            for r in db.query(AnchorBookTransfer.id)
+            .filter(
+                AnchorBookTransfer.status == BookStatus.failed,
+                AnchorBookTransfer.direction == BookDirection.debit,
+                AnchorBookTransfer.purpose == BookPurpose.purchase,
+                AnchorBookTransfer.anchor_transfer_id.is_(None),
+                AnchorBookTransfer.created_at > current - REVISIT_WINDOW,
+                or_(
+                    AnchorBookTransfer.next_attempt_at.is_(None),
+                    AnchorBookTransfer.next_attempt_at <= current,
+                ),
+            )
+            .order_by(AnchorBookTransfer.created_at.asc())
+            .limit(_BOOK_SWEEP_LIMIT)
+            .all()
+        ]
+    ran = 0
+    for row_id in ids:
+        try:
+            with session_scope() as db:
+                svc = AnchorMoneyService(db, client, redis, now=now)
+                await revisit_failed_purchase_debit(db, svc, client, redis, row_id, current)
+            ran += 1
+        except Exception as exc:  # noqa: BLE001
+            log.warning(
+                "settle_anchor_book_transfers: revisit failed row=%s err=%s",
+                row_id,
+                type(exc).__name__,
+            )
+    return ran
+
+
+_OUTBOX_PAUSED_KEY = "anchor:outbox_paused_alert"
+_OUTBOX_PAUSED_TTL_SECONDS = 3600
+
+
+async def alert_outbox_paused_impl(
+    session_scope: Callable[[], AbstractContextManager[Session]], redis: Any
+) -> int:
+    """ANCHOR_ENABLED is off but credits may still be owed: count the open
+    outbox rows and log ERROR ``anchor_outbox_paused`` (counts only), at most
+    once an hour via a Redis key. Returns the open count."""
+    from app.db.models._enums import BookStatus
+    from app.db.models.anchor_book_transfer import AnchorBookTransfer
+
+    with session_scope() as db:
+        open_rows = (
+            db.query(AnchorBookTransfer.id)
+            .filter(AnchorBookTransfer.status.in_((BookStatus.queued, BookStatus.sending)))
+            .count()
+        )
+    if open_rows > 0:
+        if await redis.set(_OUTBOX_PAUSED_KEY, "1", nx=True, ex=_OUTBOX_PAUSED_TTL_SECONDS):
+            log.error("anchor_outbox_paused open=%s", open_rows)
+    return open_rows
+
+
+async def _alert_outbox_paused_then_close() -> None:
+    from redis.asyncio import Redis
+
+    redis = Redis.from_url(settings.REDIS_URL, decode_responses=True)
+    try:
+        await alert_outbox_paused_impl(_session_scope, redis)
+    except Exception:
+        log.exception("anchor_outbox_paused: check failed")
+    finally:
+        await redis.aclose()
+
+
+async def _book_sweep_then_close(client: Any) -> int:
+    from redis.asyncio import Redis
+
+    redis = Redis.from_url(settings.REDIS_URL, decode_responses=True)
+    try:
+        return await settle_anchor_book_transfers_impl(_session_scope, client, redis)
+    finally:
+        await redis.aclose()
+        await shutdown_http()
+
+
+@celery_app.task(name="app.workers.tasks.anchor_tasks.settle_anchor_book_transfers")
+def settle_anchor_book_transfers() -> int:
+    from app.integrations.anchor.factory import select_anchor_client
+
+    if not settings.ANCHOR_ENABLED:
+        asyncio.run(_alert_outbox_paused_then_close())
+        return 0
+    return asyncio.run(_book_sweep_then_close(select_anchor_client()))

@@ -23,6 +23,8 @@ class TransactionType(str, enum.Enum):
     education      = "education"
     international_airtime = "international_airtime"
     gift_card      = "gift_card"
+    reward         = "reward"
+    reward_clawback = "reward_clawback"
 
 
 class VirtualAccountStatus(str, enum.Enum):
@@ -57,3 +59,24 @@ class DriftStatus(str, enum.Enum):
     open         = "open"
     acknowledged = "acknowledged"
     cleared      = "cleared"
+
+
+class BookDirection(str, enum.Enum):
+    debit  = "debit"    # user -> Master
+    credit = "credit"   # Master -> user
+
+
+class BookPurpose(str, enum.Enum):
+    purchase = "purchase"
+    refund   = "refund"
+    reward   = "reward"
+    clawback = "clawback"
+    external = "external"
+
+
+class BookStatus(str, enum.Enum):
+    queued         = "queued"
+    sending        = "sending"
+    completed      = "completed"
+    failed         = "failed"
+    late_completed = "late_completed"

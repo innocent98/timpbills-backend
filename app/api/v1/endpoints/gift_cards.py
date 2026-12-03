@@ -12,7 +12,12 @@ from app.api.deps import (
     require_pin_token,
     require_service_enabled,
 )
-from app.api.v1.endpoints.bills import _track_reference, _tx_in_flight
+from app.api.v1.endpoints.bills import (
+    ANCHOR_PURCHASE_ERRORS,
+    _track_reference,
+    _tx_in_flight,
+    anchor_purchase_http_error,
+)
 from app.core.limiter import limiter, per_user_or_ip
 from app.core.logger import log
 from app.db.models.user import User
@@ -281,6 +286,8 @@ async def purchase_gift_card(
             response_body=body_out,
         )
         return body_out
+    except ANCHOR_PURCHASE_ERRORS as exc:
+        raise await anchor_purchase_http_error(exc, idem, user, idem_key)
     except HTTPException:
         await idem.release_in_flight(user_id=str(user.id), key=idem_key)
         raise

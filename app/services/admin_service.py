@@ -15,9 +15,10 @@ if TYPE_CHECKING:
     from app.services.token_store import TokenStore
 
 from app.core.logger import log
-from app.db.models._enums import TransactionStatus, TransactionType
+from app.db.models._enums import BookDirection, BookStatus, TransactionStatus, TransactionType
 from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
 from app.db.models.anchor_balance_drift import AnchorBalanceDrift, DriftStatus
+from app.db.models.anchor_book_transfer import AnchorBookTransfer
 from app.db.models.notification_log import (
     NotificationChannel,
     NotificationLog,
@@ -29,6 +30,10 @@ from app.db.models.transaction_event import TransactionEvent
 from app.db.models.user import KycLevel, User
 from app.db.models.wallet import Wallet
 from app.services.biometric_revocation import delete_biometric_key
+from app.services.card_funding_guard import (
+    flag_card_funding_on_anchor,
+    is_card_funding_on_anchor,
+)
 from app.utils.email import normalize_email
 from app.utils.masking import mask_tx_meta
 from app.utils.phone import InvalidPhoneFormat, normalize_to_e164
@@ -529,6 +534,16 @@ class AdminService:
         return {
             "wallet_provider": w.provider.value if w is not None else None,
             "open_drift": open_drift,
+            "in_flight_transfers": (
+                sess.query(AnchorBookTransfer)
+                .filter(
+                    AnchorBookTransfer.user_id == u.id,
+                    AnchorBookTransfer.status.in_((BookStatus.queued, BookStatus.sending)),
+                )
+                .count()
+                if sess
+                else 0
+            ),
             "status": a.status.value,
             "customer_id": a.customer_id,
             "deposit_account_id": a.deposit_account_id,
@@ -596,6 +611,88 @@ class AdminService:
             for d, email in rows
         ]
         return {"items": items, "total": total, "limit": limit, "offset": offset}
+
+    def list_anchor_book_transfers(
+        self,
+        *,
+        limit: int,
+        offset: int,
+        status: BookStatus | None = None,
+        min_attempts: int = 0,
+    ) -> dict:
+        """Outbox rows, newest first. Money as naira strings. Never carries
+        account numbers, Anchor ids or response bodies."""
+        query = self._db.query(AnchorBookTransfer, User.email).join(
+            User, User.id == AnchorBookTransfer.user_id
+        )
+        if status is not None:
+            query = query.filter(AnchorBookTransfer.status == status)
+        if min_attempts > 0:
+            query = query.filter(AnchorBookTransfer.last_attempt >= min_attempts)
+        total = query.count()
+        rows = (
+            query.order_by(AnchorBookTransfer.created_at.desc(), AnchorBookTransfer.id.desc())
+            .limit(limit)
+            .offset(offset)
+            .all()
+        )
+
+        def _iso(v: datetime | None) -> str | None:
+            return v.isoformat() if v is not None else None
+
+        items = [
+            {
+                "id": str(b.id),
+                "user_id": str(b.user_id),
+                "user_email": email,
+                "transaction_id": str(b.transaction_id),
+                "direction": b.direction.value,
+                "purpose": b.purpose.value,
+                "status": b.status.value,
+                "amount": self._naira(b.amount_kobo),
+                "attempts": b.last_attempt,
+                "failure_reason": b.failure_reason,
+                "last_error": b.last_error,
+                "next_attempt_at": _iso(b.next_attempt_at),
+                "alerted_at": _iso(b.alerted_at),
+                "completed_at": _iso(b.completed_at),
+                "created_at": _iso(b.created_at),
+            }
+            for b, email in rows
+        ]
+        return {"items": items, "total": total, "limit": limit, "offset": offset}
+
+    def retry_anchor_book_transfer(self, *, transfer_id: str, admin: "AdminUser") -> dict:
+        """Make a stuck CREDIT row due now so the sweep picks it up on its next
+        tick. Moves no money itself. Raises ValueError
+        ``BOOK_TRANSFER_NOT_FOUND`` / ``BOOK_TRANSFER_NOT_RETRYABLE``."""
+        import uuid
+
+        try:
+            tid = uuid.UUID(transfer_id)
+        except (TypeError, ValueError):
+            raise ValueError("BOOK_TRANSFER_NOT_FOUND") from None
+        b = (
+            self._db.query(AnchorBookTransfer)
+            .filter(AnchorBookTransfer.id == tid)
+            .with_for_update()
+            .first()
+        )
+        if b is None:
+            raise ValueError("BOOK_TRANSFER_NOT_FOUND")
+        if b.direction is not BookDirection.credit or b.status not in (
+            BookStatus.queued,
+            BookStatus.sending,
+        ):
+            raise ValueError("BOOK_TRANSFER_NOT_RETRYABLE")
+        b.next_attempt_at = datetime.now(UTC)
+        self._db.commit()
+        log.info("anchor_book_transfer_retry id=%s admin_id=%s", b.id, admin.id)
+        return {
+            "id": str(b.id),
+            "status": b.status.value,
+            "next_attempt_at": b.next_attempt_at.isoformat(),
+        }
 
     def acknowledge_anchor_drift(self, *, drift_id: str, note: str, admin: "AdminUser") -> dict:
         """Mark an ``open`` drift acknowledged. Changes no money. Raises
@@ -1058,6 +1155,11 @@ class AdminService:
                 payment.method = v.authorization.channel
                 payment.last4 = v.authorization.last4
                 payment.bank_name = v.authorization.bank
+            if is_card_funding_on_anchor(self._db, tx):
+                # L2: never credit the mirror of an Anchor wallet.
+                flag_card_funding_on_anchor(self._db, tx, tx_svc, source="admin_requery")
+                self._db.refresh(tx)
+                return tx.status.value
             try:
                 wallet_svc.credit(user_id=tx.user_id, amount=tx.amount)
             except (KycCapExceeded, InsufficientBalance):

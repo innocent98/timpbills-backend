@@ -15,7 +15,7 @@ from app.api.deps import (
 )
 from app.core.config import settings
 from app.core.limiter import limiter, per_user_or_ip
-from app.db.models._enums import TransactionStatus, TransactionType
+from app.db.models._enums import TransactionStatus, TransactionType, WalletProvider
 from app.db.models.payment import Payment, PaymentStatus
 from app.db.models.user import User
 from app.integrations.paystack.base import PaymentProvider
@@ -49,7 +49,13 @@ async def get_wallet(
     svc: WalletService = Depends(get_wallet_service),
 ):
     w = svc.get_or_create(user_id=user.id)
-    body = WalletResponse(balance=w.balance, balance_cap=w.balance_cap)
+    provider = w.provider.value
+    body = WalletResponse(
+        balance=w.balance,
+        balance_cap=w.balance_cap,
+        provider=provider,
+        card_funding_enabled=w.provider is not WalletProvider.anchor,
+    )
     return success(
         body.model_dump(mode="json"),
         request_id=getattr(request.state, "request_id", None),
@@ -86,6 +92,20 @@ async def fund_wallet(
             detail={
                 "code": "AMOUNT_TOO_LOW",
                 "message": f"Minimum funding amount is ₦{settings.WALLET_MIN_FUND_NAIRA:,}.",
+            },
+        )
+
+    # L2: no card top up for an Anchor wallet. Refused before the idempotency
+    # slot, any Paystack call or any tx row exists.
+    if wallet_svc.get_or_create(user_id=user.id).provider is WalletProvider.anchor:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "CARD_FUNDING_UNAVAILABLE",
+                "message": (
+                    "Card top up is not available on your account. Add money by "
+                    "bank transfer to your Timpbills account number."
+                ),
             },
         )
 

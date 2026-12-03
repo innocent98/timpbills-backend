@@ -83,6 +83,9 @@ class NotificationEvent(str, Enum):
     referrer_signup_notified        = "referrer_signup_notified"
     referral_credited               = "referral_credited"
     welcome_bonus                   = "welcome_bonus"
+    # A referral reward booked from Master into an Anchor account and
+    # confirmed by Anchor (sent by AnchorMoneyService.settle, never earlier).
+    referral_reward_credited        = "referral_reward_credited"
     kyc_verification_success        = "kyc_verification_success"
     kyc_verification_failed         = "kyc_verification_failed"
     # Dedicated Virtual Account (Paystack) provisioning outcomes. Push +
@@ -151,6 +154,7 @@ EVENT_CATEGORY: dict[NotificationEvent, NotificationCategory] = {
     NotificationEvent.referrer_signup_notified:    NotificationCategory.referral_updates,
     NotificationEvent.referral_credited:           NotificationCategory.referral_updates,
     NotificationEvent.welcome_bonus:               NotificationCategory.referral_updates,
+    NotificationEvent.referral_reward_credited:    NotificationCategory.referral_updates,
     NotificationEvent.kyc_verification_success:    NotificationCategory.transaction_alerts,
     NotificationEvent.kyc_verification_failed:     NotificationCategory.transaction_alerts,
     NotificationEvent.dva_ready:                   NotificationCategory.transaction_alerts,
@@ -254,6 +258,7 @@ _EMAIL_TEMPLATES: dict[NotificationEvent, str | None] = {
     NotificationEvent.referrer_signup_notified:    None,
     NotificationEvent.referral_credited:           None,
     NotificationEvent.welcome_bonus:               None,
+    NotificationEvent.referral_reward_credited:    None,
     NotificationEvent.kyc_verification_success:    "kyc_verification_success",
     NotificationEvent.kyc_verification_failed:     "kyc_verification_failed",
     NotificationEvent.dva_ready:                   None,
@@ -355,6 +360,11 @@ def _push_copy(event: NotificationEvent, ctx: dict[str, Any]) -> _PushCopy | Non
         return _PushCopy(
             title="Referral reward credited",
             body=f"₦{amount} added to your wallet for a successful referral.",
+        )
+    if event is NotificationEvent.referral_reward_credited:
+        return _PushCopy(
+            title="Referral reward",
+            body=f"₦{ctx.get('amount', '')} referral reward is in your account.",
         )
     if event is NotificationEvent.welcome_bonus:
         amount = ctx.get("amount_naira", "")
@@ -752,6 +762,12 @@ def build_bill_context(
         ctx["delivered_amount"] = str(delivered_amount or amount)
         ctx["shortfall"]        = str(shortfall or Decimal("0.00"))
     return ctx
+
+
+def build_referral_reward_context(*, amount: Decimal, reference: str) -> dict[str, Any]:
+    """Context for referral_reward_credited. Money pre-formatted like
+    ``build_money_received_context``."""
+    return {"amount": f"{amount:,.2f}", "reference": reference}
 
 
 def build_wallet_funded_context(

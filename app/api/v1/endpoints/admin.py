@@ -32,7 +32,7 @@ from app.api.deps import (
     require_admin,
     require_admin_csrf,
 )
-from app.db.models._enums import TransactionStatus, TransactionType
+from app.db.models._enums import BookStatus, TransactionStatus, TransactionType
 from app.db.models.admin_user import AdminUser
 from app.db.models.anchor_account import AnchorAccountStatus
 from app.db.models.anchor_balance_drift import DriftStatus
@@ -49,6 +49,7 @@ from app.schemas.admin_user_update import AdminUserUpdateRequest
 from app.services.admin_service import AdminService
 from app.services.auth_service import AuthService
 from app.services.bill_service import BillService
+from app.services.refund_router import credit_refund_ex
 from app.services.token_store import TokenStore
 from app.utils.responses import success
 
@@ -178,12 +179,19 @@ async def admin_trigger_refund(
     # back `was_created` — the BillService wrapper drops it. Same
     # idempotency-by-original_reference semantics as the live failure
     # path; a second admin trigger after a webhook refund is a no-op.
-    refund, was_created = bill_svc._tx.create_refund(  # noqa: SLF001
-        original_tx=tx, amount=tx.amount,
+    # An Anchor wallet gets a ``processing`` refund + a staged Master -> user
+    # book transfer here (``refund_router``); the money, the refund's success and
+    # the original's walk to ``refunded`` all happen when Anchor confirms.
+    credit = credit_refund_ex(
+        db,
+        original_tx=tx,
+        amount=tx.amount,
         reason=f"admin_manual_refund: {body.reason}",
+        tx_svc=bill_svc._tx,  # noqa: SLF001
+        wallet_svc=bill_svc._wallet,  # noqa: SLF001
+        commit=False,  # one commit below carries refund, outbox row, audit and walk
     )
-    if was_created:
-        bill_svc._wallet.credit(user_id=tx.user_id, amount=refund.amount)  # noqa: SLF001
+    refund, was_created = credit.refund, credit.was_created
 
     # Audit row on the original tx — every admin action gets one, even
     # the no-op idempotent path. context records the admin actor + the
@@ -202,6 +210,20 @@ async def admin_trigger_refund(
         },
     )
     db.add(audit_event)
+    if (
+        credit.deferred
+        and was_created
+        and tx.status in (TransactionStatus.success, TransactionStatus.failed)
+    ):
+        # Anchor wallet: the original must be ``refund_pending`` in the SAME
+        # commit that stages the transfer. Otherwise a fast worker could settle
+        # (and find nothing to walk) before this endpoint's transition lands.
+        bill_svc._tx.transition(  # noqa: SLF001
+            tx, to_status=TransactionStatus.refund_pending,
+            reason=f"admin_manual_refund: {body.reason}",
+            context={"actor_admin_user_id": str(admin.id)},
+            commit=False,
+        )
     db.commit()
 
     # If we just created the refund row AND the original tx isn't yet
@@ -215,11 +237,14 @@ async def admin_trigger_refund(
             reason=f"admin_manual_refund: {body.reason}",
             context={"actor_admin_user_id": str(admin.id)},
         )
-        bill_svc._tx.transition(  # noqa: SLF001
-            tx, to_status=TransactionStatus.refunded,
-            reason=f"admin_manual_refund: {body.reason}",
-            context={"actor_admin_user_id": str(admin.id)},
-        )
+        # Anchor wallet: the money has not landed yet, so the original stays
+        # ``refund_pending`` and settle walks it to ``refunded`` on COMPLETED.
+        if not credit.deferred:
+            bill_svc._tx.transition(  # noqa: SLF001
+                tx, to_status=TransactionStatus.refunded,
+                reason=f"admin_manual_refund: {body.reason}",
+                context={"actor_admin_user_id": str(admin.id)},
+            )
 
     return success(
         {
@@ -547,6 +572,62 @@ async def admin_anchor_drift_list(
     data = AdminService(db=db).list_anchor_drifts(
         limit=limit, offset=offset, status=status_enum
     )
+    return success(data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.get("/anchor/book-transfers", response_model=None)
+async def admin_anchor_book_transfer_list(
+    request: Request,
+    admin: Annotated[AdminUser, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    status: str | None = Query(default=None),
+    min_attempts: int = Query(default=0, ge=0),
+):
+    """Anchor book transfer outbox. ``status`` is queued, sending, completed,
+    failed or late_completed (default all); other values are 400
+    ``INVALID_FILTER``. ``min_attempts`` keeps rows tried at least that often."""
+    status_enum = parse_enum_or_400(BookStatus, status, field="status")
+    data = AdminService(db=db).list_anchor_book_transfers(
+        limit=limit, offset=offset, status=status_enum, min_attempts=min_attempts
+    )
+    return success(data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.post(
+    "/anchor/book-transfers/{transfer_id}/retry",
+    response_model=None,
+    dependencies=[Depends(require_admin), Depends(require_admin_csrf)],
+)
+async def admin_anchor_book_transfer_retry(
+    transfer_id: str,
+    request: Request,
+    admin: Annotated[AdminUser, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    """Make a queued or sending credit row due now. Moves no money itself; the
+    outbox sweep sends it on its next tick."""
+    try:
+        data = AdminService(db=db).retry_anchor_book_transfer(
+            transfer_id=transfer_id, admin=admin
+        )
+    except ValueError as exc:
+        code = str(exc)
+        if code == "BOOK_TRANSFER_NOT_FOUND":
+            raise HTTPException(
+                status_code=404,
+                detail={"code": code, "message": "Book transfer not found"},
+            ) from exc
+        if code == "BOOK_TRANSFER_NOT_RETRYABLE":
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": code,
+                    "message": "Only a queued or sending credit transfer can be retried.",
+                },
+            ) from exc
+        raise
     return success(data, request_id=getattr(request.state, "request_id", None))
 
 

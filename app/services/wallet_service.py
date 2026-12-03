@@ -47,6 +47,11 @@ class KycCapExceeded(Exception):
     pass
 
 
+class WalletKeyAlreadyApplied(Exception):
+    """``debit`` was given an idempotency key that is already reserved: the
+    debit already happened (or is being applied by another writer)."""
+
+
 class WalletNotFound(Exception):
     pass
 
@@ -180,19 +185,101 @@ class WalletService:
             self._db.flush()
         return new_balance
 
-    def debit(self, *, user_id: UUID, amount: Decimal) -> Decimal:
-        """Debit atomically. Raises InsufficientBalance."""
+    def debit(
+        self,
+        *,
+        user_id: UUID,
+        amount: Decimal,
+        idempotency_key: str | None = None,
+        commit: bool = True,
+    ) -> Decimal:
+        """Debit atomically. Raises InsufficientBalance.
+
+        ``idempotency_key`` reserves a ``wallet_credit_keys`` marker in the same
+        DB transaction, exactly like ``credit``: a repeat with the same key is a
+        ``WalletKeyAlreadyApplied`` (never a silent success, so a caller cannot
+        mistake "already applied" for "debited"). A key already present is
+        detected up front (no rollback). Only a lost insert race hits the
+        collision branch, which, as in ``credit``, rolls back the WHOLE session
+        before raising, so callers check the key themselves before staging.
+
+        ``commit=False`` only flushes, so the caller can commit the debit with
+        its own state change. Defaults keep every existing caller unchanged.
+        """
         w = (
             self._db.query(Wallet)
             .filter(Wallet.user_id == user_id)
             .with_for_update()
             .first()
         )
+        if idempotency_key is not None and (
+            self._db.query(WalletCreditKey.id)
+            .filter(WalletCreditKey.key == idempotency_key)
+            .first()
+            is not None
+        ):
+            raise WalletKeyAlreadyApplied(idempotency_key)
         if w is None or w.balance < amount:
             raise InsufficientBalance()
+        if idempotency_key is not None:
+            self._db.add(
+                WalletCreditKey(key=idempotency_key, user_id=user_id, amount=amount)
+            )
+            try:
+                self._db.flush()
+            except IntegrityError:
+                self._db.rollback()
+                raise WalletKeyAlreadyApplied(idempotency_key) from None
         w.balance = w.balance - amount
-        self._db.commit()
+        if commit:
+            self._db.commit()
+        else:
+            self._db.flush()
         return w.balance
+
+    def ensure_wallet(self, user_id: UUID) -> None:
+        """Create the wallet row if missing, flush-only (never commits).
+        ``get_or_create`` commits, which must never happen in the middle of a
+        money write."""
+        if self._db.query(Wallet.id).filter(Wallet.user_id == user_id).first():
+            return
+        user = self._db.query(User).filter(User.id == user_id).first()
+        cap = _resolve_cap(user.kyc_level) if user else Decimal("50000.00")
+        self._db.add(
+            Wallet(
+                user_id=user_id,
+                balance=Decimal("0.00"),
+                balance_cap=cap if cap is not None else _UNLIMITED_CAP,
+            )
+        )
+        self._db.flush()
+
+    def projected_cap_headroom(self, user_id: UUID) -> Decimal | None:
+        """Room left under the KYC cap once every Anchor credit still owed to
+        the wallet (outbox rows queued or sending) has landed. ``None`` means
+        unlimited (tier 3). May be negative."""
+        from app.db.models._enums import BookDirection, BookStatus
+        from app.db.models.anchor_book_transfer import AnchorBookTransfer
+
+        user = self._db.query(User).filter(User.id == user_id).first()
+        if user is None:
+            return None
+        cap = _resolve_cap(user.kyc_level)
+        if cap is None:
+            return None
+        w = self._db.query(Wallet).filter(Wallet.user_id == user_id).first()
+        balance = w.balance if w is not None else Decimal("0.00")
+        owed_kobo = sum(
+            r[0]
+            for r in self._db.query(AnchorBookTransfer.amount_kobo)
+            .filter(
+                AnchorBookTransfer.user_id == user_id,
+                AnchorBookTransfer.direction == BookDirection.credit,
+                AnchorBookTransfer.status.in_((BookStatus.queued, BookStatus.sending)),
+            )
+            .all()
+        )
+        return cap - balance - Decimal(owed_kobo) / 100
 
     def raise_if_spend_locked(self, *, user_id: UUID) -> None:
         """Guard for every outbound money-move. Raises WalletSpendLocked when

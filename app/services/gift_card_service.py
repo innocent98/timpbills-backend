@@ -19,6 +19,7 @@ from app.db.models.transaction import Transaction
 from app.db.models.user import User
 from app.integrations.sogo.schemas import SogoCountry, SogoProduct
 from app.services.delivered_items import parse_gift_card_codes
+from app.services.refund_router import credit_refund_ex
 
 _CENT = Decimal("0.01")
 COUNTRIES_KEY = "sogo:countries"
@@ -307,22 +308,32 @@ class GiftCardFinaliser:
         ).scalars()
         return any((m or {}).get("original_reference") == tx.reference for m in rows)
 
-    def _stage_refund(self, tx: Transaction, reason: str) -> None:
+    def _stage_refund(self, tx: Transaction, reason: str) -> bool:
         """Refund row + wallet credit + ``meta.refund_reference`` /
         ``meta.refunded_amount`` on the original, all flushed and NOT committed.
         The caller commits once (with the failed transition) while holding the
         tx lock, so a duplicate delivery can never see failed without a refund.
-        Idempotent like ``create_refund``."""
-        refund, was_created = self._tx.create_refund(
-            original_tx=tx, amount=tx.amount, reason=reason
+        Idempotent like ``create_refund``.
+
+        An Anchor wallet gets a ``processing`` refund and a staged outbox row in
+        that same commit instead of a mirror credit (``refund_router``); returns
+        True then, so the caller skips the failure-time push (settle sends it)."""
+        out = credit_refund_ex(
+            self._db,
+            original_tx=tx,
+            amount=tx.amount,
+            reason=reason,
+            tx_svc=self._tx,
+            wallet_svc=self._wallet,
+            commit=False,
         )
-        if was_created:
-            self._wallet.credit(user_id=tx.user_id, amount=refund.amount, commit=False)
+        refund = out.refund
         tx.meta = {
             **(tx.meta or {}),
             "refund_reference": refund.reference,
             "refunded_amount": str(Decimal(refund.amount).quantize(_CENT)),
         }
+        return out.deferred
 
     def apply_sogo_status(
         self,
@@ -385,11 +396,12 @@ class GiftCardFinaliser:
                 )
 
                 reason = reason or f"sogo_{status}:{source}"
-                self._stage_refund(tx, reason)
+                deferred = self._stage_refund(tx, reason)
                 self._db.commit()
-                _safe_notify_failure_refund(
-                    db=self._db, tx=tx, amount=tx.amount, reason=_CUSTOMER_FAILURE_REASON
-                )
+                if not deferred:
+                    _safe_notify_failure_refund(
+                        db=self._db, tx=tx, amount=tx.amount, reason=_CUSTOMER_FAILURE_REASON
+                    )
                 return "refund_healed"
             if final:
                 return "already_processed"
@@ -402,11 +414,12 @@ class GiftCardFinaliser:
             reason = reason or f"sogo_{status}:{source}"
             # Money first, state last: the transition's commit carries the
             # refund row, credit and marker in one transaction.
-            self._stage_refund(tx, reason)
+            deferred = self._stage_refund(tx, reason)
             self._tx.transition(tx, to_status=TransactionStatus.failed, reason=reason)
-            _safe_notify_failure_refund(
-                db=self._db, tx=tx, amount=tx.amount, reason=_CUSTOMER_FAILURE_REASON
-            )
+            if not deferred:
+                _safe_notify_failure_refund(
+                    db=self._db, tx=tx, amount=tx.amount, reason=_CUSTOMER_FAILURE_REASON
+                )
             return "refunded"
 
         # Unknown status: never guess a refund. Hold for ops.

@@ -22,6 +22,13 @@ class TransferResult(BaseModel):
     amount_kobo: int
     failure_reason: str | None = None
     kind: Literal["BOOK", "NIP"]
+    # relationships.account / relationships.destinationAccount of a book transfer.
+    source_account_id: str | None = None
+    destination_account_id: str | None = None
+    created_at: str | None = None
+    # Set only by send_book_transfer_safely: the attempt number whose reference
+    # (`{base}-a{n}`) produced this result.
+    attempt: int | None = None
 
 
 class Balance(BaseModel):

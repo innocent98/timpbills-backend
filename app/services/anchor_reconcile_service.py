@@ -17,9 +17,10 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.core.logger import log
-from app.db.models._enums import WalletProvider
+from app.db.models._enums import BookStatus, WalletProvider
 from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
 from app.db.models.anchor_balance_drift import AnchorBalanceDrift, DriftStatus
+from app.db.models.anchor_book_transfer import AnchorBookTransfer
 from app.db.models.payment import Payment
 from app.db.models.wallet import Wallet
 from app.integrations.anchor.errors import AnchorError
@@ -32,6 +33,7 @@ from app.services.anchor_inbound_service import (
 )
 from app.services.app_setting_service import AppSettingService
 
+# A queued movement younger than this is still the purchase's own to send.
 # A fresh inbound is the webhook's to credit; the backstop waits this long.
 BACKSTOP_MIN_AGE = timedelta(minutes=5)
 _LIVE = (DriftStatus.suspect, DriftStatus.open)
@@ -45,6 +47,7 @@ class ReconcileOutcome(str, enum.Enum):
     drift_suspect = "drift_suspect"
     drift_open = "drift_open"
     skipped = "skipped"
+    skipped_in_flight = "skipped_in_flight"
     backstop_only = "backstop_only"
 
 
@@ -68,6 +71,20 @@ class AnchorReconcileService:
         self._db = db
         self._client = client
         self._now = now
+
+    def _has_in_flight_movement(self, user_id: UUID) -> bool:
+        """An outbox row in ``sending``. A queued row never has an Anchor
+        movement in flight (``_claim`` sets ``sending`` before any send, and a
+        reschedule sets ``queued`` only after FAILED)."""
+        row = (
+            self._db.query(AnchorBookTransfer.id)
+            .filter(
+                AnchorBookTransfer.user_id == user_id,
+                AnchorBookTransfer.status == BookStatus.sending,
+            )
+            .first()
+        )
+        return row is not None
 
     def _wallet(self, user_id: UUID) -> Wallet | None:
         return self._db.query(Wallet).filter(Wallet.user_id == user_id).first()
@@ -104,6 +121,14 @@ class AnchorReconcileService:
             acct.reconciled_at = self._now()
             self._db.commit()
             return ReconcileOutcome.backstop_only
+
+        if self._has_in_flight_movement(user_id):
+            # L13: the mirror and Anchor legitimately differ mid-movement.
+            # Comparing now would raise a false overcredit alarm. Leave
+            # reconciled_at alone so the next pass picks this account first.
+            log.info("anchor_reconcile: skipped_in_flight user_id=%s", user_id)
+            self._db.commit()
+            return ReconcileOutcome.skipped_in_flight
 
         balance = await self._client.get_balance(deposit_id)
         mirror = _kobo(wallet.balance)
