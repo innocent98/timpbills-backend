@@ -1,7 +1,7 @@
 """Webhook events — raw body + dedupe on provider event id."""
 import uuid
 
-from sqlalchemy import JSON, Boolean, Column, String
+from sqlalchemy import JSON, Boolean, Column, Integer, String
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 
 from app.db.base import Base
@@ -18,3 +18,7 @@ class WebhookEvent(Base, TimestampMixin):
     event_type = Column(String, nullable=False)
     raw = Column(JSON().with_variant(JSONB(), 'postgresql'), nullable=False)
     processed = Column(Boolean, nullable=False, default=False)
+    # Replay bookkeeping: failed processing attempts and the last outcome code
+    # (a short code, never a body).
+    attempts = Column(Integer, nullable=False, default=0, server_default="0")
+    last_error = Column(String(120), nullable=True)

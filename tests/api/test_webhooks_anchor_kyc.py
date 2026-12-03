@@ -30,6 +30,8 @@ async def client(db_session, monkeypatch):
 
     app.dependency_overrides[get_db] = _get_db
     monkeypatch.setattr(settings, "ANCHOR_WEBHOOK_SECRET", _SECRET)
+    # httpx's ASGITransport presents the peer as 127.0.0.1; admit it explicitly.
+    monkeypatch.setattr(settings, "ANCHOR_WEBHOOK_ALLOWED_IPS", "18.133.55.102,127.0.0.1")
     limiter.enabled = False
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         yield c

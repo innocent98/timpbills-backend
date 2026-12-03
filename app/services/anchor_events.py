@@ -7,12 +7,20 @@ the body: Anchor customer payloads can carry a BVN. Unknown ids are no-ops.
 
 from __future__ import annotations
 
-from typing import Any
+from contextvars import ContextVar
+from typing import Any, Literal
 
 from sqlalchemy.orm import Session
 
 from app.core.logger import log
 from app.db.models.anchor_account import AnchorAccount
+from app.integrations.anchor.factory import select_anchor_client
+from app.services.anchor_inbound_service import (
+    AnchorInboundService,
+    InboundNotReady,
+    InboundOutcome,
+    InboundResult,
+)
 
 KYC_EVENT_TYPES = (
     "customer.identification.approved",
@@ -22,6 +30,17 @@ KYC_EVENT_TYPES = (
     "customer.identification.reenter_information",
 )
 ACCOUNT_NUMBER_EVENT_TYPE = "accountNumber.created"
+INBOUND_COMPLETED_EVENT_TYPE = "nip.inbound.completed"
+# Money-carrying types the replay sweep re-processes. "nip.inbound.received" is
+# deliberately absent: it is stored, never credited.
+ANCHOR_MONEY_EVENT_TYPES: frozenset[str] = frozenset({INBOUND_COMPLETED_EVENT_TYPE})
+
+
+# Who is driving the handler: live deliveries use "webhook"; the replay sweep
+# sets "replay" around its dispatch so the credit records where it came from.
+anchor_credit_source: ContextVar[Literal["webhook", "replay"]] = ContextVar(
+    "anchor_credit_source", default="webhook"
+)
 
 
 def _body(payload: dict) -> dict:
@@ -80,7 +99,28 @@ def handle_account_number_created(db: Session, payload: dict) -> None:
     _enqueue(acct, ACCOUNT_NUMBER_EVENT_TYPE, account_id)
 
 
+async def handle_inbound_completed(db: Session, payload: dict) -> InboundResult | None:
+    """Credit a completed inbound transfer after confirming it with Anchor.
+
+    The payload is only a pointer to the transfer id. Stages rows without
+    committing (the dispatcher commits them together with ``processed``).
+    """
+    transfer_id = _relationship_id(payload, "transfer")
+    if transfer_id is None:
+        log.info("anchor event: inbound completed without transfer id")
+        return None
+    result = await AnchorInboundService(db, select_anchor_client()).apply(
+        transfer_id, source=anchor_credit_source.get()
+    )
+    if result.outcome in (InboundOutcome.not_completed, InboundOutcome.not_found):
+        # Anchor is behind (or the id is not visible yet): stay unprocessed so
+        # a redelivery or the replay sweep retries.
+        raise InboundNotReady(result.outcome)
+    return result
+
+
 EVENT_HANDLERS = {
     **dict.fromkeys(KYC_EVENT_TYPES, handle_kyc_event),
     ACCOUNT_NUMBER_EVENT_TYPE: handle_account_number_created,
+    INBOUND_COMPLETED_EVENT_TYPE: handle_inbound_completed,
 }

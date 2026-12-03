@@ -168,3 +168,145 @@ def sweep_anchor_accounts() -> int:
         return asyncio.run(
             _sweep_then_close(db, _session_scope, lambda s: AnchorAccountService(s, client))
         )
+
+
+_REPLAY_MIN_AGE_SECONDS = 60
+_REPLAY_LIMIT = 50
+
+
+async def replay_anchor_events_impl(
+    session_scope: Callable[[], AbstractContextManager[Session]],
+) -> int:
+    """Re-run stored, unprocessed money events (oldest first, max 50), each in
+    its own session, from the stored scrubbed ``raw`` (the transfer id survives
+    scrubbing). Returns the number of rows that became processed."""
+    from app.api.v1.endpoints.webhooks import ANCHOR_MAX_ATTEMPTS, _anchor_dispatch
+    from app.db.models.webhook_event import WebhookEvent
+    from app.services.anchor_events import ANCHOR_MONEY_EVENT_TYPES, anchor_credit_source
+
+    cutoff = datetime.now(UTC) - timedelta(seconds=_REPLAY_MIN_AGE_SECONDS)
+    with session_scope() as db:
+        ids = [
+            r[0]
+            for r in db.query(WebhookEvent.id)
+            .filter(
+                WebhookEvent.provider == "anchor",
+                WebhookEvent.processed.is_(False),
+                WebhookEvent.event_type.in_(ANCHOR_MONEY_EVENT_TYPES),
+                WebhookEvent.created_at < cutoff,
+                WebhookEvent.attempts < ANCHOR_MAX_ATTEMPTS,
+            )
+            .order_by(WebhookEvent.created_at.asc())
+            .limit(_REPLAY_LIMIT)
+            .all()
+        ]
+    done = 0
+    for event_id in ids:
+        try:
+            with session_scope() as db:
+                we = db.get(WebhookEvent, event_id)
+                if we is None or we.processed:
+                    continue
+                token = anchor_credit_source.set("replay")
+                try:
+                    await _anchor_dispatch(db, we, str(we.event_type), dict(we.raw))
+                finally:
+                    anchor_credit_source.reset(token)
+                db.refresh(we)
+                if we.processed:
+                    done += 1
+        except Exception:
+            log.exception("replay_anchor_events: failed event_id=%s", event_id)
+    return done
+
+
+async def _replay_then_close(
+    session_scope: Callable[[], AbstractContextManager[Session]],
+) -> int:
+    try:
+        return await replay_anchor_events_impl(session_scope)
+    finally:
+        await shutdown_http()
+
+
+@celery_app.task(name="app.workers.tasks.anchor_tasks.replay_anchor_events")
+def replay_anchor_events() -> int:
+    if not settings.ANCHOR_ENABLED:
+        return 0
+    return asyncio.run(_replay_then_close(_session_scope))
+
+
+_RECONCILE_LIMIT = 100
+
+
+async def reconcile_anchor_balances_impl(
+    session_scope: Callable[[], AbstractContextManager[Session]],
+    client: Any,
+    now: Callable[[], datetime] = lambda: datetime.now(UTC),
+) -> dict[str, int]:
+    """Reconcile up to 100 active Anchor accounts of any wallet provider (never
+    reconciled first, then oldest), each in its own session; one Anchor failure skips that
+    account, never the batch. Then the Master float check. Returns counts."""
+    from app.integrations.anchor.errors import AnchorError
+    from app.services.anchor_reconcile_service import AnchorReconcileService
+
+    # The hourly alert window is "first 5 minutes": decide it from the task's
+    # START time and run the check first, so a slow account loop cannot push it
+    # past minute 5 and lose that hour's alert.
+    started = now()
+    try:
+        with session_scope() as db:
+            await AnchorReconcileService(db, client, now=lambda: started).check_master_float()
+    except Exception as exc:  # noqa: BLE001
+        log.warning(
+            "reconcile_anchor_balances: master float check failed err=%s", type(exc).__name__
+        )
+    with session_scope() as db:
+        ids = [
+            r[0]
+            for r in db.query(AnchorAccount.id)
+            .filter(
+                AnchorAccount.status == AnchorAccountStatus.active,
+                AnchorAccount.deposit_account_id.isnot(None),
+            )
+            .order_by(AnchorAccount.reconciled_at.asc().nulls_first())
+            .limit(_RECONCILE_LIMIT)
+            .all()
+        ]
+    counts: dict[str, int] = {"failed": 0}
+    for account_id in ids:
+        try:
+            with session_scope() as db:
+                outcome = await AnchorReconcileService(db, client, now=now).reconcile_account(
+                    account_id
+                )
+            counts[outcome.value] = counts.get(outcome.value, 0) + 1
+        except AnchorError as exc:  # includes AnchorUnavailable
+            counts["failed"] += 1
+            log.warning(
+                "reconcile_anchor_balances: anchor error account_id=%s status=%s",
+                account_id,
+                exc.status,
+            )
+        except Exception:
+            counts["failed"] += 1
+            log.exception("reconcile_anchor_balances: failed account_id=%s", account_id)
+    return counts
+
+
+async def _reconcile_then_close(
+    session_scope: Callable[[], AbstractContextManager[Session]], client: Any
+) -> dict[str, int]:
+    try:
+        return await reconcile_anchor_balances_impl(session_scope, client)
+    finally:
+        await shutdown_http()
+
+
+@celery_app.task(name="app.workers.tasks.anchor_tasks.reconcile_anchor_balances")
+def reconcile_anchor_balances() -> dict[str, int]:
+    from app.integrations.anchor.factory import select_anchor_client
+
+    if not settings.ANCHOR_ENABLED:
+        return {}
+    return asyncio.run(_reconcile_then_close(_session_scope, select_anchor_client()))

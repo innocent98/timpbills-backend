@@ -136,6 +136,41 @@ async def test_assign_success_stores_account_and_activates(db_session, client):
 
 
 @pytest.mark.asyncio
+async def test_assign_success_for_anchor_wallet_logs_error_and_activates(
+    db_session, client, monkeypatch
+):
+    from app.api.v1.endpoints import webhooks
+    from app.db.models._enums import WalletProvider
+
+    user, _h, va = await _seed_va(db_session, client, status=VirtualAccountStatus.pending_assign)
+    w = db_session.query(Wallet).filter(Wallet.user_id == user.id).first()
+    if w is None:
+        db_session.add(Wallet(
+            user_id=user.id, balance=Decimal("0.00"), balance_cap=Decimal("300000.00"),
+            provider=WalletProvider.anchor,
+        ))
+    else:
+        w.provider = WalletProvider.anchor
+    db_session.commit()
+    errors: list[str] = []
+    monkeypatch.setattr(
+        webhooks.log, "error", lambda msg, *a, **k: errors.append(msg % a if a else msg)
+    )
+    r = await _post(client, dedicated_account_assign_event(
+        customer_code="CUS_hook_1", account_number="9988776655",
+        account_name="TEST USER", bank_name="Wema Bank", bank_slug="wema-bank",
+        event_id="da_anchor"))
+    assert r.status_code == 200
+    db_session.expire_all()
+    row = db_session.query(VirtualAccount).filter(VirtualAccount.id == va.id).one()
+    assert row.status == VirtualAccountStatus.active  # landed money must still credit
+    hits = [e for e in errors if "dva_on_anchor_wallet" in e]
+    assert len(hits) == 1
+    assert str(user.id) in hits[0] and "da_anchor" in hits[0]
+    assert "9988776655" not in hits[0]
+
+
+@pytest.mark.asyncio
 async def test_unknown_customer_code_is_200_noop(db_session, client):
     await _seed_logged_in_user(client)
     r = await _post(client, customer_identification_event(customer_code="CUS_unknown", event_id="ci_x"))

@@ -11,6 +11,7 @@ def redact_digits(text: str) -> str:
     before Anchor-supplied text is stored or logged."""
     return _LONG_DIGITS.sub("[redacted]", text)
 
+
 TransferStatus = Literal["PENDING", "COMPLETED", "FAILED", "REVERSED"]
 
 
@@ -84,3 +85,19 @@ class AccountNumber(BaseModel):
     bank_name: str
     bank_code: str
     status: str
+
+
+class InboundTransfer(BaseModel):
+    id: str
+    type: str
+    status: str
+    amount_kobo: int
+    account_id: str
+    reference: str | None = None
+    session_id: str | None = None
+    source_account_name: str | None = None
+    # Held in memory only; the service masks it before storing or logging.
+    source_account_number: str | None = None
+    source_bank_name: str | None = None
+    description: str | None = None
+    created_at: str | None = None

@@ -39,6 +39,8 @@ async def client(db_session, monkeypatch):
 
     app.dependency_overrides[get_db] = _get_db
     monkeypatch.setattr(settings, "ANCHOR_WEBHOOK_SECRET", _SECRET)
+    # httpx's ASGITransport presents the peer as 127.0.0.1; admit it explicitly.
+    monkeypatch.setattr(settings, "ANCHOR_WEBHOOK_ALLOWED_IPS", "18.133.55.102,127.0.0.1")
     limiter.enabled = False
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         yield c
@@ -76,7 +78,10 @@ async def test_valid_bare_event_stored(client, db_session):
 
 
 @pytest.mark.asyncio
-async def test_duplicate_delivery_deduped(client, db_session):
+async def test_duplicate_delivery_deduped(client, db_session, monkeypatch):
+    from app.api.v1.endpoints import webhooks
+
+    monkeypatch.setitem(webhooks.ANCHOR_EVENT_HANDLERS, "nip.inbound.completed", lambda db, p: None)
     body = _json(BARE_EVENT)
     assert (await _post(client, body)).status_code == 200
     r = await _post(client, body)
