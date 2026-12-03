@@ -43,15 +43,16 @@ A bank transfer into a user's Timpbills account number is now credited to their 
 No migration. No mobile change: the transaction meta keeps the phase 3 FE contract (`funding_channel: "anchor_nip"`, sender fields, `narration`) and adds `anchor_payment_id` and `payment_reference`.
 
 ## Verification
-- TDD; the RED state was seen at each step. Locally, 138 tests passed in the touched files; `ruff check` is clean.
-- Sonnet task review plus one Opus whole-diff review (outcomes are in the ledger).
+- TDD; the RED state was seen at each step. Locally, 139 tests passed in the touched files; `ruff check` is clean.
+- Sonnet task review: approved. Opus whole-diff review: 0 Critical, 3 Important, 7 Minor, with no double-credit path. Fix wave 1 (`92441cc`) addressed I1 to I3 and M1, M3, M4, and an Opus re-review approved it. The remaining minors are in the ledger.
 - **After merge (planned):** the 2-minute replay should process the stored staging rows. Test user 1's payment `179630939911820-anc_py` should be credited ₦100 once, and the three probe-account payments ignored. The live drift for user 1 should then drop from ₦600 to ₦500, which is the book transfer phase 4 handles. Then one code-driven ₦100 `POST /transaction-notification` into user 1, captured end to end, updates the FE guide.
 
 ## Operate / roll back
 - Watch:
   - `anchor_payment_amount_mismatch` (ERROR);
   - `anchor_payment_unknown_account` (WARNING; expected for sandbox probe accounts);
-  - `anchor_drift_open`.
+  - `anchor_drift_open`;
+  - `anchor_drift_overcredit` (ERROR). Until phase 4 moves card top-ups into Anchor, a card top-up on an `anchor` wallet also trips this, so check the user's recent card funding before treating it as a double credit.
 - Roll back by reverting the PR. Credits already made stay; they are correct ledger entries with unique keys.
 
 ## Follow-ups
