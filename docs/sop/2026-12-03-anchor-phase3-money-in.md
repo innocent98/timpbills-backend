@@ -1,6 +1,6 @@
 # SOP: Anchor BaaS phase 3, money in and reconciliation (2026-12-03)
 
-> Status: MERGED to `develop` and live on staging: PR #66 (`51a135c`, 2026-12-03 14:43 WAT, CD run 47120617850). Production flag stays off until phase 4's device smoke and a live ₦10,000 inbound test (lead's call L7). FE guide: `docs/fe-integration-guide-anchor-money-in.md` (captures `docs/fe-integration-captures/anchor-phase3-staging/`).
+> Status: MERGED to `develop` and live on staging: PR #66 (`51a135c`, 2026-12-03 14:43 WAT, CD run 47120617850). Follow-ups merged: #67, #68 (`41d9cab`), #69 (`c95eb4f`). **Phase 3 CLOSED 2026-12-03:** device smoke (Task 11) passed on the staging APK. Production flag stays off until the live ₦10,000 inbound test and the #68 production gate (lead's call L7). FE guide: `docs/fe-integration-guide-anchor-money-in.md` (captures `docs/fe-integration-captures/anchor-phase3-staging/`).
 
 ## What shipped
 Money sent by bank transfer to a user's Anchor NUBAN now credits their Timpbills wallet. The credit is exactly once, whichever path sees it first: the webhook, the 2-minute replay sweep or the 5-minute reconcile backstop. Every 5 minutes, each Anchor-provider wallet is compared with Anchor's balance. A difference is flagged on an admin drift list and is never auto-corrected. The user gets an `anchor_money_received` push and email. Admin can list drifts and acknowledge them. The app account endpoint carries `receiving_enabled`.
@@ -54,6 +54,24 @@ Phase 2 gave users a real NUBAN, but money sent to it went nowhere in Timpbills.
   - an inbound levy (live ₦10,000 test, spec 12);
   - the staging journey after merge.
 
+- **Device smoke (Task 11), PASSED 2026-12-03 20:33 WAT** on staging APK `1.2.7+10-staging-4aae198` (mobile `main` `4aae198`), test user 1, Adebayo: "All passed". Checklist: `timp/docs/ledgers/2026-12-03-anchor-phase3-money-in/device-smoke-phase3.md`.
+
+  | Step | What was checked | Result |
+  |---|---|---|
+  | A | ₦200 on Home, "Your Timpbills account" Fund page, history rows, receipt with no Session ID row | Pass |
+  | B (go A) | App open on Home: push, balance to ₦300 by itself, new history row | Pass |
+  | C (go B) | App in background: push, PIN or biometric before the balance shows ₦400, no error, no logout | Pass |
+  | D | One "Money received" email per credit | Pass |
+
+  Backend timings (one code-driven sandbox `/transaction-notification` of ₦100 per go, read-only DB checks):
+
+  | Go | Payment (sandbox) | Sent (WAT) | Webhook arrived | Credit | Push + email |
+  |---|---|---|---|---|---|
+  | A | `17963261586500-anc_py` | 20:29:17 | 20:29:59 (about 41 s late) | ₦200 → ₦300 at 20:30:01 | 20:30:08 |
+  | B | `17963263280211-anc_py` | 20:32:07 | 20:32:20 (about 12 s) | ₦300 → ₦400 at 20:32:21 | 20:32:21 / 20:32:22 |
+
+  Each webhook was processed on its first attempt with one credit key. Once a webhook arrives, credit and notification follow within about 2 to 9 s.
+
 ## Operate / roll back
 - Everything runs only while `ANCHOR_ENABLED` is on. Staging only; production stays off (L7).
 - Before running the backfill, fix deferred Minor 4 (`_ensure_wallet` still creates a paystack wallet for an active account with no wallet).
@@ -72,6 +90,8 @@ Phase 2 gave users a real NUBAN, but money sent to it went nowhere in Timpbills.
 - **Gap found on staging 2026-12-03, FIXED by PR #68 (`41d9cab`):** an inbound bank transfer to a customer's account number (a VirtualNuban) arrives as an Anchor Payment, settles as an NIPTransaction, and emits only `transaction.created`, so #66 never credited it (only the drift flagged it). #68 credits it; verified live on staging (FE guide captures [S-16] to [S-23]). See `docs/sop/2026-12-03-anchor-inbound-payments.md`, including its production gate (Anchor to confirm a transfer is never both an inbound transfer and a Payment).
 - Live 2026-12-03: Anchor's deliveries from `18.133.55.102` pass the allow-list behind the staging proxy; the reconciler raises a `suspect` drift.
 - Deferred minors and rulings: see the ledger (also summarised in the PR body).
-- Phase 4: bills and refunds on book transfers, device smoke, live ₦10,000 inbound test, then the production flag.
+- **Anchor webhook latency varies:** 1 to 2 s earlier on 2026-12-03, then about 41 s (go A) and 12 s (go B) the same evening. The push therefore lands that long after the transfer. The 5-minute reconcile `/payments` backstop credits a Payment whose webhook never arrives. Watch it in production; raise it with Anchor if it grows.
+- The open ₦500 book-transfer drift on test user 1 (drift `ecf375be`, diff 50000 kobo) is phase 4's: book transfers are not inbound money in phase 3.
+- Phase 4: bills and refunds on book transfers, live ₦10,000 inbound test, then the production flag. (Device smoke for phase 3 is done; see Verification.)
 - FE integration guide: `docs/fe-integration-guide-anchor-money-in.md`. Live on staging: account status, wallet mirror, DVA read, webhook allow-list refusal, reconciler runs. Also live now: `WALLET_ON_ANCHOR`, the drift raised and recomputed, and (after #68) the money-in credit with push and email. Still NOT verified live: the `nip.inbound.completed` path (the sandbox never produces it) and the admin drift API, which is captured SIMULATED through the local test client because staging has no admin account (`docs/fe-integration-captures/anchor-phase3-admin-simulated/`).
 - The staging test-credentials file's user 1 `phone` line no longer matches the account's login phone; fix it outside the repo.
