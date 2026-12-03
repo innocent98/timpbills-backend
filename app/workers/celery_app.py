@@ -87,6 +87,13 @@ celery_app.conf.beat_schedule = {
         "task": "app.workers.tasks.anchor_tasks.replay_anchor_events",
         "schedule": crontab(minute="*/2"),
     },
+    # Anchor balance reconciliation: compare each Anchor-provider wallet mirror
+    # to Anchor, credit missed inbound transfers, keep the drift list, and
+    # check the Master float. Never writes a wallet balance directly.
+    "reconcile-anchor-balances-every-5min": {
+        "task": "app.workers.tasks.anchor_tasks.reconcile_anchor_balances",
+        "schedule": crontab(minute="*/5"),
+    },
     "sweep-referrals-nightly": {
         "task": "app.workers.tasks.referral_tasks.sweep_referrals",
         "schedule": crontab(hour=2, minute=15),  # 02:15 UTC

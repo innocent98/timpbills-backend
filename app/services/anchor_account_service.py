@@ -151,6 +151,52 @@ def _split_name(full_name: str) -> tuple[str, str, str | None]:
     return parts[0], parts[-1], middle
 
 
+def flip_wallet_provider(db: Session, user_id: UUID) -> bool:
+    """L6: the wallet moves to Anchor only when it holds no money and the user
+    has no active Paystack DVA (an active DVA still funds the wallet through
+    Paystack, so the mirror could never match Anchor). Stages only; the caller
+    commits. Returns True when the wallet is (now) on Anchor."""
+    from app.db.models._enums import VirtualAccountStatus, WalletProvider  # noqa: PLC0415
+    from app.db.models.virtual_account import VirtualAccount  # noqa: PLC0415
+    from app.db.models.wallet import Wallet  # noqa: PLC0415
+
+    wallet = db.query(Wallet).filter(Wallet.user_id == user_id).with_for_update().first()
+    if wallet is not None and wallet.balance != 0:
+        return False
+    has_active_dva = (
+        db.query(VirtualAccount.id)
+        .filter(
+            VirtualAccount.user_id == user_id,
+            VirtualAccount.status == VirtualAccountStatus.active,
+        )
+        .first()
+        is not None
+    )
+    if has_active_dva:
+        return False
+    if wallet is None:
+        # Wallets are created lazily; an unborn wallet is a zero wallet. Create
+        # it on Anchor now so it is never born as a Paystack wallet.
+        from decimal import Decimal  # noqa: PLC0415
+
+        from app.services.wallet_service import _UNLIMITED_CAP, _resolve_cap  # noqa: PLC0415
+
+        user = db.get(User, user_id)
+        cap = _resolve_cap(user.kyc_level) if user else Decimal("50000.00")
+        db.add(
+            Wallet(
+                user_id=user_id,
+                balance=Decimal("0.00"),
+                balance_cap=cap if cap is not None else _UNLIMITED_CAP,
+                provider=WalletProvider.anchor,
+            )
+        )
+        db.flush()
+        return True
+    wallet.provider = WalletProvider.anchor
+    return True
+
+
 class AnchorAccountService:
     def __init__(self, db: Session, client: Any) -> None:
         self._db = db
@@ -582,6 +628,7 @@ class AnchorAccountService:
         acct.bank_code = active.bank_code
         acct.status = S.active
         self._clear_error(acct, reset_attempts=True)
+        flip_wallet_provider(self._db, user_id)  # same commit as the status change
         self._db.commit()
         self._notify_opened(acct)
         return False
