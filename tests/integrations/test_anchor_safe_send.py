@@ -272,3 +272,91 @@ async def test_duplicate_lookup_amount_mismatch_raises_conflict():
 
     with pytest.raises(AnchorReferenceConflict):
         await send_book_transfer_safely(Dup(), **KW)
+
+
+async def test_send_unknown_only_after_create():
+    from app.integrations.anchor.errors import AnchorSendUnknown
+
+    class Down(FakeAnchorClient):
+        """Lookup fine, create 503, then the follow-up lookup 503."""
+
+        lookups = 0
+        creates = 0
+
+        async def get_transfer_by_reference(self, reference):
+            self.lookups += 1
+            if self.lookups > 1:
+                raise AnchorUnavailable(503, "HTTP 503")
+            return None
+
+        async def create_book_transfer(self, **kw):
+            self.creates += 1
+            raise AnchorUnavailable(503, "HTTP 503")
+
+    f = Down()
+    with pytest.raises(AnchorSendUnknown) as ei:
+        await send_book_transfer_safely(f, **KW)
+    assert isinstance(ei.value, AnchorUnavailable)
+    assert f.creates == 1
+
+
+async def test_first_lookup_down_is_plain_unavailable_and_create_never_called():
+    from app.integrations.anchor.errors import AnchorSendUnknown
+
+    class LookupDown(FakeAnchorClient):
+        creates = 0
+
+        async def get_transfer_by_reference(self, reference):
+            raise AnchorUnavailable(503, "HTTP 503")
+
+        async def create_book_transfer(self, **kw):
+            self.creates += 1
+            raise AssertionError("must not create")
+
+    f = LookupDown()
+    with pytest.raises(AnchorUnavailable) as ei:
+        await send_book_transfer_safely(f, **KW)
+    assert not isinstance(ei.value, AnchorSendUnknown)
+    assert f.creates == 0
+
+
+async def test_start_attempt_skips_old_lookups():
+    f = FakeAnchorClient()
+    f.set_balance("a", 1000)
+    looked: list[str] = []
+    orig = f.get_transfer_by_reference
+
+    async def spy(reference):
+        looked.append(reference)
+        return await orig(reference)
+
+    f.get_transfer_by_reference = spy  # type: ignore[method-assign]
+    res = await send_book_transfer_safely(f, start_attempt=4, **KW)
+    assert looked == ["tx1-a4"]
+    assert res.reference == "tx1-a4" and res.attempt == 4
+
+
+async def test_attempt_field_set_on_retry():
+    f = FakeAnchorClient()
+    f.set_balance("a", 1000)
+    _seed(f, "tx1-a1", "FAILED", "SOME_OTHER")
+    res = await send_book_transfer_safely(f, **KW)
+    assert res.reference == "tx1-a2" and res.attempt == 2
+
+
+async def test_completed_after_timeout_found_by_reference():
+    f = FakeAnchorClient()
+    f.set_balance("a", 1000)
+    f.fail_next(504, after_record=True)
+    res = await send_book_transfer_safely(f, max_attempts=1, **KW)
+    assert res.status == "COMPLETED" and res.attempt == 1
+    assert (await f.get_balance("a")).available_kobo == 900
+
+
+async def test_frozen_source_failed():
+    f = FakeAnchorClient()
+    f.set_balance("a", 1000)
+    f.freeze("a")
+    res = await send_book_transfer_safely(f, **KW)
+    assert res.status == "FAILED" and res.failure_reason == "ACCOUNT_FROZEN"
+    assert list(f._transfers) == ["tx1-a1"]  # non-retryable: no attempt 2

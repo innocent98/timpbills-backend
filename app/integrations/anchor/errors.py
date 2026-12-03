@@ -15,6 +15,12 @@ class AnchorUnavailable(AnchorError):
     """Outcome unknown or retryable: timeout, connection error, 502/503/504."""
 
 
+class AnchorSendUnknown(AnchorUnavailable):
+    """A transfer create was attempted and neither it nor the follow-up lookup
+    gave an answer: the money may or may not have moved. A plain
+    AnchorUnavailable from the safe sender means nothing was sent."""
+
+
 class AnchorDuplicateReference(AnchorError):
     """400 whose detail says the reference already exists."""
 
