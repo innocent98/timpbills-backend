@@ -1,0 +1,64 @@
+{
+  "captured_at_utc": "2026-12-03T15:41:51Z",
+  "env": "staging",
+  "note": "Newest first. The two anchor_nip wallet_funding rows come from Anchor Payments (meta has anchor_payment_id and payment_reference).",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/transactions?limit=5",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "reference": "202612031640TMP3c2eec0KMEMC8R32",
+            "type": "wallet_funding",
+            "status": "success",
+            "amount": "100.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-03T15:40:53.676022Z",
+            "meta": {
+              "narration": "Test transaction",
+              "session_id": null,
+              "sender_bank": "STANBIC IBTC BANK",
+              "sender_name": "PLACEHOLDER SENDER",
+              "credit_source": "webhook",
+              "funding_channel": "anchor_nip",
+              "anchor_payment_id": "179631245089122-anc_py",
+              "payment_reference": "7c988aef-a4a1-4d98-898e-7293681db0ae",
+              "sender_account_masked": "****0000"
+            }
+          },
+          {
+            "reference": "202612031636TMP3c2eecHE0W2KPSWP",
+            "type": "wallet_funding",
+            "status": "success",
+            "amount": "100.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-03T15:36:05.375167Z",
+            "meta": {
+              "narration": "Test transaction",
+              "session_id": null,
+              "sender_bank": "STANBIC IBTC BANK",
+              "sender_name": "PLACEHOLDER SENDER",
+              "credit_source": "replay",
+              "funding_channel": "anchor_nip",
+              "anchor_payment_id": "179630939911820-anc_py",
+              "payment_reference": "5841a342-0c5f-43c8-a0c9-d7ee4422b4ba",
+              "sender_account_masked": "****0000"
+            }
+          }
+        ],
+        "total": 2
+      },
+      "error": null,
+      "request_id": "21c27c833a8042da9ca5ac171d673304"
+    }
+  },
+  "elapsed_s": 0.69
+}

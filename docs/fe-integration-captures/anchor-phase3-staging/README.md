@@ -26,9 +26,17 @@ Cited from `docs/fe-integration-guide-anchor-money-in.md` as `[S-NN]` (file numb
 | 12 | worker log: reconcile `matched` from 14:15 (after the backfill) to 14:45, then `drift_suspect` at 14:50 |
 | 13 | verbatim `transaction.created` Anchor delivered at 14:50:31 UTC from `18.133.55.102` (allow-list passed, 200), after one API-key `POST /transaction-notification` of ₦100 into user 1's VirtualNuban (sandbox capture 29). Stored `processed=false`: #66 has no handler, so it was not credited |
 | 14, 15 | pass 2 at 14:55:01 UTC: the same drift row went `open`, diff updated to 60,000 kobo (the ₦100 Payment settled in between), `passes: 2`, and the worker logged ERROR `anchor_drift_open user_id=<id> diff_kobo=60000` |
+| 16 | after #68 (`41d9cab`) deployed: DB rows. The 2-minute replay at 15:36 UTC processed the 4 stored `transaction.created` notices: 3 into the probe account `ignored:unknown_account`, and test user 1's Payment `179630939911820-anc_py` credited ₦100 once (`credit_source: replay`, one credit key, one payment row); wallet ₦100.00 |
+| 17 | worker log of that replay: 4 transaction + payment fetches, 3 WARNING `anchor_payment_unknown_account` (ids only), `replay_anchor_events ... succeeded: 4`, then the next sweep finds 0 |
+| 18 | ONE code-driven sandbox `POST /transaction-notification`, 10000 kobo into test user 1's VirtualNuban, sender `PLACEHOLDER SENDER` / `0000000000` (obvious placeholders we sent; the API key header is replaced). Anchor returned Payment `179631245089122-anc_py` |
+| 19 | the drift row after the replay credit, updated in place: Anchor 60,000, mirror 10,000, diff 50,000 kobo, `passes: 10`, no second row; the replay credit's email (`resend`) and push (`fcm`) both `sent` |
+| 20 | the live path for capture 18: the stored `transaction.created` (verbatim body, delivered 15:40:52 UTC), processed with 0 attempts; credit key, payment row, transaction meta (`credit_source: webhook`), wallet ₦200.00, email + push `sent` |
+| 21 | `GET /wallet` after both credits: ₦200.00. The harness's 10-digit redaction also masked 10 digits inside the hex `request_id` |
+| 22 | `GET /transactions?limit=5`: the two `anchor_nip` `wallet_funding` rows (`webhook`, `replay`), `session_id: null` on both |
+| 23 | API log: `POST /api/v1/webhooks/anchor` signature checked, 200 in 1.76 s |
 | 08 | DB state per Anchor account (before the backfill): `active`, stamped `reconciled_at`, wallet provider `paystack`, balance 0.00, 0 blocking DVAs, 0 live drift rows |
 
 ## Not capturable today (and why)
-- **A credited inbound** (`anchor_nip` transaction, push): the sandbox CAN simulate an inbound bank transfer with our API key (`POST /transaction-notification`, sandbox capture 29). It arrives as a Payment announced by `transaction.created` [13], which #66 does not credit (backend gap, fix pending).
+- **A credited inbound:** captured after #68, see 16 to 23. The `nip.inbound.completed` path (`anchor_inbound_id` meta) is still not capturable: the sandbox never produces it.
 - **Today's ₦500 on the probe account ending 9098:** that account belongs to the Task 0 probe customer, not to any staging user, so the staging reconciler never looks at it and no drift can appear for it.
-- **Admin drift API bodies:** skipped by Adebayo ("Skip admin capture").
+- **Admin drift API bodies:** first skipped, now back in scope; pending the staging admin login Adebayo is adding.
