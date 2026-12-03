@@ -197,6 +197,7 @@ async def test_status_active_shape(client, db_session):
         "needs_phone_input": False,
         "message": None,
         "bvn_step_available": False,
+        "receiving_enabled": True,
     }
 
 
@@ -664,3 +665,18 @@ async def test_retry_after_outage_succeeds_once(client, db_session, fake_anchor,
     assert (await _confirm(client, headers, code)).status_code == 200
     assert (await _confirm(client, headers, code)).status_code == 409  # moved on
     assert enqueued == [str(user.id)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", list(S))
+async def test_receiving_enabled_true_only_for_active(client, db_session, status):
+    _, _, headers = await _setup(client, db_session, status=status)
+    data = (await client.get(URL, headers=headers)).json()["data"]
+    assert data["receiving_enabled"] is (status == S.active)
+
+
+@pytest.mark.asyncio
+async def test_receiving_enabled_false_without_row(client):
+    _, headers = await _seed_logged_in_user(client)
+    data = (await client.get(URL, headers=headers)).json()["data"]
+    assert data["receiving_enabled"] is False

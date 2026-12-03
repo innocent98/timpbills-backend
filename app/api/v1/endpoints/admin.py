@@ -35,6 +35,7 @@ from app.api.deps import (
 from app.db.models._enums import TransactionStatus, TransactionType
 from app.db.models.admin_user import AdminUser
 from app.db.models.anchor_account import AnchorAccountStatus
+from app.db.models.anchor_balance_drift import DriftStatus
 from app.db.models.notification_log import (
     NotificationChannel,
     NotificationLogStatus,
@@ -524,6 +525,62 @@ async def admin_anchor_review_list(
     data = AdminService(db=db).list_anchor_review(
         limit=limit, offset=offset, status=status_enum
     )
+    return success(data, request_id=getattr(request.state, "request_id", None))
+
+
+class DriftAcknowledgeRequest(BaseModel):
+    note: str = Field(min_length=3, max_length=500)
+
+
+@router.get("/anchor/drifts", response_model=None)
+async def admin_anchor_drift_list(
+    request: Request,
+    admin: Annotated[AdminUser, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    status: str | None = Query(default=None),
+):
+    """Anchor balance drifts. ``status`` is suspect, open, acknowledged or
+    cleared (default open); other values are 400 ``INVALID_FILTER``."""
+    status_enum = parse_enum_or_400(DriftStatus, status, field="status") or DriftStatus.open
+    data = AdminService(db=db).list_anchor_drifts(
+        limit=limit, offset=offset, status=status_enum
+    )
+    return success(data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.post(
+    "/anchor/drifts/{drift_id}/acknowledge",
+    response_model=None,
+    dependencies=[Depends(require_admin), Depends(require_admin_csrf)],
+)
+async def admin_anchor_drift_acknowledge(
+    drift_id: str,
+    body: DriftAcknowledgeRequest,
+    request: Request,
+    admin: Annotated[AdminUser, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    """Acknowledge an open drift with a note. Moves no money; a later pass
+    that still mismatches opens a fresh suspect row."""
+    try:
+        data = AdminService(db=db).acknowledge_anchor_drift(
+            drift_id=drift_id, note=body.note.strip(), admin=admin
+        )
+    except ValueError as exc:
+        code = str(exc)
+        if code == "DRIFT_NOT_FOUND":
+            raise HTTPException(
+                status_code=404,
+                detail={"code": code, "message": "Drift not found"},
+            ) from exc
+        if code == "DRIFT_NOT_OPEN":
+            raise HTTPException(
+                status_code=409,
+                detail={"code": code, "message": "Only an open drift can be acknowledged."},
+            ) from exc
+        raise
     return success(data, request_id=getattr(request.state, "request_id", None))
 
 

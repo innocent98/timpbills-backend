@@ -113,6 +113,7 @@ def _body(row: AnchorAccount | None, user: User) -> dict:
             "needs_phone_input": False,
             "message": None,
             "bvn_step_available": _bvn_step_available(user),
+            "receiving_enabled": False,
         }
     reverify = row.status == S.phone_reverify
     return {
@@ -125,6 +126,7 @@ def _body(row: AnchorAccount | None, user: User) -> dict:
         "needs_phone_input": bool(reverify and not row.bvn_phone_ciphertext),
         "message": _message(row),
         "bvn_step_available": _bvn_step_available(user),
+        "receiving_enabled": row.status == S.active,
     }
 
 

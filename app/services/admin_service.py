@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 from app.core.logger import log
 from app.db.models._enums import TransactionStatus, TransactionType
 from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
+from app.db.models.anchor_balance_drift import AnchorBalanceDrift, DriftStatus
 from app.db.models.notification_log import (
     NotificationChannel,
     NotificationLog,
@@ -516,7 +517,18 @@ class AdminService:
             # must not take the whole user page down. Never log the value.
             log.warning("anchor_bvn_mask_failed user_id=%s", u.id)
             masked = None
+        from sqlalchemy.orm import object_session
+
+        sess = object_session(u)
+        w = sess.query(Wallet).filter(Wallet.user_id == u.id).first() if sess else None
+        open_drift = (
+            AdminService._naira(drift.diff_kobo)
+            if (drift := AdminService._open_drift_for(u)) is not None
+            else None
+        )
         return {
+            "wallet_provider": w.provider.value if w is not None else None,
+            "open_drift": open_drift,
             "status": a.status.value,
             "customer_id": a.customer_id,
             "deposit_account_id": a.deposit_account_id,
@@ -525,6 +537,97 @@ class AdminService:
             "rejection_reason": a.rejection_reason,
             "attempts": a.attempts,
             "bvn_masked": masked,
+        }
+
+    @staticmethod
+    def _naira(kobo: int | None) -> str | None:
+        if kobo is None:
+            return None
+        return f"{Decimal(kobo) / 100:.2f}"
+
+    @staticmethod
+    def _open_drift_for(u: User) -> AnchorBalanceDrift | None:
+        from sqlalchemy.orm import object_session
+
+        db = object_session(u)
+        if db is None:
+            return None
+        return (
+            db.query(AnchorBalanceDrift)
+            .filter(
+                AnchorBalanceDrift.user_id == u.id,
+                AnchorBalanceDrift.status == DriftStatus.open,
+            )
+            .order_by(AnchorBalanceDrift.first_seen_at.desc())
+            .first()
+        )
+
+    def list_anchor_drifts(self, *, limit: int, offset: int, status: DriftStatus) -> dict:
+        """Balance drifts found by the reconciler, newest sighting first.
+        Money as naira strings (``diff`` is Anchor minus mirror)."""
+        query = (
+            self._db.query(AnchorBalanceDrift, User.email)
+            .join(User, User.id == AnchorBalanceDrift.user_id)
+            .filter(AnchorBalanceDrift.status == status)
+        )
+        total = query.count()
+        rows = (
+            query.order_by(
+                AnchorBalanceDrift.last_seen_at.desc(), AnchorBalanceDrift.id.desc()
+            )
+            .limit(limit)
+            .offset(offset)
+            .all()
+        )
+        items = [
+            {
+                "id": str(d.id),
+                "user_id": str(d.user_id),
+                "user_email": email,
+                "status": d.status.value,
+                "anchor_available": self._naira(d.anchor_available_kobo),
+                "mirror": self._naira(d.mirror_kobo),
+                "diff": self._naira(d.diff_kobo),
+                "first_seen_at": d.first_seen_at.isoformat(),
+                "last_seen_at": d.last_seen_at.isoformat(),
+                "passes": d.passes,
+                "note": d.note,
+            }
+            for d, email in rows
+        ]
+        return {"items": items, "total": total, "limit": limit, "offset": offset}
+
+    def acknowledge_anchor_drift(self, *, drift_id: str, note: str, admin: "AdminUser") -> dict:
+        """Mark an ``open`` drift acknowledged. Changes no money. Raises
+        ValueError ``DRIFT_NOT_FOUND`` / ``DRIFT_NOT_OPEN``."""
+        import uuid
+
+        try:
+            did = uuid.UUID(drift_id)
+        except (TypeError, ValueError):
+            raise ValueError("DRIFT_NOT_FOUND") from None
+        d = (
+            self._db.query(AnchorBalanceDrift)
+            .filter(AnchorBalanceDrift.id == did)
+            .with_for_update()
+            .first()
+        )
+        if d is None:
+            raise ValueError("DRIFT_NOT_FOUND")
+        if d.status is not DriftStatus.open:
+            raise ValueError("DRIFT_NOT_OPEN")
+        d.status = DriftStatus.acknowledged
+        d.acknowledged_by = admin.id
+        d.acknowledged_at = datetime.now(UTC)
+        d.note = note
+        self._db.commit()
+        log.info("anchor_drift_acknowledged drift_id=%s admin_id=%s", d.id, admin.id)
+        return {
+            "id": str(d.id),
+            "status": d.status.value,
+            "acknowledged_by": str(d.acknowledged_by),
+            "acknowledged_at": d.acknowledged_at.isoformat(),
+            "note": d.note,
         }
 
     def list_anchor_review(
