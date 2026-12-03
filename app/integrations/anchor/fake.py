@@ -19,6 +19,7 @@ from app.integrations.anchor.schemas import (
     Customer,
     CustomerInput,
     DepositAccount,
+    InboundTransfer,
     OrgAccount,
     TransferResult,
 )
@@ -45,6 +46,7 @@ class FakeAnchorClient:
         self._fail_next: int | None = None
         self._fail_after_record: bool = False
         self._seq = 0
+        self._inbound: dict[str, InboundTransfer] = {}
         self._customers: dict[str, Customer] = {}
         self._customer_inputs: dict[str, CustomerInput] = {}
         self._submitted: set[str] = set()
@@ -155,6 +157,57 @@ class FakeAnchorClient:
                 raise
             return None
         return self._transfers.get(reference)
+
+    # ── inbound transfers (money in) ─────────────────────────────────────
+    def add_inbound(
+        self,
+        account_id: str,
+        amount_kobo: int,
+        *,
+        status: str = "COMPLETED",
+        type: str = "InboundNIPTransfer",
+        sender_name: str = "James Doe Smith",
+        sender_account: str = "8166666666",
+        bank: str = "Paycom(opay)",
+    ) -> str:
+        """Record an inbound transfer; a COMPLETED one raises the account balance."""
+        self._seq += 1
+        inbound_id = f"fake-inb-{self._seq:06d}-anc_inb_trsf"
+        self._inbound[inbound_id] = InboundTransfer(
+            id=inbound_id,
+            type=type,
+            status=status,
+            amount_kobo=amount_kobo,
+            account_id=account_id,
+            reference=f"fake-inb-ref-{self._seq:06d}",
+            session_id=f"{self._seq:030d}",
+            source_account_name=sender_name,
+            source_account_number=sender_account,
+            source_bank_name=bank,
+            description=f"Transfer from {sender_name}",
+            created_at="2026-12-03T10:00:00",
+        )
+        if status == "COMPLETED":
+            self._balances[account_id] = self._balances.get(account_id, 0) + amount_kobo
+        return inbound_id
+
+    async def get_inbound_transfer(self, inbound_id: str) -> InboundTransfer | None:
+        try:
+            self._maybe_fail()
+        except AnchorUnavailable:
+            raise
+        except AnchorError as exc:
+            if exc.status not in (404, 412):  # real client maps "not found" to None
+                raise
+            return None
+        return self._inbound.get(inbound_id)
+
+    async def list_inbound_transfers(
+        self, account_id: str, *, size: int = 20
+    ) -> list[InboundTransfer]:
+        self._maybe_fail()
+        rows = [t for t in self._inbound.values() if t.account_id == account_id]
+        return list(reversed(rows))[:size]
 
     # ── customers, KYC, deposit accounts ─────────────────────────────────
     def _customer(self, customer_id: str) -> Customer:

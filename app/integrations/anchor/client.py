@@ -31,6 +31,7 @@ from app.integrations.anchor.schemas import (
     Customer,
     CustomerInput,
     DepositAccount,
+    InboundTransfer,
     OrgAccount,
     TransferResult,
     redact_digits,
@@ -119,6 +120,48 @@ def _first_str(source: Any, keys: tuple[str, ...]) -> str | None:
             if isinstance(val, str) and val:
                 return val
     return None
+
+
+def _opt_str(source: Any, key: str) -> str | None:
+    val = source.get(key) if isinstance(source, dict) else None
+    return val if isinstance(val, str) and val else None
+
+
+def _parse_inbound_item(item: Any) -> InboundTransfer:
+    """One inbound transfer resource. A missing amount, status or account
+    proves nothing about the money, so it is unreadable, never a guess."""
+    attrs = item.get("attributes") if isinstance(item, dict) else None
+    if not isinstance(item, dict) or not isinstance(attrs, dict) or not item.get("id"):
+        raise _unreadable()
+    rels = item.get("relationships")
+    account = rels.get("account") if isinstance(rels, dict) else None
+    account_data = account.get("data") if isinstance(account, dict) else None
+    account_id = account_data.get("id") if isinstance(account_data, dict) else None
+    amount = attrs.get("amount")
+    status = attrs.get("status")
+    if (
+        not isinstance(account_id, str)
+        or not account_id
+        or not isinstance(status, str)
+        or not status
+        or not isinstance(amount, int)
+        or isinstance(amount, bool)
+    ):
+        raise _unreadable()
+    return InboundTransfer(
+        id=str(item["id"]),
+        type=str(item.get("type") or ""),
+        status=status,
+        amount_kobo=amount,
+        account_id=account_id,
+        reference=_opt_str(attrs, "reference"),
+        session_id=_opt_str(attrs, "sessionId"),
+        source_account_name=_opt_str(attrs, "sourceAccountName"),
+        source_account_number=_opt_str(attrs, "sourceAccountNumber"),
+        source_bank_name=_opt_str(attrs.get("sourceBank"), "name"),
+        description=_opt_str(attrs, "description"),
+        created_at=_opt_str(attrs, "createdAt"),
+    )
 
 
 def _parse_customer(body: Any) -> Customer:
@@ -228,6 +271,34 @@ class AnchorClient:
                 return None
             raise
         return _parse_transfer(body)
+
+    # ── inbound transfers (money in) ─────────────────────────────────────
+    async def get_inbound_transfer(self, inbound_id: str) -> InboundTransfer | None:
+        """Anchor answers an unknown id with 412 "not found" (404 tolerated)."""
+        try:
+            body = await self._request(
+                "GET", f"/api/v1/inbound-transfers/{quote(inbound_id, safe='')}"
+            )
+        except AnchorError as exc:
+            if (
+                exc.status in (404, 412)
+                and not isinstance(exc, AnchorUnavailable)
+                and "not found" in exc.detail.lower()
+            ):
+                return None
+            raise
+        return _parse_inbound_item(body.get("data"))
+
+    async def list_inbound_transfers(
+        self, account_id: str, *, size: int = 20
+    ) -> list[InboundTransfer]:
+        body = await self._request(
+            "GET", f"/api/v1/inbound-transfers?accountId={quote(account_id, safe='')}&size={size}"
+        )
+        items = body.get("data")
+        if not isinstance(items, list):
+            raise _unreadable()
+        return [_parse_inbound_item(i) for i in items]
 
     # ── customers, KYC, deposit accounts ─────────────────────────────────
     async def create_customer(self, c: CustomerInput) -> Customer:
