@@ -35,3 +35,15 @@ class VirtualAccountStatus(str, enum.Enum):
 
 class SpendLockReason(str, enum.Enum):
     over_cap = "over_cap"
+
+
+class WalletProvider(str, enum.Enum):
+    paystack = "paystack"
+    anchor   = "anchor"
+
+
+class DriftStatus(str, enum.Enum):
+    suspect      = "suspect"
+    open         = "open"
+    acknowledged = "acknowledged"
+    cleared      = "cleared"

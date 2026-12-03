@@ -80,4 +80,7 @@ class AnchorAccount(Base, TimestampMixin):
     # Anchor to start it.
     kyc_submitted_at = Column(DateTime(timezone=True), nullable=True)
 
+    # When the balance reconciler last compared this account to the mirror.
+    reconciled_at = Column(DateTime(timezone=True), nullable=True, index=True)
+
     user = relationship("User", back_populates="anchor_account")

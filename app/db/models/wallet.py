@@ -13,7 +13,7 @@ from sqlalchemy.orm import relationship
 
 from app.db.base import Base
 from app.db.mixins import TimestampMixin
-from app.db.models._enums import SpendLockReason
+from app.db.models._enums import SpendLockReason, WalletProvider
 
 
 class Wallet(Base, TimestampMixin):
@@ -43,6 +43,14 @@ class Wallet(Base, TimestampMixin):
     )
     spend_locked_reason = Column(
         Enum(SpendLockReason, name="spend_lock_reason_enum"), nullable=True
+    )
+
+    # Which provider holds the user's money: paystack (legacy DVA) or anchor.
+    provider = Column(
+        Enum(WalletProvider, name="wallet_provider_enum"),
+        nullable=False,
+        default=WalletProvider.paystack,
+        server_default=WalletProvider.paystack.value,
     )
 
     user = relationship("User", backref="wallet", uselist=False)
