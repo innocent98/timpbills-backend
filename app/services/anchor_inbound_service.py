@@ -25,17 +25,10 @@ from app.core.logger import log
 from app.db.models._enums import TransactionStatus, TransactionType
 from app.db.models.anchor_account import AnchorAccount
 from app.db.models.payment import Payment, PaymentStatus
-from app.db.models.user import User
-from app.db.models.wallet import Wallet
 from app.db.models.wallet_credit_key import WalletCreditKey
 from app.integrations.anchor.schemas import redact_digits
 from app.services.transaction_service import TransactionService
-from app.services.wallet_service import (
-    _UNLIMITED_CAP,
-    OverCapPolicy,
-    WalletService,
-    _resolve_cap,
-)
+from app.services.wallet_service import OverCapPolicy, WalletService
 
 Source = Literal["webhook", "replay", "reconcile"]
 
@@ -117,18 +110,7 @@ class AnchorInboundService:
         self._client = client
 
     def _ensure_wallet(self, user_id: UUID) -> None:
-        if self._db.query(Wallet.id).filter(Wallet.user_id == user_id).first():
-            return
-        user = self._db.query(User).filter(User.id == user_id).first()
-        cap = _resolve_cap(user.kyc_level) if user else Decimal("50000.00")
-        self._db.add(
-            Wallet(
-                user_id=user_id,
-                balance=Decimal("0.00"),
-                balance_cap=cap if cap is not None else _UNLIMITED_CAP,
-            )
-        )
-        self._db.flush()
+        WalletService(db=self._db).ensure_wallet(user_id)
 
     async def apply(self, inbound_id: str, *, source: Source) -> InboundResult:
         t = await self._client.get_inbound_transfer(inbound_id)

@@ -117,6 +117,7 @@ class TransactionService:
         original_tx: Transaction,
         amount: Decimal,
         reason: str,
+        status: TransactionStatus = TransactionStatus.success,
     ) -> tuple[Transaction, bool]:
         """Create a refund Transaction linked to an original failed tx.
 
@@ -156,7 +157,7 @@ class TransactionService:
             user_id=original_tx.user_id,
             reference=refund_ref,
             type=TransactionType.refund,
-            status=TransactionStatus.success,
+            status=status,
             amount=amount,
             fee=Decimal('0'),
             currency=original_tx.currency,
@@ -171,7 +172,7 @@ class TransactionService:
         event = TransactionEvent(
             transaction_id=refund.id,
             from_status=None,
-            to_status=TransactionStatus.success,
+            to_status=status,
             reason=reason,
             context={'original_reference': original_tx.reference},
         )

@@ -139,6 +139,9 @@ class FakeAnchorClient:
             raise AnchorDuplicateReference(
                 400, f"Transfer with reference {reference} already exists"
             )
+        if reference != reference.lower():
+            # The real API answers 400 "Invalid input ... for field reference".
+            raise AnchorError(400, "Invalid input supplied for field reference")
         self._seq += 1
         frozen = source_account_id in self.frozen
         insufficient = self._balances.get(source_account_id, 0) < amount_kobo

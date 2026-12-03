@@ -310,3 +310,32 @@ def reconcile_anchor_balances() -> dict[str, int]:
     if not settings.ANCHOR_ENABLED:
         return {}
     return asyncio.run(_reconcile_then_close(_session_scope, select_anchor_client()))
+
+
+async def _settle_then_close(row_id: str, client: Any) -> str:
+    """Own Redis connection per run (the shared one is bound to another loop);
+    the shared httpx client is closed before the loop ends."""
+    from redis.asyncio import Redis
+
+    from app.services.anchor_money_service import AnchorMoneyService
+
+    redis = Redis.from_url(settings.REDIS_URL, decode_responses=True)
+    db = SessionLocal()
+    try:
+        outcome = await AnchorMoneyService(db, client, redis).settle(UUID(row_id))
+        return outcome.value
+    finally:
+        db.close()
+        await redis.aclose()
+        await shutdown_http()
+
+
+@celery_app.task(name="app.workers.tasks.anchor_tasks.send_anchor_book_transfer")
+def send_anchor_book_transfer(row_id: str) -> str | None:
+    """Send or finish one outbox row (enqueued after the staging commit)."""
+    from app.integrations.anchor.factory import select_anchor_client
+
+    if not settings.ANCHOR_ENABLED:
+        log.info("send_anchor_book_transfer: ANCHOR_ENABLED is off, skipping row=%s", row_id)
+        return None
+    return asyncio.run(_settle_then_close(row_id, select_anchor_client()))

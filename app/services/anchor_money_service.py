@@ -1,0 +1,1004 @@
+# mypy: disable-error-code="arg-type,assignment"
+# (legacy untyped Column models: every attribute reads as Column[...] without a plugin)
+"""Every Anchor book transfer that touches a user account goes through here.
+
+* Purchases are debited SYNCHRONOUSLY (``debit_for_purchase``): Anchor first,
+  the ``wallets.balance`` mirror only after Anchor says COMPLETED.
+* Refunds, rewards and clawbacks are STAGED in the caller's DB transaction
+  (``stage_credit`` / ``stage_debit``) as an outbox row, sent right after the
+  commit by a Celery task, and finished by ``settle`` (the only place a row is
+  finished). ``settle`` is idempotent: the mirror write is keyed on the Anchor
+  transfer id (``wallet_credit_keys.key = anchor_bk:<id>``).
+
+Rules kept everywhere here: no DB row lock is held across an Anchor call; the
+mirror never changes before Anchor confirms; a credit is never abandoned;
+never log Anchor bodies, keys, account numbers or PII (ids, outcome, kobo).
+"""
+
+from __future__ import annotations
+
+import enum
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from typing import Any
+from uuid import UUID, uuid4
+
+from redis.exceptions import RedisError, WatchError
+from sqlalchemy import event, select
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.core.logger import log
+from app.db.models._enums import (
+    BookDirection,
+    BookPurpose,
+    BookStatus,
+    TransactionStatus,
+    TransactionType,
+    WalletProvider,
+)
+from app.db.models.anchor_account import AnchorAccount
+from app.db.models.anchor_book_transfer import AnchorBookTransfer
+from app.db.models.payment import Payment, PaymentStatus
+from app.db.models.transaction import Transaction
+from app.db.models.wallet import Wallet
+from app.db.models.wallet_credit_key import WalletCreditKey
+from app.integrations.anchor.errors import AnchorError, AnchorSendUnknown, AnchorUnavailable
+from app.integrations.anchor.safe_send import send_book_transfer_safely
+from app.integrations.anchor.schemas import TransferResult
+from app.services.anchor_inbound_service import (
+    InboundOutcome,
+    InboundResult,
+    dispatch_money_received,
+)
+from app.services.anchor_master import get_master_account_id
+from app.services.anchor_money_errors import (
+    AccountFrozen,
+    BookRaceLost,
+    PaymentDeclined,
+    PaymentsUnavailable,
+    PurchaseInFlight,
+)
+from app.services.app_setting_service import AppSettingService
+from app.services.transaction_service import InvalidStateTransition, TransactionService
+from app.services.wallet_service import (
+    InsufficientBalance,
+    OverCapPolicy,
+    WalletService,
+    WalletSpendLocked,
+)
+
+__all__ = [
+    "AccountFrozen",
+    "AnchorMoneyService",
+    "BookRaceLost",
+    "DebitOutcome",
+    "DebitResult",
+    "PaymentDeclined",
+    "PaymentsUnavailable",
+    "PurchaseInFlight",
+    "SettleOutcome",
+    "book_reference",
+    "credit_backoff",
+]
+
+LOCK_TTL_SECONDS = 90
+PURCHASE_GRACE = timedelta(minutes=2)
+_LEASE = timedelta(seconds=60)
+_UNKNOWN_BACKOFF = timedelta(seconds=60)
+_CREDIT_BACKOFF_SECONDS = (30, 60, 120, 300)
+_CREDIT_BACKOFF_FOREVER = timedelta(minutes=15)
+_STUCK_AT_FAILURES = 5
+_ALERT_EVERY = timedelta(hours=1)
+_OUTBOX_KEY = "anchor_outbox"
+_KILL_SWITCH = "anchor_money_out_enabled"
+
+CODE_INSUFFICIENT = "insufficient_balance"
+CODE_FROZEN = "account_frozen"
+CODE_DECLINED = "payment_declined"
+CODE_UNAVAILABLE = "payments_unavailable"
+
+
+def _kobo(amount: Decimal) -> int:
+    return int((Decimal(amount) * 100).to_integral_value())
+
+
+def _aware(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
+
+
+def book_reference(tx_reference: str, direction: BookDirection) -> str:
+    """Base reference of a book transfer. Anchor rejects uppercase (R10), so
+    it is lowercased; the attempt suffix ``-a<n>`` is added by the safe sender."""
+    suffix = "d" if direction is BookDirection.debit else "c"
+    return f"{tx_reference.lower()}-{suffix}"
+
+
+def credit_backoff(failed_attempts: int) -> timedelta:
+    """L8: 30 s, 1, 2, 5 min, then every 15 min forever."""
+    idx = max(failed_attempts, 1) - 1
+    if idx < len(_CREDIT_BACKOFF_SECONDS):
+        return timedelta(seconds=_CREDIT_BACKOFF_SECONDS[idx])
+    return _CREDIT_BACKOFF_FOREVER
+
+
+class DebitOutcome(str, enum.Enum):
+    completed = "completed"
+    failed = "failed"
+    unknown = "unknown"
+
+
+@dataclass(frozen=True)
+class DebitResult:
+    outcome: DebitOutcome
+    code: str | None = None  # set when failed
+    transfer_id: str | None = None
+
+
+class SettleOutcome(str, enum.Enum):
+    completed = "completed"
+    late_completed = "late_completed"  # debit landed late: tx failed, refund staged
+    failed = "failed"
+    rescheduled = "rescheduled"  # definite failure, retry later
+    pending = "pending"  # outcome unknown, left for a later pass
+    already_applied = "already_applied"
+    not_found = "not_found"
+    not_due = "not_due"
+    too_young = "too_young"
+    matched_outbox = "matched_outbox"
+    not_completed = "not_completed"
+    not_master_source = "not_master_source"
+    unknown_account = "unknown_account"
+
+
+# ── after_commit enqueue (L7) ───────────────────────────────────────────────
+
+
+def _enqueue_outbox(session: Session) -> None:
+    ids = session.info.pop(_OUTBOX_KEY, None)
+    if not ids:
+        return
+    try:
+        from app.workers.tasks.anchor_tasks import send_anchor_book_transfer
+
+        for row_id in ids:
+            send_anchor_book_transfer.delay(str(row_id))
+    except Exception as exc:  # noqa: BLE001 - the sweep is the backstop
+        log.warning("anchor_outbox: enqueue failed err=%s", type(exc).__name__)
+
+
+def _clear_outbox(session: Session) -> None:
+    session.info.pop(_OUTBOX_KEY, None)
+
+
+event.listen(Session, "after_commit", _enqueue_outbox)
+event.listen(Session, "after_rollback", _clear_outbox)
+
+
+def notify_reward_credited(
+    *, user_id: UUID, tx_reference: str, amount: Decimal, new_balance: Decimal
+) -> None:
+    """HOOK for Task 5: the reward push (copy is Task 5's). Called after the
+    settle commit. Intentionally log-only until Task 5 fills it."""
+    log.info("anchor_reward_notify_hook user_id=%s tx=%s", user_id, tx_reference)
+
+
+@dataclass
+class _Claim:
+    row_id: UUID
+    user_id: UUID
+    tx_id: UUID
+    direction: BookDirection
+    purpose: BookPurpose
+    amount_kobo: int
+    base_reference: str
+    last_attempt: int
+    had_failure: bool
+    created_at: datetime | None
+    tx_reference: str
+
+
+class AnchorMoneyService:
+    def __init__(
+        self,
+        db: Session,
+        client: Any,
+        redis: Any,
+        *,
+        now: Callable[[], datetime] | None = None,
+    ) -> None:
+        self._db = db
+        self._client = client
+        self._redis = redis
+        self._now = now or (lambda: datetime.now(UTC))
+        self._settings = AppSettingService(db=db)
+        self._tx = TransactionService(db=db)
+        self._wallet = WalletService(db=db)
+
+    # ── routing and switches ────────────────────────────────────────────────
+
+    def uses_anchor(self, user_id: UUID) -> bool:
+        w = self._db.query(Wallet.provider).filter(Wallet.user_id == user_id).first()
+        return w is not None and w[0] == WalletProvider.anchor
+
+    def guard_enabled(self) -> None:
+        if not settings.ANCHOR_ENABLED or not self._settings.get_bool(_KILL_SWITCH, default=True):
+            raise PaymentsUnavailable("anchor money out is disabled")
+
+    # ── debit (purchases): synchronous ──────────────────────────────────────
+
+    def _fail_tx(self, tx: Transaction, reason: str) -> None:
+        try:
+            self._tx.transition(tx, to_status=TransactionStatus.failed, reason=reason)
+        except InvalidStateTransition:
+            self._db.rollback()
+
+    async def _release_lock(self, key: str, token: str) -> None:
+        async with self._redis.pipeline(transaction=True) as pipe:
+            try:
+                await pipe.watch(key)
+                if await pipe.get(key) == token:
+                    pipe.multi()
+                    pipe.delete(key)
+                    await pipe.execute()
+            except WatchError:
+                pass
+
+    async def debit_for_purchase(self, tx: Transaction) -> DebitResult:
+        try:
+            self.guard_enabled()
+        except PaymentsUnavailable:
+            self._fail_tx(tx, "anchor_payments_unavailable")
+            return DebitResult(DebitOutcome.failed, CODE_UNAVAILABLE)
+
+        lock_key = f"anchor:money:{tx.user_id}"
+        token = uuid4().hex
+        try:
+            acquired = await self._redis.set(lock_key, token, nx=True, ex=LOCK_TTL_SECONDS)
+        except RedisError as exc:
+            log.error("anchor money lock unavailable err=%s", type(exc).__name__)
+            self._fail_tx(tx, "anchor_lock_unavailable")
+            return DebitResult(DebitOutcome.failed, CODE_UNAVAILABLE)
+        if not acquired:
+            self._fail_tx(tx, "anchor_lock_busy")
+            raise PurchaseInFlight()
+        try:
+            return await self._debit_locked(tx)
+        finally:
+            try:
+                await self._release_lock(lock_key, token)
+            except RedisError as exc:
+                log.warning("anchor money lock release failed err=%s", type(exc).__name__)
+
+    async def _debit_locked(self, tx: Transaction) -> DebitResult:
+        user_id, tx_id, tx_ref = tx.user_id, tx.id, tx.reference
+        amount = Decimal(tx.amount)
+        try:
+            self._wallet.raise_if_spend_locked(user_id=user_id)
+        except WalletSpendLocked:
+            self._fail_tx(tx, "wallet_spend_locked_before_anchor")
+            raise
+
+        wallet = self._db.query(Wallet).filter(Wallet.user_id == user_id).first()
+        if wallet is None or wallet.balance < amount:
+            self._fail_tx(tx, "insufficient_balance_before_anchor")
+            return DebitResult(DebitOutcome.failed, CODE_INSUFFICIENT)
+
+        deposit_id = self._deposit_account_id(user_id)
+        if deposit_id is None:
+            log.error("anchor_debit_no_account user_id=%s", user_id)
+            self._fail_tx(tx, "anchor_no_account")
+            return DebitResult(DebitOutcome.failed, CODE_UNAVAILABLE)
+        try:
+            master_id = await get_master_account_id(self._client, self._redis)
+        except PaymentsUnavailable:
+            self._fail_tx(tx, "anchor_master_unavailable")
+            return DebitResult(DebitOutcome.failed, CODE_UNAVAILABLE)
+
+        existing = (
+            self._db.query(AnchorBookTransfer)
+            .filter(
+                AnchorBookTransfer.transaction_id == tx_id,
+                AnchorBookTransfer.direction == BookDirection.debit,
+            )
+            .first()
+        )
+        if existing is not None:
+            return self._result_for_existing(existing)
+
+        row = AnchorBookTransfer(
+            id=uuid4(),
+            user_id=user_id,
+            transaction_id=tx_id,
+            direction=BookDirection.debit,
+            purpose=BookPurpose.purchase,
+            status=BookStatus.sending,
+            amount_kobo=_kobo(amount),
+            base_reference=book_reference(tx_ref, BookDirection.debit),
+            last_attempt=1,
+        )
+        self._db.add(row)
+        self._db.commit()
+        row_id = row.id
+
+        try:
+            result = await send_book_transfer_safely(
+                self._client,
+                base_reference=book_reference(tx_ref, BookDirection.debit),
+                source_account_id=deposit_id,
+                destination_account_id=master_id,
+                amount_kobo=_kobo(amount),
+                reason=f"Timpbills purchase {tx_ref}",
+                max_attempts=1,
+            )
+        except AnchorSendUnknown:
+            self._mark_row(row_id, last_error="send_unknown")
+            return DebitResult(DebitOutcome.unknown)
+        except (AnchorUnavailable, AnchorError) as exc:
+            # Nothing was sent (lookup failed, or Anchor rejected the request).
+            log.error("anchor_debit_not_sent tx=%s err=%s", tx_ref, type(exc).__name__)
+            self._fail_debit(row_id, tx_id, "not_sent", "anchor_unavailable_before_send")
+            return DebitResult(DebitOutcome.failed, CODE_UNAVAILABLE)
+
+        if result.status == "COMPLETED":
+            try:
+                self._complete_purchase_debit(row_id, tx_id, result)
+            except BookRaceLost:
+                self._db.rollback()
+                return DebitResult(DebitOutcome.unknown, transfer_id=result.id)
+            except InsufficientBalance:
+                log.error("anchor_mirror_debit_short tx=%s transfer=%s", tx_ref, result.id)
+                self._mark_row(row_id, last_error="mirror_short", transfer_id=result.id)
+                return DebitResult(DebitOutcome.unknown, transfer_id=result.id)
+            return DebitResult(DebitOutcome.completed, transfer_id=result.id)
+        if result.status == "PENDING":
+            self._mark_row(row_id, last_error="pending", transfer_id=result.id)
+            return DebitResult(DebitOutcome.unknown, transfer_id=result.id)
+
+        # FAILED (or REVERSED: net nothing moved).
+        reason = result.failure_reason or result.status
+        code = CODE_DECLINED
+        if reason == "INSUFFICIENT_BALANCE":
+            code = CODE_INSUFFICIENT
+            log.error("anchor_mirror_above_available tx=%s", tx_ref)
+        elif reason == "ACCOUNT_FROZEN":
+            code = CODE_FROZEN
+        elif reason == "ACCOUNT_FROZEN_DESTINATION":
+            code = CODE_UNAVAILABLE
+            log.error("anchor_master_frozen tx=%s", tx_ref)
+        else:
+            log.warning("anchor_debit_declined tx=%s reason=%s", tx_ref, str(reason)[:60])
+        self._fail_debit(row_id, tx_id, str(reason)[:60], "anchor_debit_failed", result)
+        return DebitResult(DebitOutcome.failed, code, transfer_id=result.id)
+
+    def _result_for_existing(self, row: AnchorBookTransfer) -> DebitResult:
+        if row.status == BookStatus.completed:
+            return DebitResult(DebitOutcome.completed, transfer_id=row.anchor_transfer_id)
+        if row.status in (BookStatus.failed, BookStatus.late_completed):
+            return DebitResult(DebitOutcome.failed, CODE_DECLINED)
+        return DebitResult(DebitOutcome.unknown, transfer_id=row.anchor_transfer_id)
+
+    def _mark_row(self, row_id: UUID, *, last_error: str, transfer_id: str | None = None) -> None:
+        row = self._db.get(AnchorBookTransfer, row_id)
+        if row is None:
+            return
+        row.last_error = last_error
+        if transfer_id and not row.anchor_transfer_id:
+            row.anchor_transfer_id = transfer_id
+        self._db.commit()
+
+    def _fail_debit(
+        self,
+        row_id: UUID,
+        tx_id: UUID,
+        failure_reason: str,
+        tx_reason: str,
+        result: TransferResult | None = None,
+    ) -> None:
+        row = self._db.get(AnchorBookTransfer, row_id)
+        tx = self._db.get(Transaction, tx_id)
+        if row is not None:
+            row.status = BookStatus.failed
+            row.failure_reason = failure_reason
+            row.next_attempt_at = None
+            if result is not None:
+                row.anchor_transfer_id = result.id
+                row.last_attempt = result.attempt or row.last_attempt
+        if tx is not None and tx.status in (
+            TransactionStatus.pending,
+            TransactionStatus.processing,
+        ):
+            self._tx.transition(
+                tx, to_status=TransactionStatus.failed, reason=tx_reason, commit=False
+            )
+        self._db.commit()
+
+    def _deposit_account_id(self, user_id: UUID) -> str | None:
+        r = (
+            self._db.query(AnchorAccount.deposit_account_id)
+            .filter(AnchorAccount.user_id == user_id)
+            .first()
+        )
+        return r[0] if r else None
+
+    def _key_applied(self, key: str) -> bool:
+        return (
+            self._db.query(WalletCreditKey.id).filter(WalletCreditKey.key == key).first()
+            is not None
+            or self._db.query(Payment.id).filter(Payment.provider_reference == key).first()
+            is not None
+        )
+
+    def _add_payment(self, tx_id: UUID, key: str) -> Payment:
+        payment = Payment(
+            transaction_id=tx_id,
+            provider="anchor",
+            provider_reference=key,
+            status=PaymentStatus.success,
+        )
+        self._db.add(payment)
+        return payment
+
+    def _complete_purchase_debit(self, row_id: UUID, tx_id: UUID, result: TransferResult) -> None:
+        """Mirror debit + Payment + tx ``processing`` + row ``completed``, one commit."""
+        row = self._db.get(AnchorBookTransfer, row_id)
+        tx = self._db.get(Transaction, tx_id)
+        assert row is not None and tx is not None
+        key = f"anchor_bk:{result.id}"
+        user_id, amount = tx.user_id, Decimal(tx.amount)
+        if self._key_applied(key):
+            # Already mirrored by a concurrent finisher: only make sure we end
+            # in a consistent state, never debit twice.
+            raise BookRaceLost(key)
+        payment = self._add_payment(tx_id, key)
+        try:
+            self._wallet.debit(user_id=user_id, amount=amount, idempotency_key=key, commit=False)
+        except InsufficientBalance:
+            self._db.rollback()
+            raise
+        if payment not in self._db:
+            raise BookRaceLost(key)
+        row.status = BookStatus.completed
+        row.anchor_transfer_id = result.id
+        row.last_attempt = result.attempt or row.last_attempt
+        row.completed_at = self._now()
+        row.failure_reason = None
+        row.next_attempt_at = None
+        tx.meta = {**(tx.meta or {}), "paid_from": "anchor"}
+        self._tx.transition(
+            tx, to_status=TransactionStatus.processing, reason="anchor_debit", commit=False
+        )
+        self._db.commit()
+
+    # ── staging (credits, clawbacks): never commits ─────────────────────────
+
+    def _stage(
+        self,
+        *,
+        direction: BookDirection,
+        user_id: UUID,
+        tx: Transaction,
+        purpose: BookPurpose,
+        amount: Decimal,
+    ) -> AnchorBookTransfer:
+        existing = (
+            self._db.query(AnchorBookTransfer)
+            .filter(
+                AnchorBookTransfer.transaction_id == tx.id,
+                AnchorBookTransfer.direction == direction,
+            )
+            .first()
+        )
+        if existing is not None:
+            return existing
+        row = AnchorBookTransfer(
+            id=uuid4(),
+            user_id=user_id,
+            transaction_id=tx.id,
+            direction=direction,
+            purpose=purpose,
+            status=BookStatus.queued,
+            amount_kobo=_kobo(amount),
+            base_reference=book_reference(tx.reference, direction),
+            last_attempt=0,
+        )
+        self._db.add(row)
+        self._db.flush()
+        self._db.info.setdefault(_OUTBOX_KEY, []).append(str(row.id))
+        return row
+
+    def stage_credit(
+        self, *, user_id: UUID, tx: Transaction, purpose: BookPurpose, amount: Decimal
+    ) -> AnchorBookTransfer:
+        return self._stage(
+            direction=BookDirection.credit, user_id=user_id, tx=tx, purpose=purpose, amount=amount
+        )
+
+    def stage_debit(
+        self, *, user_id: UUID, tx: Transaction, purpose: BookPurpose, amount: Decimal
+    ) -> AnchorBookTransfer:
+        return self._stage(
+            direction=BookDirection.debit, user_id=user_id, tx=tx, purpose=purpose, amount=amount
+        )
+
+    # ── settle: the only place a row is finished ────────────────────────────
+
+    def _claim(self, row_id: UUID) -> _Claim | SettleOutcome:
+        row = self._db.execute(
+            select(AnchorBookTransfer)
+            .where(AnchorBookTransfer.id == row_id)
+            .with_for_update(skip_locked=True)
+            .execution_options(populate_existing=True)
+        ).scalar_one_or_none()
+        if row is None:
+            self._db.rollback()
+            return SettleOutcome.not_found
+        now = self._now()
+        if row.status not in (BookStatus.queued, BookStatus.sending):
+            self._db.rollback()
+            return SettleOutcome.already_applied
+        due = _aware(row.next_attempt_at)
+        if due is not None and due > now:
+            self._db.rollback()
+            return SettleOutcome.not_due
+        created = _aware(row.created_at)
+        if (
+            row.direction == BookDirection.debit
+            and row.purpose == BookPurpose.purchase
+            and created is not None
+            and now - created < PURCHASE_GRACE
+        ):
+            # The synchronous request still owns it.
+            self._db.rollback()
+            return SettleOutcome.too_young
+        tx = self._db.get(Transaction, row.transaction_id)
+        assert tx is not None
+        claim = _Claim(
+            row_id=row.id,
+            user_id=row.user_id,
+            tx_id=row.transaction_id,
+            direction=row.direction,
+            purpose=row.purpose,
+            amount_kobo=row.amount_kobo,
+            base_reference=row.base_reference,
+            last_attempt=row.last_attempt or 0,
+            had_failure=row.failure_reason is not None,
+            created_at=created,
+            tx_reference=tx.reference,
+        )
+        row.status = BookStatus.sending
+        row.next_attempt_at = now + _LEASE  # lease: a concurrent settle backs off
+        self._db.commit()
+        return claim
+
+    async def settle(self, row_id: UUID | str) -> SettleOutcome:
+        rid = row_id if isinstance(row_id, UUID) else UUID(str(row_id))
+        claim = self._claim(rid)
+        if isinstance(claim, SettleOutcome):
+            return claim
+
+        # Which attempt number to look up or send. A definite failure recorded
+        # for attempt n moves on to n + 1 (R8); otherwise re-check attempt n.
+        if claim.had_failure:
+            start = claim.last_attempt + 1
+        else:
+            start = max(claim.last_attempt, 1)
+
+        is_purchase_debit = (
+            claim.direction == BookDirection.debit and claim.purpose == BookPurpose.purchase
+        )
+        try:
+            deposit_id = self._deposit_account_id(claim.user_id)
+            if deposit_id is None:
+                log.error("anchor_settle_no_account row=%s", claim.row_id)
+                return self._defer(claim.row_id, "no_account", _UNKNOWN_BACKOFF)
+            master_id = await get_master_account_id(self._client, self._redis)
+            if is_purchase_debit:
+                # Never create here: only look up what the request attempted.
+                result = await self._client.get_transfer_by_reference(
+                    f"{claim.base_reference}-a{start}"
+                )
+                if result is not None:
+                    result = result.model_copy(update={"attempt": start})
+            else:
+                src, dst = (
+                    (deposit_id, master_id)
+                    if claim.direction == BookDirection.debit
+                    else (master_id, deposit_id)
+                )
+                result = await send_book_transfer_safely(
+                    self._client,
+                    base_reference=claim.base_reference,
+                    source_account_id=src,
+                    destination_account_id=dst,
+                    amount_kobo=claim.amount_kobo,
+                    reason=f"Timpbills {claim.purpose.value} {claim.tx_reference}",
+                    max_attempts=1,
+                    start_attempt=start,
+                )
+        except PaymentsUnavailable:
+            return self._defer(claim.row_id, "master_unavailable", _UNKNOWN_BACKOFF)
+        except (AnchorSendUnknown, AnchorUnavailable, AnchorError) as exc:
+            log.warning("anchor_settle_deferred row=%s err=%s", claim.row_id, type(exc).__name__)
+            return self._defer(claim.row_id, type(exc).__name__[:40], _UNKNOWN_BACKOFF)
+
+        for _ in range(2):
+            try:
+                return self._finish(claim, result, start)
+            except BookRaceLost:
+                self._db.rollback()
+        return self._defer(claim.row_id, "race_lost", _UNKNOWN_BACKOFF)
+
+    def _defer(self, row_id: UUID, error: str, delay: timedelta) -> SettleOutcome:
+        self._db.rollback()
+        row = self._db.get(AnchorBookTransfer, row_id)
+        if row is not None and row.status in (BookStatus.queued, BookStatus.sending):
+            row.status = BookStatus.sending
+            row.last_error = error
+            row.next_attempt_at = self._now() + delay
+            self._db.commit()
+        return SettleOutcome.pending
+
+    def _finish(self, claim: _Claim, result: TransferResult | None, attempt: int) -> SettleOutcome:
+        row = self._db.execute(
+            select(AnchorBookTransfer)
+            .where(AnchorBookTransfer.id == claim.row_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).scalar_one()
+        if row.status not in (BookStatus.queued, BookStatus.sending):
+            self._db.rollback()
+            return SettleOutcome.already_applied
+        tx = self._db.execute(
+            select(Transaction)
+            .where(Transaction.id == claim.tx_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).scalar_one()
+        is_credit = claim.direction == BookDirection.credit
+        is_purchase = claim.purpose == BookPurpose.purchase and not is_credit
+
+        if result is None:
+            # Only a purchase debit looks up without creating.
+            return self._finish_unconfirmed_purchase(claim, row, tx, None)
+        n = result.attempt or attempt
+        if result.status == "COMPLETED":
+            if is_credit:
+                return self._finish_credit(claim, row, tx, result, n)
+            if is_purchase:
+                return self._finish_late_debit(claim, row, tx, result, n)
+            return self._finish_clawback(claim, row, tx, result, n)
+        if result.status == "PENDING":
+            row.anchor_transfer_id = row.anchor_transfer_id or result.id
+            row.last_attempt = n
+            row.last_error = "pending"
+            row.next_attempt_at = self._now() + _UNKNOWN_BACKOFF
+            self._db.commit()
+            return SettleOutcome.pending
+
+        # FAILED or REVERSED: nothing moved at Anchor.
+        reason = str(result.failure_reason or result.status)[:60]
+        if is_credit:
+            return self._reschedule_credit(claim, row, n, reason)
+        if is_purchase:
+            return self._finish_unconfirmed_purchase(claim, row, tx, reason, result)
+        row.status = BookStatus.failed
+        row.failure_reason = reason
+        row.last_attempt = n
+        row.anchor_transfer_id = row.anchor_transfer_id or result.id
+        row.next_attempt_at = None
+        self._tx.transition(
+            tx, to_status=TransactionStatus.failed, reason="anchor_clawback_failed", commit=False
+        )
+        self._db.commit()
+        return SettleOutcome.failed
+
+    # credits ---------------------------------------------------------------
+
+    def _reschedule_credit(
+        self, claim: _Claim, row: AnchorBookTransfer, n: int, reason: str
+    ) -> SettleOutcome:
+        now = self._now()
+        row.status = BookStatus.queued
+        row.failure_reason = reason
+        row.last_attempt = n
+        row.last_error = "failed"
+        row.next_attempt_at = now + credit_backoff(n)
+        if n >= _STUCK_AT_FAILURES:
+            alerted = _aware(row.alerted_at)
+            if alerted is None or now - alerted >= _ALERT_EVERY:
+                log.error(
+                    "anchor_book_credit_stuck row=%s purpose=%s attempts=%s reason=%s kobo=%s",
+                    row.id,
+                    claim.purpose.value,
+                    n,
+                    reason,
+                    claim.amount_kobo,
+                )
+                row.alerted_at = now
+        self._db.commit()
+        return SettleOutcome.rescheduled
+
+    def _finish_credit(
+        self,
+        claim: _Claim,
+        row: AnchorBookTransfer,
+        tx: Transaction,
+        result: TransferResult,
+        n: int,
+    ) -> SettleOutcome:
+        key = f"anchor_bk:{result.id}"
+        amount = Decimal(claim.amount_kobo) / 100
+        user_id = claim.user_id
+        new_balance: Decimal | None = None
+        outcome = SettleOutcome.completed
+        if self._key_applied(key):
+            log.error("anchor_bk_key_collision row=%s", row.id)
+            outcome = SettleOutcome.already_applied
+        else:
+            self._wallet.ensure_wallet(user_id)
+            payment = None
+            if self._db.query(Payment.id).filter(Payment.transaction_id == tx.id).first() is None:
+                payment = self._add_payment(tx.id, key)
+            new_balance = self._wallet.credit(
+                user_id=user_id,
+                amount=amount,
+                over_cap=OverCapPolicy.LOCK,
+                idempotency_key=key,
+                commit=False,
+            )
+            if payment is not None and payment not in self._db:
+                raise BookRaceLost(key)
+        row.status = BookStatus.completed
+        row.anchor_transfer_id = result.id
+        row.last_attempt = n
+        row.completed_at = self._now()
+        row.failure_reason = None
+        row.last_error = None
+        row.next_attempt_at = None
+        if tx.status == TransactionStatus.processing:
+            self._tx.transition(
+                tx,
+                to_status=TransactionStatus.success,
+                reason="anchor_book_completed",
+                commit=False,
+            )
+        tx_reference, meta = tx.reference, dict(tx.meta or {})
+        if new_balance is None:
+            new_balance = self._wallet.balance(user_id=user_id)
+        self._db.commit()
+        if outcome is SettleOutcome.completed:
+            self._notify_credit(claim.purpose, user_id, tx_reference, meta, amount, new_balance)
+        return outcome
+
+    def _notify_credit(
+        self,
+        purpose: BookPurpose,
+        user_id: UUID,
+        tx_reference: str,
+        meta: dict,
+        amount: Decimal,
+        new_balance: Decimal,
+    ) -> None:
+        """After the commit. A notification fault never undoes a credit."""
+        try:
+            if purpose == BookPurpose.refund:
+                from app.services.bill_service import _safe_notify_failure_refund
+
+                original = (
+                    self._db.query(Transaction)
+                    .filter(Transaction.reference == meta.get("original_reference"))
+                    .first()
+                )
+                if original is not None:
+                    _safe_notify_failure_refund(db=self._db, tx=original, amount=amount)
+            elif purpose == BookPurpose.reward:
+                notify_reward_credited(
+                    user_id=user_id,
+                    tx_reference=tx_reference,
+                    amount=amount,
+                    new_balance=new_balance,
+                )
+        except Exception as exc:  # noqa: BLE001
+            log.warning(
+                "anchor_settle: notify failed tx=%s err=%s", tx_reference, type(exc).__name__
+            )
+
+    # purchase debits found by the sweep -----------------------------------
+
+    def _finish_late_debit(
+        self,
+        claim: _Claim,
+        row: AnchorBookTransfer,
+        tx: Transaction,
+        result: TransferResult,
+        n: int,
+    ) -> SettleOutcome:
+        """COMPLETED long after the request gave up (R9): mirror the debit, fail
+        the purchase, stage a refund for the same amount."""
+        key = f"anchor_bk:{result.id}"
+        if self._key_applied(key):
+            raise BookRaceLost(key)
+        amount = Decimal(claim.amount_kobo) / 100
+        payment = None
+        if self._db.query(Payment.id).filter(Payment.transaction_id == tx.id).first() is None:
+            payment = self._add_payment(tx.id, key)
+        try:
+            self._wallet.debit(
+                user_id=claim.user_id, amount=amount, idempotency_key=key, commit=False
+            )
+        except InsufficientBalance:
+            self._db.rollback()
+            log.error("anchor_mirror_debit_short row=%s transfer=%s", claim.row_id, result.id)
+            return self._defer(claim.row_id, "mirror_short", _UNKNOWN_BACKOFF)
+        if payment is not None and payment not in self._db:
+            raise BookRaceLost(key)
+        row.status = BookStatus.late_completed
+        row.anchor_transfer_id = result.id
+        row.last_attempt = n
+        row.completed_at = self._now()
+        row.failure_reason = None
+        row.next_attempt_at = None
+        if tx.status in (TransactionStatus.pending, TransactionStatus.processing):
+            self._tx.transition(
+                tx, to_status=TransactionStatus.failed, reason="anchor_debit_late", commit=False
+            )
+        refund, _created = self._tx.create_refund(
+            original_tx=tx,
+            amount=amount,
+            reason="anchor_debit_late",
+            status=TransactionStatus.processing,
+        )
+        self.stage_credit(
+            user_id=claim.user_id, tx=refund, purpose=BookPurpose.refund, amount=amount
+        )
+        self._db.commit()
+        return SettleOutcome.late_completed
+
+    def _finish_unconfirmed_purchase(
+        self,
+        claim: _Claim,
+        row: AnchorBookTransfer,
+        tx: Transaction,
+        reason: str | None,
+        result: TransferResult | None = None,
+    ) -> SettleOutcome:
+        """Absent or FAILED more than the grace after creation: nothing moved."""
+        created = _aware(row.created_at)
+        if created is not None and self._now() - created < PURCHASE_GRACE:
+            self._db.rollback()
+            return SettleOutcome.too_young
+        row.status = BookStatus.failed
+        row.failure_reason = reason or "not_found"
+        row.next_attempt_at = None
+        if result is not None:
+            row.anchor_transfer_id = row.anchor_transfer_id or result.id
+        if tx.status in (TransactionStatus.pending, TransactionStatus.processing):
+            self._tx.transition(
+                tx,
+                to_status=TransactionStatus.failed,
+                reason="anchor_debit_unconfirmed",
+                commit=False,
+            )
+        self._db.commit()
+        return SettleOutcome.failed
+
+    def _finish_clawback(
+        self,
+        claim: _Claim,
+        row: AnchorBookTransfer,
+        tx: Transaction,
+        result: TransferResult,
+        n: int,
+    ) -> SettleOutcome:
+        key = f"anchor_bk:{result.id}"
+        if self._key_applied(key):
+            raise BookRaceLost(key)
+        amount = Decimal(claim.amount_kobo) / 100
+        payment = None
+        if self._db.query(Payment.id).filter(Payment.transaction_id == tx.id).first() is None:
+            payment = self._add_payment(tx.id, key)
+        try:
+            self._wallet.debit(
+                user_id=claim.user_id, amount=amount, idempotency_key=key, commit=False
+            )
+        except InsufficientBalance:
+            self._db.rollback()
+            log.error("anchor_mirror_debit_short row=%s transfer=%s", claim.row_id, result.id)
+            return self._defer(claim.row_id, "mirror_short", _UNKNOWN_BACKOFF)
+        if payment is not None and payment not in self._db:
+            raise BookRaceLost(key)
+        row.status = BookStatus.completed
+        row.anchor_transfer_id = result.id
+        row.last_attempt = n
+        row.completed_at = self._now()
+        row.failure_reason = None
+        row.next_attempt_at = None
+        if tx.status in (TransactionStatus.pending, TransactionStatus.processing):
+            self._tx.transition(
+                tx, to_status=TransactionStatus.success, reason="anchor_clawback", commit=False
+            )
+        self._db.commit()
+        return SettleOutcome.completed
+
+    # ── external credit (L12) ───────────────────────────────────────────────
+
+    async def apply_external_credit(self, transfer: TransferResult) -> SettleOutcome:
+        if transfer.status != "COMPLETED":
+            return SettleOutcome.not_completed
+        master_id = await get_master_account_id(self._client, self._redis)
+        if transfer.source_account_id != master_id:
+            return SettleOutcome.not_master_source
+        acct = (
+            self._db.query(AnchorAccount)
+            .filter(AnchorAccount.deposit_account_id == transfer.destination_account_id)
+            .first()
+        )
+        if acct is None:
+            return SettleOutcome.unknown_account
+        user_id = acct.user_id
+        key = f"anchor_bk:{transfer.id}"
+        for _ in range(2):
+            try:
+                return self._apply_external(transfer, user_id, key)
+            except BookRaceLost:
+                self._db.rollback()
+        raise BookRaceLost(key)
+
+    def _apply_external(self, transfer: TransferResult, user_id: UUID, key: str) -> SettleOutcome:
+        if self._key_applied(key):
+            return SettleOutcome.already_applied
+        base = transfer.reference.rsplit("-a", 1)[0]
+        if (
+            self._db.query(AnchorBookTransfer.id)
+            .filter(
+                (AnchorBookTransfer.anchor_transfer_id == transfer.id)
+                | (AnchorBookTransfer.base_reference == base)
+            )
+            .first()
+            is not None
+        ):
+            return SettleOutcome.matched_outbox
+        amount = Decimal(transfer.amount_kobo) / 100
+        self._wallet.ensure_wallet(user_id)
+        tx = self._tx.create(
+            user_id=user_id,
+            type=TransactionType.wallet_funding,
+            amount=amount,
+            meta={
+                "funding_channel": "anchor_book",
+                "anchor_transfer_id": transfer.id,
+                "sender_name": "Timpbills",
+            },
+            commit=False,
+        )
+        payment = self._add_payment(tx.id, key)
+        new_balance = self._wallet.credit(
+            user_id=user_id,
+            amount=amount,
+            over_cap=OverCapPolicy.LOCK,
+            idempotency_key=key,
+            commit=False,
+        )
+        if payment not in self._db:
+            raise BookRaceLost(key)
+        self._tx.transition(
+            tx, to_status=TransactionStatus.success, reason="anchor_book_external", commit=False
+        )
+        tx_reference = tx.reference
+        self._db.commit()
+        dispatch_money_received(
+            InboundResult(
+                InboundOutcome.credited,
+                tx_reference=tx_reference,
+                user_id=user_id,
+                amount=amount,
+                new_balance=new_balance,
+                sender_name="Timpbills",
+            )
+        )
+        return SettleOutcome.completed
