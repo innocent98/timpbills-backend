@@ -51,8 +51,11 @@ Plan: `docs/superpowers/plans/2026-12-02-anchor-phase2-accounts.md`. SOP: `docs/
 - [x] Staging `ANCHOR_ENABLED=true` (#62 `bf8f00f`), deploy green
 - [x] Journey captures (merged code, real Anchor sandbox, fake Dojah/SMS) + FE guide `docs/fe-integration-guide-anchor-accounts.md` (2026-12-02)
 - [x] Mobile: data layer, BVN step fields, opening/phone/account card screens (timpbills `main` a5ed455..2f605f8)
-- [ ] Device smoke on staging (real Dojah selfie; Dojah sandbox BVN/phone fields, lead condition C2)
-- [ ] Not live yet: `kyc_rejected`, `phone_update_refused`, `needs_phone_input`, `id_mismatch`/`id_missing` (sandbox approves everything)
+- [x] Device run on staging: Dojah sandbox returns a full BVN and phone, but a fixed identity whose BVN differs from the test BVN typed, so L1 gives `id_mismatch` (C2 answered 2026-12-03)
+- [x] Staging-only `DOJAH_SANDBOX_BVN_ALIASES` for L1 (#64 `6792288`, SOP `docs/sop/2026-12-03-dojah-sandbox-bvn-alias.md`); alias in `.env.staging` (#65 `b3311ad`)
+- [x] Device smoke on staging to `active` (real Dojah selfie, real SMS to BVN phone, real Anchor sandbox; Providus NUBAN) 2026-12-03, captures in #63
+- [ ] UI polish of the phase 2 screens (account ready, confirm phone) after Adebayo's device review 2026-12-03
+- [ ] Not live yet: `kyc_rejected`, `phone_update_refused`, `needs_phone_input`, `id_missing` (sandbox approves everything)
 
 ## 🟨 Gift cards on Sogo (merged to `develop` 2026-11-27, #47 `474b432`), flag off
 

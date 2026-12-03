@@ -405,3 +405,116 @@ async def test_fake_provider_echoes_started_bvn(db_session, flag_on, enqueued):
     assert rec.status == "success"
     db_session.refresh(user)
     assert user.bvn_bidx == blind_index(BVN)
+
+
+# --- Staging-only Dojah sandbox BVN alias (L1 only). Digits are made up. ---
+
+SANDBOX_TYPED = "11111111122"
+SANDBOX_RETURNED = "99999999901"
+
+
+@pytest.fixture
+def sandbox_alias(monkeypatch):
+    from pydantic import SecretStr
+
+    monkeypatch.setattr(settings, "ENVIRONMENT", "staging")
+    monkeypatch.setattr(settings, "DOJAH_ENVIRONMENT", "sandbox")
+    monkeypatch.setattr(
+        settings, "DOJAH_SANDBOX_BVN_ALIASES", SecretStr(f"{SANDBOX_TYPED}:{SANDBOX_RETURNED}")
+    )
+
+
+async def test_sandbox_alias_passes_l1_and_stores_returned_bvn(
+    db_session, flag_on, enqueued, sandbox_alias, monkeypatch
+):
+    user = _user(db_session)
+    ref = _start(db_session, user, id_number=SANDBOX_TYPED, address=ADDR)
+    _provider(monkeypatch, _result(id_number=SANDBOX_RETURNED))
+    await KycService(db=db_session).confirm_verification(reference_id=ref)
+    rec = db_session.query(KycRecord).filter_by(provider_reference=ref).one()
+    assert rec.status == "success"
+    db_session.refresh(user)
+    # The BVN Dojah returned owns the identity Anchor checks, so it is stored.
+    assert user.bvn_bidx == blind_index(SANDBOX_RETURNED)
+    assert read_bvn(user, purpose="test") == SANDBOX_RETURNED
+    assert len(enqueued) == 1
+
+
+async def test_sandbox_alias_does_not_rescue_a_non_alias_mismatch(
+    db_session, flag_on, enqueued, sandbox_alias, monkeypatch
+):
+    user = _user(db_session)
+    ref = _start(db_session, user, id_number=BVN, address=ADDR)
+    _provider(monkeypatch, _result(id_number=SANDBOX_RETURNED))
+    await KycService(db=db_session).confirm_verification(reference_id=ref)
+    rec = db_session.query(KycRecord).filter_by(provider_reference=ref).one()
+    assert (rec.status, rec.failure_reason) == ("failed", "id_mismatch")
+
+
+async def test_sandbox_alias_needs_the_exact_returned_bvn(
+    db_session, flag_on, enqueued, sandbox_alias, monkeypatch
+):
+    user = _user(db_session)
+    ref = _start(db_session, user, id_number=SANDBOX_TYPED, address=ADDR)
+    _provider(monkeypatch, _result(id_number=OTHER_BVN))
+    await KycService(db=db_session).confirm_verification(reference_id=ref)
+    rec = db_session.query(KycRecord).filter_by(provider_reference=ref).one()
+    assert rec.failure_reason == "id_mismatch"
+
+
+async def test_sandbox_alias_l4_uses_returned_bvn(
+    db_session, flag_on, enqueued, sandbox_alias, monkeypatch
+):
+    other = _user(db_session)
+    other.bvn_ciphertext = encrypt_pii(SANDBOX_RETURNED)
+    other.bvn_bidx = blind_index(SANDBOX_RETURNED)
+    db_session.commit()
+    user = _user(db_session)
+    ref = _start(db_session, user, id_number=SANDBOX_TYPED, address=ADDR)
+    _provider(monkeypatch, _result(id_number=SANDBOX_RETURNED))
+    await KycService(db=db_session).confirm_verification(reference_id=ref)
+    rec = db_session.query(KycRecord).filter_by(provider_reference=ref).one()
+    assert rec.failure_reason == "bvn_in_use"
+
+
+async def test_sandbox_alias_ignored_at_runtime_in_production(
+    db_session, flag_on, enqueued, sandbox_alias, monkeypatch
+):
+    # Defence in depth: even if the value were somehow loaded, production
+    # (or a non-sandbox Dojah) never applies it.
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    user = _user(db_session)
+    ref = _start(db_session, user, id_number=SANDBOX_TYPED, address=ADDR)
+    _provider(monkeypatch, _result(id_number=SANDBOX_RETURNED))
+    await KycService(db=db_session).confirm_verification(reference_id=ref)
+    rec = db_session.query(KycRecord).filter_by(provider_reference=ref).one()
+    assert rec.failure_reason == "id_mismatch"
+
+
+async def test_sandbox_alias_ignored_at_runtime_off_the_sandbox_host(
+    db_session, flag_on, enqueued, sandbox_alias, monkeypatch
+):
+    monkeypatch.setattr(settings, "DOJAH_ENVIRONMENT", "production")
+    user = _user(db_session)
+    ref = _start(db_session, user, id_number=SANDBOX_TYPED, address=ADDR)
+    _provider(monkeypatch, _result(id_number=SANDBOX_RETURNED))
+    await KycService(db=db_session).confirm_verification(reference_id=ref)
+    rec = db_session.query(KycRecord).filter_by(provider_reference=ref).one()
+    assert rec.failure_reason == "id_mismatch"
+
+
+async def test_sandbox_alias_reverification_keeps_identity_and_does_not_reopen(
+    db_session, flag_on, enqueued, sandbox_alias, monkeypatch
+):
+    user = _user(db_session)
+    ref = _start(db_session, user, id_number=SANDBOX_TYPED, address=ADDR)
+    ref2 = _start(db_session, user, id_number=SANDBOX_TYPED, address=ADDR)
+    _provider(monkeypatch, _result(id_number=SANDBOX_RETURNED))
+    await KycService(db=db_session).confirm_verification(reference_id=ref)
+    assert len(enqueued) == 1
+    await KycService(db=db_session).confirm_verification(reference_id=ref2)
+    rec2 = db_session.query(KycRecord).filter_by(provider_reference=ref2).one()
+    assert rec2.status == "success"
+    db_session.refresh(user)
+    assert user.bvn_bidx == blind_index(SANDBOX_RETURNED)
+    assert len(enqueued) == 1

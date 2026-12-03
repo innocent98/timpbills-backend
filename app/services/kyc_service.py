@@ -323,12 +323,14 @@ class KycService:
         )
         app_id = self._app_id(record)
         id_bidx: str | None = None
+        verified_id: str | None = None
         if failure_reason is None and user is not None:
             failure_reason = self._id_cross_check(
                 result=result, record=record, user=user, app_id=app_id,
             )
             if failure_reason is None and app_id is not None:
-                id_bidx = blind_index(app_id)
+                verified_id = self._verified_id(result=result, app_id=app_id)
+                id_bidx = blind_index(verified_id)
 
         if failure_reason is not None:
             self._fail(record, failure_reason)
@@ -349,9 +351,10 @@ class KycService:
         if upgraded:
             user.kyc_level = next_tier
         open_account = False
-        if user is not None and app_id is not None and id_bidx is not None:
+        if user is not None and id_bidx is not None and verified_id is not None:
             open_account = self._store_verified_id(
                 result=result, record=record, user=user, id_bidx=id_bidx,
+                verified_id=verified_id,
             )
         try:
             self._db.commit()
@@ -422,6 +425,13 @@ class KycService:
         dojah_id = result.id_number.get_secret_value() if result.id_number else None
         if dojah_id is not None:
             matches = hmac.compare_digest(app_id.encode(), dojah_id.encode())
+            if not matches and vt == "bvn":
+                # Staging only: Dojah's sandbox returns a fixed identity with a
+                # different BVN for its test BVN. Empty in production.
+                alias = settings.dojah_sandbox_bvn_aliases().get(app_id)
+                matches = alias is not None and hmac.compare_digest(
+                    alias.encode(), dojah_id.encode()
+                )
         else:
             tail = "".join(ch for ch in result.masked_id if ch.isdigit())[-2:]
             matches = len(tail) == 2 and hmac.compare_digest(
@@ -430,9 +440,18 @@ class KycService:
         if not matches:
             return "id_mismatch"
         stored = user.bvn_bidx if vt == "bvn" else user.nin_bidx
-        if stored and not hmac.compare_digest(stored, blind_index(app_id)):
+        verified = self._verified_id(result=result, app_id=app_id)
+        if stored and not hmac.compare_digest(stored, blind_index(verified)):
             return "id_mismatch"
         return self._in_use(result, vt, user, app_id)
+
+    @staticmethod
+    def _verified_id(*, result: KycVerificationResult, app_id: str) -> str:
+        """The ID to store once L1 passed: Dojah's full ID when it returned one
+        (it owns the BVN-record identity Anchor checks), else the app's. Outside
+        the staging sandbox alias L1 only passes when the two are equal, so in
+        production this is always the ID the user typed."""
+        return result.id_number.get_secret_value() if result.id_number else app_id
 
     def _in_use(
         self, result: KycVerificationResult, vt: str, user: User, app_id: str | None,
@@ -451,11 +470,11 @@ class KycService:
 
     def _store_verified_id(
         self, *, result: KycVerificationResult, record: KycRecord, user: User,
-        id_bidx: str,
+        id_bidx: str, verified_id: str,
     ) -> bool:
         """Move the verified ID from the record onto the user, encrypted, in the
         caller's transaction. Returns True when an Anchor account should open."""
-        token = record.id_ciphertext
+        token = encrypt_pii(verified_id)
         record.id_ciphertext = None
         stored = user.bvn_bidx if record.verification_type == "bvn" else user.nin_bidx
         if stored:
