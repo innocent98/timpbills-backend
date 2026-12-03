@@ -159,7 +159,7 @@ Event `anchor_account_opened`, push data `{"event": "anchor_account_opened", "re
 - `bvn_in_use` comes as a 200 KYC result, not an error: handle it in the KYC result screen.
 - Never show or log the full BVN; never store it beyond the current BVN step.
 
-**Dojah sandbox note (staging only).** Typing Dojah's sandbox test BVN gives a canned identity whose own BVN is a different number (last 4 differ). The selfie passes, then our BVN cross-check returns `id_mismatch`. This is the sandbox, not the app: production Dojah returns the record for the BVN typed. The backend fix is PR #64: a staging-only setting (`DOJAH_SANDBOX_BVN_ALIASES`) that accepts the sandbox's returned BVN for the test BVN. **It is invisible to the app:** no request, response, field or error changes, and production refuses to start with it. Until it is merged and set on staging, the staging journey stops at `id_mismatch`. With it, only one staging user can pass with the test BVN; a second gets `bvn_in_use`.
+**Dojah sandbox note (staging only).** Typing Dojah's sandbox test BVN gives a canned identity whose own BVN is a different number (last 4 differ). The selfie passes, then our BVN cross-check returns `id_mismatch`. This is the sandbox, not the app: production Dojah returns the record for the BVN typed. The backend fix is PR #64: a staging-only setting (`DOJAH_SANDBOX_BVN_ALIASES`) that accepts the sandbox's returned BVN for the test BVN. **It is invisible to the app:** no request, response, field or error changes, and production refuses to start with it. It was merged and set on staging on 2026-12-03 (#64, env #65); run 2 then reached `active`. With it, only one staging user can pass with the test BVN; a second gets `bvn_in_use`.
 
 ## 9. Verification table
 | Behaviour | Status | Source |
@@ -167,11 +167,11 @@ Event `anchor_account_opened`, push data `{"event": "anchor_account_opened", "re
 | `anchor_enabled` on / off in `/kyc/config` | verified live (local; flag on also on staging, with real Dojah ids) | [02], [44], [S-02] |
 | `GET /account/bank` flag off, before BVN, tier 2, after failed BVN | verified live (before BVN also on staging) | [45], [03], [29], [27], [S-03], [S-09] |
 | `PROFILE_INCOMPLETE` all / some fields; bad `id_number` 422 | verified live (all / some fields also on staging) | [06], [08], [07], [S-06], [S-07] |
-| BVN pass -> `customer_pending` -> `account_pending` -> `active` with a real Providus NUBAN (about 8 s) | verified live, real Anchor sandbox, fake Dojah | [16] to [22] |
+| BVN pass -> `customer_pending` -> `account_pending` -> `active` with a real Providus NUBAN (about 8 s) | verified live locally (real Anchor, fake Dojah) and **end to end on staging on a real Android device** (real Dojah sandbox and selfie, real Anchor sandbox, phone re-verify, `active`) | [16] to [22], [S-12] to [S-19] |
 | `kyc_error` with message, then recovery to `active` by the backend retry | verified live (first `kyc_error` [12] was a real network failure to Anchor; [38] was a local-harness artifact, see the captures README) | [12], [38], [42] |
 | `bvn_in_use` | verified live | [25], [26] |
-| `phone_reverify` via the BVN-record phone, masked phone format | verified live, but the BVN-record phone was injected by the capture harness (Dojah sandbox shape for that field not seen) | [33] |
-| OTP start, cooldown, wrong code, right code, phone updated at Anchor and account opened | verified live, fake SMS, real Anchor | [34] to [37], [42] |
+| `phone_reverify` via the BVN-record phone, masked phone format | verified live locally [33] and **on staging with the real Dojah sandbox** [S-14] (Dojah returns the phone at `phone_number1`) | [33], [S-14] |
+| OTP start, cooldown, wrong code, right code, phone updated at Anchor and account opened | verified live locally (fake SMS) [34] to [37], [42]; start and confirm also on staging with **real Termii SMS** to a real phone (200 / 200, from the staging logs; bodies went to the device). One disclosed operator step: the sandbox BVN phone was swapped for a phone the tester holds (captures README) | [34] to [37], [42], [S-14] to [S-19] |
 | `NOT_IN_PHONE_REVERIFY`, `ANCHOR_DISABLED` | verified live (`NOT_IN_PHONE_REVERIFY` also on staging) | [04], [05], [40], [46], [S-04], [S-05] |
 | `needs_phone_input: true`, `kyc_rejected`, `phone_update_refused` | **NOT verified live**: need an Anchor rejection; the sandbox approves mismatched names and phones | code + backend tests |
 | `id_mismatch` | verified live on staging (real Dojah sandbox and device); the confirm body itself was not captured, `/kyc/status` and `/account/bank` after it were | [S-10], [S-11] |
@@ -179,4 +179,4 @@ Event `anchor_account_opened`, push data `{"event": "anchor_account_opened", "re
 | Other OTP errors (`OTP_EXPIRED`, `OTP_ATTEMPTS_EXCEEDED`, `OTP_DAILY_CAP_EXCEEDED`, `PHONE_REQUIRED`, `INVALID_PHONE_FORMAT`, `OTP_SEND_FAILED`, `ACCOUNT_BUSY`, `ANCHOR_UNAVAILABLE`) | **NOT verified live** | code + backend tests |
 | Push `anchor_account_opened` | **NOT verified live** | code |
 | The real Dojah selfie widget with the new BVN step, and what Dojah sandbox returns (full BVN? phone?) | verified live on staging (Android, APK `a158968`, after two app fixes: `285a747` white screen, `c0fd2ca` session closed on a non-final `onError`). Dojah sandbox returns a **full 11-digit BVN** at `government_data.data.bvn.entity.bvn` and a phone at `phone_number1`; for the sandbox test BVN it returns a fixed identity whose BVN differs from the one typed, so the journey ends in `id_mismatch` on staging | [S-10], [S-11] |
-| Staging deployment with the flag on | verified live: deploy healthy (image `bf8f00f`), journey run on staging up to `awaiting_bvn` plus its error cases; BVN step onward not yet run on staging | [S-01] to [S-09] |
+| Staging deployment with the flag on | verified live: deploy healthy (image `bf8f00f`), full journey run on staging to `active` on a device (run 2, 2026-12-03) | [S-01] to [S-19] |

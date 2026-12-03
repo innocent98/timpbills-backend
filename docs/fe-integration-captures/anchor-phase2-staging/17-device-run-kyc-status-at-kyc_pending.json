@@ -1,0 +1,89 @@
+{
+  "step": "device-run-kyc-status-at-kyc_pending",
+  "captured_at": "2026-12-03T00:24:45Z",
+  "elapsed_s": 0.79,
+  "request": {
+    "method": "GET",
+    "url": "https://staging-api.timpbills.com/api/v1/kyc/status",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER_ACCESS_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "tier": 2,
+        "records": [
+          {
+            "verification_type": "bvn",
+            "status": "success",
+            "reference": "KYC-BVN-c7e215d36f4e4de0",
+            "liveness_passed": true,
+            "face_match": true,
+            "created_at": "2026-12-03T00:21:37.730625Z",
+            "failure_reason": null
+          },
+          {
+            "verification_type": "bvn",
+            "status": "failed",
+            "reference": "KYC-BVN-bfbddea2c9005a94",
+            "liveness_passed": true,
+            "face_match": true,
+            "created_at": "2026-12-02T23:31:18.300485Z",
+            "failure_reason": "id_mismatch"
+          },
+          {
+            "verification_type": "bvn",
+            "status": "pending",
+            "reference": "KYC-BVN-5683b4a0e9b7168f",
+            "liveness_passed": false,
+            "face_match": false,
+            "created_at": "2026-12-02T23:15:34.511670Z",
+            "failure_reason": null
+          },
+          {
+            "verification_type": "bvn",
+            "status": "pending",
+            "reference": "KYC-BVN-46258433b156698e",
+            "liveness_passed": false,
+            "face_match": false,
+            "created_at": "2026-12-02T22:21:38.556955Z",
+            "failure_reason": null
+          },
+          {
+            "verification_type": "bvn",
+            "status": "pending",
+            "reference": "KYC-BVN-76ded178889e894d",
+            "liveness_passed": false,
+            "face_match": false,
+            "created_at": "2026-12-02T22:21:07.460911Z",
+            "failure_reason": null
+          },
+          {
+            "verification_type": "bvn",
+            "status": "pending",
+            "reference": "KYC-BVN-8a2936018868dd9b",
+            "liveness_passed": false,
+            "face_match": false,
+            "created_at": "2026-12-02T21:52:54.546231Z",
+            "failure_reason": null
+          },
+          {
+            "verification_type": "bvn",
+            "status": "pending",
+            "reference": "KYC-BVN-fddd7495cd0d3773",
+            "liveness_passed": false,
+            "face_match": false,
+            "created_at": "2026-12-02T20:30:09.411601Z",
+            "failure_reason": null
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "b0e99bd67f9f45cebf597edec9886c5d"
+    }
+  }
+}
