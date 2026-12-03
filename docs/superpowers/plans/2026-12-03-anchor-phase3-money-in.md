@@ -232,3 +232,13 @@
 6. In the dashboard press Resend on the ₦500 event: no second push, balance unchanged.
 7. Lead checks after 10 minutes: no `open` drift for user 1; admin drift list loads.
 Pass = all seven. Production stays off (L7, open question 1).
+
+---
+
+## Addendum (2026-12-03, after merge): inbound arrives as a Payment, not a NIP inbound transfer
+
+Live on staging, a bank transfer into a customer's account number (an Anchor VirtualNuban) became a **Payment**, settled as an `NIPTransaction` (`transactionType: "Settlement"`) and announced only by `transaction.created`. No `nip.inbound.*` event fired and nothing appeared in `/inbound-transfers`, so Tasks 3 to 5 as written never credited it. The drift reconciler flagged it, as designed.
+
+Why the plan assumed `nip.inbound.*`: the documented inbound path, plus a sandbox whose "Simulate Transfer" makes book transfers. An inbound simulation from code (`POST /transaction-notification`, which our API key can call) only turned up after the merge.
+
+Fix: branch `fix/anchor-inbound-payments` (SOP `docs/sop/2026-12-03-anchor-inbound-payments.md`). It handles `transaction.created` by fetching the transaction and then the Payment, credits `sum(settledAmount)` keyed on the Payment id, and adds a `GET /payments?accountId=` backstop. The `nip.inbound` handler and the `/inbound-transfers` backstop stay, in case production uses them.
