@@ -1,0 +1,28 @@
+-- staging DB, read-only, 2026-12-03T21:49:57Z. Forced VTPass failure 202612032249TMP3c2eecS5CR7DFW1C (sandbox failure number), about 20 s after the request.
+-- re-run 2026-12-03T21:50:18Z
+            reference             |  type   | status  | amount | paid_from | refund_of |          created_at           |          updated_at           
+----------------------------------+---------+---------+--------+-----------+-----------+-------------------------------+-------------------------------
+ 202612032249TMPR3c2eec9JYRW3RVNB | refund  | success | 100.00 |           |           | 2026-12-03 21:49:50.027243+00 | 2026-12-03 21:49:50.932988+00
+ 202612032249TMP3c2eecS5CR7DFW1C  | airtime | failed  | 100.00 | anchor    |           | 2026-12-03 21:49:41.820216+00 | 2026-12-03 21:49:50.062161+00
+(2 rows)
+
+ tx_type | direction | purpose  |  status   | amount_kobo |           base_reference           | last_attempt | anchor_id_tail | failure_reason | last_error | next_attempt_at |          created_at           |         completed_at          
+---------+-----------+----------+-----------+-------------+------------------------------------+--------------+----------------+----------------+------------+-----------------+-------------------------------+-------------------------------
+ airtime | debit     | purchase | completed |       10000 | 202612032248tmp3c2eecas2nmwsg9t-d  |            1 | -anc_trsf      |                |            |                 | 2026-12-03 21:48:36.424643+00 | 2026-12-03 21:48:37.260175+00
+ airtime | debit     | purchase | completed |       10000 | 202612032249tmp3c2eecs5cr7dfw1c-d  |            1 | -anc_trsf      |                |            |                 | 2026-12-03 21:49:41.886068+00 | 2026-12-03 21:49:42.876162+00
+ refund  | credit    | refund   | completed |       10000 | 202612032249tmpr3c2eec9jyrw3rvnb-c |            1 | -anc_trsf      |                |            |                 | 2026-12-03 21:49:50.035082+00 | 2026-12-03 21:49:50.920648+00
+(3 rows)
+
+        event        | channel | provider | status | error |          created_at           
+---------------------+---------+----------+--------+-------+-------------------------------
+ bill_success        | email   | resend   | sent   |       | 2026-12-03 21:48:42.651453+00
+ bill_success        | push    | fcm      | sent   |       | 2026-12-03 21:48:42.993189+00
+ bill_failure_refund | email   | resend   | sent   |       | 2026-12-03 21:49:51.084012+00
+ bill_failure_refund | push    | fcm      | sent   |       | 2026-12-03 21:49:51.327687+00
+(4 rows)
+
+ balance 
+---------
+  300.00
+(1 row)
+

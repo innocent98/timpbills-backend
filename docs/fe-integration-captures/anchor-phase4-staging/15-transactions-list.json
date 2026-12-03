@@ -1,0 +1,122 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/transactions?limit=6",
+    "headers": {
+      "Content-Type": "application/json",
+      "Authorization": "PLACEHOLDER_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "reference": "202612032250TMP3c2eec4XPAGS3PRB",
+            "type": "airtime",
+            "status": "failed",
+            "amount": "50000.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-03T21:50:32.600952Z",
+            "meta": {
+              "phone": "08011111111",
+              "network": "MTN",
+              "service_id": "mtn"
+            }
+          },
+          {
+            "reference": "202612032249TMPR3c2eec9JYRW3RVNB",
+            "type": "refund",
+            "status": "success",
+            "amount": "100.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-03T21:49:50.027243Z",
+            "meta": {
+              "original_type": "airtime",
+              "original_reference": "202612032249TMP3c2eecS5CR7DFW1C"
+            }
+          },
+          {
+            "reference": "202612032249TMP3c2eecS5CR7DFW1C",
+            "type": "airtime",
+            "status": "failed",
+            "amount": "100.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-03T21:49:41.820216Z",
+            "meta": {
+              "phone": "08022222222",
+              "network": "MTN",
+              "paid_from": "anchor",
+              "service_id": "mtn"
+            }
+          },
+          {
+            "reference": "202612032248TMP3c2eecAS2NMWSG9T",
+            "type": "airtime",
+            "status": "success",
+            "amount": "100.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-03T21:48:35.966811Z",
+            "meta": {
+              "phone": "08011111111",
+              "network": "MTN",
+              "paid_from": "anchor",
+              "service_id": "mtn",
+              "vtpass_transaction_id": "17963345177472825432158471"
+            }
+          },
+          {
+            "reference": "202612032032TMP3c2eec3YFRK7XPMM",
+            "type": "wallet_funding",
+            "status": "success",
+            "amount": "100.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-03T19:32:21.214347Z",
+            "meta": {
+              "narration": "Test transaction",
+              "session_id": null,
+              "sender_bank": "STANBIC IBTC BANK",
+              "sender_name": "PLACEHOLDER_NAME",
+              "credit_source": "webhook",
+              "funding_channel": "anchor_nip",
+              "anchor_payment_id": "17963263280211-anc_py",
+              "payment_reference": "248ec666-b57f-4cbc-a318-f53d38602326",
+              "sender_account_masked": "****0000"
+            }
+          },
+          {
+            "reference": "202612032030TMP3c2eec9TCDSC8M62",
+            "type": "wallet_funding",
+            "status": "success",
+            "amount": "100.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-03T19:30:01.111741Z",
+            "meta": {
+              "narration": "Test transaction",
+              "session_id": null,
+              "sender_bank": "STANBIC IBTC BANK",
+              "sender_name": "PLACEHOLDER_NAME",
+              "credit_source": "webhook",
+              "funding_channel": "anchor_nip",
+              "anchor_payment_id": "17963261586500-anc_py",
+              "payment_reference": "affe9ce9-3d46-4419-b95c-1fdd43450464",
+              "sender_account_masked": "****0000"
+            }
+          }
+        ],
+        "total": 8
+      },
+      "error": null,
+      "request_id": "17d90a8f99cc4b0f9d416fd8150cb271"
+    }
+  }
+}

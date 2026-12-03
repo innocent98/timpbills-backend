@@ -1,0 +1,21 @@
+-- staging DB, read-only, 2026-12-03T21:48:09Z, image 4bf8d4f. User 1 picked by its test email (not shown).
+ version_num  
+--------------
+ 202612040001
+(1 row)
+
+ provider | balance |          updated_at           
+----------+---------+-------------------------------
+ anchor   |  400.00 | 2026-12-03 19:32:21.371979+00
+(1 row)
+
+ status | anchor_available_kobo | mirror_kobo | diff_kobo | passes |         last_seen_at          |   id8    
+--------+-----------------------+-------------+-----------+--------+-------------------------------+----------
+ open   |                 90000 |       40000 |     50000 |     81 | 2026-12-03 21:45:04.496659+00 | ecf375be
+(1 row)
+
+ outbox_rows 
+-------------
+           0
+(1 row)
+

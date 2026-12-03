@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/wallet/fund",
+    "headers": {
+      "Content-Type": "application/json",
+      "Authorization": "PLACEHOLDER_TOKEN",
+      "Idempotency-Key": "PLACEHOLDER_UUID_V4",
+      "X-Pin-Token": "PLACEHOLDER_TOKEN"
+    },
+    "body": {
+      "amount": "100"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "CARD_FUNDING_UNAVAILABLE",
+        "message": "Card top up is not available on your account. Add money by bank transfer to your Timpbills account number.",
+        "details": null
+      },
+      "request_id": "334de484fb07471bb890bdc8f8a71685"
+    }
+  }
+}

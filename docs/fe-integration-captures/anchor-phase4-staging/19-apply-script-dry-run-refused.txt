@@ -1,0 +1,12 @@
+-- staging, 2026-12-03T21:52:01Z: scripts/apply_anchor_book_transfer.py DRY RUN (no --apply) on user 1's ₦500 dashboard transfer, inside timpbills-staging_api.
+-- First try without PYTHONPATH failed at import (ModuleNotFoundError: No module named 'app'), exit 1. Run with: docker exec -e PYTHONPATH=/app timpbills-staging_api python scripts/apply_anchor_book_transfer.py <transfer id>
+
+transfer: 17963092402241539-anc_trsf
+status: COMPLETED
+direction: other
+amount_kobo: 50000
+source: ..._acc
+destination: ..._acc
+matched_outbox_row: no
+REFUSED: source is not our Master account
+exit=2
