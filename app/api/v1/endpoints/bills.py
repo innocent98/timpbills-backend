@@ -68,6 +68,12 @@ from app.schemas.bills import (
     SmartcardValidationRequest,
     SmartcardValidationResponse,
 )
+from app.services.anchor_money_errors import (
+    AccountFrozen,
+    PaymentDeclined,
+    PaymentsUnavailable,
+    PurchaseInFlight,
+)
 from app.services.bill_service import (
     EDUCATION_MAX_QUANTITY,
     EDUCATION_SERVICE_EXAM,
@@ -111,6 +117,53 @@ async def _tx_in_flight(
     if reference:
         detail["details"] = {"reference": reference}
     return HTTPException(status_code=409, detail=detail)
+
+
+PAYMENTS_UNAVAILABLE_MESSAGE = (
+    "Payments are paused for a moment. No money left your account. "
+    "Please try again shortly."
+)
+ACCOUNT_FROZEN_MESSAGE = "Your account is on hold. Please contact support."
+PAYMENT_DECLINED_MESSAGE = "This payment could not go through. No money left your account."
+
+# Raised by the Anchor money path (BillService._execute_bill). In every case
+# the tx is already failed and nothing was debited, so the idempotency slot is
+# released and the user may retry.
+ANCHOR_PURCHASE_ERRORS = (
+    PaymentsUnavailable,
+    AccountFrozen,
+    PaymentDeclined,
+    PurchaseInFlight,
+)
+
+
+async def anchor_purchase_http_error(
+    exc: Exception, idem: IdempotencyService, user: User, idem_key: str,
+) -> HTTPException:
+    """Map an Anchor money error to its HTTPException and release the
+    idempotency sentinel (after reading the reference it carries)."""
+    if isinstance(exc, PurchaseInFlight):
+        http = await _tx_in_flight(idem, user, idem_key)
+    elif isinstance(exc, AccountFrozen):
+        http = HTTPException(
+            status_code=403,
+            detail={"code": "ACCOUNT_FROZEN", "message": ACCOUNT_FROZEN_MESSAGE},
+        )
+    elif isinstance(exc, PaymentDeclined):
+        http = HTTPException(
+            status_code=422,
+            detail={"code": "PAYMENT_DECLINED", "message": PAYMENT_DECLINED_MESSAGE},
+        )
+    else:
+        http = HTTPException(
+            status_code=503,
+            detail={
+                "code": "PAYMENTS_UNAVAILABLE",
+                "message": PAYMENTS_UNAVAILABLE_MESSAGE,
+            },
+        )
+    await idem.release_in_flight(user_id=str(user.id), key=idem_key)
+    return http
 
 
 def _track_reference(
@@ -468,6 +521,8 @@ async def purchase_intl_airtime(
             response_status=200, response_body=body_out,
         )
         return body_out
+    except ANCHOR_PURCHASE_ERRORS as exc:
+        raise await anchor_purchase_http_error(exc, idem, user, idem_key)
     except HTTPException:
         await idem.release_in_flight(user_id=str(user.id), key=idem_key)
         raise
@@ -560,6 +615,8 @@ async def purchase_airtime(
             response_status=200, response_body=body_out,
         )
         return body_out
+    except ANCHOR_PURCHASE_ERRORS as exc:
+        raise await anchor_purchase_http_error(exc, idem, user, idem_key)
     except HTTPException:
         # Known/expected error — release the sentinel so the user can retry
         # with the same Idempotency-Key after fixing the underlying issue
@@ -763,6 +820,8 @@ async def purchase_electricity(
             response_status=200, response_body=body_out,
         )
         return body_out
+    except ANCHOR_PURCHASE_ERRORS as exc:
+        raise await anchor_purchase_http_error(exc, idem, user, idem_key)
     except HTTPException:
         await idem.release_in_flight(user_id=str(user.id), key=idem_key)
         raise
@@ -1055,6 +1114,8 @@ async def purchase_cable(
             response_status=200, response_body=body_out,
         )
         return body_out
+    except ANCHOR_PURCHASE_ERRORS as exc:
+        raise await anchor_purchase_http_error(exc, idem, user, idem_key)
     except HTTPException:
         await idem.release_in_flight(user_id=str(user.id), key=idem_key)
         raise
@@ -1211,6 +1272,8 @@ async def purchase_showmax(
             response_status=200, response_body=body_out,
         )
         return body_out
+    except ANCHOR_PURCHASE_ERRORS as exc:
+        raise await anchor_purchase_http_error(exc, idem, user, idem_key)
     except HTTPException:
         await idem.release_in_flight(user_id=str(user.id), key=idem_key)
         raise
@@ -1454,6 +1517,8 @@ async def purchase_education(
             response_status=200, response_body=body_out,
         )
         return body_out
+    except ANCHOR_PURCHASE_ERRORS as exc:
+        raise await anchor_purchase_http_error(exc, idem, user, idem_key)
     except HTTPException:
         await idem.release_in_flight(user_id=str(user.id), key=idem_key)
         raise
@@ -1586,6 +1651,8 @@ async def purchase_data(
             response_status=200, response_body=body_out,
         )
         return body_out
+    except ANCHOR_PURCHASE_ERRORS as exc:
+        raise await anchor_purchase_http_error(exc, idem, user, idem_key)
     except HTTPException:
         await idem.release_in_flight(user_id=str(user.id), key=idem_key)
         raise

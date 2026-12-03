@@ -405,8 +405,10 @@ def get_virtual_account_service(
 
 
 # --- Sprint 3 · B4+B6: VTPass provider + BillService ---
+from app.integrations.anchor.factory import select_anchor_client
 from app.integrations.vtpass import factory as _vtpass_factory
 from app.integrations.vtpass.base import BillProvider
+from app.services.anchor_money_service import AnchorMoneyService
 from app.services.bill_service import BillService
 
 
@@ -418,12 +420,20 @@ def reset_fake_vtpass() -> None:
     _vtpass_factory.reset_fake_singleton()
 
 
+def get_anchor_money_service(
+    db: Session = Depends(get_db),
+    redis: Redis = Depends(get_redis),
+) -> AnchorMoneyService:
+    return AnchorMoneyService(db, select_anchor_client(), redis)
+
+
 def get_bill_service(
     db: Session = Depends(get_db),
     tx_svc: TransactionService = Depends(get_transaction_service),
     wallet_svc: WalletService = Depends(get_wallet_service),
     provider: BillProvider = Depends(get_vtpass_provider),
     redis: Redis = Depends(get_redis),
+    anchor_money: AnchorMoneyService = Depends(get_anchor_money_service),
 ) -> BillService:
     # The Sogo client is chosen lazily inside purchase_gift_card, so a Sogo
     # misconfiguration cannot break the other bill endpoints.
@@ -433,6 +443,7 @@ def get_bill_service(
         wallet_svc=wallet_svc,
         provider=provider,
         redis=redis,
+        anchor_money=anchor_money,
     )
 
 
