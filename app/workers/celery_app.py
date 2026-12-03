@@ -94,6 +94,12 @@ celery_app.conf.beat_schedule = {
         "task": "app.workers.tasks.anchor_tasks.reconcile_anchor_balances",
         "schedule": crontab(minute="*/5"),
     },
+    # Anchor money out: the outbox backstop. Settles queued/sending book
+    # transfer rows whose after-commit task never ran or deferred (L8).
+    "settle-anchor-book-transfers-every-min": {
+        "task": "app.workers.tasks.anchor_tasks.settle_anchor_book_transfers",
+        "schedule": crontab(minute="*"),
+    },
     "sweep-referrals-nightly": {
         "task": "app.workers.tasks.referral_tasks.sweep_referrals",
         "schedule": crontab(hour=2, minute=15),  # 02:15 UTC

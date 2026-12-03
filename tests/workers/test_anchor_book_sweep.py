@@ -1,0 +1,196 @@
+"""settle_anchor_book_transfers: the outbox backstop (L8)."""
+
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from uuid import uuid4
+
+import pytest
+
+from app.core.config import settings
+from app.db.models._enums import (
+    BookDirection,
+    BookPurpose,
+    BookStatus,
+    TransactionStatus,
+    TransactionType,
+    WalletProvider,
+)
+from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
+from app.db.models.anchor_book_transfer import AnchorBookTransfer
+from app.db.models.user import KycLevel, User
+from app.db.models.wallet import Wallet
+from app.integrations.anchor.fake import FakeAnchorClient
+from app.services.anchor_money_service import book_reference
+from app.services.transaction_service import TransactionService
+from app.workers.tasks import anchor_tasks
+
+DEP = "dep-acct-0001"
+MASTER = "master-acct-0001"
+
+
+@pytest.fixture(autouse=True)
+def _enabled(monkeypatch):
+    monkeypatch.setattr(settings, "ANCHOR_ENABLED", True)
+    monkeypatch.setattr(anchor_tasks.send_anchor_book_transfer, "delay", lambda rid: None)
+
+
+@pytest.fixture
+def errors():
+    from loguru import logger as log
+
+    seen: list[str] = []
+    hid = log.add(lambda m: seen.append(str(m)), level="ERROR")
+    yield seen
+    log.remove(hid)
+
+
+@pytest.fixture
+def env(db_session, fake_redis):
+    db = db_session
+    user = User(
+        email=f"{uuid4().hex[:8]}@t.co",
+        phone=f"+23480{uuid4().int % 10**8:08d}",
+        full_name="Ada Obi",
+        password_hash="x",
+        kyc_level=KycLevel.tier_1,
+    )
+    db.add(user)
+    db.commit()
+    db.add(
+        AnchorAccount(
+            user_id=user.id,
+            status=AnchorAccountStatus.active,
+            deposit_account_id=DEP,
+            account_number="5500000001",
+        )
+    )
+    db.add(
+        Wallet(
+            user_id=user.id,
+            balance=Decimal("5000.00"),
+            balance_cap=Decimal("300000.00"),
+            provider=WalletProvider.anchor,
+        )
+    )
+    db.commit()
+    fake = FakeAnchorClient()
+    fake.add_org_account(MASTER, "MASTER")
+    fake.set_balance(MASTER, 10_000_000)
+    fake.set_balance(DEP, 500_000)
+    clock = {"now": datetime.now(UTC)}
+
+    @contextmanager
+    def scope():
+        yield db
+
+    return type(
+        "Env",
+        (),
+        {"db": db, "user": user, "fake": fake, "redis": fake_redis, "clock": clock, "scope": scope},
+    )
+
+
+def _row(env, *, age_s=120, next_at=None, amount="1000.00", status=BookStatus.queued):
+    svc = TransactionService(db=env.db)
+    original = svc.create(user_id=env.user.id, type=TransactionType.airtime, amount=Decimal(amount))
+    svc.transition(original, to_status=TransactionStatus.failed, reason="t")
+    refund, _ = svc.create_refund(
+        original_tx=original,
+        amount=Decimal(amount),
+        reason="t",
+        status=TransactionStatus.processing,
+    )
+    row = AnchorBookTransfer(
+        user_id=env.user.id,
+        transaction_id=refund.id,
+        direction=BookDirection.credit,
+        purpose=BookPurpose.refund,
+        status=status,
+        amount_kobo=100_000,
+        base_reference=book_reference(refund.reference, BookDirection.credit),
+        last_attempt=0,
+        next_attempt_at=next_at,
+    )
+    env.db.add(row)
+    env.db.commit()
+    row.created_at = datetime.now(UTC) - timedelta(seconds=age_s)
+    env.db.commit()
+    return row.id
+
+
+async def _sweep(env):
+    return await anchor_tasks.settle_anchor_book_transfers_impl(
+        env.scope, env.fake, env.redis, lambda: env.clock["now"]
+    )
+
+
+def _status(env, rid):
+    env.db.expire_all()
+    return env.db.get(AnchorBookTransfer, rid).status
+
+
+async def test_sweep_settles_due_rows_and_skips_the_rest(env):
+    now = env.clock["now"]
+    old_null = _row(env, age_s=120)
+    young_null = _row(env, age_s=5)
+    due = _row(env, next_at=now - timedelta(seconds=1), status=BookStatus.sending)
+    not_due = _row(env, next_at=now + timedelta(minutes=5))
+    done = _row(env, status=BookStatus.completed)
+    assert await _sweep(env) == 2
+    assert _status(env, old_null) == BookStatus.completed
+    assert _status(env, due) == BookStatus.completed
+    assert _status(env, young_null) == BookStatus.queued
+    assert _status(env, not_due) == BookStatus.queued
+    assert _status(env, done) == BookStatus.completed
+
+
+async def test_sweep_is_oldest_first_and_limited(env, monkeypatch):
+    monkeypatch.setattr(anchor_tasks, "_BOOK_SWEEP_LIMIT", 2)
+    newest = _row(env, age_s=100)
+    oldest = _row(env, age_s=900)
+    middle = _row(env, age_s=500)
+    assert await _sweep(env) == 2
+    assert _status(env, oldest) == BookStatus.completed
+    assert _status(env, middle) == BookStatus.completed
+    assert _status(env, newest) == BookStatus.queued
+
+
+async def test_sweep_backoff_and_alert_once_per_hour(env, errors):
+    env.fake.set_balance(MASTER, 0)  # every attempt fails: INSUFFICIENT_BALANCE
+    rid = _row(env)
+    alerts = []
+    for _ in range(7):
+        env.clock["now"] += timedelta(minutes=16)
+        errors.clear()
+        await _sweep(env)
+        alerts.append(any("anchor_book_credit_stuck" in e for e in errors))
+    # failures 1-4 silent, the 5th alerts, the 6th and 7th (16 min later) are quiet
+    assert alerts == [False, False, False, False, True, False, False]
+    # inside its backoff the sweep does not even touch the row
+    errors.clear()
+    assert await _sweep(env) == 0
+    env.clock["now"] += timedelta(hours=1)
+    await _sweep(env)
+    assert any("anchor_book_credit_stuck" in e for e in errors)
+    assert _status(env, rid) == BookStatus.queued
+
+
+def test_sweep_gated_on_flag(monkeypatch):
+    monkeypatch.setattr(settings, "ANCHOR_ENABLED", False)
+
+    def boom(*a, **k):
+        raise AssertionError("must not run")
+
+    monkeypatch.setattr(anchor_tasks, "settle_anchor_book_transfers_impl", boom)
+    assert anchor_tasks.settle_anchor_book_transfers() == 0
+
+
+def test_beat_runs_the_sweep_every_minute():
+    from celery.schedules import crontab
+
+    from app.workers.celery_app import celery_app
+
+    entry = celery_app.conf.beat_schedule["settle-anchor-book-transfers-every-min"]
+    assert entry["task"] == "app.workers.tasks.anchor_tasks.settle_anchor_book_transfers"
+    assert entry["schedule"] == crontab(minute="*")

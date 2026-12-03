@@ -339,3 +339,74 @@ def send_anchor_book_transfer(row_id: str) -> str | None:
         log.info("send_anchor_book_transfer: ANCHOR_ENABLED is off, skipping row=%s", row_id)
         return None
     return asyncio.run(_settle_then_close(row_id, select_anchor_client()))
+
+
+_BOOK_SWEEP_LIMIT = 100
+_BOOK_SWEEP_NULL_MIN_AGE = timedelta(seconds=30)
+
+
+async def settle_anchor_book_transfers_impl(
+    session_scope: Callable[[], AbstractContextManager[Session]],
+    client: Any,
+    redis: Any,
+    now: Callable[[], datetime] = lambda: datetime.now(UTC),
+) -> int:
+    """The outbox backstop: settle open rows whose task never ran or deferred.
+
+    Rows ``queued``/``sending`` that are due (``next_attempt_at <= now``, or
+    never scheduled and older than 30 s), oldest first, max 100, each in its
+    own session. ``settle`` alerts per L8 (ERROR from the 5th deferral, then at
+    most hourly per row), so this sweep never alerts itself. Returns the number
+    of rows it ran ``settle`` on."""
+    from app.db.models._enums import BookStatus
+    from app.db.models.anchor_book_transfer import AnchorBookTransfer
+    from app.services.anchor_money_service import AnchorMoneyService
+
+    current = now()
+    with session_scope() as db:
+        ids = [
+            r[0]
+            for r in db.query(AnchorBookTransfer.id)
+            .filter(
+                AnchorBookTransfer.status.in_((BookStatus.queued, BookStatus.sending)),
+                or_(
+                    AnchorBookTransfer.next_attempt_at <= current,
+                    and_(
+                        AnchorBookTransfer.next_attempt_at.is_(None),
+                        AnchorBookTransfer.created_at < current - _BOOK_SWEEP_NULL_MIN_AGE,
+                    ),
+                ),
+            )
+            .order_by(AnchorBookTransfer.created_at.asc())
+            .limit(_BOOK_SWEEP_LIMIT)
+            .all()
+        ]
+    ran = 0
+    for row_id in ids:
+        try:
+            with session_scope() as db:
+                await AnchorMoneyService(db, client, redis, now=now).settle(row_id)
+            ran += 1
+        except Exception:
+            log.exception("settle_anchor_book_transfers: failed row=%s", row_id)
+    return ran
+
+
+async def _book_sweep_then_close(client: Any) -> int:
+    from redis.asyncio import Redis
+
+    redis = Redis.from_url(settings.REDIS_URL, decode_responses=True)
+    try:
+        return await settle_anchor_book_transfers_impl(_session_scope, client, redis)
+    finally:
+        await redis.aclose()
+        await shutdown_http()
+
+
+@celery_app.task(name="app.workers.tasks.anchor_tasks.settle_anchor_book_transfers")
+def settle_anchor_book_transfers() -> int:
+    from app.integrations.anchor.factory import select_anchor_client
+
+    if not settings.ANCHOR_ENABLED:
+        return 0
+    return asyncio.run(_book_sweep_then_close(select_anchor_client()))
