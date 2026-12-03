@@ -446,6 +446,25 @@ async def test_late_debit_requires_matching_parties_and_amount(
 
 
 @pytest.mark.asyncio
+async def test_reversed_transfer_on_late_completed_row_alerts_no_money(
+    client, db_session, fake, notified, errors
+):
+    from app.db.models._enums import BookStatus
+
+    user = _user(db_session)
+    refund, rid = _staged_credit(db_session, user)
+    t = await _book(fake, MASTER, DEP, 100_000, f"{refund.reference.lower()}-c-a1")
+    await _post(client, _event(t.id, "book.transfer.successful"))
+    row = db_session.get(AnchorBookTransfer, rid)
+    row.status = BookStatus.late_completed
+    db_session.commit()
+    fake._transfers_by_id[t.id] = t.model_copy(update={"status": "REVERSED"})
+    await _post(client, _event(t.id, "book.transfer.failed"))
+    assert _bal(db_session, user) == Decimal("6000.00")
+    assert any("anchor_book_reversed" in e for e in errors)
+
+
+@pytest.mark.asyncio
 async def test_closed_row_with_a_different_transfer_id_alerts(client, db_session, fake, errors):
     user = _user(db_session)
     refund, rid = _staged_credit(db_session, user)

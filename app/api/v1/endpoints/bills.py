@@ -101,19 +101,22 @@ router = APIRouter(prefix="/bills", tags=["bills"])
 
 
 async def _tx_in_flight(
-    idem: IdempotencyService, user: User, idem_key: str,
+    idem: IdempotencyService, user: User, idem_key: str, *, with_reference: bool = True,
 ) -> HTTPException:
     """409 TX_IN_FLIGHT, with the transaction reference when the sentinel
-    already knows it (the client then polls that reference)."""
+    already knows it (the client then polls that reference). The Anchor lock
+    path passes ``with_reference=False``: that reference is this request's own
+    already-failed tx, not an in-flight one."""
     detail: dict = {
         "code": "TX_IN_FLIGHT",
         "message": "Transaction is still being processed; retry shortly",
     }
-    try:
-        reference = await idem.in_flight_reference(user_id=str(user.id), key=idem_key)
-    except RedisError as exc:
-        log.warning("tx_in_flight: reference read failed: %s", exc)
-        reference = None
+    reference = None
+    if with_reference:
+        try:
+            reference = await idem.in_flight_reference(user_id=str(user.id), key=idem_key)
+        except RedisError as exc:
+            log.warning("tx_in_flight: reference read failed: %s", exc)
     if reference:
         detail["details"] = {"reference": reference}
     return HTTPException(status_code=409, detail=detail)
@@ -143,7 +146,7 @@ async def anchor_purchase_http_error(
     """Map an Anchor money error to its HTTPException and release the
     idempotency sentinel (after reading the reference it carries)."""
     if isinstance(exc, PurchaseInFlight):
-        http = await _tx_in_flight(idem, user, idem_key)
+        http = await _tx_in_flight(idem, user, idem_key, with_reference=False)
     elif isinstance(exc, AccountFrozen):
         http = HTTPException(
             status_code=403,

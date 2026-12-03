@@ -188,3 +188,15 @@ async def test_script_apply_never_touches_a_matched_outbox_row(env):
     assert _bal(env) == Decimal("0.00")
     env.db.expire_all()
     assert env.db.get(AnchorBookTransfer, row.id).status == BookStatus.queued
+
+
+async def test_script_apply_exits_nonzero_on_an_unapplied_outcome(env, monkeypatch):
+    from app.services.anchor_money_service import SettleOutcome
+
+    async def _pending(*a, **k):
+        return SettleOutcome.pending
+
+    monkeypatch.setattr(script, "apply_planned", _pending)
+    t = await _transfer(env, MASTER)
+    code, out = await _run(env, t.id, apply=True)
+    assert code == script.EXIT_NOT_APPLIED and "applied: pending" in out

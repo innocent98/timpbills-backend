@@ -176,13 +176,47 @@ async def test_sweep_backoff_and_alert_once_per_hour(env, errors):
     assert _status(env, rid) == BookStatus.queued
 
 
+async def test_paused_outbox_alerts_once_an_hour_with_counts_only(env, errors):
+    _row(env)
+    _row(env, status=BookStatus.sending)
+    _row(env, status=BookStatus.completed)
+    n = await anchor_tasks.alert_outbox_paused_impl(env.scope, env.redis)
+    assert n == 2
+    paused = [e for e in errors if "anchor_outbox_paused" in e]
+    assert len(paused) == 1 and "open=2" in paused[0]
+    await anchor_tasks.alert_outbox_paused_impl(env.scope, env.redis)  # inside the hour
+    assert len([e for e in errors if "anchor_outbox_paused" in e]) == 1
+
+
+async def test_paused_outbox_silent_when_nothing_is_open(env, errors):
+    _row(env, status=BookStatus.completed)
+    assert await anchor_tasks.alert_outbox_paused_impl(env.scope, env.redis) == 0
+    assert not any("anchor_outbox_paused" in e for e in errors)
+
+
+def test_sweep_flag_off_runs_the_paused_check_not_the_sweep(monkeypatch):
+    monkeypatch.setattr(settings, "ANCHOR_ENABLED", False)
+    called = []
+
+    async def fake_alert():
+        called.append(1)
+
+    monkeypatch.setattr(anchor_tasks, "_alert_outbox_paused_then_close", fake_alert)
+    assert anchor_tasks.settle_anchor_book_transfers() == 0
+    assert called == [1]
+
+
 def test_sweep_gated_on_flag(monkeypatch):
     monkeypatch.setattr(settings, "ANCHOR_ENABLED", False)
 
     def boom(*a, **k):
         raise AssertionError("must not run")
 
+    async def no_alert():
+        return None
+
     monkeypatch.setattr(anchor_tasks, "settle_anchor_book_transfers_impl", boom)
+    monkeypatch.setattr(anchor_tasks, "_alert_outbox_paused_then_close", no_alert)
     assert anchor_tasks.settle_anchor_book_transfers() == 0
 
 

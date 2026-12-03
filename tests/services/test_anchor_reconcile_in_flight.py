@@ -130,10 +130,11 @@ def test_reconcile_skips_account_with_sending_row(db_session):
     assert db_session.query(AnchorBalanceDrift).filter_by(user_id=user.id).count() == 0
 
 
-def test_reconcile_skips_queued_older_than_30s(db_session):
+def test_reconcile_compares_when_queued_row_is_old(db_session):
+    """A queued row never has an Anchor movement in flight: no skip, however old."""
     user, acct = _setup(db_session)
-    _row(db_session, user, BookStatus.queued, age_s=31)
-    assert _run(db_session, _fake(90_000), acct) is ReconcileOutcome.skipped_in_flight
+    _row(db_session, user, BookStatus.queued, age_s=3600)
+    assert _run(db_session, _fake(90_000), acct) is ReconcileOutcome.drift_suspect
 
 
 def test_reconcile_compares_when_queued_row_is_fresh(db_session):

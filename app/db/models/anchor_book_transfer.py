@@ -33,6 +33,8 @@ class AnchorBookTransfer(Base, TimestampMixin):
     __tablename__ = "anchor_book_transfers"
     __table_args__ = (
         UniqueConstraint("transaction_id", "direction", name="uq_book_transfer_tx_direction"),
+        UniqueConstraint("base_reference", name="uq_anchor_book_transfers_base_reference"),
+        UniqueConstraint("anchor_transfer_id", name="uq_anchor_book_transfers_anchor_transfer_id"),
         CheckConstraint("amount_kobo > 0", name="ck_book_transfer_amount_positive"),
         Index("ix_book_transfer_status_next", "status", "next_attempt_at"),
     )
@@ -53,9 +55,9 @@ class AnchorBookTransfer(Base, TimestampMixin):
     purpose = Column(Enum(BookPurpose, name="book_purpose_enum"), nullable=False)
     status = Column(Enum(BookStatus, name="book_status_enum"), nullable=False)
     amount_kobo = Column(BigInteger, nullable=False)
-    base_reference = Column(String(64), nullable=False, unique=True)
+    base_reference = Column(String(64), nullable=False)
     last_attempt = Column(Integer, nullable=False, default=0, server_default="0")
-    anchor_transfer_id = Column(String, nullable=True, unique=True)
+    anchor_transfer_id = Column(String, nullable=True)
     failure_reason = Column(String(60), nullable=True)
     last_error = Column(String(120), nullable=True)
     next_attempt_at = Column(DateTime(timezone=True), nullable=True)

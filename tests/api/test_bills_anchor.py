@@ -197,6 +197,7 @@ async def test_lock_busy_returns_409_tx_in_flight(client, db_session):
     r = await _buy(client, headers, pin)
     assert r.status_code == 409
     assert r.json()["error"]["code"] == "TX_IN_FLIGHT"
+    assert "reference" not in (r.json()["error"].get("details") or {})
 
 
 @pytest.mark.asyncio

@@ -442,6 +442,43 @@ async def _revisit_failed_purchase_debits(
     return ran
 
 
+_OUTBOX_PAUSED_KEY = "anchor:outbox_paused_alert"
+_OUTBOX_PAUSED_TTL_SECONDS = 3600
+
+
+async def alert_outbox_paused_impl(
+    session_scope: Callable[[], AbstractContextManager[Session]], redis: Any
+) -> int:
+    """ANCHOR_ENABLED is off but credits may still be owed: count the open
+    outbox rows and log ERROR ``anchor_outbox_paused`` (counts only), at most
+    once an hour via a Redis key. Returns the open count."""
+    from app.db.models._enums import BookStatus
+    from app.db.models.anchor_book_transfer import AnchorBookTransfer
+
+    with session_scope() as db:
+        open_rows = (
+            db.query(AnchorBookTransfer.id)
+            .filter(AnchorBookTransfer.status.in_((BookStatus.queued, BookStatus.sending)))
+            .count()
+        )
+    if open_rows > 0:
+        if await redis.set(_OUTBOX_PAUSED_KEY, "1", nx=True, ex=_OUTBOX_PAUSED_TTL_SECONDS):
+            log.error("anchor_outbox_paused open=%s", open_rows)
+    return open_rows
+
+
+async def _alert_outbox_paused_then_close() -> None:
+    from redis.asyncio import Redis
+
+    redis = Redis.from_url(settings.REDIS_URL, decode_responses=True)
+    try:
+        await alert_outbox_paused_impl(_session_scope, redis)
+    except Exception:
+        log.exception("anchor_outbox_paused: check failed")
+    finally:
+        await redis.aclose()
+
+
 async def _book_sweep_then_close(client: Any) -> int:
     from redis.asyncio import Redis
 
@@ -458,5 +495,6 @@ def settle_anchor_book_transfers() -> int:
     from app.integrations.anchor.factory import select_anchor_client
 
     if not settings.ANCHOR_ENABLED:
+        asyncio.run(_alert_outbox_paused_then_close())
         return 0
     return asyncio.run(_book_sweep_then_close(select_anchor_client()))

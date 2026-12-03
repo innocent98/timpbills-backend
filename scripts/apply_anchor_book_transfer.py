@@ -35,6 +35,7 @@ EXIT_NOT_FOUND = 1
 EXIT_REFUSED = 2
 EXIT_MATCHED_ROW = 3
 EXIT_RACE = 4
+EXIT_NOT_APPLIED = 5
 
 _REFUSALS = {
     BookAction.not_completed: "transfer is not COMPLETED",
@@ -104,7 +105,9 @@ async def run(
         out("race lost: another writer applied this transfer, run again to confirm")
         return EXIT_RACE
     out(f"applied: {outcome.value}")
-    return EXIT_OK
+    if outcome.value in ("completed", "already_applied"):
+        return EXIT_OK
+    return EXIT_NOT_APPLIED
 
 
 async def _main(transfer_id: str, apply: bool) -> int:

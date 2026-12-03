@@ -14,7 +14,6 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 from app.core.logger import log
@@ -35,7 +34,6 @@ from app.services.anchor_inbound_service import (
 from app.services.app_setting_service import AppSettingService
 
 # A queued movement younger than this is still the purchase's own to send.
-IN_FLIGHT_QUEUED_AGE = timedelta(seconds=30)
 # A fresh inbound is the webhook's to credit; the backstop waits this long.
 BACKSTOP_MIN_AGE = timedelta(minutes=5)
 _LIVE = (DriftStatus.suspect, DriftStatus.open)
@@ -75,19 +73,14 @@ class AnchorReconcileService:
         self._now = now
 
     def _has_in_flight_movement(self, user_id: UUID) -> bool:
-        """An outbox row in ``sending``, or ``queued`` for over 30 seconds."""
-        cutoff = self._now() - IN_FLIGHT_QUEUED_AGE
+        """An outbox row in ``sending``. A queued row never has an Anchor
+        movement in flight (``_claim`` sets ``sending`` before any send, and a
+        reschedule sets ``queued`` only after FAILED)."""
         row = (
             self._db.query(AnchorBookTransfer.id)
             .filter(
                 AnchorBookTransfer.user_id == user_id,
-                or_(
-                    AnchorBookTransfer.status == BookStatus.sending,
-                    and_(
-                        AnchorBookTransfer.status == BookStatus.queued,
-                        AnchorBookTransfer.created_at < cutoff,
-                    ),
-                ),
+                AnchorBookTransfer.status == BookStatus.sending,
             )
             .first()
         )

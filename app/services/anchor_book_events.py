@@ -134,7 +134,10 @@ async def plan_book_transfer(
             return plan(BookAction.refuse_mismatch, row)
         if row.status in (BookStatus.queued, BookStatus.sending):
             return plan(BookAction.settle_row, row)
-        if transfer.status == "REVERSED" and row.status == BookStatus.completed:
+        if transfer.status == "REVERSED" and row.status in (
+            BookStatus.completed,
+            BookStatus.late_completed,
+        ):
             return plan(BookAction.reversed_on_closed, row)
         if (
             row.status == BookStatus.failed
