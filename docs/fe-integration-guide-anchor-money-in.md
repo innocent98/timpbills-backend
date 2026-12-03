@@ -4,7 +4,9 @@ How money sent by bank transfer to a user's Timpbills account number (Providus B
 
 > **Where the bodies come from.** Bodies marked `[S-NN]` are copied from captures of **staging** running the merged `develop` code (`51a135c`, PR #66), with the real Anchor sandbox behind it (files in `docs/fe-integration-captures/anchor-phase3-staging/`, see its README). The user is staging test user 1 from phase 2, whose Anchor account is `active`.
 >
-> **What is not verified live.** The money-in path itself is still a gap. The Anchor sandbox cannot produce a real NIP inbound transfer from our side: its "Simulate Transfer" button makes a book transfer from the Master account, which creates no inbound transfer and no `nip.inbound.*` event (sandbox captures 24 to 28, `timp/docs/research/anchor-sandbox-captures/2026-12-03-phase3/`). Every section built from code or tests instead of a live capture says **NOT verified live** and names the source file. Treat those shapes as the contract the backend intends; they get replaced by captures as soon as a real inbound arrives.
+> **Known backend gap: money in is not credited yet.** On staging (2026-12-03) an inbound bank transfer to a user's account number arrived as an Anchor **Payment**. It was announced only by a `transaction.created` webhook [S-13], and no inbound transfer was created. The phase 3 backend (#66) credits only from `nip.inbound.completed` and the inbound transfer list, so **this money is not credited to the wallet**. It shows up only as a balance drift for admins [S-11]. A backend fix is pending. Until it ships, sections 4 and 5 describe what the backend writes once a credit happens, from code, and are **NOT verified live**.
+>
+> Every section built from code or tests instead of a live capture says **NOT verified live** and names the source file.
 >
 > Placeholders: tokens `PLACEHOLDER_TOKEN`, email `PLACEHOLDER_EMAIL_USER_1`, account numbers `PLACEHOLDER_10_DIGITS` (real value: 10 digits), the Dojah sandbox identity's name `PLACEHOLDER_SANDBOX_SURNAME PLACEHOLDER_SANDBOX_FIRST_NAME`, ids `PLACEHOLDER-...`. Request ids are real throwaways.
 
@@ -54,7 +56,7 @@ Unchanged shape. After money arrives, `balance` goes up by the amount sent.
 [S-03] (before any money in). Amounts are naira strings with 2 decimals; never parse them as floats for display arithmetic.
 
 ## 4. The money-in transaction (history and receipt) **NOT verified live**
-Source: `app/services/anchor_inbound_service.py:153-185` and `tests/services/test_anchor_inbound_service.py`. No live capture: the sandbox cannot send a NIP inbound (see the note at the top).
+Source: `app/services/anchor_inbound_service.py:153-185` and `tests/services/test_anchor_inbound_service.py`. No live capture: the real inbound path (Anchor Payment plus `transaction.created`) is not credited by #66 yet (see the note at the top). The meta keys below may change when that fix lands.
 
 A credit appears in `GET /api/v1/transactions` and `GET /api/v1/transactions/{reference}` as an ordinary successful row of **`type: "wallet_funding"`**. Identify a bank transfer into the account number by **`meta.funding_channel == "anchor_nip"`**, not by `type`. The keys the backend writes into `meta`:
 
@@ -100,8 +102,8 @@ When the user's wallet has moved to Anchor (`wallets.provider = anchor`, which t
 
 App rule: when `receiving_enabled` is `true`, do not offer "Get an account number" (Paystack) at all. On a 409 `WALLET_ON_ANCHOR`, send the user to their Timpbills account number with the message as returned.
 
-## 7. Admin console: balance drifts **NOT verified live**
-For the admin web console, not the mobile app. Source: `app/services/admin_service.py:566-631`, `app/api/v1/endpoints/admin.py:535-585`, `tests/api/test_admin_anchor_drifts.py`. Not captured: no drift has been raised on staging ([S-08]: 0 live drift rows), and admin credentials are not part of the test set.
+## 7. Admin console: balance drifts **NOT verified live (admin capture skipped by owner)**
+For the admin web console, not the mobile app. Source: `app/services/admin_service.py:566-631`, `app/api/v1/endpoints/admin.py:535-585`, `tests/api/test_admin_anchor_drifts.py`. The admin API bodies were not captured: Adebayo skipped the admin capture ("Skip admin capture", 2026-12-03). The drift rows behind this API were raised live on staging [S-11], [S-12]: test user 1, Anchor 50,000 kobo against a mirror of 0, `suspect` at the 14:50 UTC run.
 
 ### List: `GET /api/v1/admin/anchor/drifts?status=&limit=20&offset=0`
 Admin auth. `status` filter: `suspect`, `open`, `cleared` or `acknowledged`. `limit` from 1 to 100. Newest sighting first. Each item:
@@ -121,6 +123,7 @@ UX: label it "Acknowledge", never "Fix" or "Resolve". The balance is not correct
   {"success": false, "data": null, "error": {"code": "FORBIDDEN_SOURCE", "message": "Source address not allowed", "details": null}, "request_id": "2065c074bfef488c8b481d9ae53ac9d4"}
   ```
   [S-06] (sent from a developer machine, unsigned; the staging DB showed no new row afterwards).
+- **Anchor's own deliveries pass the allow-list.** Real deliveries from `18.133.55.102` were accepted behind the staging proxy (HTTP 200) and stored [S-13].
 - **The reconciler runs on staging.** The 14:00 UTC run checked test user 1's account and returned `{'failed': 0, 'backstop_only': 1}`: the account was checked for missed transfers, but its wallet is still on `paystack`, so there is no balance comparison and no drift row [S-07], [S-08]. There is no FE endpoint for reconciliation state; drifts surface only through section 7.
 
 ## 9. UX rules the app must follow
@@ -141,8 +144,9 @@ UX: label it "Acknowledge", never "Fix" or "Resolve". The balance is not correct
 | `GET /wallet/virtual-account` 404 `NO_VIRTUAL_ACCOUNT` | verified live | [S-05] |
 | `POST /wallet/virtual-account` 409 `WALLET_ON_ANCHOR` | verified live | [S-09] |
 | Webhook from a non-Anchor address: 403 `FORBIDDEN_SOURCE`, nothing stored | verified live | [S-06] + DB check |
-| Webhook from Anchor's own address passes the allow-list behind the staging proxy | NOT verified live | no Anchor delivery since deploy |
+| Webhook from Anchor's own address passes the allow-list behind the staging proxy | verified live | [S-13], API log 200 from `18.133.55.102` |
 | Reconciler runs every 5 minutes, backstop for every active account | verified live | [S-07], [S-08] |
-| Money-in credit (`anchor_nip` transaction, meta keys) | NOT verified live | code + tests; sandbox cannot send NIP inbound |
+| Money-in credit (`anchor_nip` transaction, meta keys) | NOT verified live, **backend gap** | inbound arrives as Payment + `transaction.created` [S-13], which #66 does not credit |
 | `anchor_money_received` push and email | NOT verified live | code + tests |
-| Drift list and acknowledge | NOT verified live | code + tests; no drift on staging |
+| Drift raised by the reconciler (`suspect`) | verified live | [S-11], [S-12] |
+| Admin drift list and acknowledge API | NOT verified live (admin capture skipped by owner) | code + tests |

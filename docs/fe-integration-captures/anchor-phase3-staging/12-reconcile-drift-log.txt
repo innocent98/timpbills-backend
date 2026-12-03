@@ -1,0 +1,6 @@
+# staging worker log, reconcile results and drift ERROR lines (user id masked)
+[2026-12-03 14:30:05,201: INFO/ForkPoolWorker-1] Task app.workers.tasks.anchor_tasks.reconcile_anchor_balances[073a9ffa-842c-40c4-b422-600ced544189] succeeded in 4.444208262953907s: {'failed': 0, 'matched': 1}
+[2026-12-03 14:35:01,438: INFO/ForkPoolWorker-1] Task app.workers.tasks.anchor_tasks.reconcile_anchor_balances[c3e6397b-95c3-4771-ab7f-145075d98f24] succeeded in 1.3959735133685172s: {'failed': 0, 'matched': 1}
+[2026-12-03 14:40:04,560: INFO/ForkPoolWorker-1] Task app.workers.tasks.anchor_tasks.reconcile_anchor_balances[28cdf3a3-8349-42ef-bc57-6f7c3e012a0b] succeeded in 3.5473984531126916s: {'failed': 0, 'matched': 1}
+[2026-12-03 14:45:02,573: INFO/ForkPoolWorker-2] Task app.workers.tasks.anchor_tasks.reconcile_anchor_balances[c762c761-1939-42b4-9eee-bb6926d4cfe7] succeeded in 2.544404546264559s: {'failed': 0, 'matched': 1}
+[2026-12-03 14:50:01,926: INFO/ForkPoolWorker-2] Task app.workers.tasks.anchor_tasks.reconcile_anchor_balances[4ac39f91-1408-4fc5-8969-f775f76dc5f4] succeeded in 1.6582488948479295s: {'failed': 0, 'drift_suspect': 1}

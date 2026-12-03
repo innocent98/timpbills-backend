@@ -69,6 +69,8 @@ Phase 2 gave users a real NUBAN, but money sent to it went nowhere in Timpbills.
 - Roll back: turn the flag off first, then revert the PR. The migration downgrade drops the drift table and the new columns. Wallets already on `anchor` lose the column; check none hold Anchor-only money before you downgrade.
 
 ## Follow-ups
+- **Gap found on staging 2026-12-03, fix pending before production:** an inbound bank transfer to a customer's account number (a VirtualNuban) arrives as an Anchor Payment, settles as an NIPTransaction, and emits only `transaction.created`. No inbound transfer is created, so neither the webhook handler (`nip.inbound.completed`) nor the backstop (`/inbound-transfers`) credits it; only the drift flags it. Evidence: FE guide captures [S-11] to [S-13], sandbox capture 29. Our sandbox API key can simulate it (`POST /transaction-notification`).
+- Live 2026-12-03: Anchor's deliveries from `18.133.55.102` pass the allow-list behind the staging proxy; the reconciler raises a `suspect` drift.
 - Deferred minors and rulings: see the ledger (also summarised in the PR body).
 - Phase 4: bills and refunds on book transfers, device smoke, live ₦10,000 inbound test, then the production flag.
 - FE integration guide: `docs/fe-integration-guide-anchor-money-in.md`. Live on staging: account status, wallet mirror, DVA read, webhook allow-list refusal, reconciler runs. Still NOT verified live: the money-in credit and push (sandbox cannot send a NIP inbound), `WALLET_ON_ANCHOR`, and the drift and admin paths (no Anchor-provider wallet on staging yet).

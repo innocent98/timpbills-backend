@@ -74,6 +74,8 @@ Plan: `docs/superpowers/plans/2026-12-03-anchor-phase3-money-in.md`. SOP: `docs/
 - [x] PR CI green, merged by Adebayo (#66 `51a135c`, 14:43 WAT)
 - [x] Task 10: staging captures + FE guide `docs/fe-integration-guide-anchor-money-in.md` (partial live: money-in credit, push, drift/admin and `WALLET_ON_ANCHOR` still NOT verified live)
 - [ ] Task 10 gaps: one NIP inbound (needs a dashboard or Anchor-support route); staging backfill of test user 1 + ₦500 simulation for the drift and 409 paths
+- [ ] **Gap (fix before production):** credit Payment-type inbound (VirtualNuban, `transaction.created`); #66 credits only `nip.inbound.completed` / inbound transfers, so real inbound is only flagged as drift
+- [x] Allow-list verified live (Anchor 18.133.55.102 passes behind the staging proxy); drift raised live on staging
 - [ ] Task 11: device smoke
 - [ ] Live verification: allow-list behind the proxy, real `nip.inbound.completed` payload, live ₦10,000 inbound (levy), then the production flag (phase 4)
 - Deferred minors: see the ledger and the PR body
