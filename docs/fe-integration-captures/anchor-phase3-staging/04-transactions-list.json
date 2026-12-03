@@ -1,0 +1,23 @@
+{
+  "captured_at_utc": "2026-12-03T14:03:21Z",
+  "env": "staging",
+  "note": null,
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/transactions?limit=5",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [],
+        "total": 0
+      },
+      "error": null,
+      "request_id": "096ef288659b488a90b9f38d650eff8f"
+    }
+  },
+  "elapsed_s": 0.62
+}

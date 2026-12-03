@@ -1,6 +1,6 @@
 # SOP: Anchor BaaS phase 3, money in and reconciliation (2026-12-03)
 
-> Status: PR to `develop` open, not merged (PR link added at merge). Production flag stays off until phase 4's device smoke and a live ₦10,000 inbound test (lead's call L7).
+> Status: MERGED to `develop` and live on staging: PR #66 (`51a135c`, 2026-12-03 14:43 WAT, CD run 47120617850). Production flag stays off until phase 4's device smoke and a live ₦10,000 inbound test (lead's call L7). FE guide: `docs/fe-integration-guide-anchor-money-in.md` (captures `docs/fe-integration-captures/anchor-phase3-staging/`).
 
 ## What shipped
 Money sent by bank transfer to a user's Anchor NUBAN now credits their Timpbills wallet. The credit is exactly once, whichever path sees it first: the webhook, the 2-minute replay sweep or the 5-minute reconcile backstop. Every 5 minutes, each Anchor-provider wallet is compared with Anchor's balance. A difference is flagged on an admin drift list and is never auto-corrected. The user gets an `anchor_money_received` push and email. Admin can list drifts and acknowledge them. The app account endpoint carries `receiving_enabled`.
@@ -71,4 +71,5 @@ Phase 2 gave users a real NUBAN, but money sent to it went nowhere in Timpbills.
 ## Follow-ups
 - Deferred minors and rulings: see the ledger (also summarised in the PR body).
 - Phase 4: bills and refunds on book transfers, device smoke, live ₦10,000 inbound test, then the production flag.
-- FE integration guide from live staging captures (plan Tasks 10 and 11) after merge.
+- FE integration guide: `docs/fe-integration-guide-anchor-money-in.md`. Live on staging: account status, wallet mirror, DVA read, webhook allow-list refusal, reconciler runs. Still NOT verified live: the money-in credit and push (sandbox cannot send a NIP inbound), `WALLET_ON_ANCHOR`, and the drift and admin paths (no Anchor-provider wallet on staging yet).
+- The staging test-credentials file's user 1 `phone` line no longer matches the account's login phone; fix it outside the repo.

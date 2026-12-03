@@ -57,7 +57,7 @@ Plan: `docs/superpowers/plans/2026-12-02-anchor-phase2-accounts.md`. SOP: `docs/
 - [ ] UI polish of the phase 2 screens (account ready, confirm phone) after Adebayo's device review 2026-12-03
 - [ ] Not live yet: `kyc_rejected`, `phone_update_refused`, `needs_phone_input`, `id_missing` (sandbox approves everything)
 
-## 🟨 Anchor BaaS phase 3, money in + reconciliation (branch `feature/anchor-phase3-money-in`, PR to `develop` open 2026-12-03, not merged), production flag off (L7)
+## 🟨 Anchor BaaS phase 3, money in + reconciliation (merged 2026-12-03: #66 `51a135c`, live on staging), production flag off (L7)
 
 Plan: `docs/superpowers/plans/2026-12-03-anchor-phase3-money-in.md`. SOP: `docs/sop/2026-12-03-anchor-phase3-money-in.md`. Ledger: `timp/docs/ledgers/2026-12-03-anchor-phase3-money-in/`.
 
@@ -70,8 +70,10 @@ Plan: `docs/superpowers/plans/2026-12-03-anchor-phase3-money-in.md`. SOP: `docs/
 - [x] Task 5 5-minute reconciler, drift list, backstop, Master float alert, provider flip + backfill (Opus reviewed)
 - [x] Task 6 admin drift list + acknowledge, `receiving_enabled`
 - [x] Whole-branch Opus review; fix wave (DVA guard `WALLET_ON_ANCHOR`, backstop for every active account)
-- [ ] PR CI green, merged by Adebayo
-- [ ] Tasks 10-11: staging captures, FE integration guide, device smoke
+- [x] PR CI green, merged by Adebayo (#66 `51a135c`, 14:43 WAT)
+- [x] Task 10: staging captures + FE guide `docs/fe-integration-guide-anchor-money-in.md` (partial live: money-in credit, push, drift/admin and `WALLET_ON_ANCHOR` still NOT verified live)
+- [ ] Task 10 gaps: one NIP inbound (needs a dashboard or Anchor-support route); staging backfill of test user 1 + ₦500 simulation for the drift and 409 paths
+- [ ] Task 11: device smoke
 - [ ] Live verification: allow-list behind the proxy, real `nip.inbound.completed` payload, live ₦10,000 inbound (levy), then the production flag (phase 4)
 - Deferred minors: see the ledger and the PR body
 

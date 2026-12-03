@@ -1,0 +1,3 @@
+# staging DB, read-only, 2026-12-03T14:03:55Z: one row per anchor account (no ids, no PII)
+# status | reconciled_at | wallet.provider | wallet.balance | blocking DVAs | live drift rows
+active | 2026-12-03 14:00:03.408693+00 | paystack | 0.00 | 0 | 0
