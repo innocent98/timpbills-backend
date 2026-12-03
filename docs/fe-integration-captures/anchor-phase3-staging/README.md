@@ -25,6 +25,7 @@ Cited from `docs/fe-integration-guide-anchor-money-in.md` as `[S-NN]` (file numb
 | 11 | DB drift rows: test user 1 `suspect`, Anchor 50,000 kobo vs mirror 0, pass 1 at 14:50:01 UTC (from a ₦500 dashboard book transfer at 14:47 UTC) |
 | 12 | worker log: reconcile `matched` from 14:15 (after the backfill) to 14:45, then `drift_suspect` at 14:50 |
 | 13 | verbatim `transaction.created` Anchor delivered at 14:50:31 UTC from `18.133.55.102` (allow-list passed, 200), after one API-key `POST /transaction-notification` of ₦100 into user 1's VirtualNuban (sandbox capture 29). Stored `processed=false`: #66 has no handler, so it was not credited |
+| 14, 15 | pass 2 at 14:55:01 UTC: the same drift row went `open`, diff updated to 60,000 kobo (the ₦100 Payment settled in between), `passes: 2`, and the worker logged ERROR `anchor_drift_open user_id=<id> diff_kobo=60000` |
 | 08 | DB state per Anchor account (before the backfill): `active`, stamped `reconciled_at`, wallet provider `paystack`, balance 0.00, 0 blocking DVAs, 0 live drift rows |
 
 ## Not capturable today (and why)

@@ -148,5 +148,5 @@ UX: label it "Acknowledge", never "Fix" or "Resolve". The balance is not correct
 | Reconciler runs every 5 minutes, backstop for every active account | verified live | [S-07], [S-08] |
 | Money-in credit (`anchor_nip` transaction, meta keys) | NOT verified live, **backend gap** | inbound arrives as Payment + `transaction.created` [S-13], which #66 does not credit |
 | `anchor_money_received` push and email | NOT verified live | code + tests |
-| Drift raised by the reconciler (`suspect`) | verified live | [S-11], [S-12] |
+| Drift raised by the reconciler (`suspect`, then `open` on the next pass, diff updated on the same row) | verified live | [S-11], [S-12], [S-14], [S-15] |
 | Admin drift list and acknowledge API | NOT verified live (admin capture skipped by owner) | code + tests |
