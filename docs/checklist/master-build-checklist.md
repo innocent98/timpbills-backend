@@ -49,6 +49,8 @@ Plan: `docs/superpowers/plans/2026-12-02-anchor-phase2-accounts.md`. SOP: `docs/
 - [x] Deletion: freeze, row scrub, 5-year retention, daily `purge_expired_pii`
 - [ ] PR CI green, Opus whole-branch review fixed, merged (lead, on Adebayo's word)
 - [ ] Staging `ANCHOR_ENABLED=true`, live journey captures, FE guide `docs/fe-integration-guide-anchor-accounts.md`
+- [x] Device run on staging: Dojah sandbox returns a full BVN and phone, but a fixed identity whose BVN differs from the test BVN typed, so L1 gives `id_mismatch` (C2 answered 2026-12-03)
+- [ ] Staging-only `DOJAH_SANDBOX_BVN_ALIASES` for L1 (PR from `fix/dojah-sandbox-bvn-alias`, SOP `docs/sop/2026-12-03-dojah-sandbox-bvn-alias.md`); then the alias in `.env.staging` and a device retry to `active`
 - [ ] Mobile: data layer, BVN step fields, opening/phone/account card screens (timpbills `main`)
 
 ## 🟨 Gift cards on Sogo (merged to `develop` 2026-11-27, #47 `474b432`), flag off

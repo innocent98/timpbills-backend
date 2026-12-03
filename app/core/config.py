@@ -1,8 +1,9 @@
 import json
+import re
 from decimal import Decimal
 from typing import Any
 
-from pydantic import EmailStr, field_validator, model_validator
+from pydantic import EmailStr, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings
 
 # Environments where fake third-party providers may be selected (via
@@ -10,6 +11,34 @@ from pydantic_settings import BaseSettings
 # factory enforces; anything else (staging / preview / production / a typo)
 # must run against the real providers.
 FAKE_ELIGIBLE_ENVS = frozenset({"dev", "development", "test", "testing", "local"})
+# Where a staging-only sandbox BVN alias may load: an allow-list, so a
+# production deploy named "prod", "live" or anything else is refused.
+SANDBOX_ALIAS_ENVS = FAKE_ELIGIBLE_ENVS | {"staging"}
+DOJAH_PROD_HOST = "https://api.dojah.io"
+DOJAH_SANDBOX_HOST = "https://sandbox.dojah.io"
+
+
+_BVN = re.compile(r"\d{11}")
+
+
+def _parse_bvn_aliases(raw: str) -> dict[str, str]:
+    """Parse `typed:returned[,typed:returned]`. Errors never echo the input."""
+    aliases: dict[str, str] = {}
+    for n, part in enumerate((p.strip() for p in raw.split(",")), start=1):
+        if not part:
+            continue
+        typed, sep, returned = (s.strip() for s in part.partition(":"))
+        if not sep or not _BVN.fullmatch(typed) or not _BVN.fullmatch(returned):
+            raise ValueError(
+                f"DOJAH_SANDBOX_BVN_ALIASES pair {n} must be two 11-digit BVNs "
+                f"as typed:returned."
+            )
+        if typed == returned:
+            raise ValueError(f"DOJAH_SANDBOX_BVN_ALIASES pair {n} maps a BVN to itself.")
+        if typed in aliases:
+            raise ValueError(f"DOJAH_SANDBOX_BVN_ALIASES pair {n} repeats a typed BVN.")
+        aliases[typed] = returned
+    return aliases
 
 
 class Settings(BaseSettings):
@@ -212,6 +241,14 @@ class Settings(BaseSettings):
     DOJAH_BASE_URL: str = "https://api.dojah.io"
     DOJAH_ENVIRONMENT: str = "sandbox"
     DOJAH_FACE_MATCH_THRESHOLD: int = 70
+    # STAGING ONLY. Dojah's sandbox answers its test BVN with a fixed identity
+    # whose own BVN is a different number, so the L1 BVN cross-check always
+    # fails there. Comma-separated `typed:returned` pairs of 11-digit BVNs let
+    # L1 accept that one pairing. Settings refuse to load it in production or
+    # against a non-sandbox Dojah (_refuse_sandbox_bvn_alias_outside_sandbox),
+    # and KycService re-checks both at use. A SecretStr so the digits never
+    # appear in the settings repr, errors or logs.
+    DOJAH_SANDBOX_BVN_ALIASES: SecretStr | None = None
 
     # ── Firebase Cloud Messaging (push notifications) ────────────────────
     # Either FCM_CREDENTIALS_PATH (service-account JSON file) OR
@@ -387,6 +424,51 @@ class Settings(BaseSettings):
             )
         return self
 
+    @model_validator(mode="after")
+    def _refuse_sandbox_bvn_alias_outside_sandbox(self) -> "Settings":
+        """Refuse to start with a sandbox BVN alias anywhere it could weaken a
+        real identity check. Messages never include the configured value."""
+        raw = self.DOJAH_SANDBOX_BVN_ALIASES
+        if raw is None or not raw.get_secret_value().strip():
+            return self
+        if self.ENVIRONMENT.strip().lower() not in SANDBOX_ALIAS_ENVS:
+            raise ValueError(
+                "DOJAH_SANDBOX_BVN_ALIASES is only allowed in ENVIRONMENT "
+                f"{sorted(SANDBOX_ALIAS_ENVS)}."
+            )
+        if self.dojah_base_url() != DOJAH_SANDBOX_HOST:
+            raise ValueError(
+                "DOJAH_SANDBOX_BVN_ALIASES is only allowed when Dojah calls go to "
+                "the sandbox host (DOJAH_ENVIRONMENT='sandbox', default DOJAH_BASE_URL)."
+            )
+        _parse_bvn_aliases(raw.get_secret_value())
+        return self
+
+    def dojah_base_url(self) -> str:
+        """The Dojah host every server-side call goes to. Sandbox keys
+        (``test_sk_...``) only work on the sandbox host and production keys on
+        the production host, so DOJAH_ENVIRONMENT picks it; a DOJAH_BASE_URL
+        other than the production default (a proxy, a pinned test host) still
+        overrides. Shared by the Dojah client and the sandbox alias gate."""
+        configured = (self.DOJAH_BASE_URL or "").rstrip("/")
+        if configured and configured != DOJAH_PROD_HOST:
+            return configured
+        env = (self.DOJAH_ENVIRONMENT or "sandbox").lower()
+        return DOJAH_SANDBOX_HOST if env == "sandbox" else DOJAH_PROD_HOST
+
+    def dojah_sandbox_bvn_aliases(self) -> dict[str, str]:
+        """typed BVN -> BVN Dojah's sandbox returns for it. Empty unless the
+        alias is set AND this is a non-production, sandbox-Dojah deployment
+        (re-checked here as defence in depth against a mutated settings)."""
+        raw = self.DOJAH_SANDBOX_BVN_ALIASES
+        if (
+            raw is None
+            or self.ENVIRONMENT.strip().lower() not in SANDBOX_ALIAS_ENVS
+            or self.dojah_base_url() != DOJAH_SANDBOX_HOST
+        ):
+            return {}
+        return _parse_bvn_aliases(raw.get_secret_value())
+
     def gift_card_allowed_countries(self) -> set[str]:
         return {
             p.strip().upper()
@@ -413,6 +495,9 @@ class Settings(BaseSettings):
         case_sensitive = True
         env_file = ".env"
         extra = "ignore"  # tolerate extra env vars so .env can document unused ones
+        # A settings error must never print env values (secrets, the sandbox
+        # BVN aliases): show field names and messages only.
+        hide_input_in_errors = True
 
 
 settings = Settings()

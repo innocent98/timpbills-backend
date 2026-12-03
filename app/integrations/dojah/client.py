@@ -11,7 +11,7 @@ import httpx
 from pydantic import SecretStr
 from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
-from app.core.config import settings
+from app.core.config import DOJAH_PROD_HOST, DOJAH_SANDBOX_HOST, settings
 from app.integrations.dojah.schemas import KycVerificationResult
 
 _KycStatus = Literal["success", "pending", "failed"]
@@ -49,8 +49,8 @@ class DojahError(Exception):
     pass
 
 
-_DEFAULT_PROD_HOST = "https://api.dojah.io"
-_SANDBOX_HOST = "https://sandbox.dojah.io"
+_DEFAULT_PROD_HOST = DOJAH_PROD_HOST
+_SANDBOX_HOST = DOJAH_SANDBOX_HOST
 
 
 def _resolve_base_url() -> str:
@@ -64,11 +64,7 @@ def _resolve_base_url() -> str:
     ``DOJAH_BASE_URL`` to something other than the ``api.dojah.io`` default
     (a proxy, a pinned test host) still overrides.
     """
-    configured = (settings.DOJAH_BASE_URL or "").rstrip("/")
-    if configured and configured != _DEFAULT_PROD_HOST:
-        return configured
-    env = (settings.DOJAH_ENVIRONMENT or "sandbox").lower()
-    return _SANDBOX_HOST if env == "sandbox" else _DEFAULT_PROD_HOST
+    return settings.dojah_base_url()
 
 
 class DojahClient:
