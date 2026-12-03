@@ -157,3 +157,34 @@ async def test_script_refuses_inactive_destination(env):
 async def test_script_unknown_transfer(env):
     code, out = await _run(env, "nope-anc_trsf", apply=True)
     assert code == script.EXIT_NOT_FOUND and "not found" in out
+
+
+async def test_script_apply_never_touches_a_matched_outbox_row(env):
+    from app.db.models._enums import BookDirection, BookPurpose, BookStatus
+    from app.db.models.anchor_book_transfer import AnchorBookTransfer
+
+    svc_tx = env.db  # a credit row whose Anchor transfer already exists
+    from app.services.transaction_service import TransactionService
+
+    ts = TransactionService(db=svc_tx)
+    tx = ts.create(user_id=env.user.id, type=TransactionType.refund, amount=Decimal("500.00"))
+    row = AnchorBookTransfer(
+        user_id=env.user.id,
+        transaction_id=tx.id,
+        direction=BookDirection.credit,
+        purpose=BookPurpose.refund,
+        status=BookStatus.queued,
+        amount_kobo=50_000,
+        base_reference="row-base-c",
+        last_attempt=0,
+    )
+    env.db.add(row)
+    env.db.commit()
+    t = await _transfer(env, MASTER, ref="row-base-c-a1")
+    for apply in (False, True):
+        code, out = await _run(env, t.id, apply=apply)
+        assert code == script.EXIT_MATCHED_ROW
+        assert "matched_outbox_row: yes" in out and "nothing written here" in out
+    assert _bal(env) == Decimal("0.00")
+    env.db.expire_all()
+    assert env.db.get(AnchorBookTransfer, row.id).status == BookStatus.queued

@@ -28,11 +28,13 @@ from collections.abc import Callable
 from typing import Any
 
 from app.services.anchor_book_events import BookAction, apply_planned, plan_book_transfer
-from app.services.anchor_money_service import AnchorMoneyService
+from app.services.anchor_money_service import AnchorMoneyService, BookRaceLost
 
 EXIT_OK = 0
 EXIT_NOT_FOUND = 1
 EXIT_REFUSED = 2
+EXIT_MATCHED_ROW = 3
+EXIT_RACE = 4
 
 _REFUSALS = {
     BookAction.not_completed: "transfer is not COMPLETED",
@@ -40,11 +42,17 @@ _REFUSALS = {
     BookAction.refuse_unknown_account: "destination is not an Anchor account of ours",
     BookAction.refuse_inactive_account: "destination account is not active",
     BookAction.ignore: "transfer touches none of our accounts",
+    BookAction.refuse_mismatch: "reference matches one of our rows but not its parties or amount",
+    BookAction.reversed_on_closed: "transfer was REVERSED after our row completed (ops must review)",
+}
+_MATCHED_ROW = {
+    BookAction.settle_row: "the sweep or webhook will settle our outbox row; nothing written here",
+    BookAction.late_purchase_debit: (
+        "the webhook or revisit sweep will book the late debit; nothing written here"
+    ),
+    BookAction.row_closed: "our outbox row is already finished; nothing written here",
 }
 _DESCRIPTIONS = {
-    BookAction.settle_row: "settle our outbox row (finish what we initiated)",
-    BookAction.late_purchase_debit: "book the late purchase debit and stage the refund",
-    BookAction.row_closed: "none, our outbox row is already finished",
     BookAction.already_applied: "none, already applied",
     BookAction.external_credit: "credit the user's wallet (Money received from Timpbills)",
 }
@@ -79,14 +87,22 @@ async def run(
     if refusal is not None:
         out(f"REFUSED: {refusal}")
         return EXIT_REFUSED
+    if plan.action in _MATCHED_ROW:
+        out(f"action: {_MATCHED_ROW[plan.action]}")
+        return EXIT_MATCHED_ROW
     out(f"action: {_DESCRIPTIONS[plan.action]}")
     if not apply:
         out("dry run: nothing written (use --apply to write)")
         return EXIT_OK
-    if plan.action in (BookAction.already_applied, BookAction.row_closed):
+    if plan.action is BookAction.already_applied:
         out("applied: nothing to do")
         return EXIT_OK
-    outcome = await apply_planned(db, AnchorMoneyService(db, client, redis), transfer, plan)
+    try:
+        outcome = await apply_planned(db, AnchorMoneyService(db, client, redis), transfer, plan)
+    except BookRaceLost:
+        db.rollback()
+        out("race lost: another writer applied this transfer, run again to confirm")
+        return EXIT_RACE
     out(f"applied: {outcome.value}")
     return EXIT_OK
 

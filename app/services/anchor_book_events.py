@@ -16,8 +16,8 @@ Anchor bodies, account numbers or PII (ids and kobo only).
 from __future__ import annotations
 
 import enum
-import re
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy.exc import IntegrityError
@@ -30,9 +30,12 @@ from app.db.models.anchor_book_transfer import AnchorBookTransfer
 from app.db.models.wallet_credit_key import WalletCreditKey
 from app.integrations.anchor.schemas import TransferResult
 from app.services.anchor_master import get_master_account_id
-from app.services.anchor_money_service import AnchorMoneyService, BookRaceLost, SettleOutcome
-
-_ATTEMPT_RE = re.compile(r"-a(\d+)$")
+from app.services.anchor_money_service import (
+    AnchorMoneyService,
+    BookRaceLost,
+    SettleOutcome,
+    split_reference,
+)
 
 
 class BookAction(str, enum.Enum):
@@ -43,6 +46,8 @@ class BookAction(str, enum.Enum):
     already_applied = "already_applied"
     not_completed = "not_completed"
     refuse_not_master_source = "refuse_not_master_source"
+    refuse_mismatch = "refuse_mismatch"  # matched our reference but not our movement
+    reversed_on_closed = "reversed_on_closed"
     refuse_unknown_account = "refuse_unknown_account"
     refuse_inactive_account = "refuse_inactive_account"
     ignore = "ignore"  # touches none of our accounts
@@ -58,7 +63,7 @@ class BookPlan:
 
 
 def base_reference(reference: str) -> str:
-    return _ATTEMPT_RE.sub("", reference)
+    return split_reference(reference)[0]
 
 
 def find_outbox_row(db: Session, transfer: TransferResult) -> AnchorBookTransfer | None:
@@ -78,6 +83,30 @@ def _accounts_by_deposit(db: Session, *ids: str | None) -> dict[str, AnchorAccou
         return {}
     rows = db.query(AnchorAccount).filter(AnchorAccount.deposit_account_id.in_(wanted)).all()
     return {a.deposit_account_id: a for a in rows}
+
+
+def _matches_row(
+    db: Session, row: AnchorBookTransfer, transfer: TransferResult, master_id: str
+) -> bool:
+    """A transfer found by reference is ours only if it is the same movement:
+    a BOOK transfer, the row's amount, user deposit -> Master for a debit and
+    Master -> user deposit for a credit, and not a different transfer id than
+    the one a finished row already recorded (a collision or a double send)."""
+    user_dep = (
+        db.query(AnchorAccount.deposit_account_id)
+        .filter(AnchorAccount.user_id == row.user_id)
+        .scalar()
+    )
+    if row.direction == BookDirection.debit:
+        parties = (user_dep, master_id)
+    else:
+        parties = (master_id, user_dep)
+    if (transfer.source_account_id, transfer.destination_account_id) != parties:
+        return False
+    if user_dep is None or transfer.kind != "BOOK" or transfer.amount_kobo != row.amount_kobo:
+        return False
+    open_row = row.status in (BookStatus.queued, BookStatus.sending)
+    return open_row or row.anchor_transfer_id in (None, transfer.id)
 
 
 async def plan_book_transfer(
@@ -101,8 +130,12 @@ async def plan_book_transfer(
 
     row = find_outbox_row(db, transfer)
     if row is not None:
+        if not _matches_row(db, row, transfer, master_id):
+            return plan(BookAction.refuse_mismatch, row)
         if row.status in (BookStatus.queued, BookStatus.sending):
             return plan(BookAction.settle_row, row)
+        if transfer.status == "REVERSED" and row.status == BookStatus.completed:
+            return plan(BookAction.reversed_on_closed, row)
         if (
             row.status == BookStatus.failed
             and row.direction == BookDirection.debit
@@ -144,6 +177,17 @@ async def apply_planned(
     if action is BookAction.late_purchase_debit:
         assert row is not None
         return _late_purchase_debit(db, svc, row, transfer)
+    if action is BookAction.refuse_mismatch:
+        log.error(
+            "anchor_book_unmatched transfer=%s direction=%s kobo=%s reason=reference_collision",
+            transfer.id,
+            plan.direction,
+            transfer.amount_kobo,
+        )
+        return SettleOutcome.unknown_account
+    if action is BookAction.reversed_on_closed:
+        log.error("anchor_book_reversed transfer=%s kobo=%s", transfer.id, transfer.amount_kobo)
+        return SettleOutcome.not_completed
     if action is BookAction.row_closed or action is BookAction.already_applied:
         return SettleOutcome.already_applied
     if action is BookAction.not_completed:
@@ -170,13 +214,43 @@ def _late_purchase_debit(
 ) -> SettleOutcome:
     """A purchase debit row the sweep already failed turns out COMPLETED: take
     the late-debit path (mirror debit keyed on the transfer, refund staged once)."""
-    m = _ATTEMPT_RE.search(transfer.reference)
-    attempt = int(m.group(1)) if m else (row.last_attempt or 1)
+    attempt = split_reference(transfer.reference)[1] or row.last_attempt or 1
     result = transfer.model_copy(update={"attempt": attempt})
     row_id, tx_id = row.id, row.transaction_id
     for _ in range(2):
         try:
-            return svc._complete_purchase_debit(row_id, tx_id, result)  # noqa: SLF001
+            return svc.complete_late_purchase_debit(row_id, tx_id, result)
         except (BookRaceLost, IntegrityError):
             db.rollback()
     return SettleOutcome.pending
+
+
+REVISIT_WINDOW = timedelta(hours=24)
+REVISIT_EVERY = timedelta(minutes=10)
+
+
+async def revisit_failed_purchase_debit(
+    db: Session, svc: AnchorMoneyService, client: Any, redis: Any, row_id: Any, now: datetime
+) -> SettleOutcome | None:
+    """M4: a purchase debit finished ``failed`` as absent can still COMPLETE at
+    Anchor later. Look it up by its own reference (at most every 10 minutes per
+    row, tracked in ``next_attempt_at``) and, if COMPLETED and the parties and
+    amount match, book it late. Returns None when nothing was found."""
+    row = db.get(AnchorBookTransfer, row_id)
+    if (
+        row is None
+        or row.status != BookStatus.failed
+        or row.direction != BookDirection.debit
+        or row.purpose != BookPurpose.purchase
+    ):
+        return None
+    row.next_attempt_at = now + REVISIT_EVERY
+    attempt = row.last_attempt or 1
+    reference = f"{row.base_reference}-a{attempt}"
+    db.commit()
+    transfer = await client.get_transfer_by_reference(reference)
+    if transfer is None or transfer.status != "COMPLETED":
+        return None
+    transfer = transfer.model_copy(update={"attempt": attempt})
+    plan = await plan_book_transfer(db, client, redis, transfer)
+    return await apply_planned(db, svc, transfer, plan)

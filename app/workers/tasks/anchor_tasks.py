@@ -389,6 +389,56 @@ async def settle_anchor_book_transfers_impl(
             ran += 1
         except Exception:
             log.exception("settle_anchor_book_transfers: failed row=%s", row_id)
+    return ran + await _revisit_failed_purchase_debits(session_scope, client, redis, now)
+
+
+async def _revisit_failed_purchase_debits(
+    session_scope: Callable[[], AbstractContextManager[Session]],
+    client: Any,
+    redis: Any,
+    now: Callable[[], datetime],
+) -> int:
+    """M4: purchase debits that ended ``failed`` as absent (never confirmed at
+    Anchor) are looked up again for 24 h, at most every 10 minutes per row; one
+    that turns out COMPLETED is booked late with its refund staged."""
+    from app.db.models._enums import BookDirection, BookPurpose, BookStatus
+    from app.db.models.anchor_book_transfer import AnchorBookTransfer
+    from app.services.anchor_book_events import REVISIT_WINDOW, revisit_failed_purchase_debit
+    from app.services.anchor_money_service import AnchorMoneyService
+
+    current = now()
+    with session_scope() as db:
+        ids = [
+            r[0]
+            for r in db.query(AnchorBookTransfer.id)
+            .filter(
+                AnchorBookTransfer.status == BookStatus.failed,
+                AnchorBookTransfer.direction == BookDirection.debit,
+                AnchorBookTransfer.purpose == BookPurpose.purchase,
+                AnchorBookTransfer.anchor_transfer_id.is_(None),
+                AnchorBookTransfer.created_at > current - REVISIT_WINDOW,
+                or_(
+                    AnchorBookTransfer.next_attempt_at.is_(None),
+                    AnchorBookTransfer.next_attempt_at <= current,
+                ),
+            )
+            .order_by(AnchorBookTransfer.created_at.asc())
+            .limit(_BOOK_SWEEP_LIMIT)
+            .all()
+        ]
+    ran = 0
+    for row_id in ids:
+        try:
+            with session_scope() as db:
+                svc = AnchorMoneyService(db, client, redis, now=now)
+                await revisit_failed_purchase_debit(db, svc, client, redis, row_id, current)
+            ran += 1
+        except Exception as exc:  # noqa: BLE001
+            log.warning(
+                "settle_anchor_book_transfers: revisit failed row=%s err=%s",
+                row_id,
+                type(exc).__name__,
+            )
     return ran
 
 

@@ -194,3 +194,92 @@ def test_beat_runs_the_sweep_every_minute():
     entry = celery_app.conf.beat_schedule["settle-anchor-book-transfers-every-min"]
     assert entry["task"] == "app.workers.tasks.anchor_tasks.settle_anchor_book_transfers"
     assert entry["schedule"] == crontab(minute="*")
+
+
+# ── M4: failed purchase debits are looked up again for 24 hours ─────────────
+
+
+def _failed_debit(env, *, created_ago=timedelta(0)):
+    svc = TransactionService(db=env.db)
+    tx = svc.create(user_id=env.user.id, type=TransactionType.airtime, amount=Decimal("1000.00"))
+    svc.transition(tx, to_status=TransactionStatus.failed, reason="anchor_debit_unconfirmed")
+    row = AnchorBookTransfer(
+        user_id=env.user.id,
+        transaction_id=tx.id,
+        direction=BookDirection.debit,
+        purpose=BookPurpose.purchase,
+        status=BookStatus.failed,
+        failure_reason="not_found",
+        amount_kobo=100_000,
+        base_reference=book_reference(tx.reference, BookDirection.debit),
+        last_attempt=1,
+    )
+    env.db.add(row)
+    env.db.commit()
+    row.created_at = env.clock["now"] - created_ago
+    env.db.commit()
+    return row
+
+
+def _mirror(env):
+    env.db.expire_all()
+    return env.db.query(Wallet).filter_by(user_id=env.user.id).one().balance
+
+
+async def test_failed_debit_found_completed_later_is_booked_late_once(env):
+    row = _failed_debit(env)
+    rid, base = row.id, row.base_reference
+    env.clock["now"] += timedelta(minutes=2)
+    await _sweep(env)  # absent: nothing happens, next look is 10 minutes away
+    assert _status(env, rid) == BookStatus.failed
+    await env.fake.create_book_transfer(
+        source_account_id=DEP,
+        destination_account_id=MASTER,
+        amount_kobo=100_000,
+        reference=f"{base}-a1",
+        reason="x",
+    )
+    env.clock["now"] += timedelta(minutes=5)
+    await _sweep(env)  # still inside the 10 minute cadence
+    assert _status(env, rid) == BookStatus.failed
+    env.clock["now"] += timedelta(minutes=6)
+    await _sweep(env)
+    assert _status(env, rid) == BookStatus.late_completed
+    assert _mirror(env) == Decimal("4000.00")
+    refunds = env.db.query(AnchorBookTransfer).filter_by(direction=BookDirection.credit).all()
+    assert len(refunds) == 1
+    env.clock["now"] += timedelta(minutes=30)
+    await _sweep(env)  # the refund row is settled; the debit is never looked up again
+    assert _mirror(env) == Decimal("5000.00") - Decimal("1000.00") + Decimal("1000.00")
+
+
+async def test_failed_debit_not_looked_up_after_24_hours(env):
+    row = _failed_debit(env, created_ago=timedelta(hours=25))
+    rid, base = row.id, row.base_reference
+    await env.fake.create_book_transfer(
+        source_account_id=DEP,
+        destination_account_id=MASTER,
+        amount_kobo=100_000,
+        reference=f"{base}-a1",
+        reason="x",
+    )
+    await _sweep(env)
+    assert _status(env, rid) == BookStatus.failed
+    assert _mirror(env) == Decimal("5000.00")
+
+
+async def test_failed_debit_revisit_ignores_wrong_parties(env, errors):
+    row = _failed_debit(env)
+    rid, base = row.id, row.base_reference
+    await env.fake.create_book_transfer(  # Master -> user under our reference
+        source_account_id=MASTER,
+        destination_account_id=DEP,
+        amount_kobo=100_000,
+        reference=f"{base}-a1",
+        reason="x",
+    )
+    await _sweep(env)
+    assert _status(env, rid) == BookStatus.failed
+    assert _mirror(env) == Decimal("5000.00")
+    assert env.db.query(AnchorBookTransfer).filter_by(direction=BookDirection.credit).count() == 0
+    assert any("anchor_book_unmatched" in e for e in errors)

@@ -116,6 +116,19 @@ def _aware(dt: datetime | None) -> datetime | None:
     return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
 
 
+_ATTEMPT_SUFFIX = re.compile(r"-a(\d+)$")
+
+
+def split_reference(reference: str) -> tuple[str, int | None]:
+    """The one parser for a book transfer reference: ``<base>-a<n>`` gives
+    ``(base, n)``; anything else (a dashboard reference such as ``comp-alice``)
+    is its own base with no attempt."""
+    m = _ATTEMPT_SUFFIX.search(reference)
+    if m is None:
+        return reference, None
+    return reference[: m.start()], int(m.group(1))
+
+
 def book_reference(tx_reference: str, direction: BookDirection) -> str:
     """Base reference of a book transfer. Anchor rejects uppercase (R10), so
     it is lowercased; the attempt suffix ``-a<n>`` is added by the safe sender."""
@@ -541,6 +554,14 @@ class AnchorMoneyService:
         )
         self._db.commit()
         return SettleOutcome.completed
+
+    def complete_late_purchase_debit(
+        self, row_id: UUID, tx_id: UUID, result: TransferResult
+    ) -> SettleOutcome:
+        """Public entry for a purchase debit found COMPLETED after the row was
+        finished (webhook or revisit sweep): books it late (keyed mirror debit,
+        refund staged once). The caller has already verified parties and amount."""
+        return self._complete_purchase_debit(row_id, tx_id, result)
 
     # ── staging (credits, clawbacks): never commits ─────────────────────────
 
@@ -1174,7 +1195,7 @@ class AnchorMoneyService:
     def _apply_external(self, transfer: TransferResult, user_id: UUID, key: str) -> SettleOutcome:
         if self._key_applied(key):
             return SettleOutcome.already_applied
-        base = transfer.reference.rsplit("-a", 1)[0]
+        base, _attempt = split_reference(transfer.reference)
         if (
             self._db.query(AnchorBookTransfer.id)
             .filter(

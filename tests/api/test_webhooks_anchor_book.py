@@ -398,3 +398,95 @@ async def test_book_completed_for_failed_purchase_debit_takes_late_debit_path(
     assert len(refunds) == 1 and refunds[0].amount_kobo == 100_000
     assert db_session.query(WalletCreditKey).filter_by(key=f"anchor_bk:{t.id}").count() == 1
     assert all(e.processed for e in _events(db_session))
+
+
+def _failed_debit_row(db, user, kobo=100_000):
+    svc = TransactionService(db=db)
+    tx = svc.create(user_id=user.id, type=TransactionType.airtime, amount=Decimal(kobo) / 100)
+    svc.transition(tx, to_status=TransactionStatus.failed, reason="anchor_debit_unconfirmed")
+    row = AnchorBookTransfer(
+        user_id=user.id,
+        transaction_id=tx.id,
+        direction=BookDirection.debit,
+        purpose=BookPurpose.purchase,
+        status=BookStatus.failed,
+        failure_reason="not_found",
+        amount_kobo=kobo,
+        base_reference=book_reference(tx.reference, BookDirection.debit),
+        last_attempt=1,
+    )
+    db.add(row)
+    db.commit()
+    return row
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("variant", ["master_to_user", "wrong_amount", "other_account"])
+async def test_late_debit_requires_matching_parties_and_amount(
+    client, db_session, fake, notified, errors, variant
+):
+    user = _user(db_session)
+    row = _failed_debit_row(db_session, user)
+    ref = f"{row.base_reference}-a1"
+    if variant == "master_to_user":
+        t = await _book(fake, MASTER, DEP, 100_000, ref)
+    elif variant == "wrong_amount":
+        t = await _book(fake, DEP, MASTER, 99_000, ref)
+    else:
+        t = await _book(fake, PROBE, MASTER, 100_000, ref)
+    await _post(client, _event(t.id, "book.transfer.successful"))
+    assert _bal(db_session, user) == Decimal("5000.00")
+    db_session.expire_all()
+    assert db_session.get(AnchorBookTransfer, row.id).status == BookStatus.failed
+    assert (
+        db_session.query(AnchorBookTransfer).filter_by(direction=BookDirection.credit).count() == 0
+    )
+    assert db_session.query(WalletCreditKey).count() == 0
+    assert any("anchor_book_unmatched" in e for e in errors)
+
+
+@pytest.mark.asyncio
+async def test_closed_row_with_a_different_transfer_id_alerts(client, db_session, fake, errors):
+    user = _user(db_session)
+    refund, rid = _staged_credit(db_session, user)
+    first = await _book(fake, MASTER, DEP, 100_000, f"{refund.reference.lower()}-c-a1")
+    await _post(client, _event(first.id, "book.transfer.successful"))
+    assert _bal(db_session, user) == Decimal("6000.00")
+    # a double send under the next attempt name
+    second = await _book(fake, MASTER, DEP, 100_000, f"{refund.reference.lower()}-c-a2")
+    await _post(client, _event(second.id, "book.transfer.successful"))
+    assert _bal(db_session, user) == Decimal("6000.00")
+    assert any("anchor_book_unmatched" in e for e in errors)
+
+
+@pytest.mark.asyncio
+async def test_dashboard_reference_like_comp_alice_is_an_external_credit(
+    client, db_session, fake, notified
+):
+    from app.services.anchor_money_service import split_reference
+
+    assert split_reference("comp-alice") == ("comp-alice", None)
+    assert split_reference("abc-c-a12") == ("abc-c", 12)
+    user = _user(db_session)
+    refund, rid = _staged_credit(db_session, user)
+    row = db_session.get(AnchorBookTransfer, rid)
+    row.base_reference = "comp"  # what the old rsplit("-a") parser reduced "comp-alice" to
+    db_session.commit()
+    t = await _book(fake, MASTER, DEP, 50_000, "comp-alice")
+    await _post(client, _event(t.id, "book.transfer.successful"))
+    assert _bal(db_session, user) == Decimal("5500.00")
+    assert db_session.query(Transaction).filter_by(type=TransactionType.wallet_funding).count() == 1
+
+
+@pytest.mark.asyncio
+async def test_reversed_transfer_on_completed_row_alerts_no_money(
+    client, db_session, fake, notified, errors
+):
+    user = _user(db_session)
+    refund, rid = _staged_credit(db_session, user)
+    t = await _book(fake, MASTER, DEP, 100_000, f"{refund.reference.lower()}-c-a1")
+    await _post(client, _event(t.id, "book.transfer.successful"))
+    fake._transfers_by_id[t.id] = t.model_copy(update={"status": "REVERSED"})
+    await _post(client, _event(t.id, "book.transfer.failed"))
+    assert _bal(db_session, user) == Decimal("6000.00")
+    assert any("anchor_book_reversed" in e for e in errors)
