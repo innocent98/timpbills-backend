@@ -153,7 +153,7 @@ UX: label it "Acknowledge", never "Fix" or "Resolve". The balance is not correct
   ```
   [S-06] (sent from a developer machine, unsigned; the staging DB showed no new row afterwards).
 - **Anchor's own deliveries pass the allow-list.** Real deliveries from `18.133.55.102` were accepted behind the staging proxy (HTTP 200) and stored [S-13].
-- **Replay and drift after a late credit (live).** After #68 deployed, the 2-minute replay processed the 4 stored `transaction.created` notices: test user 1's ₦100 Payment was credited once (`credit_source: "replay"`), and three Payments into a sandbox probe account that is not a Timpbills account were ignored [S-16], [S-17]. On the next 5-minute pass, the open drift row was updated in place from 60,000 to 50,000 kobo, with no second row [S-19]. The remaining ₦500 is a book transfer, which phase 4 handles.
+- **Replay and drift after a late credit (live).** After #68 deployed, the 2-minute replay processed the 4 stored `transaction.created` notices: test user 1's ₦100 Payment was credited once (`credit_source: "replay"`), and three Payments into a sandbox probe account that is not a Timpbills account were ignored [S-16], [S-17]. On the next 5-minute pass, the open drift row was updated in place from 60,000 to 50,000 kobo, with no second row [S-19]. After the fresh webhook credit, Anchor and the wallet both rose by ₦100 and the diff stayed at 50,000 kobo [S-24]. The remaining ₦500 is a book transfer, which phase 4 handles.
 - **The reconciler runs on staging.** The 14:00 UTC run checked test user 1's account and returned `{'failed': 0, 'backstop_only': 1}`: the account was checked for missed transfers, but its wallet is still on `paystack`, so there is no balance comparison and no drift row [S-07], [S-08]. There is no FE endpoint for reconciliation state; drifts surface only through section 7.
 
 ## 9. UX rules the app must follow
@@ -179,7 +179,7 @@ UX: label it "Acknowledge", never "Fix" or "Resolve". The balance is not correct
 | Reconciler runs every 5 minutes, backstop for every active account | verified live | [S-07], [S-08] |
 | Money-in credit from a live `transaction.created` (Payment path, `anchor_nip` row, meta keys) | verified live (#68) | [S-18], [S-20], [S-22], [S-23] |
 | Stored notices replayed: credited exactly once, unknown accounts ignored | verified live (#68) | [S-16], [S-17] |
-| Drift recomputed on the same row after a late credit | verified live (#68) | [S-19] |
+| Drift recomputed on the same row after a late credit; unchanged by an on-time credit | verified live (#68) | [S-19], [S-24] |
 | `session_id` null on Payment credits | verified live | [S-22] |
 | `anchor_inbound_id` meta (`nip.inbound` path) | NOT verified live | staging never produced the event; code + tests |
 | `anchor_money_received` push and email delivered | verified live (delivery status) | [S-19], [S-20] notification_logs |

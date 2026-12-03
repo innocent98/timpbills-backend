@@ -1,0 +1,5 @@
+# Staging DB + worker log, read-only, captured 2026-12-03T15:45:47Z. The reconcile pass after the live webhook credit (capture 20).
+# Drift row: status | anchor_available_kobo | mirror_kobo | diff_kobo | passes | last_seen_at
+open|70000|20000|50000|11|2026-12-03 15:45:08.384034+00
+# Anchor and the mirror both rose by 10,000 kobo; the diff stayed 50,000 (the phase 4 book transfer). No anchor_drift_overcredit.
+[2026-12-03 15:45:08,466: INFO/ForkPoolWorker-1] Task app.workers.tasks.anchor_tasks.reconcile_anchor_balances[2a16af30-5fe5-46e7-b938-22b8e0815151] succeeded in 8.384864208754152s: {'failed': 0, 'drift_open': 1}

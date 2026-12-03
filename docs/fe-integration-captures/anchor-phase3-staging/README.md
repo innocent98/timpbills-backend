@@ -34,6 +34,7 @@ Cited from `docs/fe-integration-guide-anchor-money-in.md` as `[S-NN]` (file numb
 | 21 | `GET /wallet` after both credits: ₦200.00. The harness's 10-digit redaction also masked 10 digits inside the hex `request_id` |
 | 22 | `GET /transactions?limit=5`: the two `anchor_nip` `wallet_funding` rows (`webhook`, `replay`), `session_id: null` on both |
 | 23 | API log: `POST /api/v1/webhooks/anchor` signature checked, 200 in 1.76 s |
+| 24 | the 15:45 reconcile pass after the webhook credit: Anchor 70,000, mirror 20,000, diff still 50,000 kobo on the same row (`passes: 11`); no `anchor_drift_overcredit` |
 | 08 | DB state per Anchor account (before the backfill): `active`, stamped `reconciled_at`, wallet provider `paystack`, balance 0.00, 0 blocking DVAs, 0 live drift rows |
 
 ## Not capturable today (and why)
