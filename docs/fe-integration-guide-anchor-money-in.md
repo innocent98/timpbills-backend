@@ -91,12 +91,12 @@ A user who never had a Paystack DVA gets 404:
 ```
 [S-05]
 
-### Create: `POST /api/v1/wallet/virtual-account` now refused on Anchor wallets **NOT verified live**
-Source: `app/api/v1/endpoints/wallet.py:222-229` and `tests/api/test_virtual_account_endpoints.py` (fix commit `5ec81d7`). When the user's wallet has moved to Anchor (`wallets.provider = anchor`, which the app cannot see directly), creating a Paystack DVA returns **409**:
+### Create: `POST /api/v1/wallet/virtual-account` now refused on Anchor wallets
+When the user's wallet has moved to Anchor (`wallets.provider = anchor`, which the app cannot see directly), creating a Paystack DVA returns **409** before any Paystack call is made:
 ```json
-{"success": false, "data": null, "error": {"code": "WALLET_ON_ANCHOR", "message": "Use your Timpbills account number to receive money.", "details": null}, "request_id": "..."}
+{"success": false, "data": null, "error": {"code": "WALLET_ON_ANCHOR", "message": "Use your Timpbills account number to receive money.", "details": null}, "request_id": "3ca95e3b1fbe474cbd59ba1a606abd77"}
 ```
-Not captured: on staging no wallet has moved to Anchor yet (test user 1's wallet stays on `paystack`, [S-08]), so the call would have created a real Paystack DVA instead.
+[S-09], after the approved staging backfill moved test user 1's ₦0 wallet to `anchor`. The request body was obviously fake zeros, and no DVA row was created. The guard runs after body validation, so a malformed body still gets the usual 422 first. `GET /wallet` keeps the same shape after the move [S-10].
 
 App rule: when `receiving_enabled` is `true`, do not offer "Get an account number" (Paystack) at all. On a 409 `WALLET_ON_ANCHOR`, send the user to their Timpbills account number with the message as returned.
 
@@ -139,7 +139,7 @@ UX: label it "Acknowledge", never "Fix" or "Resolve". The balance is not correct
 | `GET /wallet` shape | verified live | [S-03] |
 | Transactions list shape (no money-in rows yet) | verified live | [S-04] |
 | `GET /wallet/virtual-account` 404 `NO_VIRTUAL_ACCOUNT` | verified live | [S-05] |
-| `POST /wallet/virtual-account` 409 `WALLET_ON_ANCHOR` | NOT verified live | code + tests; no Anchor wallet on staging |
+| `POST /wallet/virtual-account` 409 `WALLET_ON_ANCHOR` | verified live | [S-09] |
 | Webhook from a non-Anchor address: 403 `FORBIDDEN_SOURCE`, nothing stored | verified live | [S-06] + DB check |
 | Webhook from Anchor's own address passes the allow-list behind the staging proxy | NOT verified live | no Anchor delivery since deploy |
 | Reconciler runs every 5 minutes, backstop for every active account | verified live | [S-07], [S-08] |

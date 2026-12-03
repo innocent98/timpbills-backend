@@ -1,0 +1,28 @@
+{
+  "captured_at_utc": "2026-12-03T14:12:33Z",
+  "env": "staging",
+  "note": "After the approved staging backfill moved test user 1's zero-balance wallet to provider anchor (2026-12-03). Body values are obviously fake zeros; the guard refuses before any Paystack call.",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/wallet/virtual-account",
+    "body": {
+      "bvn": "00000000000",
+      "account_number": "PLACEHOLDER_10_DIGITS",
+      "bank_code": "000"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "WALLET_ON_ANCHOR",
+        "message": "Use your Timpbills account number to receive money.",
+        "details": null
+      },
+      "request_id": "3ca95e3b1fbe474cbd59ba1a606abd77"
+    }
+  },
+  "elapsed_s": 0.55
+}
