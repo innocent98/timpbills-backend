@@ -29,7 +29,8 @@ Phases: 1 foundations, 2 accounts, 3 money in + reconcile, 4 bills/refunds on bo
 - [x] Staging: webhook registered in Anchor sandbox, secret + PII keys in `.env.staging.enc` (#58)
 - [x] First delivery (dashboard Test event) captured; form `b64_of_hex` matched; `b64_of_raw`/`hex` removed (follow-up PR)
 - [x] By-reference 404 shape probed (sandbox)
-- [ ] Real money-event payloads (`nip.inbound.completed`, `book.transfer.*`) not yet captured: simulation needs a dashboard login (phase 3 Task 0B asked; parser accepts both envelopes meanwhile)
+- [x] `book.transfer.initiated` / `.successful` payloads captured from the sandbox dashboard 2026-12-03 (`docs/research/anchor-phase4-book-transfer-events/`): pointer only, no amount; delivery to staging not yet seen
+- [ ] `nip.inbound.completed` payload not yet captured: the sandbox has no NIP inbound simulation (dashboard "Simulate Transfer" is a book transfer); asking Anchor support
 - [x] Phase 3 hardening from spec: sender IP allow-list (18.133.55.102) + confirm money events via Anchor API fetch before crediting (phase 3 branch; staging allow-list check pending)
 - [x] Phase 2 accounts built (see section below)
 - [ ] Phase 3 and later (see spec section 10)

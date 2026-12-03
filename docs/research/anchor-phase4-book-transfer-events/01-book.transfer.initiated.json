@@ -1,0 +1,43 @@
+{
+  "data": {
+    "id": "17963067587063215-anc_et_ts",
+    "type": "book.transfer.initiated",
+    "attributes": {
+      "createdAt": "2026-12-03T14:05:58.706935571",
+      "env": "TEST"
+    },
+    "relationships": {
+      "transfer": {
+        "data": {
+          "id": "17963067586951495-anc_trsf",
+          "type": "BOOK_TRANSFER"
+        }
+      },
+      "program": {
+        "data": {
+          "id": "Default",
+          "type": "Program"
+        }
+      },
+      "destinationAccount": {
+        "data": {
+          "id": "17961631169632-anc_acc",
+          "type": "DepositAccount"
+        }
+      },
+      "account": {
+        "data": {
+          "id": "17961631162211-anc_acc",
+          "type": "DepositAccount"
+        }
+      },
+      "customer": {
+        "data": {
+          "id": "179616168940328-anc_ind_cst",
+          "type": "IndividualCustomer"
+        }
+      }
+    }
+  },
+  "included": []
+}
