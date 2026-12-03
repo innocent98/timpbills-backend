@@ -15,12 +15,15 @@ from app.integrations.anchor.errors import (
 )
 from app.integrations.anchor.schemas import (
     AccountNumber,
+    AnchorPayment,
+    AnchorTransaction,
     Balance,
     Customer,
     CustomerInput,
     DepositAccount,
     InboundTransfer,
     OrgAccount,
+    PaymentSettlement,
     TransferResult,
 )
 
@@ -47,6 +50,9 @@ class FakeAnchorClient:
         self._fail_after_record: bool = False
         self._seq = 0
         self._inbound: dict[str, InboundTransfer] = {}
+        self._payments: dict[str, AnchorPayment] = {}
+        self._transactions: dict[str, AnchorTransaction] = {}
+        self._payment_txn: dict[str, str] = {}
         self._customers: dict[str, Customer] = {}
         self._customer_inputs: dict[str, CustomerInput] = {}
         self._submitted: set[str] = set()
@@ -208,6 +214,117 @@ class FakeAnchorClient:
         self._maybe_fail()
         rows = [t for t in self._inbound.values() if t.account_id == account_id]
         return list(reversed(rows))[:size]
+
+    # ── transactions and payments (bank transfers into a virtual NUBAN) ──
+    def add_transaction(
+        self,
+        account_id: str,
+        amount_kobo: int,
+        *,
+        type: str = "NIPTransaction",
+        transaction_type: str = "Settlement",
+        direction: str = "Credit",
+        payment_id: str | None = None,
+    ) -> str:
+        self._seq += 1
+        txn_id = f"fake-txn-{self._seq:06d}-anc_txn"
+        self._transactions[txn_id] = AnchorTransaction(
+            id=txn_id,
+            type=type,
+            transaction_type=transaction_type,
+            direction=direction,
+            amount_kobo=amount_kobo,
+            account_id=account_id,
+            payment_id=payment_id,
+            created_at="2026-12-03T10:00:00",
+        )
+        return txn_id
+
+    def add_payment(
+        self,
+        account_id: str,
+        amount_kobo: int,
+        *,
+        fee_kobo: int = 0,
+        settled: bool = True,
+        sender_name: str = "James Doe Smith",
+        sender_account: str = "8166666666",
+        bank: str = "Paycom(opay)",
+        paid_at: str = "2026-12-03T10:00:00",
+    ) -> str:
+        """Record a payment; a settled one also gets its PaymentSettlement and
+        NIPTransaction and raises the account balance. Unsettled ones have no
+        settlements until ``settle_payment`` (Anchor settles after about 30 s)."""
+        self._seq += 1
+        payment_id = f"fake-py-{self._seq:06d}-anc_py"
+        self._payments[payment_id] = AnchorPayment(
+            id=payment_id,
+            type="BankTransfer",
+            amount_kobo=amount_kobo,
+            fee_kobo=fee_kobo,
+            account_id=account_id,
+            reference=f"fake-py-ref-{self._seq:06d}",
+            narration=f"Transfer from {sender_name}",
+            paid_at=paid_at,
+            created_at=paid_at,
+            currency="NGN",
+            counter_party_name=sender_name,
+            counter_party_account=sender_account,
+            counter_party_bank=bank,
+        )
+        if settled:
+            self.settle_payment(payment_id)
+        return payment_id
+
+    def settle_payment(self, payment_id: str) -> None:
+        """Settle the payment: the net amount lands in its account."""
+        p = self._payments[payment_id]
+        self._seq += 1
+        settled = p.amount_kobo - p.fee_kobo
+        settlement = PaymentSettlement(
+            id=f"fake-set-{self._seq:06d}-anc_set",
+            amount_kobo=p.amount_kobo,
+            settled_amount_kobo=settled,
+            status="COMPLETED",
+        )
+        p.settlement_ids = [*p.settlement_ids, settlement.id]
+        p.settlements = [*p.settlements, settlement]
+        self._payment_txn[payment_id] = self.add_transaction(
+            p.account_id, settled, payment_id=payment_id
+        )
+        self._balances[p.account_id] = self._balances.get(p.account_id, 0) + settled
+
+    def transaction_id_for(self, payment_id: str) -> str:
+        return self._payment_txn[payment_id]
+
+    async def get_transaction(self, transaction_id: str) -> AnchorTransaction | None:
+        if self._injected_not_found():
+            return None
+        return self._transactions.get(transaction_id)
+
+    async def get_payment(self, payment_id: str) -> AnchorPayment | None:
+        if self._injected_not_found():
+            return None
+        p = self._payments.get(payment_id)
+        return p.model_copy(deep=True) if p is not None else None
+
+    async def list_payments(self, account_id: str, *, size: int = 20) -> list[AnchorPayment]:
+        self._maybe_fail()
+        rows = [p for p in self._payments.values() if p.account_id == account_id]
+        # Like Anchor's list, carry ids only (no included settlements).
+        return [p.model_copy(update={"settlements": []}, deep=True) for p in reversed(rows)][:size]
+
+    def _injected_not_found(self) -> bool:
+        """True when fail_next injected a 404/412 (the real client maps "not found" to None)."""
+        try:
+            self._maybe_fail()
+        except AnchorUnavailable:
+            raise
+        except AnchorError as exc:
+            if exc.status not in (404, 412):
+                raise
+            return True
+        return False
 
     # ── customers, KYC, deposit accounts ─────────────────────────────────
     def _customer(self, customer_id: str) -> Customer:
