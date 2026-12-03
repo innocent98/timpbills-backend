@@ -43,7 +43,7 @@ def _sqlite_real_savepoints(db_session):
     event.remove(engine, "begin", _begin)
 
 
-def _setup(db, *, kyc=KycLevel.tier_1, balance="0.00"):
+def _setup(db, *, kyc=KycLevel.tier_1, balance="0.00", wallet=True):
     user = User(
         email=f"{uuid4().hex[:8]}@t.co",
         phone=f"+23480{uuid4().int % 10**8:08d}",
@@ -61,7 +61,8 @@ def _setup(db, *, kyc=KycLevel.tier_1, balance="0.00"):
             account_number="5500000001",
         )
     )
-    db.add(Wallet(user_id=user.id, balance=Decimal(balance), balance_cap=Decimal("300000.00")))
+    if wallet:
+        db.add(Wallet(user_id=user.id, balance=Decimal(balance), balance_cap=Decimal("300000.00")))
     db.commit()
     return user
 
@@ -270,3 +271,50 @@ def test_race_on_credit_key_rolls_back_and_raises(db_session, monkeypatch):
         _apply(db_session, fake, iid)
     assert db_session.query(Transaction).count() == 0
     assert db_session.query(Payment).count() == 0
+
+
+def test_apply_does_not_commit_when_user_has_no_wallet(db_session):
+    """get_or_create commits; the service must create the wallet flush-only so
+    a caller rollback leaves no payment row behind (else the credit is lost)."""
+    user = _setup(db_session, wallet=False)
+    fake = FakeAnchorClient()
+    iid = fake.add_inbound(DEP, 100000)
+    res = _apply(db_session, fake, iid)
+    assert res.outcome is InboundOutcome.credited
+    db_session.rollback()
+    assert db_session.query(Transaction).count() == 0
+    assert db_session.query(Payment).count() == 0
+    assert db_session.query(Wallet).count() == 0
+    res = _apply(db_session, fake, iid, source="replay")
+    db_session.commit()
+    assert res.outcome is InboundOutcome.credited
+    assert _bal(db_session, user) == Decimal("1000.00")
+    assert db_session.query(Wallet).filter_by(user_id=user.id).one().balance_cap == Decimal(
+        "300000.00"
+    )
+
+
+def test_unrelated_integrity_error_is_not_swallowed(db_session, monkeypatch):
+    from sqlalchemy.exc import IntegrityError
+
+    user = _setup(db_session)
+    fake = FakeAnchorClient()
+    iid = fake.add_inbound(DEP, 100000)
+
+    def boom(self, **kw):
+        raise IntegrityError("insert", {}, Exception("reference collision"))
+
+    monkeypatch.setattr("app.services.transaction_service.TransactionService.create", boom)
+    with pytest.raises(IntegrityError):
+        _apply(db_session, fake, iid)
+    db_session.rollback()
+    assert db_session.query(Payment).count() == 0
+    assert _bal(db_session, user) == Decimal("0.00")
+
+
+def test_sandbox_host_match_is_exact(db_session, monkeypatch):
+    _setup(db_session)
+    fake = FakeAnchorClient()
+    iid = fake.add_inbound(DEP, 100000, type="SandboxFundingTransfer")
+    monkeypatch.setattr(settings, "ANCHOR_BASE_URL", "https://api.sandbox.getanchor.co.evil.com")
+    assert _apply(db_session, fake, iid).outcome is InboundOutcome.rejected_type

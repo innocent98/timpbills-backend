@@ -23,15 +23,23 @@ from app.core.logger import log
 from app.db.models._enums import TransactionStatus, TransactionType
 from app.db.models.anchor_account import AnchorAccount
 from app.db.models.payment import Payment, PaymentStatus
+from app.db.models.user import User
+from app.db.models.wallet import Wallet
 from app.db.models.wallet_credit_key import WalletCreditKey
 from app.integrations.anchor.schemas import redact_digits
 from app.services.transaction_service import TransactionService
-from app.services.wallet_service import OverCapPolicy, WalletService
+from app.services.wallet_service import (
+    _UNLIMITED_CAP,
+    OverCapPolicy,
+    WalletService,
+    _resolve_cap,
+)
 
 Source = Literal["webhook", "replay", "reconcile"]
 
 _NIP_TYPE = "InboundNIPTransfer"
 _SANDBOX_TYPE = "SandboxFundingTransfer"
+_SANDBOX_HOST = "api.sandbox.getanchor.co"
 
 
 class InboundOutcome(str, enum.Enum):
@@ -70,8 +78,7 @@ class InboundResult:
 
 
 def _is_sandbox_host() -> bool:
-    host = urlparse(settings.ANCHOR_BASE_URL).hostname or ""
-    return "sandbox" in host
+    return urlparse(settings.ANCHOR_BASE_URL).hostname == _SANDBOX_HOST
 
 
 def _type_allowed(t_type: str) -> bool:
@@ -89,6 +96,20 @@ class AnchorInboundService:
     def __init__(self, db: Session, client) -> None:
         self._db = db
         self._client = client
+
+    def _ensure_wallet(self, user_id: UUID) -> None:
+        if self._db.query(Wallet.id).filter(Wallet.user_id == user_id).first():
+            return
+        user = self._db.query(User).filter(User.id == user_id).first()
+        cap = _resolve_cap(user.kyc_level) if user else Decimal("50000.00")
+        self._db.add(
+            Wallet(
+                user_id=user_id,
+                balance=Decimal("0.00"),
+                balance_cap=cap if cap is not None else _UNLIMITED_CAP,
+            )
+        )
+        self._db.flush()
 
     async def apply(self, inbound_id: str, *, source: Source) -> InboundResult:
         t = await self._client.get_inbound_transfer(inbound_id)
@@ -125,6 +146,10 @@ class AnchorInboundService:
         ):
             return InboundResult(InboundOutcome.already_applied)
 
+        # Wallets are created lazily and get_or_create COMMITS. Make sure the
+        # wallet exists (flush only) so credit() never commits our staged rows.
+        self._ensure_wallet(acct.user_id)
+
         amount = Decimal(t.amount_kobo) / 100
         sender_name = t.source_account_name
         meta = {
@@ -159,7 +184,12 @@ class AnchorInboundService:
                 )
                 self._db.flush()
         except IntegrityError:
-            return InboundResult(InboundOutcome.already_applied)
+            # Savepoint already rolled back. Only a payment row for THIS
+            # transfer proves it was applied; any other integrity error
+            # (reference collision, FK, not-null) must surface, not be swallowed.
+            if self._db.query(Payment.id).filter(Payment.provider_reference == ref).first():
+                return InboundResult(InboundOutcome.already_applied)
+            raise
 
         new_balance = WalletService(db=self._db).credit(
             user_id=acct.user_id,
