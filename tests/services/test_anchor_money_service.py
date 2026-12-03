@@ -904,3 +904,94 @@ async def test_late_debit_with_existing_success_refund_stages_no_second_credit(e
     )
     assert await env.svc.settle(rid) is SettleOutcome.late_completed
     assert env.db.query(AnchorBookTransfer).filter_by(direction=BookDirection.credit).count() == 0
+
+
+async def test_raced_sync_debit_reports_unknown_and_stages_one_refund(env):
+    tx = _tx(env)
+    # sync path committed its row, then the sweep gave up on it
+    row = AnchorBookTransfer(
+        user_id=env.user.id,
+        transaction_id=tx.id,
+        direction=BookDirection.debit,
+        purpose=BookPurpose.purchase,
+        status=BookStatus.sending,
+        amount_kobo=100_000,
+        base_reference=book_reference(tx.reference, BookDirection.debit),
+        last_attempt=1,
+    )
+    env.db.add(row)
+    env.db.commit()
+    row.created_at = datetime.now(UTC) - timedelta(minutes=5)
+    env.db.commit()
+    env.clock["now"] = datetime.now(UTC)
+    assert await env.svc.settle(row.id) is SettleOutcome.failed
+
+    async def late_send(*a, **k):
+        t = await env.fake.create_book_transfer(
+            source_account_id=DEP,
+            destination_account_id=MASTER,
+            amount_kobo=100_000,
+            reference=f"{tx.reference.lower()}-d-a1",
+            reason="x",
+        )
+        return t.model_copy(update={"attempt": 1})
+
+    # drive the sync tail: row is failed, tx failed, Anchor says COMPLETED
+    t = await late_send()
+    env.db.refresh(row)
+    out = env.svc._complete_purchase_debit(row.id, tx.id, t)
+    assert out is SettleOutcome.late_completed
+    # and the second call is a no-op (MINOR 1): no spurious refund-exists ERROR
+    assert env.svc._complete_purchase_debit(row.id, tx.id, t) is SettleOutcome.already_applied
+    env.db.refresh(tx)
+    assert tx.status == TransactionStatus.failed
+    assert TransactionService(db=env.db).events_for(tx)[-1].reason == "anchor_debit_late"
+    assert env.db.query(AnchorBookTransfer).filter_by(direction=BookDirection.credit).count() == 1
+
+
+async def test_raced_sync_path_end_to_end_returns_unknown(env, monkeypatch):
+    tx = _tx(env)
+
+    async def send_then_sweep(client, **k):
+        # the request is slow: the sweep fails the row while Anchor completes
+        row = env.db.query(AnchorBookTransfer).one()
+        row.created_at = datetime.now(UTC) - timedelta(minutes=5)
+        env.db.commit()
+        env.clock["now"] = datetime.now(UTC)
+        assert await env.svc.settle(row.id) is SettleOutcome.failed
+        t = await client.create_book_transfer(
+            source_account_id=k["source_account_id"],
+            destination_account_id=k["destination_account_id"],
+            amount_kobo=k["amount_kobo"],
+            reference=f"{k['base_reference']}-a1",
+            reason="x",
+        )
+        return t.model_copy(update={"attempt": 1})
+
+    monkeypatch.setattr(
+        "app.services.anchor_money_service.send_book_transfer_safely", send_then_sweep
+    )
+    res = await env.svc.debit_for_purchase(tx)
+    assert res.outcome is DebitOutcome.unknown
+    env.db.refresh(tx)
+    assert tx.status == TransactionStatus.failed
+    assert env.db.query(AnchorBookTransfer).filter_by(direction=BookDirection.credit).count() == 1
+    assert _mirror(env) == Decimal("4000.00")
+
+
+async def test_forever_pending_transfer_alerts_on_5th_then_hourly(env, caplog):
+    env.fake.set_balance(MASTER, 0)
+    _o, refund, rid = _staged_credit(env)
+    await env.svc.settle(rid)  # a1 FAILED
+    base = refund.reference.lower() + "-c"
+    _pending_transfer(env, f"{base}-a2", 100_000, MASTER, DEP)
+    alerts = []
+    for _ in range(7):
+        env.clock["now"] += timedelta(minutes=2)
+        caplog.clear()
+        assert await env.svc.settle(rid) is SettleOutcome.pending
+        alerts.append("anchor_book_credit_stuck" in caplog.text)
+    assert alerts == [False, False, False, False, True, False, False]
+    env.clock["now"] += timedelta(hours=1)
+    await env.svc.settle(rid)
+    assert "anchor_book_credit_stuck" in caplog.text

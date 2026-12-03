@@ -45,6 +45,7 @@ from app.db.models.anchor_account import AnchorAccount
 from app.db.models.anchor_book_transfer import AnchorBookTransfer
 from app.db.models.payment import Payment, PaymentStatus
 from app.db.models.transaction import Transaction
+from app.db.models.transaction_event import TransactionEvent
 from app.db.models.wallet import Wallet
 from app.db.models.wallet_credit_key import WalletCreditKey
 from app.integrations.anchor.errors import AnchorError, AnchorSendUnknown, AnchorUnavailable
@@ -364,8 +365,10 @@ class AnchorMoneyService:
                 return DebitResult(DebitOutcome.completed, transfer_id=result.id)
             if done is SettleOutcome.late_completed:
                 # The sweep already gave up on this row: the debit is mirrored,
-                # the purchase is failed and a refund is staged.
-                return DebitResult(DebitOutcome.failed, CODE_UNAVAILABLE, transfer_id=result.id)
+                # the purchase is failed and a refund is staged. Money left
+                # Anchor, so never claim "nothing moved": report pending (the
+                # tx then reads failed and the refund lands).
+                return DebitResult(DebitOutcome.unknown, transfer_id=result.id)
             return DebitResult(DebitOutcome.unknown, transfer_id=result.id)
         if result.status == "PENDING":
             self._mark_row(row_id, last_error="pending", transfer_id=result.id)
@@ -479,7 +482,7 @@ class AnchorMoneyService:
         mirror debit, row ``late_completed``, refund staged."""
         row, tx = self._lock_row_and_tx(row_id, tx_id)
         n = result.attempt or row.last_attempt
-        if row.status == BookStatus.completed:
+        if row.status in (BookStatus.completed, BookStatus.late_completed):
             self._db.rollback()
             return SettleOutcome.already_applied
         if row.status != BookStatus.sending or tx.status != TransactionStatus.pending:
@@ -671,6 +674,34 @@ class AnchorMoneyService:
                 self._db.rollback()
         return self._defer(claim.row_id, "race_lost", _UNKNOWN_BACKOFF)
 
+    def _count_stuck(self, row: AnchorBookTransfer, error: str, delay: timedelta) -> None:
+        """Bump the consecutive counter kept in ``last_error`` (``<code>#<n>``),
+        schedule the next pass, and alert from the 5th (then hourly per row)."""
+        now = self._now()
+        m = re.search(r"#(\d+)$", row.last_error or "")
+        count = (int(m.group(1)) if m else 0) + 1
+        row.last_error = f"{error[:40]}#{count}"
+        row.next_attempt_at = now + delay
+        if count < _STUCK_AT_FAILURES:
+            return
+        alerted = _aware(row.alerted_at)
+        if alerted is None or now - alerted >= _ALERT_EVERY:
+            event_name = (
+                "anchor_book_credit_stuck"
+                if row.direction == BookDirection.credit
+                else "anchor_book_debit_stuck"
+            )
+            log.error(
+                "%s row=%s purpose=%s deferrals=%s error=%s kobo=%s",
+                event_name,
+                row.id,
+                row.purpose.value,
+                count,
+                error[:40],
+                row.amount_kobo,
+            )
+            row.alerted_at = now
+
     def _defer(self, row_id: UUID, error: str, delay: timedelta) -> SettleOutcome:
         """Leave a row for a later pass. Consecutive deferrals are counted in
         ``last_error`` as ``<code>#<n>``; from the 5th the row alerts (ERROR,
@@ -678,33 +709,8 @@ class AnchorMoneyService:
         self._db.rollback()
         row = self._db.get(AnchorBookTransfer, row_id)
         if row is not None and row.status in (BookStatus.queued, BookStatus.sending):
-            now = self._now()
-            prev = 0
-            m = re.search(r"#(\d+)$", row.last_error or "")
-            if m:
-                prev = int(m.group(1))
-            count = prev + 1
             row.status = BookStatus.sending
-            row.last_error = f"{error[:40]}#{count}"
-            row.next_attempt_at = now + delay
-            if count >= _STUCK_AT_FAILURES:
-                alerted = _aware(row.alerted_at)
-                if alerted is None or now - alerted >= _ALERT_EVERY:
-                    event_name = (
-                        "anchor_book_credit_stuck"
-                        if row.direction == BookDirection.credit
-                        else "anchor_book_debit_stuck"
-                    )
-                    log.error(
-                        "%s row=%s purpose=%s deferrals=%s error=%s kobo=%s",
-                        event_name,
-                        row.id,
-                        row.purpose.value,
-                        count,
-                        error[:40],
-                        row.amount_kobo,
-                    )
-                    row.alerted_at = now
+            self._count_stuck(row, error, delay)
             self._db.commit()
         return SettleOutcome.pending
 
@@ -743,8 +749,7 @@ class AnchorMoneyService:
             # The attempt now known is live (not failed): the next pass must
             # re-check attempt n, never open n + 1 beside it.
             row.failure_reason = None
-            row.last_error = "pending"
-            row.next_attempt_at = self._now() + _UNKNOWN_BACKOFF
+            self._count_stuck(row, "pending", _UNKNOWN_BACKOFF)
             self._db.commit()
             return SettleOutcome.pending
 
@@ -925,6 +930,18 @@ class AnchorMoneyService:
         if tx.status in (TransactionStatus.pending, TransactionStatus.processing):
             self._tx.transition(
                 tx, to_status=TransactionStatus.failed, reason="anchor_debit_late", commit=False
+            )
+        elif tx.status == TransactionStatus.failed:
+            # Already failed by the sweep (unconfirmed): audit that the money did
+            # land, so ops see why a refund follows.
+            self._db.add(
+                TransactionEvent(
+                    transaction_id=tx.id,
+                    from_status=TransactionStatus.failed,
+                    to_status=TransactionStatus.failed,
+                    reason="anchor_debit_late",
+                    context={"anchor_transfer_id": result.id},
+                )
             )
         refund, created = self._tx.create_refund(
             original_tx=tx,
