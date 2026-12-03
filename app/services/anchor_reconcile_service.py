@@ -43,6 +43,7 @@ class ReconcileOutcome(str, enum.Enum):
     drift_suspect = "drift_suspect"
     drift_open = "drift_open"
     skipped = "skipped"
+    backstop_only = "backstop_only"
 
 
 def _parse_created_at(raw: str | None) -> datetime | None:
@@ -77,31 +78,33 @@ class AnchorReconcileService:
             or not acct.deposit_account_id
         ):
             return ReconcileOutcome.skipped
-        wallet = self._wallet(acct.user_id)
-        if wallet is None or wallet.provider is not WalletProvider.anchor:
-            return ReconcileOutcome.skipped
         user_id, deposit_id = acct.user_id, acct.deposit_account_id
+
+        # The inbound backstop runs for EVERY active account, whatever the
+        # wallet provider and whatever the balance gap: a missed COMPLETED
+        # inbound must never depend on the mirror being below Anchor.
+        try:
+            credited = await self._backstop(user_id, deposit_id)
+        except InboundRaceLost:
+            # apply() rolled the whole session back: nothing staged is
+            # usable. Next pass retries from scratch.
+            self._db.rollback()
+            log.info("anchor_reconcile: race lost, skipping account user_id=%s", user_id)
+            return ReconcileOutcome.skipped
+        self._db.expire_all()
+        acct = self._db.get(AnchorAccount, anchor_account_id)
+        wallet = self._wallet(user_id)
+        if acct is None:
+            return ReconcileOutcome.skipped
+        if wallet is None or wallet.provider is not WalletProvider.anchor:
+            # Balance comparison and drift rows are for anchor wallets only: a
+            # paystack-provider wallet legitimately differs from Anchor.
+            acct.reconciled_at = self._now()
+            self._db.commit()
+            return ReconcileOutcome.backstop_only
 
         balance = await self._client.get_balance(deposit_id)
         mirror = _kobo(wallet.balance)
-        credited = False
-        if balance.available_kobo > mirror:
-            try:
-                credited = await self._backstop(user_id, deposit_id)
-            except InboundRaceLost:
-                # apply() rolled the whole session back: nothing staged is
-                # usable. Next pass retries from scratch.
-                self._db.rollback()
-                log.info("anchor_reconcile: race lost, skipping account user_id=%s", user_id)
-                return ReconcileOutcome.skipped
-            if credited:
-                balance = await self._client.get_balance(deposit_id)
-            self._db.expire_all()
-            acct = self._db.get(AnchorAccount, anchor_account_id)
-            wallet = self._wallet(user_id)
-            if acct is None or wallet is None:
-                return ReconcileOutcome.skipped
-            mirror = _kobo(wallet.balance)
 
         if balance.available_kobo == mirror:
             self._clear_live_drift(user_id)

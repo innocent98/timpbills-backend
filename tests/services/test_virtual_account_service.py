@@ -136,3 +136,47 @@ async def test_provision_recovers_when_assign_throws(db_session):
     assert va2.status == VirtualAccountStatus.pending_identity
     assert va2.id == row.id
     assert len(fake.assigned) == 1
+
+
+@pytest.mark.asyncio
+async def test_provision_refused_for_anchor_wallet(db_session):
+    from app.db.models._enums import WalletProvider
+    from app.services.virtual_account_service import WalletOnAnchor
+
+    u = _seed_user(db_session, kyc=KycLevel.tier_1)
+    db_session.add(
+        Wallet(
+            user_id=u.id, balance=Decimal("0.00"), balance_cap=Decimal("300000.00"),
+            provider=WalletProvider.anchor,
+        )
+    )
+    db_session.commit()
+    fake = FakePaystackClient()
+    svc = VirtualAccountService(db=db_session, paystack=fake)
+    with pytest.raises(WalletOnAnchor):
+        await svc.provision(
+            user=u, bvn="22222222222", account_number="0123456789", bank_code="035"
+        )
+    assert fake.assigned == []
+    assert db_session.query(VirtualAccount).filter_by(user_id=u.id).count() == 0
+
+
+@pytest.mark.asyncio
+async def test_provision_allowed_for_paystack_wallet(db_session):
+    from app.db.models._enums import WalletProvider
+
+    u = _seed_user(db_session, kyc=KycLevel.tier_1)
+    db_session.add(
+        Wallet(
+            user_id=u.id, balance=Decimal("0.00"), balance_cap=Decimal("300000.00"),
+            provider=WalletProvider.paystack,
+        )
+    )
+    db_session.commit()
+    fake = FakePaystackClient()
+    svc = VirtualAccountService(db=db_session, paystack=fake)
+    va = await svc.provision(
+        user=u, bvn="22222222222", account_number="0123456789", bank_code="035"
+    )
+    assert va.status == VirtualAccountStatus.pending_identity
+    assert len(fake.assigned) == 1

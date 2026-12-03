@@ -144,10 +144,18 @@ def test_pending_inbound_not_credited(db_session):
 
 
 def test_unknown_account_not_credited(db_session):
+    from loguru import logger
+
+    records: list[tuple[str, str]] = []
+    sink = logger.add(lambda m: records.append((m.record["level"].name, m.record["message"])))
     user = _setup(db_session)
     fake = FakeAnchorClient()
     iid = fake.add_inbound("some-other-account", 100000)
-    res = _apply(db_session, fake, iid)
+    try:
+        res = _apply(db_session, fake, iid)
+    finally:
+        logger.remove(sink)
+    assert any(lvl == "ERROR" and "anchor_inbound_unmapped" in msg for lvl, msg in records)
     assert res.outcome is InboundOutcome.unknown_account
     assert db_session.query(Transaction).count() == 0
     assert _bal(db_session, user) == Decimal("0.00")

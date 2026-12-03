@@ -61,7 +61,9 @@ async def test_anchor_unavailable_skips_account_not_batch(db_session):
     )
     assert counts["failed"] == 1
     assert counts["matched"] == 1  # the other account still reconciled
-    assert sum(counts.values()) == 2  # the paystack wallet was never picked
+    # the paystack-provider account is also picked now (backstop only)
+    assert counts["backstop_only"] == 1
+    assert sum(counts.values()) == 3
 
 
 async def test_reconcile_closes_shared_http_client(monkeypatch):
@@ -119,3 +121,20 @@ async def test_master_alert_fires_even_when_account_loop_runs_past_minute_5(db_s
         logger.remove(sink)
     assert errors == ["anchor_master_low available_naira=10000"]
     assert clock["t"].minute >= 5  # the loop really did run past the window
+
+
+async def test_paystack_provider_account_missed_inbound_credited_no_drift(db_session):
+    from app.db.models.anchor_balance_drift import AnchorBalanceDrift
+    from app.db.models.transaction import Transaction
+
+    _acct(db_session, "dep-ps", provider=WalletProvider.paystack)
+    fake = FakeAnchorClient()
+    fake.add_inbound("dep-ps", 100_000)
+    counts = await anchor_tasks.reconcile_anchor_balances_impl(
+        _scope(db_session), fake, lambda: NOW
+    )
+    assert counts["backstop_only"] == 1
+    db_session.expire_all()
+    assert db_session.query(Wallet).one().balance == Decimal("1000.00")
+    assert db_session.query(Transaction).count() == 1
+    assert db_session.query(AnchorBalanceDrift).count() == 0

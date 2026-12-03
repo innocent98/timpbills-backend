@@ -132,7 +132,7 @@ class AnchorInboundService:
             .first()
         )
         if acct is None:
-            log.warning("anchor inbound: unknown account id=%s account=%s", t.id, t.account_id)
+            log.error("anchor_inbound_unmapped id=%s account=%s", t.id, t.account_id)
             return InboundResult(InboundOutcome.unknown_account)
 
         # Fast path: already applied (payment row or credit key present).

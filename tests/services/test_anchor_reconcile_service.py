@@ -230,12 +230,43 @@ def test_drift_never_changes_wallet_balance(db_session):
     assert d.diff_kobo == -50_000 and d.mirror_kobo == 150_000
 
 
-def test_paystack_wallet_skipped(db_session):
+def test_paystack_wallet_gets_no_drift_row(db_session):
     user, acct = _setup(db_session, provider=WalletProvider.paystack)
     fake = FakeAnchorClient()
     fake.set_balance(DEP, 100_000)
-    assert _run(_svc(db_session, fake), acct) is ReconcileOutcome.skipped
+    assert _run(_svc(db_session, fake), acct) is ReconcileOutcome.backstop_only
     assert _drifts(db_session, user) == []
+    db_session.refresh(acct)
+    assert acct.reconciled_at is not None
+
+
+def test_paystack_wallet_missed_inbound_credited_by_backstop_no_drift(db_session):
+    user, acct = _setup(db_session, provider=WalletProvider.paystack)
+    fake = FakeAnchorClient()
+    fake.add_inbound(DEP, 100_000)  # webhook path failed for good
+    assert _run(_svc(db_session, fake), acct) is ReconcileOutcome.backstop_only
+    assert _bal(db_session, user) == Decimal("1000.00")
+    assert db_session.query(Transaction).one().meta["credit_source"] == "reconcile"
+    assert _drifts(db_session, user) == []
+    # exactly once: a second pass credits nothing more
+    _run(_svc(db_session, fake), acct)
+    assert _bal(db_session, user) == Decimal("1000.00")
+    assert db_session.query(Transaction).count() == 1
+
+
+def test_anchor_wallet_backstop_runs_when_balance_equals_mirror(db_session):
+    # Mirror (card top-up) equals Anchor's balance, yet an inbound was missed:
+    # the old gate (anchor > mirror) skipped the backstop here.
+    user, acct = _setup(db_session, balance="1000.00")
+    fake = FakeAnchorClient()
+    fake.add_inbound(DEP, 100_000)  # raises Anchor balance to 100_000 == mirror
+    assert fake._balances[DEP] == 100_000
+    out = _run(_svc(db_session, fake), acct)
+    assert _bal(db_session, user) == Decimal("2000.00")  # missed inbound applied
+    assert db_session.query(Transaction).one().meta["credit_source"] == "reconcile"
+    assert out is ReconcileOutcome.drift_suspect  # composite drift is now visible
+    (d,) = _drifts(db_session, user)
+    assert d.diff_kobo == -100_000
 
 
 def test_inactive_account_skipped(db_session):

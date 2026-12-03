@@ -33,10 +33,12 @@ from app.db.models._enums import (
     TransactionStatus,
     TransactionType,
     VirtualAccountStatus,
+    WalletProvider,
 )
 from app.db.models.payment import Payment, PaymentStatus
 from app.db.models.transaction import Transaction
 from app.db.models.virtual_account import VirtualAccount
+from app.db.models.wallet import Wallet
 from app.db.models.webhook_event import WebhookEvent
 from app.integrations.anchor.signature import verify_anchor_signature
 from app.integrations.paystack.base import PaymentProvider
@@ -204,6 +206,23 @@ async def paystack_webhook(
             va.dedicated_account_id = str(acct.get("id") or "") or None
             va.status = VirtualAccountStatus.active
             va.failure_reason = None
+            # A DVA activating for a wallet already held at Anchor will feed
+            # the mirror with money Anchor lacks. Landed money is still
+            # credited (never dropped); alarm so ops can deactivate it at
+            # Paystack (no deactivate client method exists yet).
+            anchor_wallet = (
+                db.query(Wallet.id)
+                .filter(
+                    Wallet.user_id == va.user_id,
+                    Wallet.provider == WalletProvider.anchor,
+                )
+                .first()
+            )
+            if anchor_wallet is not None:
+                log.error(
+                    "dva_on_anchor_wallet event=%s user_id=%s dedicated_account_id=%s",
+                    event_id, va.user_id, va.dedicated_account_id,
+                )
             notify_event = NotificationEvent.dva_ready
             notify_ctx = build_dva_context(
                 status="active",
@@ -384,7 +403,6 @@ async def paystack_webhook(
                 # Re-fetch wallet balance so the email shows the right
                 # number; commit above made the credit visible.
                 from app.db.models.user import User
-                from app.db.models.wallet import Wallet
                 wallet = db.query(Wallet).filter(Wallet.user_id == tx.user_id).first()
                 user = db.query(User).filter(User.id == tx.user_id).first()
                 if user is not None:
@@ -840,22 +858,20 @@ def _record_anchor_failure(db: Session, event_row_id, event_type: str, reason: s
     """Bookkeeping after a failed attempt, on a clean session. Never raises."""
     try:
         db.rollback()
-        # Atomic increment in SQL: concurrent failures cannot lose an update,
-        # and exactly one of them observes the value that equals the maximum.
-        db.execute(
+        # Atomic increment in SQL with RETURNING: concurrent failures cannot
+        # lose an update, and each run sees its own post-increment value, so
+        # exactly the run that reaches the cap logs the ERROR.
+        new_attempts = db.execute(
             update(WebhookEvent)
             .where(WebhookEvent.id == event_row_id)
             .values(attempts=WebhookEvent.attempts + 1, last_error=reason[:120])
-        )
+            .returning(WebhookEvent.attempts)
+        ).scalar_one_or_none()
         db.commit()
-        row = db.get(WebhookEvent, event_row_id)
-        if row is None:
-            return
-        db.refresh(row)
-        if row.attempts == ANCHOR_MAX_ATTEMPTS:
+        if new_attempts == ANCHOR_MAX_ATTEMPTS:
             log.error(
                 "anchor_event_replay_exhausted event_id=%s type=%s",
-                row.id, _safe_log_value(event_type),
+                event_row_id, _safe_log_value(event_type),
             )
     except Exception:
         db.rollback()

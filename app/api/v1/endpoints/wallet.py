@@ -28,7 +28,11 @@ from app.schemas.virtual_account import (
 from app.schemas.wallet import FundWalletRequest, FundWalletResponse, WalletResponse
 from app.services.idempotency_service import IdempotencyConflict, IdempotencyService
 from app.services.transaction_service import TransactionService
-from app.services.virtual_account_service import KycRequired, VirtualAccountService
+from app.services.virtual_account_service import (
+    KycRequired,
+    VirtualAccountService,
+    WalletOnAnchor,
+)
 from app.services.wallet_service import WalletService
 from app.utils.responses import success
 
@@ -213,6 +217,14 @@ async def provision_virtual_account(
             detail={
                 "code": "KYC_REQUIRED",
                 "message": "Complete KYC tier 1 before setting up an account number.",
+            },
+        )
+    except WalletOnAnchor:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "WALLET_ON_ANCHOR",
+                "message": "Use your Timpbills account number to receive money.",
             },
         )
     except PaystackError as exc:

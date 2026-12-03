@@ -244,11 +244,9 @@ async def reconcile_anchor_balances_impl(
     client: Any,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> dict[str, int]:
-    """Reconcile up to 100 active Anchor-provider accounts (never reconciled
-    first, then oldest), each in its own session; one Anchor failure skips that
+    """Reconcile up to 100 active Anchor accounts of any wallet provider (never
+    reconciled first, then oldest), each in its own session; one Anchor failure skips that
     account, never the batch. Then the Master float check. Returns counts."""
-    from app.db.models._enums import WalletProvider
-    from app.db.models.wallet import Wallet
     from app.integrations.anchor.errors import AnchorError
     from app.services.anchor_reconcile_service import AnchorReconcileService
 
@@ -267,11 +265,9 @@ async def reconcile_anchor_balances_impl(
         ids = [
             r[0]
             for r in db.query(AnchorAccount.id)
-            .join(Wallet, Wallet.user_id == AnchorAccount.user_id)
             .filter(
                 AnchorAccount.status == AnchorAccountStatus.active,
                 AnchorAccount.deposit_account_id.isnot(None),
-                Wallet.provider == WalletProvider.anchor,
             )
             .order_by(AnchorAccount.reconciled_at.asc().nulls_first())
             .limit(_RECONCILE_LIMIT)
