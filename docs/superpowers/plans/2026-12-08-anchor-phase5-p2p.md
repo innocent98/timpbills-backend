@@ -10,7 +10,7 @@
 
 **Spec:** `/Users/adebayovictor/Documents/mobile/timp/docs/specs/2026-12-01-anchor-baas-design.md` sections 2 (anti-goals), 3 (D4, D8, D11), 5.1, 5.5, 5.6 (the one shared daily total), 7 (no PII in logs), 8 (notifications), 10 phase 5, 12. Spec 5.9 and 5.10 card bits are superseded by phase 4 (L2). Evidence: `timp/docs/research/2026-12-01-anchor-api-notes.md` section 7 (book transfer, free, limits apply, `TRANSFER_LIMIT_EXCEEDED`); phase 4 probes `timp/docs/research/anchor-sandbox-captures/2026-12-04-phase4/README.md` (POST returns 201 even when `FAILED`; unknown transfer 404; **references must be lowercase**; frozen source gives `FAILED ACCOUNT_FROZEN`); phase 4 SOP `docs/sop/2026-12-04-anchor-phase4-money-out.md`; phase 4 FE guide (real shapes, error envelope, 402 `INSUFFICIENT_BALANCE`) `docs/fe-integration-guide-anchor-money-out.md` (on branch `docs/anchor-phase4-fe-guide`); phase 4 plan `docs/superpowers/plans/2026-12-04-anchor-phase4-money-out.md` (format and L-numbering style followed here).
 
-> **STATUS: DRAFT for the lead and Adebayo's review. Not approved. Nothing is built.** The N-items below are product or money decisions for Adebayo; the L-items are technical calls the lead can approve.
+> **STATUS: APPROVED 2026-12-07 21:20 WAT** (Adebayo: "Approve defaults"). N1 to N11 = the recommended defaults as written; L1 to L15 accepted. N11 script `--apply` still needs Adebayo's own yes after the dry run.
 
 ## Decisions needed from Adebayo (NEEDS ADEBAYO)
 
