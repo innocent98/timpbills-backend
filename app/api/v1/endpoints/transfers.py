@@ -22,6 +22,7 @@ from app.api.deps import (
 )
 from app.core.config import settings
 from app.core.limiter import limiter, per_user_or_ip
+from app.db.models._enums import TransactionStatus, TransactionType
 from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
 from app.db.models.transaction import Transaction
 from app.db.models.user import User
@@ -404,6 +405,49 @@ def _refresh_bank(db: Session, cached_body: dict) -> dict:
     return {**cached_body, "data": {**data, "status": tx.status.value}}
 
 
+# A failed send whose ₦10 fee already left (it comes back by a refund row a
+# moment later) must not claim "No money left your account".
+FEE_TAKEN_DECLINED_MESSAGE = (
+    "This transfer could not go through. Any fee taken will be returned to your balance."
+)
+
+
+def _fee_was_taken(db: Session, tx_reference: str | None) -> bool:
+    if not tx_reference:
+        return False
+    tx = db.query(Transaction).filter(Transaction.reference == tx_reference).first()
+    fee_ref = (tx.meta or {}).get("fee_reference") if tx is not None else None
+    if not fee_ref:
+        return False
+    fee_tx = db.query(Transaction).filter(Transaction.reference == fee_ref).first()
+    if fee_tx is None:
+        return False
+    if fee_tx.status in (TransactionStatus.processing, TransactionStatus.success):
+        return True
+    refunds = (
+        db.query(Transaction)
+        .filter(
+            Transaction.user_id == fee_tx.user_id,
+            Transaction.type == TransactionType.refund,
+            Transaction.created_at >= fee_tx.created_at,
+        )
+        .all()
+    )
+    return any((r.meta or {}).get("original_reference") == fee_ref for r in refunds)
+
+
+def _bank_failed_http(db: Session, result) -> HTTPException:
+    err = bank_failed_error(result.code)
+    detail = err.detail
+    if (
+        isinstance(detail, dict)
+        and "No money left your account" in str(detail.get("message", ""))
+        and _fee_was_taken(db, result.tx_reference)
+    ):
+        err.detail = {**detail, "message": FEE_TAKEN_DECLINED_MESSAGE}
+    return err
+
+
 @router.post("/bank", response_model=None, status_code=200)
 @limiter.limit("30/minute", key_func=per_user_or_ip)
 async def send_bank_transfer(
@@ -463,6 +507,7 @@ async def send_bank_transfer(
         raise await _tx_in_flight_error(idem, user, idem_key)
 
     try:
+        guard_bank_out(db)  # same order as preview: a switched-off gate wins over a stale ref
         beneficiary = lookup.read_beneficiary_ref(body.beneficiary_ref, user.id)
         result = await money.send_bank_transfer(
             user_id=user.id,
@@ -473,7 +518,7 @@ async def send_bank_transfer(
             idem_key=idem_key,
         )
         if result.outcome is BankOutcome.failed:
-            raise bank_failed_error(result.code)
+            raise _bank_failed_http(db, result)
         tx = db.query(Transaction).filter(Transaction.reference == result.tx_reference).one()
         body_out = success(_bank_send_body(tx), request_id=rid)
         await idem.store(

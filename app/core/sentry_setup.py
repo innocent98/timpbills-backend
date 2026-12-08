@@ -40,6 +40,10 @@ _REDACT_SUBSTRINGS = (
     "anchor_key",
     "x-anchor",
     "anchor_api",
+    "narration",      # transfer notes (phase 5 and 6 request bodies)
+    "note",
+    "account_number",
+    "account_name",
     "pii_",
     "purchased_code",
     "extras",

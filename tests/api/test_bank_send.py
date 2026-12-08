@@ -394,3 +394,31 @@ def test_no_dashes_in_new_copy():
         BANK_UNAVAILABLE_MESSAGE,
     ):
         assert not re.search("[–—]", text), text
+
+
+@pytest.mark.asyncio
+async def test_declined_after_fee_taken_does_not_claim_no_money_left(client, db_session):
+    from app.api.v1.endpoints.transfers import FEE_TAKEN_DECLINED_MESSAGE
+
+    sender, headers, pin = await _setup(client, db_session)
+    _prior_transfers(db_session, sender, 3)
+    get_fake_anchor().set_nip_outcome("FAILED", "PROVIDER_ERROR")
+    r = await client.post(
+        URL,
+        json=_body(_ben(db_session, client, sender), fee="10.00"),
+        headers=_hdrs(headers, pin),
+    )
+    assert r.status_code == 422 and _err(r)["code"] == "PAYMENT_DECLINED", r.text
+    assert _err(r)["message"] == FEE_TAKEN_DECLINED_MESSAGE
+    assert "No money left" not in r.text and "—" not in r.text and "–" not in r.text
+
+
+@pytest.mark.asyncio
+async def test_declined_free_transfer_keeps_no_money_left_copy(client, db_session):
+    sender, headers, pin = await _setup(client, db_session)
+    get_fake_anchor().set_nip_outcome("FAILED", "PROVIDER_ERROR")
+    r = await client.post(
+        URL, json=_body(_ben(db_session, client, sender)), headers=_hdrs(headers, pin)
+    )
+    assert r.status_code == 422 and _err(r)["code"] == "PAYMENT_DECLINED", r.text
+    assert "No money left your account" in _err(r)["message"]

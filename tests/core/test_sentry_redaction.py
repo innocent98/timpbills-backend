@@ -210,3 +210,21 @@ def test_verify_account_url_number_masked_in_breadcrumbs_and_spans():
     text = str(out)
     assert "0123456789" not in text
     assert "/verify-account/000014/[REDACTED]" in text
+
+
+def test_transfer_request_body_fields_redacted():
+    from app.core.sentry_setup import _scrub_event
+
+    body = {
+        "beneficiary_ref": "x",
+        "amount": "100.00",
+        "narration": "rent for june",
+        "note": "private note",
+        "account_number": "0123456789",
+        "account_name": "SOME PERSON",
+    }
+    out = _scrub_event({"request": {"url": "https://api/x/transfers/bank", "data": body}}, {})
+    text = str(out)
+    for secret in ("rent for june", "private note", "0123456789", "SOME PERSON"):
+        assert secret not in text
+    assert "100.00" in text
