@@ -1,4 +1,10 @@
-"""Backfill wallets.provider = anchor for users whose Anchor account is already active.
+"""SUPERSEDED by scripts/migrate_wallets_to_anchor.py (phase 7).
+
+That script moves EVERY active user, including wallets with money or a live
+Paystack DVA, by book transfer from Master; this one only flips zero-balance,
+DVA-free wallets and leaves the rest. Do not run both. Kept for history.
+
+Backfill wallets.provider = anchor for users whose Anchor account is already active.
 
 Same rule as the flip in AnchorAccountService (L6): the wallet moves to Anchor
 only when its balance is zero and the user has no active Paystack DVA. Dry run

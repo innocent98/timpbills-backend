@@ -77,6 +77,20 @@ _REJECT_STATUSES = {"rejected", "manualReview", "reenter_information"}
 
 _OTP_MAX_ATTEMPTS = 3
 
+# L5: how many times a row may release its retyped BVN after an Anchor rejection.
+MAX_L5_REENTRIES = 2
+# Words in Anchor's rejection detail that mean "the identity we sent does not
+# match the BVN record": the only rejections a retyped BVN can fix.
+_IDENTITY_MISMATCH_HINTS = (
+    "bvn",
+    "date of birth",
+    "dob",
+    "identity",
+    "mismatch",
+    "does not match",
+    "not match",
+)
+
 
 class AnchorAccountNotFound(LookupError):
     pass
@@ -124,6 +138,26 @@ class ActivationTierTooLow(Exception):
 
 class ActivationAlreadyDone(Exception):
     """The user already has a stored BVN: the account is, or is being, opened."""
+
+
+def _is_fixable_reason(reason: str | None) -> bool:
+    """An Anchor rejection the user can fix by retyping the BVN."""
+    text = (reason or "").lower()
+    return text == "bvn_in_use" or any(hint in text for hint in _IDENTITY_MISMATCH_HINTS)
+
+
+def l5_needs_support(row: "AnchorAccount | None") -> bool:
+    """An L5 row that is terminal: re-entries spent, or rejected for a reason
+    retyping cannot fix (support must look at it)."""
+    if row is None or row.bvn_source != "l5":
+        return False
+    if (row.l5_reentries or 0) > MAX_L5_REENTRIES:
+        return True
+    return row.status == S.kyc_rejected and not _is_fixable_reason(row.rejection_reason)
+
+
+class ActivationNeedsSupport(Exception):
+    """This row used up its L5 re-entries: ops must look before another try."""
 
 
 class ActivationBvnMismatch(Exception):
@@ -238,52 +272,6 @@ def _split_name(full_name: str) -> tuple[str, str, str | None]:
     return parts[0], parts[-1], middle
 
 
-def flip_wallet_provider(db: Session, user_id: UUID) -> bool:
-    """L6: the wallet moves to Anchor only when it holds no money and the user
-    has no live (pending or active) Paystack DVA (an active DVA still funds the wallet through
-    Paystack, so the mirror could never match Anchor). Stages only; the caller
-    commits. Returns True when the wallet is (now) on Anchor."""
-    from app.db.models._enums import DVA_BLOCKING_STATUSES, WalletProvider  # noqa: PLC0415
-    from app.db.models.virtual_account import VirtualAccount  # noqa: PLC0415
-    from app.db.models.wallet import Wallet  # noqa: PLC0415
-
-    wallet = db.query(Wallet).filter(Wallet.user_id == user_id).with_for_update().first()
-    if wallet is not None and wallet.balance != 0:
-        return False
-    has_blocking_dva = (
-        db.query(VirtualAccount.id)
-        .filter(
-            VirtualAccount.user_id == user_id,
-            VirtualAccount.status.in_(DVA_BLOCKING_STATUSES),
-        )
-        .first()
-        is not None
-    )
-    if has_blocking_dva:
-        return False
-    if wallet is None:
-        # Wallets are created lazily; an unborn wallet is a zero wallet. Create
-        # it on Anchor now so it is never born as a Paystack wallet.
-        from decimal import Decimal  # noqa: PLC0415
-
-        from app.services.wallet_service import _UNLIMITED_CAP, _resolve_cap  # noqa: PLC0415
-
-        user = db.get(User, user_id)
-        cap = _resolve_cap(user.kyc_level) if user else Decimal("50000.00")
-        db.add(
-            Wallet(
-                user_id=user_id,
-                balance=Decimal("0.00"),
-                balance_cap=cap if cap is not None else _UNLIMITED_CAP,
-                provider=WalletProvider.anchor,
-            )
-        )
-        db.flush()
-        return True
-    wallet.provider = WalletProvider.anchor
-    return True
-
-
 class AnchorAccountService:
     def __init__(self, db: Session, client: Any) -> None:
         self._db = db
@@ -331,6 +319,12 @@ class AnchorAccountService:
         ).scalar_one()
         if user.kyc_level not in (KycLevel.tier_2, KycLevel.tier_3):
             raise ActivationTierTooLow()
+        if l5_needs_support(
+            self._db.execute(
+                select(AnchorAccount).where(AnchorAccount.user_id == user.id)
+            ).scalar_one_or_none()
+        ):
+            raise ActivationNeedsSupport()
         if user.bvn_bidx:
             if hmac.compare_digest(user.bvn_bidx.encode(), blind_index(bvn).encode()):
                 # Retry of an activation whose response was lost.
@@ -362,7 +356,19 @@ class AnchorAccountService:
         if gender and not user.gender:
             user.gender = gender.lower()
         try:
-            return self.ensure_row(user, address=address, gender=gender)
+            row = self.ensure_row(user, address=address, gender=gender)
+            row.bvn_source = "l5"
+            if row.status == S.kyc_rejected:
+                # Retry after an Anchor rejection released the old BVN: reuse the
+                # row (and its Anchor customer) and run the verification again.
+                row.status = S.awaiting_bvn
+                row.rejection_reason = None
+                row.kyc_submitted_at = None
+                # attempts is NOT reset: re-entry must not buy fresh paid retries.
+                self._clear_error(row, reset_attempts=False)
+            self._db.commit()
+            self._db.refresh(row)
+            return row
         except IntegrityError:  # lost a race on the unique blind index
             self._db.rollback()
             raise ActivationBvnInUse() from None
@@ -632,7 +638,8 @@ class AnchorAccountService:
         if outcome == "bvn_in_use":
             acct.status = S.kyc_rejected
             acct.rejection_reason = "bvn_in_use"
-            self._clear_error(acct, reset_attempts=True)
+            self._release_l5_bvn(acct, reason="bvn_in_use")
+            self._clear_error(acct, reset_attempts=acct.bvn_source != "l5")
             self._db.commit()
             return False
         if outcome is not None:
@@ -642,6 +649,44 @@ class AnchorAccountService:
         acct.kyc_submitted_at = _now()
         self._clear_error(acct, reset_attempts=False)
         self._db.commit()
+        return True
+
+    def _release_l5_bvn(self, acct: AnchorAccount, *, reason: str) -> bool:
+        """An Anchor rejection of a BVN the user retyped (L5).
+
+        ``bvn_in_use`` or a BVN / DOB / identity mismatch means that BVN is not
+        proven theirs: it is ALWAYS released (and counted in ``l5_reentries``),
+        also past the cap. Once the count exceeds ``MAX_L5_REENTRIES`` the row
+        is terminal: ERROR ``anchor_l5_rejected_needs_ops`` and
+        ``activate_existing`` refuses further attempts. Any other rejection is
+        terminal at once (same alert, ``activate_existing`` refuses) and ALSO
+        releases the BVN, without counting. Same commit as the
+        status change (caller commits). Never for phase 2 rows. True when released."""
+        if acct.bvn_source != "l5":
+            return False
+        if not _is_fixable_reason(reason):
+            # Terminal for a reason the user cannot fix by retyping. The BVN is
+            # released in this same commit so a missed keyword match never
+            # leaves it squatting on someone's identity.
+            log.error(
+                "anchor_l5_rejected_needs_ops user_id=%s reentries=%s fixable=False",
+                acct.user_id,
+                acct.l5_reentries or 0,
+            )
+            user = self._user(acct.user_id)
+            user.bvn_ciphertext = None
+            user.bvn_bidx = None
+            return True
+        acct.l5_reentries = (acct.l5_reentries or 0) + 1
+        user = self._user(acct.user_id)
+        user.bvn_ciphertext = None
+        user.bvn_bidx = None
+        if acct.l5_reentries > MAX_L5_REENTRIES:
+            log.error(
+                "anchor_l5_rejected_needs_ops user_id=%s reentries=%s fixable=True",
+                acct.user_id,
+                acct.l5_reentries,
+            )
         return True
 
     async def _kyc_pending(self, acct: AnchorAccount) -> bool:
@@ -674,7 +719,8 @@ class AnchorAccountService:
         elif status in _REJECT_STATUSES:
             acct.status = S.kyc_rejected
             acct.rejection_reason = detail or status
-            self._clear_error(acct, reset_attempts=True)
+            self._release_l5_bvn(acct, reason=detail)
+            self._clear_error(acct, reset_attempts=acct.bvn_source != "l5")
         elif status == "error":
             self._enter_error(acct, "kyc_status_error")
             return False
@@ -769,10 +815,24 @@ class AnchorAccountService:
         acct.bank_code = active.bank_code
         acct.status = S.active
         self._clear_error(acct, reset_attempts=True)
-        flip_wallet_provider(self._db, user_id)  # same commit as the status change
         self._db.commit()
+        self._enqueue_migration(user_id)
         self._notify_opened(acct)
         return False
+
+    def _enqueue_migration(self, user_id: UUID) -> None:
+        """L10: moving the wallet (and any balance) to Anchor is its own task,
+        queued after the status commit. A lost enqueue is safe: the wallet just
+        stays on Paystack until ``scripts/migrate_wallets_to_anchor.py`` picks
+        the account up (it covers every active account)."""
+        try:
+            from app.workers.tasks.anchor_tasks import migrate_wallet_to_anchor  # noqa: PLC0415
+
+            migrate_wallet_to_anchor.delay(str(user_id))
+        except Exception as exc:  # noqa: BLE001 - the batch script is the backstop
+            log.warning(
+                "anchor_migration: enqueue failed user=%s err=%s", user_id, type(exc).__name__
+            )
 
     def _notify_opened(self, acct: AnchorAccount) -> None:
         from app.services.notification_service import NotificationEvent  # noqa: PLC0415
@@ -931,6 +991,7 @@ class AnchorAccountService:
             if outcome == "refused":
                 acct.status = S.kyc_rejected
                 acct.rejection_reason = "phone_update_refused"
+                self._release_l5_bvn(acct, reason="phone_update_refused")
             else:
                 acct.kyc_phone = phone
                 if outcome == "submitted":
@@ -942,7 +1003,8 @@ class AnchorAccountService:
                 }[outcome]
                 if outcome == "bvn_in_use":
                     acct.rejection_reason = "bvn_in_use"
-            self._clear_error(acct, reset_attempts=True)
+                    self._release_l5_bvn(acct, reason="bvn_in_use")
+            self._clear_error(acct, reset_attempts=acct.bvn_source != "l5")
         self._db.commit()
         self._db.refresh(acct)
         return acct

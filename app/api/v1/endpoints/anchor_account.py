@@ -38,6 +38,7 @@ from app.services.anchor_account_service import (
     ActivationAttemptsExceeded,
     ActivationBvnInUse,
     ActivationBvnMismatch,
+    ActivationNeedsSupport,
     ActivationProfileIncomplete,
     ActivationTierTooLow,
     AnchorAccountService,
@@ -51,6 +52,7 @@ from app.services.anchor_account_service import (
     PhoneRequired,
     activation_release_attempt,
     activation_reserve_attempt,
+    l5_needs_support,
     passed_bvn_tail,
 )
 from app.services.anchor_rollout import anchor_enabled_for
@@ -82,6 +84,7 @@ _ERRORS: dict[type[Exception], tuple[int, str, str]] = {
     AnchorPhoneUpdateUnavailable: (503, "ANCHOR_UNAVAILABLE", "We could not reach our bank partner. Please try again."),
     ActivationTierTooLow: (409, "BVN_STEP_REQUIRED", "Verify your BVN first to open your account."),
     ActivationAlreadyDone: (409, "ALREADY_ACTIVATED", "Your account is already active."),
+    ActivationNeedsSupport: (409, "ACTIVATION_NEEDS_SUPPORT", "We could not open your account. Please contact support."),
     ActivationBvnMismatch: (422, "BVN_MISMATCH", "This BVN does not match the one you verified with."),
     ActivationBvnInUse: (409, "BVN_IN_USE", "This BVN is already linked to another Timpbills account."),
     ActivationAttemptsExceeded: (429, "ACTIVATION_ATTEMPTS_EXCEEDED", "Too many wrong attempts. Try again tomorrow."),
@@ -126,13 +129,14 @@ def _bvn_step_available(db: Session, user: User) -> bool:
     return anchor_enabled_for(db, user) and user.kyc_level == _TIER_REQUIRED_FOR_START["bvn"]
 
 
-def _activation_available(db: Session, user: User) -> bool:
+def _activation_available(db: Session, user: User, row: AnchorAccount | None = None) -> bool:
     """A verified user (tier 2/3) with no stored BVN: the L5 path. Tier 1 uses
     the normal BVN step (`bvn_step_available`)."""
     return (
         anchor_enabled_for(db, user)
         and user.kyc_level in (KycLevel.tier_2, KycLevel.tier_3)
         and not user.bvn_bidx
+        and not l5_needs_support(row)
         and passed_bvn_tail(db, user.id) is not None
     )
 
@@ -151,7 +155,7 @@ def _body(db: Session, row: AnchorAccount | None, user: User) -> dict:
             "needs_phone_input": False,
             "message": None,
             "bvn_step_available": _bvn_step_available(db, user),
-            "activation_available": _activation_available(db, user),
+            "activation_available": _activation_available(db, user, None),
             "receiving_enabled": False,
         }
     reverify = row.status == S.phone_reverify
@@ -165,7 +169,7 @@ def _body(db: Session, row: AnchorAccount | None, user: User) -> dict:
         "needs_phone_input": bool(reverify and not row.bvn_phone_ciphertext),
         "message": _message(row),
         "bvn_step_available": _bvn_step_available(db, user),
-        "activation_available": _activation_available(db, user),
+        "activation_available": _activation_available(db, user, row),
         "receiving_enabled": row.status == S.active,
     }
 

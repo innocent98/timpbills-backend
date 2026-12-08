@@ -138,3 +138,6 @@ python_files = ["test_*.py"]
 python_functions = ["test_*"]
 asyncio_mode = "auto"
 addopts = "-v --strict-markers --cov=app --cov-report=term-missing --cov-report=html"
+markers = [
+  "pg: Postgres-only concurrency tests (skipped unless DATABASE_URL is a reachable Postgres)",
+]

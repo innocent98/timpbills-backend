@@ -29,7 +29,7 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.core.logger import log
-from app.db.models._enums import BookPurpose, TransactionStatus, TransactionType
+from app.db.models._enums import BookPurpose, TransactionStatus, TransactionType, WalletProvider
 from app.db.models.referral import Referral, ReferralStatus
 from app.db.models.transaction import Transaction
 from app.db.models.wallet import Wallet
@@ -41,6 +41,7 @@ from app.services.transaction_service import TransactionService
 from app.services.wallet_service import (
     InsufficientBalance,
     KycCapExceeded,
+    WalletProviderChanged,
     WalletService,
 )
 from app.workers.celery_app import celery_app
@@ -281,24 +282,36 @@ def _sweep_clawback_pending(
             report["clawback_deferred"] += 1
             continue
 
-        debited: list[tuple[UUID, Decimal]] = []
-        short = False
-        for _role, user_id, amount in legacy_sides:
-            try:
-                wallet_svc.debit(user_id=user_id, amount=amount)
-            except InsufficientBalance:
-                log.warning(
-                    "referral.sweep: clawback user %s short on funds — deferring %s",
-                    user_id, r.id,
+        # Every legacy-side debit and the status change share ONE transaction
+        # (commit=False): any failure rolls all of it back, so a side is never
+        # debited on one pass and again on the next.
+        try:
+            for _role, user_id, amount in legacy_sides:
+                # The rail was read before this row lock: a migration may have
+                # flipped the wallet to Anchor since. Provider only (a clawback
+                # is not blocked by spend_locked).
+                wallet_svc.debit(
+                    user_id=user_id,
+                    amount=amount,
+                    commit=False,
+                    expected_provider=WalletProvider.paystack,
                 )
-                short = True
-                break
-            debited.append((user_id, amount))
-        if short:
-            # Anything already debited in this pass is re-credited so the row
-            # stays clean for the retry.
-            for user_id, amount in debited:
-                wallet_svc.credit(user_id=user_id, amount=amount)
+        except InsufficientBalance:
+            db.rollback()
+            log.warning(
+                "referral.sweep: clawback short on funds, deferring %s", r.id,
+            )
+            report["clawback_deferred"] += 1
+            continue
+        except WalletProviderChanged:
+            # Nothing stays debited. The next pass routes the moved side through
+            # the Anchor clawback (staged user -> Master transfer).
+            db.rollback()
+            log.warning(
+                "referral.sweep: clawback wallet moved to Anchor mid-pass, "
+                "deferring referral=%s",
+                r.id,
+            )
             report["clawback_deferred"] += 1
             continue
 
@@ -309,6 +322,7 @@ def _sweep_clawback_pending(
             .first()
         )
         if locked is None or locked.status is not ReferralStatus.clawback_pending:
+            db.rollback()  # undo the debits: another run owns this row
             continue
         locked.status = ReferralStatus.clawed_back
         locked.clawed_back_at = datetime.now(UTC)

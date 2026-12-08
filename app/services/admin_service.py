@@ -19,15 +19,18 @@ from app.core.logger import log
 from app.db.models._enums import (
     BookDirection,
     BookStatus,
+    MigrationStatus,
     NipStatus,
     TransactionStatus,
     TransactionType,
     TransferReportStatus,
+    WalletProvider,
 )
 from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
 from app.db.models.anchor_balance_drift import AnchorBalanceDrift, DriftStatus
 from app.db.models.anchor_book_transfer import AnchorBookTransfer
 from app.db.models.anchor_nip_transfer import AnchorNipTransfer
+from app.db.models.anchor_wallet_migration import AnchorWalletMigration
 from app.db.models.notification_log import (
     NotificationChannel,
     NotificationLog,
@@ -58,8 +61,11 @@ class AdminService:
 
     def _window_metrics(self, start: datetime, end: datetime) -> dict:
         """Aggregate count/volume/refund metrics for a half-open [start, end) window."""
+        # A balance migration is a bookkeeping move, not money in or a purchase.
         base = self._db.query(Transaction).filter(
-            Transaction.created_at >= start, Transaction.created_at < end
+            Transaction.created_at >= start,
+            Transaction.created_at < end,
+            Transaction.type != TransactionType.migration,
         )
         total = base.count()
         success_count = base.filter(Transaction.status == _SUCCESS).count()
@@ -69,6 +75,7 @@ class AdminService:
                 Transaction.created_at >= start,
                 Transaction.created_at < end,
                 Transaction.status == _SUCCESS,
+                Transaction.type != TransactionType.migration,
             )
             .scalar()
         )
@@ -125,13 +132,19 @@ class AdminService:
         }
 
         # service mix + daily_volume still scan the current window directly.
-        q = self._db.query(Transaction).filter(Transaction.created_at >= since)
+        q = self._db.query(Transaction).filter(
+            Transaction.created_at >= since, Transaction.type != TransactionType.migration
+        )
 
         # service mix — share of successful transaction COUNT by type
         # (not naira volume; the dashboard renders this as a count-share bar).
         mix_rows = (
             self._db.query(Transaction.type, func.count(Transaction.id))
-            .filter(Transaction.created_at >= since, Transaction.status == _SUCCESS)
+            .filter(
+                Transaction.created_at >= since,
+                Transaction.status == _SUCCESS,
+                Transaction.type != TransactionType.migration,
+            )
             .group_by(Transaction.type)
             .all()
         )
@@ -725,6 +738,68 @@ class AdminService:
         ]
         return {"items": items, "total": total, "limit": limit, "offset": offset}
 
+    def list_anchor_migrations(
+        self, *, limit: int, offset: int, status: MigrationStatus | None = None
+    ) -> dict:
+        """Wallet migration rows (phase 7, L20), newest first. Ids, kobo, status
+        (staged, retrying, needs_ops, completed), failed-check attempts, age and
+        completion time only: never names, emails, phones or account numbers."""
+        query = self._db.query(AnchorWalletMigration)
+        if status is not None:
+            query = query.filter(AnchorWalletMigration.status == status)
+        total = query.count()
+        rows = (
+            query.order_by(AnchorWalletMigration.created_at.desc(), AnchorWalletMigration.id.desc())
+            .limit(limit)
+            .offset(offset)
+            .all()
+        )
+        now = datetime.now(UTC)
+
+        def _aware(v: datetime | None) -> datetime | None:
+            if v is not None and v.tzinfo is None:
+                return v.replace(tzinfo=UTC)
+            return v
+
+        def _iso(v: datetime | None) -> str | None:
+            v = _aware(v)
+            return v.isoformat() if v is not None else None
+
+        items = [
+            {
+                "id": str(r.id),
+                "user_id": str(r.user_id),
+                "amount_kobo": int(r.amount_kobo),
+                "status": r.status.value,
+                "attempts": r.attempts,
+                "age_seconds": max(int((now - _aware(r.created_at)).total_seconds()), 0)
+                if r.created_at is not None
+                else None,
+                "created_at": _iso(r.created_at),
+                "completed_at": _iso(r.completed_at),
+            }
+            for r in rows
+        ]
+        return {"items": items, "total": total, "limit": limit, "offset": offset}
+
+    def _migration_block(self, user_id) -> dict | None:
+        r = (
+            self._db.query(AnchorWalletMigration)
+            .filter(AnchorWalletMigration.user_id == user_id)
+            .first()
+        )
+        if r is None:
+            return None
+        completed = r.completed_at
+        if completed is not None and completed.tzinfo is None:
+            completed = completed.replace(tzinfo=UTC)
+        return {
+            "status": r.status.value,
+            "amount_kobo": int(r.amount_kobo),
+            "attempts": r.attempts,
+            "completed_at": completed.isoformat() if completed is not None else None,
+        }
+
     def retry_anchor_book_transfer(self, *, transfer_id: str, admin: "AdminUser") -> dict:
         """Make a stuck CREDIT row due now so the sweep picks it up on its next
         tick. Moves no money itself. Raises ValueError
@@ -973,6 +1048,7 @@ class AdminService:
             "email": u.email,
             "phone": u.phone,
             "anchor": self._anchor_block(u),
+            "migration": self._migration_block(uid),
             "kyc_tier": u.kyc_level.numeric,
             "email_verified": u.email_verified,
             "phone_verified": u.is_phone_verified,
@@ -1329,6 +1405,7 @@ class AdminService:
         from app.services.wallet_service import (
             InsufficientBalance,
             KycCapExceeded,
+            WalletProviderChanged,
         )
 
         if v.status == "success":
@@ -1344,7 +1421,15 @@ class AdminService:
                 self._db.refresh(tx)
                 return tx.status.value
             try:
-                wallet_svc.credit(user_id=tx.user_id, amount=tx.amount)
+                wallet_svc.credit(
+                    user_id=tx.user_id,
+                    amount=tx.amount,
+                    expected_provider=WalletProvider.paystack,
+                )
+            except WalletProviderChanged:
+                flag_card_funding_on_anchor(self._db, tx, tx_svc, source="admin_requery")
+                self._db.refresh(tx)
+                return tx.status.value
             except (KycCapExceeded, InsufficientBalance):
                 # Domain exception on an otherwise-valid funding — defer,
                 # exactly as _reconcile does. The credit raised BEFORE its

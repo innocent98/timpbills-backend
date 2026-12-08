@@ -264,3 +264,33 @@ async def test_list_omits_delivered_items_but_detail_keeps_them(client, db_sessi
 
     detail = await client.get(f"/api/v1/transactions/{ref}", headers=headers)
     assert detail.json()["data"]["meta"]["delivered_items"][0]["value"] == "3678251321392432"
+
+
+@pytest.mark.asyncio
+async def test_migration_tx_is_internal_never_in_history(client, db_session):
+    from decimal import Decimal
+
+    from app.db.models._enums import TransactionStatus, TransactionType
+    from app.db.models.transaction import Transaction
+    from app.db.models.user import User
+
+    _, headers = await _seed_logged_in_user(client)
+    user_row = db_session.query(User).filter(User.email == "e@e.co").one()
+    db_session.add(
+        Transaction(
+            user_id=user_row.id,
+            reference="TMP-migration-hidden",
+            type=TransactionType.migration,
+            status=TransactionStatus.success,
+            amount=Decimal("1000.00"),
+            fee=Decimal("0.00"),
+            currency="NGN",
+        )
+    )
+    db_session.commit()
+    r = await client.get("/api/v1/transactions", headers=headers)
+    assert r.json()["data"]["items"] == []
+    assert r.json()["data"]["total"] == 0
+    assert (await client.get("/api/v1/transactions/TMP-migration-hidden", headers=headers)).status_code == 404
+    ev = await client.get("/api/v1/transactions/TMP-migration-hidden/events", headers=headers)
+    assert ev.status_code == 404

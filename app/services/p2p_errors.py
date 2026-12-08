@@ -11,9 +11,13 @@ from decimal import Decimal
 from fastapi import HTTPException
 
 from app.services.anchor_money_errors import (
+    BALANCE_MOVING_MESSAGE,
+    BVN_REQUIRED_MESSAGE,
     PAYMENTS_UNAVAILABLE_MESSAGE,
+    WALLET_SPEND_LOCKED_MESSAGE,  # noqa: F401 - re-exported for callers and tests
     AccountFrozen,
     AmountTooLow,
+    BalanceMoving,
     LimitExceeded,
     PaymentDeclined,
     PaymentsUnavailable,
@@ -21,6 +25,8 @@ from app.services.anchor_money_errors import (
     RecipientUnavailable,
     RequestNotOpen,
     SelfTransfer,
+    WalletFrozenUntilBvn,
+    spend_locked_error,
 )
 from app.services.narration import NarrationTooLong
 from app.services.wallet_service import InsufficientBalance, WalletSpendLocked
@@ -58,6 +64,16 @@ class LookupLimit(Exception):
 
 class AccountNotReady(Exception):
     """The caller is not on Anchor with an active account."""
+
+
+class SendingFrozenUntilBvn(WalletFrozenUntilBvn, AccountNotReady):
+    """L12: the caller's wallet is still on Paystack after the public switch.
+    An AccountNotReady too, so every existing handler keeps catching it."""
+
+
+class SendingBalanceMoving(BalanceMoving, AccountNotReady):
+    """The caller's wallet is still on Paystack but its balance is on the way to
+    Anchor. An AccountNotReady too, like SendingFrozenUntilBvn."""
 
 
 class BankAccountNotFound(Exception):
@@ -98,6 +114,10 @@ def http_error(exc: Exception) -> HTTPException:
         return _coded(400, "RECIPIENT_EXPIRED", RECIPIENT_EXPIRED_MESSAGE)
     if isinstance(exc, LookupLimit):
         return _coded(429, "LOOKUP_LIMIT", LOOKUP_LIMIT_MESSAGE)
+    if isinstance(exc, BalanceMoving):
+        return _coded(409, "BALANCE_MOVING", BALANCE_MOVING_MESSAGE)
+    if isinstance(exc, WalletFrozenUntilBvn):
+        return _coded(403, "BVN_REQUIRED", BVN_REQUIRED_MESSAGE)
     if isinstance(exc, AccountNotReady):
         return _coded(409, "ACCOUNT_NOT_READY", ACCOUNT_NOT_READY_MESSAGE)
     if isinstance(exc, PaymentsUnavailable):
@@ -123,11 +143,6 @@ def http_error(exc: Exception) -> HTTPException:
 ACCOUNT_FROZEN_MESSAGE = "Your account is on hold. Please contact support."
 PAYMENT_DECLINED_MESSAGE = "This payment could not go through. No money left your account."
 INSUFFICIENT_BALANCE_MESSAGE = "Wallet balance is not enough for this purchase"
-WALLET_SPEND_LOCKED_MESSAGE = (
-    "Your wallet is on hold because a recent transfer put "
-    "your balance above your KYC limit. Upgrade your KYC to "
-    "spend from your wallet."
-)
 TX_IN_FLIGHT_MESSAGE = "Transaction is still being processed; retry shortly"
 RECIPIENT_UNAVAILABLE_MESSAGE = (
     "We could not send to this account right now. Please try again later."
@@ -204,7 +219,7 @@ def p2p_money_http_error(exc: Exception) -> HTTPException:
     if isinstance(exc, PaymentDeclined):
         return _coded(422, "PAYMENT_DECLINED", PAYMENT_DECLINED_MESSAGE)
     if isinstance(exc, WalletSpendLocked):
-        return _coded(423, "WALLET_SPEND_LOCKED", WALLET_SPEND_LOCKED_MESSAGE)
+        return _coded(*spend_locked_error(exc))
     if isinstance(exc, PurchaseInFlight):
         return _coded(409, "TX_IN_FLIGHT", TX_IN_FLIGHT_MESSAGE)
     if isinstance(exc, RecipientUnavailable):

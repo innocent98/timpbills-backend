@@ -18,6 +18,7 @@ from app.api.v1.endpoints.bills import (
     _track_reference,
     _tx_in_flight,
     anchor_purchase_http_error,
+    spend_locked_http_error,
 )
 from app.core.limiter import limiter, per_user_or_ip
 from app.core.logger import log
@@ -247,18 +248,8 @@ async def purchase_gift_card(
         except (SogoTemporaryError, SogoPermanentError) as exc:
             # Only the pre-purchase catalogue / price lookup raises these; no tx exists.
             raise _unavailable(exc)
-        except WalletSpendLocked:
-            raise HTTPException(
-                status_code=423,
-                detail={
-                    "code": "WALLET_SPEND_LOCKED",
-                    "message": (
-                        "Your wallet is on hold because a recent transfer put "
-                        "your balance above your KYC limit. Upgrade your KYC to "
-                        "spend from your wallet."
-                    ),
-                },
-            )
+        except WalletSpendLocked as exc:
+            raise spend_locked_http_error(exc)
         except InsufficientBalance:
             raise HTTPException(
                 status_code=402,

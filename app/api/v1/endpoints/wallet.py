@@ -29,7 +29,11 @@ from app.schemas.virtual_account import (
     VirtualAccountResponse,
 )
 from app.schemas.wallet import FundWalletRequest, FundWalletResponse, WalletResponse
-from app.services.anchor_money_errors import PaymentsUnavailable
+from app.services.anchor_money_errors import (
+    CARD_FUNDING_RETIRED_MESSAGE,
+    PaymentsUnavailable,
+)
+from app.services.anchor_rollout import balance_moving, public_switch_on
 from app.services.bank_out_gate import guard_bank_out
 from app.services.idempotency_service import IdempotencyConflict, IdempotencyService
 from app.services.transaction_service import TransactionService
@@ -68,12 +72,22 @@ async def get_wallet(
 ):
     w = svc.get_or_create(user_id=user.id)
     provider = w.provider.value
+    public = public_switch_on(db)
     body = WalletResponse(
         balance=w.balance,
         balance_cap=w.balance_cap,
         provider=provider,
-        card_funding_enabled=w.provider is not WalletProvider.anchor,
+        card_funding_enabled=w.provider is not WalletProvider.anchor and not public,
+        frozen_until_bvn=(
+            public
+            and w.provider is WalletProvider.paystack
+            and not balance_moving(db, user.id)
+        ),
         bank_transfers_enabled=_bank_transfers_enabled(db, user, w.provider),
+        spend_locked=bool(w.spend_locked),
+        spend_locked_reason=(
+            w.spend_locked_reason.value if w.spend_locked and w.spend_locked_reason else None
+        ),
     )
     return success(
         body.model_dump(mode="json"),
@@ -93,6 +107,7 @@ async def fund_wallet(
     wallet_svc: WalletService = Depends(get_wallet_service),
     idem: IdempotencyService = Depends(get_idempotency_service),
     paystack: PaymentProvider = Depends(get_paystack_provider),
+    db: Session = Depends(get_db),
 ):
     """Initialize a Paystack card checkout to top up the wallet.
 
@@ -103,6 +118,18 @@ async def fund_wallet(
     reporting without charging the user. See docs/sop/2026-09-15-absorb-
     paystack-card-funding-fee.md.
     """
+    # L13: the public switch retires the card rail for everyone. Refused before
+    # the idempotency slot, any Paystack call or any tx row exists. The Paystack
+    # charge.success card branch is untouched (a checkout opened earlier closes).
+    if public_switch_on(db):
+        raise HTTPException(
+            status_code=410,
+            detail={
+                "code": "CARD_FUNDING_RETIRED",
+                "message": CARD_FUNDING_RETIRED_MESSAGE,
+            },
+        )
+
     # Minimum-amount gate. A pure validation failure must not consume an
     # idempotency slot, so this runs BEFORE lookup_or_acquire.
     if body.amount < settings.WALLET_MIN_FUND_NAIRA:

@@ -69,6 +69,12 @@ class AnchorAccount(Base, TimestampMixin):
     bvn_phone_ciphertext = Column(Text, nullable=True)
     bvn_phone_masked = Column(String, nullable=True)
 
+    # Where the user's stored BVN came from: "l5" = retyped at activation (no
+    # selfie), null = the phase 2 KYC path. Only "l5" BVNs are released on an
+    # Anchor rejection so the user can retry with the right one.
+    bvn_source = Column(String, nullable=True)
+    l5_reentries = Column(Integer, nullable=False, default=0, server_default="0")
+
     rejection_reason = Column(Text, nullable=True)
     attempts = Column(Integer, nullable=False, default=0, server_default="0")
     last_error = Column(Text, nullable=True)

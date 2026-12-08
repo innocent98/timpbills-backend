@@ -839,8 +839,10 @@ class AnchorBankTransferService:
             self._mark_accepted_unbooked(row_id, result)
             w = self._db.query(Wallet).filter(Wallet.user_id == tx.user_id).with_for_update().first()
             if w is not None:
+                if not (w.spend_locked and w.spend_locked_reason == SpendLockReason.migrating):
+                    # a balance move to Anchor in flight keeps its own reason
+                    w.spend_locked_reason = SpendLockReason.over_cap
                 w.spend_locked = True
-                w.spend_locked_reason = SpendLockReason.over_cap
                 self._db.commit()
             return NipSettleOutcome.unbooked
         if not done:

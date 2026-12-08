@@ -11,7 +11,7 @@ from uuid import UUID
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db.models._enums import SpendLockReason
+from app.db.models._enums import SpendLockReason, WalletProvider
 from app.db.models.user import KycLevel, User
 from app.db.models.wallet import Wallet
 from app.db.models.wallet_credit_key import WalletCreditKey
@@ -68,8 +68,26 @@ class OverCapPolicy(str, enum.Enum):
     LOCK = "lock"
 
 
+class WalletProviderChanged(Exception):
+    """The wallet's provider is not the one the caller decided on before it
+    took the row lock (a migration flipped it in between). Nothing was written;
+    the row lock is still held, so the caller re-routes on the current rail."""
+
+    def __init__(self, expected: WalletProvider, actual: WalletProvider) -> None:
+        super().__init__(f"expected {expected.value}, wallet is {actual.value}")
+        self.expected = expected
+        self.actual = actual
+
+
 class WalletSpendLocked(Exception):
-    """Outbound money-move attempted while the wallet is spend-locked."""
+    """Outbound money-move attempted while the wallet is spend-locked.
+
+    ``reason`` is the wallet's lock reason (``over_cap`` or ``migrating``) so
+    the API can say "balance is moving" instead of "above your KYC limit"."""
+
+    def __init__(self, *args: object, reason: SpendLockReason | None = None) -> None:
+        super().__init__(*args)
+        self.reason = reason
 
 
 class WalletService:
@@ -103,8 +121,13 @@ class WalletService:
         over_cap: OverCapPolicy = OverCapPolicy.RAISE,
         idempotency_key: str | None = None,
         commit: bool = True,
+        expected_provider: WalletProvider | None = None,
     ) -> Decimal:
         """Credit atomically under SELECT … FOR UPDATE.
+
+        ``expected_provider`` is for a caller that chose its rail BEFORE this
+        row lock: the provider is re-read under the lock and a mismatch raises
+        ``WalletProviderChanged`` before anything is written.
 
         ``over_cap`` selects the over-cap behaviour (see OverCapPolicy).
         Default RAISE keeps the checkout path identical to before.
@@ -122,20 +145,21 @@ class WalletService:
         credits first wins and the other is a no-op. Callers that omit the key
         (checkout, refund credits) keep their previous behaviour unchanged.
         """
-        w = (
-            self._db.query(Wallet)
-            .filter(Wallet.user_id == user_id)
-            .with_for_update()
-            .first()
-        )
+        q = self._db.query(Wallet).filter(Wallet.user_id == user_id).with_for_update()
+        if expected_provider is not None:
+            q = q.execution_options(populate_existing=True)
+        w = q.first()
         if w is None:
             w = self.get_or_create(user_id=user_id)
             w = (
                 self._db.query(Wallet)
                 .filter(Wallet.id == w.id)
                 .with_for_update()
+                .execution_options(populate_existing=True)
                 .first()
             )
+        if expected_provider is not None and w.provider != expected_provider:
+            raise WalletProviderChanged(expected_provider, w.provider)
 
         # Refresh cap from user's current KYC level. `cap is None` means
         # unlimited (tier_3) — no user record is the only case that falls
@@ -175,8 +199,12 @@ class WalletService:
                 )
             # LOCK: credit in full, never reject landed money; gate outbound.
             w.balance = new_balance
+            if not (w.spend_locked and w.spend_locked_reason == SpendLockReason.migrating):
+                # A balance move to Anchor in flight keeps its own reason: the
+                # lock must hold until Anchor has the money, and completion
+                # re-checks the cap.
+                w.spend_locked_reason = SpendLockReason.over_cap
             w.spend_locked = True
-            w.spend_locked_reason = SpendLockReason.over_cap
         else:
             w.balance = new_balance
         if commit:
@@ -192,8 +220,20 @@ class WalletService:
         amount: Decimal,
         idempotency_key: str | None = None,
         commit: bool = True,
+        paystack_rail_only: bool = False,
+        expected_provider: WalletProvider | None = None,
     ) -> Decimal:
         """Debit atomically. Raises InsufficientBalance.
+
+        ``expected_provider``: as in ``credit``, re-checked after the row lock;
+        a mismatch raises ``WalletProviderChanged`` and nothing is written.
+
+        ``paystack_rail_only`` is for the Paystack-path purchase, which chose its
+        rail BEFORE taking this row lock. If a balance migration flipped the
+        wallet to Anchor (or locked it) in between, the debit is refused with
+        ``WalletSpendLocked`` and nothing moves: debiting the mirror alone
+        would leave it below Anchor. Anchor-path callers (the mirror follows
+        Anchor) leave it False.
 
         ``idempotency_key`` reserves a ``wallet_credit_keys`` marker in the same
         DB transaction, exactly like ``credit``: a repeat with the same key is a
@@ -210,8 +250,20 @@ class WalletService:
             self._db.query(Wallet)
             .filter(Wallet.user_id == user_id)
             .with_for_update()
+            .execution_options(populate_existing=True)
             .first()
         )
+        if (
+            paystack_rail_only
+            and w is not None
+            and (w.provider != WalletProvider.paystack or w.spend_locked)
+        ):
+            self._db.rollback()
+            raise WalletSpendLocked(
+                "wallet moved rails before the debit", reason=w.spend_locked_reason
+            )
+        if expected_provider is not None and w is not None and w.provider != expected_provider:
+            raise WalletProviderChanged(expected_provider, w.provider)
         if idempotency_key is not None and (
             self._db.query(WalletCreditKey.id)
             .filter(WalletCreditKey.key == idempotency_key)
@@ -273,7 +325,7 @@ class WalletService:
         """Room left under the KYC cap once every Anchor credit still owed to
         the wallet (outbox rows queued or sending) has landed. ``None`` means
         unlimited (tier 3). May be negative."""
-        from app.db.models._enums import BookDirection, BookStatus
+        from app.db.models._enums import BookDirection, BookPurpose, BookStatus
         from app.db.models.anchor_book_transfer import AnchorBookTransfer
 
         user = self._db.query(User).filter(User.id == user_id).first()
@@ -291,6 +343,9 @@ class WalletService:
                 AnchorBookTransfer.user_id == user_id,
                 AnchorBookTransfer.direction == BookDirection.credit,
                 AnchorBookTransfer.status.in_((BookStatus.queued, BookStatus.sending)),
+                # A migration credit never lands in the mirror (it already
+                # holds the money), so it is not owed headroom.
+                AnchorBookTransfer.purpose != BookPurpose.migration,
             )
             .all()
         )
@@ -302,7 +357,7 @@ class WalletService:
         w = self._db.query(Wallet).filter(Wallet.user_id == user_id).first()
         if w is not None and w.spend_locked:
             raise WalletSpendLocked(
-                "wallet is spend-locked pending a KYC upgrade"
+                "wallet is spend-locked pending a KYC upgrade", reason=w.spend_locked_reason
             )
 
     def clear_spend_lock_if_within_cap(self, *, user_id: UUID) -> bool:

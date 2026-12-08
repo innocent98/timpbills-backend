@@ -30,6 +30,7 @@ class TransactionType(str, enum.Enum):
     bank_transfer  = "bank_transfer"
     transfer_fee   = "transfer_fee"
     levy           = "levy"
+    migration      = "migration"
 
 
 class VirtualAccountStatus(str, enum.Enum):
@@ -52,6 +53,7 @@ DVA_BLOCKING_STATUSES = (
 
 class SpendLockReason(str, enum.Enum):
     over_cap = "over_cap"
+    migrating = "migrating"
 
 
 class WalletProvider(str, enum.Enum):
@@ -80,6 +82,17 @@ class BookPurpose(str, enum.Enum):
     external = "external"
     p2p      = "p2p"
     fee      = "fee"
+    migration   = "migration"
+    dva_forward = "dva_forward"
+
+
+class MigrationStatus(str, enum.Enum):
+    staged    = "staged"
+    completed = "completed"
+    # Counting failed checks (balance mismatch, negative delta); no money staged.
+    retrying  = "retrying"
+    # Past the attempt cap: ops must look. Skipped by the task and the script.
+    needs_ops = "needs_ops"
 
 
 class BookStatus(str, enum.Enum):

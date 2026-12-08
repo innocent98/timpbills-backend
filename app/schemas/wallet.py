@@ -9,7 +9,10 @@ class WalletResponse(BaseModel):
     currency: str = "NGN"
     provider: str = "paystack"
     card_funding_enabled: bool = True
+    frozen_until_bvn: bool = False
     bank_transfers_enabled: bool = False
+    spend_locked: bool = False
+    spend_locked_reason: str | None = None
 
 
 class FundWalletRequest(BaseModel):

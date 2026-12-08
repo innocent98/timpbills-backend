@@ -25,6 +25,7 @@ from app.db.models._enums import (
     TransactionStatus,
     TransactionType,
     VirtualAccountStatus,
+    WalletProvider,
 )
 from app.db.models.payment import Payment, PaymentStatus
 from app.db.models.transaction import Transaction
@@ -39,6 +40,7 @@ from app.integrations.vtpass.base import (
 from app.integrations.vtpass.client import REQUERY_NOT_FOUND_CODE
 from app.integrations.vtpass.factory import select_vtpass_client
 from app.integrations.vtpass.schemas import BillDeliveryStatus
+from app.services.anchor_money_service import AnchorMoneyService
 from app.services.bill_service import REFUNDABLE_ON_FAILURE, BillService
 from app.services.card_funding_guard import (
     flag_card_funding_on_anchor,
@@ -54,6 +56,7 @@ from app.services.wallet_service import (
     InsufficientBalance,
     KycCapExceeded,
     OverCapPolicy,
+    WalletProviderChanged,
     WalletService,
 )
 from app.workers.celery_app import celery_app
@@ -172,7 +175,16 @@ async def _reconcile() -> dict:
                     continue
                 if _claim_payment(db, payment.id, PaymentStatus.success):
                     try:
-                        wallet_svc.credit(user_id=tx.user_id, amount=tx.amount)
+                        wallet_svc.credit(
+                            user_id=tx.user_id,
+                            amount=tx.amount,
+                            expected_provider=WalletProvider.paystack,
+                        )
+                    except WalletProviderChanged:
+                        # Moved to Anchor between the check and the row lock.
+                        flag_card_funding_on_anchor(db, tx, tx_svc, source="reconcile")
+                        settled += 1
+                        continue
                     except (KycCapExceeded, InsufficientBalance) as exc:
                         # Domain exception on an otherwise-valid payment —
                         # defer. Leave Payment pending so the next tick can
@@ -582,6 +594,10 @@ def reconcile_dva_funding() -> dict:
         skipped = 0
 
         for tx in stuck:
+            # Lock order: wallet row first, then the tx row, the same as the
+            # live webhook (forward_dva_credit locks the wallet; the credit
+            # holds it). The reverse order can deadlock against it.
+            wallet_svc.lock_wallets([tx.user_id])
             # Re-lock the tx. If the live webhook (or a prior sweep tick) beat
             # us to it, it's no longer pending — skip rather than double-handle.
             locked = (
@@ -591,7 +607,23 @@ def reconcile_dva_funding() -> dict:
                 .one()
             )
             if locked.status != TransactionStatus.pending:
+                db.rollback()  # release the wallet lock taken above
                 skipped += 1
+                continue
+
+            # Phase 7 L11: a wallet now on Anchor is forwarded through Master
+            # (the sweep re-drives a credit the webhook never staged).
+            try:
+                forwarded = AnchorMoneyService(db, None, None).forward_dva_credit(locked)
+            except Exception as exc:
+                db.rollback()
+                log.warning(
+                    "reconcile_dva: forward failed ref=%s user=%s err=%s",
+                    locked.reference, locked.user_id, type(exc).__name__,
+                )
+                continue
+            if forwarded:
+                recovered += 1
                 continue
 
             # Idempotent credit keyed on the tx reference. Sub-case (A) credits

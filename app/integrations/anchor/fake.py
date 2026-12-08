@@ -41,17 +41,21 @@ _DEFAULT_BANKS = (
     ("090365", "CORESTEP MICROFINANCE BANK"),
 )
 
-KycOutcome = Literal["approved", "rejected_phone", "rejected_other", "error", "pending"]
+KycOutcome = Literal[
+    "approved", "rejected_phone", "rejected_other", "rejected_policy", "error", "pending"
+]
 _OUTCOME_STATUS = {
     "approved": "approved",
     "rejected_phone": "rejected",
     "rejected_other": "rejected",
+    "rejected_policy": "rejected",
     "error": "error",
     "pending": "pending",
 }
 _OUTCOME_DETAIL = {
     "rejected_phone": "Phone number does not match the BVN record",
     "rejected_other": "Identity details do not match the BVN record",
+    "rejected_policy": "Customer failed compliance screening",
 }
 
 

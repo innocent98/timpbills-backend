@@ -90,8 +90,10 @@ from app.integrations.vtpass.schemas import (
 )
 from app.services.anchor_money_errors import (
     AccountFrozen,
+    BalanceMoving,
     PaymentDeclined,
     PaymentsUnavailable,
+    WalletFrozenUntilBvn,
 )
 from app.services.anchor_money_service import (
     CODE_DECLINED,
@@ -100,6 +102,7 @@ from app.services.anchor_money_service import (
     AnchorMoneyService,
     DebitOutcome,
 )
+from app.services.anchor_rollout import balance_moving, public_switch_on
 from app.services.delivered_items import (
     DELIVERABLE_SERVICES,
     extract_delivered_items,
@@ -1263,6 +1266,8 @@ class BillService:
         places the order and leaves the tx ``processing``."""
         from app.integrations.sogo.factory import select_sogo_client
 
+        if not self._anchor().uses_anchor(user.id):
+            self._guard_not_frozen(user.id)  # before any Sogo quote
         sogo = self._sogo or select_sogo_client()
         gc = GiftCardService(db=self._db, redis=self._redis, sogo=sogo)
         # Serialise per user so two concurrent purchases cannot both pass the
@@ -1430,6 +1435,15 @@ class BillService:
             raise PaymentDeclined()
         raise PaymentsUnavailable()
 
+    def _guard_not_frozen(self, user_id: UUID) -> None:
+        """L12: after the public switch a wallet still on Paystack cannot spend
+        (403 BVN_REQUIRED, or 409 BALANCE_MOVING when the user's account is
+        already opening). Refused before any tx row, quote or provider call."""
+        if public_switch_on(self._db):
+            if balance_moving(self._db, user_id):
+                raise BalanceMoving()
+            raise WalletFrozenUntilBvn()
+
     async def _execute_bill(
         self,
         *,
@@ -1444,6 +1458,8 @@ class BillService:
         # any tx row or money exists (503 PAYMENTS_UNAVAILABLE).
         anchor = self._anchor()
         on_anchor = anchor.uses_anchor(user_id)
+        if not on_anchor:
+            self._guard_not_frozen(user_id)
         if on_anchor:
             owner = self._db.get(User, user_id)
             if owner is None:
@@ -1484,7 +1500,14 @@ class BillService:
 
             # 2. Debit wallet. Atomic + row-locked. Raises InsufficientBalance.
             try:
-                self._wallet.debit(user_id=user_id, amount=amount)
+                self._wallet.debit(user_id=user_id, amount=amount, paystack_rail_only=True)
+            except WalletSpendLocked:
+                # Lost a race with the balance migration after the gate above.
+                self._tx.transition(
+                    tx, to_status=TransactionStatus.failed,
+                    reason="wallet_spend_locked_before_provider",
+                )
+                raise
             except InsufficientBalance:
                 # Mark the tx failed with an audit reason so ops can see why
                 # we never called the provider.

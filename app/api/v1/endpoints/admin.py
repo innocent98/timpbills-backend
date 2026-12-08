@@ -34,6 +34,7 @@ from app.api.deps import (
 )
 from app.db.models._enums import (
     BookStatus,
+    MigrationStatus,
     NipStatus,
     TransactionStatus,
     TransactionType,
@@ -636,6 +637,25 @@ async def admin_anchor_nip_transfer_list(
     Ids, kobo amounts, age and outcome code only."""
     status_enum = parse_enum_or_400(NipStatus, status, field="status")
     data = AdminService(db=db).list_anchor_nip_transfers(
+        limit=limit, offset=offset, status=status_enum
+    )
+    return success(data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.get("/anchor/migrations", response_model=None)
+async def admin_anchor_migration_list(
+    request: Request,
+    admin: Annotated[AdminUser, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    status: str | None = Query(default=None),
+):
+    """Wallet migrations to Anchor. ``status`` is staged, retrying, needs_ops or
+    completed (default all); other values are 400 ``INVALID_FILTER``. Ids, kobo
+    amounts, attempts and age only: no names or contact details."""
+    status_enum = parse_enum_or_400(MigrationStatus, status, field="status")
+    data = AdminService(db=db).list_anchor_migrations(
         limit=limit, offset=offset, status=status_enum
     )
     return success(data, request_id=getattr(request.state, "request_id", None))

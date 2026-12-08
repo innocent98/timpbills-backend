@@ -1,0 +1,7 @@
+Your new Timpbills account
+
+Your balance is now in your new account: {{ bank_name }}, {{ account_number }}. Use this number to add money from any bank.
+
+Need help? Reply to this email.
+
+Timpbills.

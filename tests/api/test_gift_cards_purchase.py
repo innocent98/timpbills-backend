@@ -467,3 +467,25 @@ async def test_redis_down_fails_closed(client, db_session, monkeypatch):
     assert r.json()["error"]["code"] == "GIFT_CARD_PROVIDER_UNAVAILABLE"
     assert _txs(db_session) == []
     assert get_fake_sogo().buy_calls == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("reason", "status", "code"),
+    [("over_cap", 423, "WALLET_SPEND_LOCKED"), ("migrating", 409, "BALANCE_MOVING")],
+)
+async def test_purchase_spend_locked_maps_by_reason(client, db_session, reason, status, code):
+    from app.db.models._enums import SpendLockReason
+
+    _, headers = await _seed_logged_in_user(client)
+    user = _fund(db_session)
+    w = db_session.query(Wallet).filter(Wallet.user_id == user.id).one()
+    w.spend_locked = True
+    w.spend_locked_reason = SpendLockReason(reason)
+    db_session.commit()
+    pin = await _pin_token(client, headers)
+    r = await client.post(URL, json=_body(), headers=_hdrs(headers, pin))
+    assert r.status_code == status, r.text
+    assert r.json()["error"]["code"] == code
+    assert get_fake_sogo().buy_calls == []
+    assert _balance(db_session) == Decimal("100000.00")

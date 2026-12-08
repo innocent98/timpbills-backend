@@ -16,6 +16,38 @@ GitHub task lists so progress is visible at a glance. Complements the SOPs
   the admin surface and grows as areas are worked. Treat unlisted modules as
   "not yet mapped here", not "not built".
 
+## 🟨 Anchor BaaS phase 7, Paystack migration and production cut-over (PRs open 2026-12-10: #80 rollout gate, #81 migration; not merged), production unchanged
+
+Plan: `docs/superpowers/plans/2026-12-10-anchor-phase7-cutover.md` (approved 2026-12-08 22:39 WAT, N1 to N12 defaults, L1 to L22, R1 to R3). SOP: `docs/sop/2026-12-10-anchor-phase7-cutover.md`. Runbook (draft): `docs/deployment/anchor-cutover-runbook.md`. Ledger: `timp/docs/ledgers/2026-12-10-anchor-phase7-cutover/`. Task 0 facts: `timp/docs/research/anchor-phase7/README.md`.
+
+- [x] Task 0 facts (read-only census, totals only)
+- [x] Task 1 per-user rollout gate `anchor_enabled_for` (`off`/`staff`/`public`, fails closed to `staff`), staff allow-list (PR A, Opus reviewed)
+- [x] Task 2 minimum app version: 426 `APP_UPDATE_REQUIRED` on money routes (PR A)
+- [x] Task 3 L5 activation for existing verified users `POST /account/bank/activate`, attempt cap, throttle (PR A)
+- [x] Task 4 schema: `anchor_wallet_migrations`, `anchor_notice_sends`, enums (migrations `202612100001`, `202612100002`)
+- [x] Task 5 `WalletMigrationService`, auto-migrate, batch script; exact-balance check and 12-attempt `needs_ops` cap (lead ruling) (Opus reviewed)
+- [x] Task 6 late DVA credits forwarded through Master (Opus reviewed + fixes)
+- [x] Task 7 public switch: frozen Paystack wallets, card top-up 410, `BALANCE_MOVING`, provider re-check under lock
+- [x] Task 8 notices script, DVA deactivation script, admin migrations list, daily summary
+- [x] Task 9 Postgres concurrency tests `tests/pg/` (CI Postgres)
+- [x] PR B whole-diff Opus review; should-fixes folded into `99a3570`
+- [x] Task 10 SOP, checklist, runbook draft
+- [x] Task 11 mobile R1 on timpbills `main` (`64b295b`): version header, update screen, activation, migration banner, 1.2.8+11
+- [ ] PR #80 and #81 CI green, merged on Adebayo's word (staging `anchor_rollout = public` row first, L3)
+- [ ] Task 12 old-build 426 behaviour check (lead)
+- [ ] Task 13 staging journey, captures, FE guide `docs/fe-integration-guide-anchor-migration.md`, iOS simulator pass
+- [ ] Task 14 production readiness
+- [ ] Task 15 live proof, staff only
+- [ ] Task 16 public cut-over
+- [ ] Task 17 window close: PR C (retire card rail), mobile R2
+- Follow-ups:
+  - [ ] N7 ops payout script for frozen balances (needs a Master-sourced send core)
+  - [ ] `off` mode does not stop queued account openings
+  - [ ] Paystack `DELETE /dedicated_account/{id}` unverified (try on staging)
+  - [ ] Inbound stamp duty on ₦10,000 credits vs the migration balance check (live proof)
+  - [ ] Store builds unconfirmed; iOS `APP_STORE_URL` define for "Update now"
+  - [ ] Pre-existing dependency CVEs in `poetry.lock`
+
 ## ✅ Anchor BaaS wallet, phase 1 foundations (merged 2026-12-02: #57 `9856ece`, env #58 `de69efd`)
 
 Spec: `timp/docs/specs/2026-12-01-anchor-baas-design.md`. Plan: `docs/superpowers/plans/2026-12-01-anchor-phase1-foundations.md`. SOP: `docs/sop/2026-12-01-anchor-phase1-foundations.md`. No FE guide (no app-facing endpoint).

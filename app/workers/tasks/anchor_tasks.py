@@ -69,6 +69,56 @@ def open_anchor_account(user_id: str) -> str | None:
         db.close()
 
 
+async def migrate_wallet_impl(db: Session, client: Any, redis: Any, user_id: UUID) -> str:
+    """Move one user's wallet to Anchor (L10). Returns the outcome value."""
+    from app.services.wallet_migration_service import WalletMigrationService
+
+    return (await WalletMigrationService(db, client, redis).migrate(user_id)).value
+
+
+async def _migrate_then_close(user_id: UUID, client: Any) -> str:
+    """Own Redis connection and DB session per run: the shared ones are bound
+    to another loop. The shared httpx client is closed before the loop ends."""
+    from redis.asyncio import Redis
+
+    redis = Redis.from_url(settings.REDIS_URL, decode_responses=True)
+    db = SessionLocal()
+    try:
+        return await migrate_wallet_impl(db, client, redis, user_id)
+    finally:
+        db.close()
+        await redis.aclose()
+        await shutdown_http()
+
+
+MIGRATE_MAX_RETRIES = 12
+MIGRATE_RETRY_COUNTDOWN = 300
+
+
+@celery_app.task(
+    bind=True,
+    name="app.workers.tasks.anchor_tasks.migrate_wallet_to_anchor",
+    max_retries=MIGRATE_MAX_RETRIES,
+)
+def migrate_wallet_to_anchor(self, user_id: str) -> str | None:
+    """Queued when an Anchor account turns active. Safe to repeat (one
+    migration row per user). A retryable outcome (work in flight, lock busy,
+    open Anchor rows, Anchor unreachable) retries every 5 minutes up to 12
+    times; the batch script is the backstop after that."""
+    from app.integrations.anchor.factory import select_anchor_client
+    from app.services.wallet_migration_service import RETRYABLE, MigrationOutcome
+
+    if not settings.ANCHOR_ENABLED:
+        log.info("migrate_wallet_to_anchor: ANCHOR_ENABLED is off, skipping")
+        return None
+    outcome = asyncio.run(_migrate_then_close(UUID(user_id), select_anchor_client()))
+    if MigrationOutcome(outcome) in RETRYABLE:
+        log.info("migrate_wallet_to_anchor: outcome=%s, retrying", outcome)
+        raise self.retry(countdown=MIGRATE_RETRY_COUNTDOWN)
+    log.info("migrate_wallet_to_anchor: outcome=%s", outcome)
+    return outcome
+
+
 _SWEEP_STATUSES = (
     AnchorAccountStatus.customer_pending,
     AnchorAccountStatus.kyc_pending,
@@ -602,3 +652,15 @@ def settle_anchor_nip_transfers() -> int:
     if not settings.ANCHOR_ENABLED:
         return 0
     return asyncio.run(_nip_sweep_then_close(select_anchor_client()))
+
+
+@celery_app.task(name="app.workers.tasks.anchor_tasks.anchor_migration_summary")
+def anchor_migration_summary() -> dict[str, int]:
+    """Daily migration report (L19): one INFO line with counts and kobo, and an
+    ERROR once the DVA window has passed while a Paystack wallet holds money."""
+    from app.services.anchor_migration_report import log_migration_summary
+
+    if not settings.ANCHOR_ENABLED:
+        return {}
+    with _session_scope() as db:
+        return log_migration_summary(db)

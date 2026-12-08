@@ -261,3 +261,41 @@ async def test_admin_requery_on_anchor_wallet_flagged_not_credited(
     assert r.status_code == 200, r.text
     assert r.json()["data"]["status"] == "failed"
     _assert_flagged_not_credited(db, user, tx, pay, log_lines)
+
+
+# ── provider flips between the check and the wallet row lock ────────────────
+
+
+@pytest.mark.asyncio
+async def test_webhook_flip_after_check_is_flagged_not_credited(
+    client, db_session, log_lines, monkeypatch
+):
+    """The wallet read as paystack, then moved to Anchor before the credit's row
+    lock: the credit refuses and the L2 flag path runs."""
+    from app.api.deps import _fake_paystack_singleton as fps
+
+    user, tx, pay = _seed_funding(db_session, WalletProvider.anchor)
+    monkeypatch.setattr(
+        "app.api.v1.endpoints.webhooks.is_card_funding_on_anchor", lambda db, t: False
+    )
+    fps.will_succeed(pay.provider_reference)
+    body = {
+        "event": "charge.success",
+        "data": {"id": "evt_flip1", "reference": pay.provider_reference},
+    }
+    r = await client.post(
+        "/api/v1/webhooks/paystack",
+        content=json.dumps(body).encode(),
+        headers={"x-paystack-signature": "FAKE_SIG"},
+    )
+    assert r.status_code == 200, r.text
+    _assert_flagged_not_credited(db_session, user, tx, pay, log_lines)
+
+
+def test_reconcile_flip_after_check_is_flagged_not_credited(db_session, log_lines, monkeypatch):
+    from app.workers.tasks import reconcile_tasks as rt
+
+    user, tx, pay = _seed_funding(db_session, WalletProvider.anchor, age_minutes=5)
+    monkeypatch.setattr(rt, "is_card_funding_on_anchor", lambda db, t: False)
+    _run_reconcile(db_session)
+    _assert_flagged_not_credited(db_session, user, tx, pay, log_lines)

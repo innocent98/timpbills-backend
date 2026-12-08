@@ -15,6 +15,7 @@ from app.db.models._enums import (
     TransactionStatus,
     TransactionType,
 )
+from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
 from app.db.models.app_setting import AppSetting
 from app.db.models.money_request import MoneyRequest
 from app.db.models.transaction import Transaction
@@ -116,10 +117,25 @@ async def test_create_request_201_shape_and_expires_in_7_days(client, db_session
 
 
 @pytest.mark.asyncio
-async def test_create_requires_anchor_active_requester(client, db_session):
+async def test_create_paystack_requester_in_public_mode_403_bvn_required(client, db_session):
+    """Public switch (L12): a requester still on Paystack is told to verify the
+    BVN, the same answer as lookup and send."""
     _, headers = await _seed_logged_in_user(client)
     me = _sender(db_session, anchor=False)
     other = _recipient(db_session)
+    r = await _create(client, db_session, headers, me, other)
+    assert r.status_code == 403 and _err(r)["code"] == "BVN_REQUIRED"
+    assert db_session.query(MoneyRequest).count() == 0
+
+
+@pytest.mark.asyncio
+async def test_create_requires_anchor_active_requester(client, db_session):
+    _, headers = await _seed_logged_in_user(client)
+    me = _sender(db_session)
+    other = _recipient(db_session)
+    acct = db_session.query(AnchorAccount).filter_by(user_id=me.id).one()
+    acct.status = AnchorAccountStatus.frozen
+    db_session.commit()
     r = await _create(client, db_session, headers, me, other)
     assert r.status_code == 409 and _err(r)["code"] == "ACCOUNT_NOT_READY"
     assert db_session.query(MoneyRequest).count() == 0

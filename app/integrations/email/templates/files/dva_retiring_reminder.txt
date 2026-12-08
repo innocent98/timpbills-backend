@@ -1,0 +1,7 @@
+Your old account number stops soon
+
+From {{ date }}, money sent to your old Timpbills account number will not arrive. Use your new number: {{ bank_name }}, {{ account_number }}.
+
+Need help? Reply to this email.
+
+Timpbills.

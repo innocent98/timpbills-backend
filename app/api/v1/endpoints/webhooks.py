@@ -57,6 +57,7 @@ from app.services.anchor_inbound_service import (
     InboundResult,
     dispatch_money_received,
 )
+from app.services.anchor_money_service import AnchorMoneyService
 from app.services.bill_service import REFUNDABLE_ON_FAILURE, BillService
 from app.services.card_funding_guard import (
     flag_card_funding_on_anchor,
@@ -71,7 +72,12 @@ from app.services.notification_service import (
 )
 from app.services.refund_router import credit_refund_ex
 from app.services.transaction_service import InvalidStateTransition, TransactionService
-from app.services.wallet_service import KycCapExceeded, OverCapPolicy, WalletService
+from app.services.wallet_service import (
+    KycCapExceeded,
+    OverCapPolicy,
+    WalletProviderChanged,
+    WalletService,
+)
 from app.utils.masking import scrub_anchor_payload, scrub_sogo_payload, scrub_vtpass_payload
 from app.utils.responses import success
 from app.workers.tasks.notification_tasks import dispatch_delay
@@ -299,6 +305,15 @@ async def paystack_webhook(
                 "paystack_fee": data.get("fees"),
             },
         )
+        # Phase 7 L11: a wallet already on Anchor gets the money by a Master to
+        # user book transfer; the mirror is credited only when Anchor confirms.
+        # The provider is read under the wallet row lock, which stays held (no
+        # commit in between) for the Paystack credit below.
+        if AnchorMoneyService(db, None, None).forward_dva_credit(tx):
+            we.processed = True
+            db.commit()
+            return success({"ok": True})
+
         # LOCK policy: landed money is never rejected. Over-cap credits in full
         # and locks outbound spend until the next KYC upgrade covers it.
         # idempotency_key=tx.reference records a uniquely-constrained marker in
@@ -383,7 +398,15 @@ async def paystack_webhook(
                 flag_card_funding_on_anchor(db, tx, tx_svc, source="webhook")
         elif _claim_payment(db, payment.id, PaymentStatus.success):
             try:
-                wallet_svc.credit(user_id=tx.user_id, amount=tx.amount)
+                wallet_svc.credit(
+                    user_id=tx.user_id,
+                    amount=tx.amount,
+                    expected_provider=WalletProvider.paystack,
+                )
+            except WalletProviderChanged:
+                # The wallet moved to Anchor between the check above and the
+                # row lock: same L2 path, never credit the mirror.
+                flag_card_funding_on_anchor(db, tx, tx_svc, source="webhook")
             except KycCapExceeded as exc:
                 # Don't leak partial state: roll back the claim and the
                 # WebhookEvent insert so Paystack can retry (or so an
@@ -397,37 +420,38 @@ async def paystack_webhook(
                     "code": "KYC_LIMIT_EXCEEDED",
                     "message": "Credit would exceed the user's KYC balance cap",
                 })
-            # Record Paystack's real fee for this funding (kobo) so finance
-            # can report Timpbills' absorbed card cost. The user is not
-            # charged this fee (card-fee absorption 2026-09-15); we credit
-            # tx.amount in full. Mirrors the DVA path's context.
-            tx_svc.transition(
-                tx,
-                to_status=TransactionStatus.success,
-                reason="paystack.webhook.charge.success",
-                context={"paystack_event_id": event_id, "paystack_fee": data.get("fees")},
-            )
-            # Notify: only wallet-funding lands a balance change the
-            # user cares about here. Outbound-tx charges don't come
-            # through this endpoint with a success status.
-            if tx.type == TransactionType.wallet_funding:
-                # Re-fetch wallet balance so the email shows the right
-                # number; commit above made the credit visible.
-                from app.db.models.user import User
-                wallet = db.query(Wallet).filter(Wallet.user_id == tx.user_id).first()
-                user = db.query(User).filter(User.id == tx.user_id).first()
-                if user is not None:
-                    dispatch_delay(
-                        user_id=str(tx.user_id),
-                        user_email=user.email,
-                        event=NotificationEvent.wallet_funded,
-                        context=build_wallet_funded_context(
-                            amount=tx.amount,
-                            balance=wallet.balance if wallet else tx.amount,
-                            reference=tx.reference,
-                            channel=(v.authorization.channel if v.authorization else None),
-                        ),
-                    )
+            else:
+                # Record Paystack's real fee for this funding (kobo) so finance
+                # can report Timpbills' absorbed card cost. The user is not
+                # charged this fee (card-fee absorption 2026-09-15); we credit
+                # tx.amount in full. Mirrors the DVA path's context.
+                tx_svc.transition(
+                    tx,
+                    to_status=TransactionStatus.success,
+                    reason="paystack.webhook.charge.success",
+                    context={"paystack_event_id": event_id, "paystack_fee": data.get("fees")},
+                )
+                # Notify: only wallet-funding lands a balance change the
+                # user cares about here. Outbound-tx charges don't come
+                # through this endpoint with a success status.
+                if tx.type == TransactionType.wallet_funding:
+                    # Re-fetch wallet balance so the email shows the right
+                    # number; commit above made the credit visible.
+                    from app.db.models.user import User
+                    wallet = db.query(Wallet).filter(Wallet.user_id == tx.user_id).first()
+                    user = db.query(User).filter(User.id == tx.user_id).first()
+                    if user is not None:
+                        dispatch_delay(
+                            user_id=str(tx.user_id),
+                            user_email=user.email,
+                            event=NotificationEvent.wallet_funded,
+                            context=build_wallet_funded_context(
+                                amount=tx.amount,
+                                balance=wallet.balance if wallet else tx.amount,
+                                reference=tx.reference,
+                                channel=(v.authorization.channel if v.authorization else None),
+                            ),
+                        )
     elif event_type in ("charge.failed", "transfer.failed"):
         if _claim_payment(db, payment.id, PaymentStatus.failed):
             tx_svc.transition(

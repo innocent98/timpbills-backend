@@ -121,6 +121,11 @@ class NotificationEvent(str, Enum):
     bank_transfer_successful        = "bank_transfer_successful"
     bank_transfer_failed            = "bank_transfer_failed"
     bank_transfer_reversed          = "bank_transfer_reversed"
+    # Phase 7 migration notices (push + email, category security: always on).
+    anchor_account_moved            = "anchor_account_moved"
+    anchor_bvn_needed               = "anchor_bvn_needed"
+    dva_retiring_reminder           = "dva_retiring_reminder"
+    frozen_balance_reminder         = "frozen_balance_reminder"
 
 
 # ─── Notification categories (Sprint 5c · Task 5.2) ─────────────────────────
@@ -183,6 +188,10 @@ EVENT_CATEGORY: dict[NotificationEvent, NotificationCategory] = {
     NotificationEvent.bank_transfer_successful:    NotificationCategory.transaction_alerts,
     NotificationEvent.bank_transfer_failed:        NotificationCategory.transaction_alerts,
     NotificationEvent.bank_transfer_reversed:      NotificationCategory.transaction_alerts,
+    NotificationEvent.anchor_account_moved:        NotificationCategory.security,
+    NotificationEvent.anchor_bvn_needed:           NotificationCategory.security,
+    NotificationEvent.dva_retiring_reminder:       NotificationCategory.security,
+    NotificationEvent.frozen_balance_reminder:     NotificationCategory.security,
 }
 
 
@@ -295,6 +304,10 @@ _EMAIL_TEMPLATES: dict[NotificationEvent, str | None] = {
     NotificationEvent.bank_transfer_successful:    "bank_transfer_successful",
     NotificationEvent.bank_transfer_failed:        "bank_transfer_failed",
     NotificationEvent.bank_transfer_reversed:      "bank_transfer_reversed",
+    NotificationEvent.anchor_account_moved:        "anchor_account_moved",
+    NotificationEvent.anchor_bvn_needed:           "anchor_bvn_needed",
+    NotificationEvent.dva_retiring_reminder:       "dva_retiring_reminder",
+    NotificationEvent.frozen_balance_reminder:     "frozen_balance_reminder",
 }
 
 
@@ -309,6 +322,22 @@ def _balance_or_upgrade(ctx: dict[str, Any]) -> str:
 def _note_sentence(ctx: dict[str, Any]) -> str:
     note = (ctx.get("narration") or "").strip()
     return f" Note: {note}" if note else ""
+
+
+def _bvn_needed_body(ctx: dict[str, Any]) -> str:
+    """Exact plan copy when there is a balance to name. A user who only holds
+    an old account number (nothing in the wallet) gets the same message
+    without the balance sentence, never "₦0.00 is safe"."""
+    if ctx.get("amount"):
+        return (
+            "Timpbills accounts now need a BVN. "
+            f"Your balance of ₦{ctx['amount']} is safe. "
+            "Verify your BVN in the app to use it."
+        )
+    return (
+        "Timpbills accounts now need a BVN. "
+        "Verify your BVN in the app to keep adding money and paying bills."
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -445,6 +474,27 @@ def _push_copy(event: NotificationEvent, ctx: dict[str, Any]) -> _PushCopy | Non
         else:
             body = f"₦{ctx['amount']} received. New balance ₦{ctx['balance']}."
         return _PushCopy(title="Money received", body=body)
+    if event is NotificationEvent.anchor_account_moved:
+        return _PushCopy(
+            title="Your new Timpbills account",
+            body=f"Your balance is now in your new account: {ctx['bank_name']}, "
+                 f"{ctx['account_number']}. Use this number to add money from any bank.",
+        )
+    if event is NotificationEvent.anchor_bvn_needed:
+        return _PushCopy(title="Verify your BVN", body=_bvn_needed_body(ctx))
+    if event is NotificationEvent.dva_retiring_reminder:
+        return _PushCopy(
+            title="Your old account number stops soon",
+            body=f"From {ctx['date']}, money sent to your old Timpbills account number "
+                 f"will not arrive. Use your new number: {ctx['bank_name']}, "
+                 f"{ctx['account_number']}.",
+        )
+    if event is NotificationEvent.frozen_balance_reminder:
+        return _PushCopy(
+            title="Verify your BVN",
+            body=f"Your balance of ₦{ctx['amount']} is safe. Verify your BVN in the app "
+                 "to use it.",
+        )
     if event is NotificationEvent.bank_transfer_successful:
         return _PushCopy(
             title="Transfer successful",
@@ -823,6 +873,14 @@ def _email_subject(event: NotificationEvent, ctx: dict[str, Any]) -> str:
         return "Your Timpbills account is ready"
     if event is NotificationEvent.anchor_money_received:
         return f"Money received: ₦{ctx.get('amount')}"
+    if event is NotificationEvent.anchor_account_moved:
+        return "Your new Timpbills account number"
+    if event is NotificationEvent.anchor_bvn_needed:
+        return "Verify your BVN to use your balance"
+    if event is NotificationEvent.dva_retiring_reminder:
+        return "Your old Timpbills account number stops soon"
+    if event is NotificationEvent.frozen_balance_reminder:
+        return "Your Timpbills balance is waiting for you"
     if event is NotificationEvent.bank_transfer_successful:
         return "Transfer successful"
     if event is NotificationEvent.bank_transfer_failed:
@@ -906,6 +964,29 @@ def build_money_received_context(
 
 def _naira(amount: Decimal) -> str:
     return f"{amount:,.2f}"
+
+
+def build_account_moved_context(*, bank_name: str, account_number: str) -> dict[str, Any]:
+    """Context for anchor_account_moved. The account number goes to its owner
+    only (push and email); callers never log it."""
+    return {"bank_name": bank_name, "account_number": account_number}
+
+
+def build_bvn_needed_context(*, amount: Decimal | None) -> dict[str, Any]:
+    """Context for anchor_bvn_needed. ``amount`` is the frozen balance, or
+    None/zero when the user only holds an old account number."""
+    return {"amount": _naira(amount) if amount else None}
+
+
+def build_frozen_reminder_context(*, amount: Decimal) -> dict[str, Any]:
+    return {"amount": _naira(amount)}
+
+
+def build_dva_retiring_context(
+    *, date_text: str, bank_name: str, account_number: str
+) -> dict[str, Any]:
+    """``date_text`` is the pre-formatted last day, e.g. "12 January 2027"."""
+    return {"date": date_text, "bank_name": bank_name, "account_number": account_number}
 
 
 def build_bank_transfer_context(

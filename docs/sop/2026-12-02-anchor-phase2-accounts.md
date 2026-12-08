@@ -1,6 +1,8 @@
 # SOP: Anchor BaaS phase 2, accounts (2026-12-02)
 
 > Status: SHIPPED to `develop` and staging: PR #61 (`2e5f82e`), staging flag on via #62 (`bf8f00f`, CD success 2026-12-02 19:50Z). Production stays off until phase 3 (money in), lead's call L6.
+>
+> **Phase 7 update (2026-12-10, PRs #80/#81, not merged):** user-facing Anchor checks now go through the per-user gate `anchor_enabled_for` (`ANCHOR_ENABLED` plus `anchor_rollout` off/staff/public plus `anchor_staff_user_ids`; fails closed to `staff`). Background paths keep the global flag. Existing tier 2/3 users with no stored BVN open an account via `POST /api/v1/account/bank/activate` (L5), shown by `activation_available` on `GET /account/bank`. See `docs/sop/2026-12-10-anchor-phase7-cutover.md`.
 
 ## What shipped
 A user who passes BVN (Dojah selfie, as today) gets an Anchor customer, KYC tier 2 verification, a SAVINGS deposit account and a Providus NUBAN. BVN/NIN are kept encrypted. A BVN phone mismatch is fixed by an OTP to the phone on the BVN. Admin can see each user's Anchor state and a review list. Deleted users' Anchor accounts are frozen and their encrypted IDs kept 5 years.

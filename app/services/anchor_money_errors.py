@@ -14,6 +14,30 @@ PAYMENTS_UNAVAILABLE_MESSAGE = (
 )
 
 
+BVN_REQUIRED_MESSAGE = "Verify your BVN to use your balance. Your money is safe."
+BALANCE_MOVING_MESSAGE = (
+    "We are moving your balance to your new account. This usually takes a few minutes."
+)
+WALLET_SPEND_LOCKED_MESSAGE = (
+    "Your wallet is on hold because a recent transfer put "
+    "your balance above your KYC limit. Upgrade your KYC to "
+    "spend from your wallet."
+)
+CARD_FUNDING_RETIRED_MESSAGE = "Card top up is no longer available. Add money by bank transfer."
+
+
+class WalletFrozenUntilBvn(Exception):
+    """L12: public switch is on and this wallet is still on Paystack. It keeps
+    receiving credits but cannot spend until the user opens an Anchor account.
+    Mapped to 403 ``BVN_REQUIRED``. Raised before any tx row or money exists."""
+
+
+class BalanceMoving(WalletFrozenUntilBvn):
+    """The wallet is still on Paystack but the user already has (or is getting)
+    an Anchor account, so the balance move is on its way. Mapped to 409
+    ``BALANCE_MOVING``; a subclass so existing catches still see a frozen wallet."""
+
+
 class PaymentsUnavailable(Exception):
     """The Anchor rail is off (ANCHOR_ENABLED, kill switch) or unreachable
     before anything was sent. No money moved."""
@@ -73,3 +97,15 @@ class RequestNotOpen(Exception):
     """The money request being paid is missing, not for these parties and this
     amount, not pending, expired, or already being paid (409 REQUEST_NOT_OPEN,
     "This request is no longer open.")."""
+
+
+def spend_locked_error(exc: Exception) -> tuple[int, str, str]:
+    """(status, code, message) for a ``WalletSpendLocked``. While a migration
+    credit is outstanding the user did nothing wrong: 409 BALANCE_MOVING. Only an
+    over-cap lock keeps 423 and the KYC copy. One place for bills, gift cards
+    and P2P."""
+    from app.db.models._enums import SpendLockReason  # noqa: PLC0415
+
+    if getattr(exc, "reason", None) is SpendLockReason.migrating:
+        return 409, "BALANCE_MOVING", BALANCE_MOVING_MESSAGE
+    return 423, "WALLET_SPEND_LOCKED", WALLET_SPEND_LOCKED_MESSAGE

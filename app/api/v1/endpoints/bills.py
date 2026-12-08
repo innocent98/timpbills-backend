@@ -70,11 +70,16 @@ from app.schemas.bills import (
     SmartcardValidationResponse,
 )
 from app.services.anchor_money_errors import (
+    BALANCE_MOVING_MESSAGE,
+    BVN_REQUIRED_MESSAGE,
     PAYMENTS_UNAVAILABLE_MESSAGE,
     AccountFrozen,
+    BalanceMoving,
     PaymentDeclined,
     PaymentsUnavailable,
     PurchaseInFlight,
+    WalletFrozenUntilBvn,
+    spend_locked_error,
 )
 from app.services.bill_service import (
     EDUCATION_MAX_QUANTITY,
@@ -131,11 +136,18 @@ PAYMENT_DECLINED_MESSAGE = "This payment could not go through. No money left you
 # the tx is already failed and nothing was debited, so the idempotency slot is
 # released and the user may retry.
 ANCHOR_PURCHASE_ERRORS = (
+    WalletFrozenUntilBvn,
     PaymentsUnavailable,
     AccountFrozen,
     PaymentDeclined,
     PurchaseInFlight,
 )
+
+
+def spend_locked_http_error(exc: Exception) -> HTTPException:
+    """423 over-cap or 409 BALANCE_MOVING (migration credit outstanding)."""
+    status, code, message = spend_locked_error(exc)
+    return HTTPException(status_code=status, detail={"code": code, "message": message})
 
 
 async def anchor_purchase_http_error(
@@ -145,6 +157,16 @@ async def anchor_purchase_http_error(
     idempotency sentinel (after reading the reference it carries)."""
     if isinstance(exc, PurchaseInFlight):
         http = await _tx_in_flight(idem, user, idem_key, with_reference=False)
+    elif isinstance(exc, BalanceMoving):
+        http = HTTPException(
+            status_code=409,
+            detail={"code": "BALANCE_MOVING", "message": BALANCE_MOVING_MESSAGE},
+        )
+    elif isinstance(exc, WalletFrozenUntilBvn):
+        http = HTTPException(
+            status_code=403,
+            detail={"code": "BVN_REQUIRED", "message": BVN_REQUIRED_MESSAGE},
+        )
     elif isinstance(exc, AccountFrozen):
         http = HTTPException(
             status_code=403,
@@ -485,18 +507,8 @@ async def purchase_intl_airtime(
                     "message": "International airtime is temporarily unavailable. Please try again shortly.",
                 },
             )
-        except WalletSpendLocked:
-            raise HTTPException(
-                status_code=423,
-                detail={
-                    "code": "WALLET_SPEND_LOCKED",
-                    "message": (
-                        "Your wallet is on hold because a recent transfer put "
-                        "your balance above your KYC limit. Upgrade your KYC to "
-                        "spend from your wallet."
-                    ),
-                },
-            )
+        except WalletSpendLocked as exc:
+            raise spend_locked_http_error(exc)
         except InsufficientBalance:
             raise HTTPException(
                 status_code=402,
@@ -575,18 +587,8 @@ async def purchase_airtime(
                 phone=body.phone,
                 amount_ngn=body.amount,
             )
-        except WalletSpendLocked:
-            raise HTTPException(
-                status_code=423,
-                detail={
-                    "code": "WALLET_SPEND_LOCKED",
-                    "message": (
-                        "Your wallet is on hold because a recent transfer put "
-                        "your balance above your KYC limit. Upgrade your KYC to "
-                        "spend from your wallet."
-                    ),
-                },
-            )
+        except WalletSpendLocked as exc:
+            raise spend_locked_http_error(exc)
         except InsufficientBalance:
             raise HTTPException(
                 status_code=402,
@@ -782,18 +784,8 @@ async def purchase_electricity(
                 phone=user.phone,
                 amount_ngn=body.amount,
             )
-        except WalletSpendLocked:
-            raise HTTPException(
-                status_code=423,
-                detail={
-                    "code": "WALLET_SPEND_LOCKED",
-                    "message": (
-                        "Your wallet is on hold because a recent transfer put "
-                        "your balance above your KYC limit. Upgrade your KYC to "
-                        "spend from your wallet."
-                    ),
-                },
-            )
+        except WalletSpendLocked as exc:
+            raise spend_locked_http_error(exc)
         except InsufficientBalance:
             raise HTTPException(
                 status_code=402,
@@ -1074,18 +1066,8 @@ async def purchase_cable(
                 status_code=400,
                 detail={"code": "UNKNOWN_CABLE_PLAN", "message": str(exc)},
             )
-        except WalletSpendLocked:
-            raise HTTPException(
-                status_code=423,
-                detail={
-                    "code": "WALLET_SPEND_LOCKED",
-                    "message": (
-                        "Your wallet is on hold because a recent transfer put "
-                        "your balance above your KYC limit. Upgrade your KYC to "
-                        "spend from your wallet."
-                    ),
-                },
-            )
+        except WalletSpendLocked as exc:
+            raise spend_locked_http_error(exc)
         except InsufficientBalance:
             raise HTTPException(
                 status_code=402,
@@ -1236,18 +1218,8 @@ async def purchase_showmax(
                     "message": "Showmax is temporarily unavailable. Please try again shortly.",
                 },
             )
-        except WalletSpendLocked:
-            raise HTTPException(
-                status_code=423,
-                detail={
-                    "code": "WALLET_SPEND_LOCKED",
-                    "message": (
-                        "Your wallet is on hold because a recent transfer put "
-                        "your balance above your KYC limit. Upgrade your KYC to "
-                        "spend from your wallet."
-                    ),
-                },
-            )
+        except WalletSpendLocked as exc:
+            raise spend_locked_http_error(exc)
         except InsufficientBalance:
             raise HTTPException(
                 status_code=402,
@@ -1482,18 +1454,8 @@ async def purchase_education(
                     "message": "This service is temporarily unavailable. Please try again shortly.",
                 },
             )
-        except WalletSpendLocked:
-            raise HTTPException(
-                status_code=423,
-                detail={
-                    "code": "WALLET_SPEND_LOCKED",
-                    "message": (
-                        "Your wallet is on hold because a recent transfer put "
-                        "your balance above your KYC limit. Upgrade your KYC to "
-                        "spend from your wallet."
-                    ),
-                },
-            )
+        except WalletSpendLocked as exc:
+            raise spend_locked_http_error(exc)
         except InsufficientBalance:
             raise HTTPException(
                 status_code=402,
@@ -1617,18 +1579,8 @@ async def purchase_data(
                 status_code=400,
                 detail={"code": "UNKNOWN_DATA_PLAN", "message": str(exc)},
             )
-        except WalletSpendLocked:
-            raise HTTPException(
-                status_code=423,
-                detail={
-                    "code": "WALLET_SPEND_LOCKED",
-                    "message": (
-                        "Your wallet is on hold because a recent transfer put "
-                        "your balance above your KYC limit. Upgrade your KYC to "
-                        "spend from your wallet."
-                    ),
-                },
-            )
+        except WalletSpendLocked as exc:
+            raise spend_locked_http_error(exc)
         except InsufficientBalance:
             raise HTTPException(
                 status_code=402,

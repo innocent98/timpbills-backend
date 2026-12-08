@@ -91,3 +91,31 @@ async def test_airtime_blocked_when_wallet_spend_locked(db_session, client):
     # Balance untouched (never debited).
     db_session.expire_all()
     assert db_session.query(Wallet).filter(Wallet.user_id == user_row.id).one().balance == Decimal("5000.00")
+
+
+@pytest.mark.asyncio
+async def test_airtime_while_migration_credit_outstanding_is_balance_moving(db_session, client):
+    from app.services.anchor_money_errors import BALANCE_MOVING_MESSAGE
+
+    _tokens, headers = await _seed_logged_in_user(client)
+    user_row = db_session.query(User).filter(User.email == "e@e.co").one()
+    db_session.add(
+        Wallet(
+            user_id=user_row.id, balance=Decimal("5000.00"),
+            balance_cap=Decimal("50000.00"), spend_locked=True,
+            spend_locked_reason=SpendLockReason.migrating,
+        )
+    )
+    db_session.commit()
+    pin = await _pin_token(client, headers)
+    r = await client.post(
+        "/api/v1/bills/airtime",
+        json={"network": "mtn", "phone": "08012345678", "amount": "1000.00"},
+        headers={**headers, "X-Pin-Token": pin, "Idempotency-Key": str(uuid4())},
+    )
+    assert r.status_code == 409, r.text
+    err = r.json()["error"]
+    assert err["code"] == "BALANCE_MOVING" and err["message"] == BALANCE_MOVING_MESSAGE
+    assert "KYC" not in r.text
+    db_session.expire_all()
+    assert db_session.query(Wallet).filter(Wallet.user_id == user_row.id).one().balance == Decimal("5000.00")
