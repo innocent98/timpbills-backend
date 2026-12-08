@@ -15,7 +15,7 @@
 9. **N9** The switch date. (Default: none until every gate in Task 16 is green.)
 10. **N10** Old app versions: block everything, or only payments? (Default: only money screens; browsing still works.)
 11. **N11** What happens to the Paystack account after the window. (Default: turn off the old numbers on the last day; keep the Paystack account open 90 more days for card refunds and disputes.)
-12. **N12** Your tasks with Anchor before the switch. (Default: you ask Anchor for the ₦5M limits and the written answer on double credits.)
+12. **N12** Your tasks with Anchor before the switch. (Default: you ask Anchor for the ₦5M limits and whether tier 2 accounts have a maximum balance.)
 
 ---
 
@@ -82,11 +82,11 @@ Plus a **minimum app version gate** (header `X-App-Version`, settings `min_app_b
 | N5 | **May we run one read-only count on the production database?** | Yes / no. | **Yes.** It tells us how many customers and how much money must move, with no names or numbers printed. We cannot size the Master top-up without it. |
 | N6 | **Existing verified customers:** how do we confirm the BVN they type again is theirs? | (a) As designed: no new selfie; the last 2 digits and the birth date we already hold must match, and Anchor checks it too. (b) Also pay Dojah for a quick BVN check (no selfie). (c) Make them redo the full selfie. | **(a).** Guessing another person's BVN with the same last 2 digits and the same birth date is not realistic, and it costs nothing. (c) adds a cost per customer and drops some of them. |
 | N7 | **Customers with money but no BVN who never verify.** | (a) Keep it frozen forever. (b) Keep it frozen; on request, support pays it to the customer's own bank after an ID check. (c) Pay everyone out automatically. | **(b).** The money is safe and theirs. A monthly reminder goes out while it is frozen. We build no new screen for this; support uses an ops script. |
-| N8 | **When and how often we message customers.** | Number of messages and timing. | **Three kinds, each sent once:** (1) at the switch, "your account is moving" (or "verify your BVN to keep using your balance" for customers without BVN); (2) when the move finishes, "your new account number"; (3) 7 days before the old numbers stop, a reminder. |
+| N8 | **When and how often we message customers.** | Number of messages and timing. | **Three kinds, each sent once** (plus, per lead review R2-p7, a monthly reminder only to customers whose balance is frozen, stopping once they verify): (1) at the switch, "your account is moving" (or "verify your BVN to keep using your balance" for customers without BVN); (2) when the move finishes, "your new account number"; (3) 7 days before the old numbers stop, a reminder. |
 | N9 | **The switch date.** | Any date you pick. | **No date until every gate in Task 16 is green**, then a weekday morning (Lagos time) when you and the lead are both available for the day. Not a Friday. |
 | N10 | **Old app versions after the switch.** | (a) Block only the money screens with "Please update Timpbills to continue." (b) Block the whole app. | **(a).** People can still log in and look; anything that moves money asks them to update. |
 | N11 | **The Paystack account after the window.** | (a) Turn off the old numbers on the last day and keep the Paystack account 90 more days. (b) Close it at once. | **(a).** Card refunds and disputes from before the switch can still arrive for a while. |
-| N12 | **Your tasks with Anchor before the switch.** | Done by you. | **(1)** Ask Anchor to raise customer limits to ₦5M (tier 3). **(2)** Get their written answer that one incoming transfer never shows up twice (the open phase 3 question). **(3)** Live API key and live webhook secret into the production env file (you edit it). **(4)** Confirm whether Anchor caps how much a tier 2 account may hold (if yes, big balances may not move in one go). |
+| N12 | **Your tasks with Anchor before the switch.** | Done by you. | **(1)** Ask Anchor to raise customer limits to ₦5M (tier 3). **(2)** (Removed by lead review R1-p7: we settle the double-credit question ourselves.) **(3)** Live API key and live webhook secret into the production env file (you edit it). **(4)** Confirm whether Anchor caps how much a tier 2 account may hold (if yes, big balances may not move in one go). |
 
 ## Lead's calls in this plan (to approve)
 
@@ -114,6 +114,13 @@ Plus a **minimum app version gate** (header `X-App-Version`, settings `min_app_b
 | L20 | **Admin:** user page shows `migration {status, amount, completed_at}`; `GET /admin/anchor/migrations?status=` lists them (ids, kobo, age, no names). | Ops can answer "where is my money". |
 | L21 | **Bank-out stays separate:** `anchor_bank_out_enabled` stays false in prod until live proof step 6 passes; turned on for the public after the switch is stable (day 1 at the earliest). | Phase 6 rollback model unchanged. |
 | L22 | **Live NIP return payload:** if any live outbound transfer fails after pending or is reversed during the live proof or the first week, its payload is scrubbed into captures and checked against the phase 6 `anchor_nip_return_ignored` guard. Nobody forces a reversal on purpose. | Phase 6 R5-p6. |
+
+### Lead review (lead 10, 2026-12-08)
+| # | Amendment | Why |
+|---|---|---|
+| R1-p7 | N12 item (2) dropped: we do not ask Anchor whether one inbound transfer can arrive as both an InboundNIPTransfer and a Payment. The live ₦10k inbound (Task 15) and the `anchor_drift_overcredit` alarm settle it. | Spec D11 and Adebayo's standing rule (2026-12-01/03): unknowns are settled by our own evidence, not Anchor questions. |
+| R2-p7 | N8 lists the frozen-balance monthly reminder (from N7) as a fourth message kind, so "each sent once" is not contradicted. | Consistency between N7 and N8. |
+| R3-p7 | Accepted as drafted: L1 fails closed to `staff`, L2 P2P needs both sides on the list, L7/L8 never touch the mirror for a migration, L18 Postgres race tests are a prod gate. | These carry the money risk; reviewed against phase 4 L7/L8/L13. |
 
 ### Exact user-facing copy (no dashes)
 
@@ -305,7 +312,7 @@ Plus a **minimum app version gate** (header `X-App-Version`, settings `min_app_b
 Prerequisites, each ticked in the runbook with a date:
 - [ ] PR A and B merged to `develop`, staging pass done, develop to main PR merged on Adebayo's word, prod deployed. `anchor_rollout` row in prod **before** the env flag: `staff`, with the N2 ids; `anchor_bank_out_enabled = false`; `min_app_build_* = 0`.
 - [ ] Adebayo: live Anchor API key, live webhook secret (10 random characters) and `ANCHOR_BASE_URL` live in the prod env file; `ANCHOR_ENABLED=true` (N12). Live webhook registered to the prod URL in AtLeastOnce mode; first live event checks the signature form and sender IP allow-list (phase 1 logs which form matched).
-- [ ] Anchor: customer limits ₦5M (tier 3) and Anchor's written answer on InboundNIPTransfer vs Payment double credit (phase 3 I3) (N12).
+- [ ] Anchor: customer limits ₦5M (tier 3) (N12). Double credit (phase 3 I3) is settled by the live ₦10k inbound in Task 15 plus the `anchor_drift_overcredit` alarm (R1-p7), not by asking Anchor.
 - [ ] Master funded for the live proof (₦20,000 is enough); Master float alert set.
 
 ### Task 15: Live proof in production, staff accounts only (Adebayo with the lead; N2, N3)
