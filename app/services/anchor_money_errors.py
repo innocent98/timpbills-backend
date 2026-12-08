@@ -67,3 +67,9 @@ class SelfTransfer(Exception):
 
 class RecipientUnavailable(Exception):
     """Anchor refused the destination account (frozen). Nothing moved."""
+
+
+class RequestNotOpen(Exception):
+    """The money request being paid is missing, not for these parties and this
+    amount, not pending, expired, or already being paid (409 REQUEST_NOT_OPEN,
+    "This request is no longer open.")."""

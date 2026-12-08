@@ -36,6 +36,7 @@ from app.services.anchor_money_errors import (
     LimitExceeded,
     PaymentsUnavailable,
     PurchaseInFlight,
+    RequestNotOpen,
     SelfTransfer,
 )
 from app.services.anchor_money_service import (
@@ -892,3 +893,49 @@ async def _unknown_but_landed_with(env, rid):
 
 async def test_duplicate_book_reference_helper_suffix():
     assert book_reference("ABC", BookDirection.transfer) == "abc-t"
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["missing", "wrong_payee", "wrong_requester", "amount", "status", "expired", "in_progress"],
+)
+async def test_request_must_be_payable_else_nothing_written(env, case):
+    rid = _request(env, "100.00")
+    amount = "100.00"
+    req = env.db.get(MoneyRequest, rid)
+    if case == "missing":
+        rid = uuid4()
+    elif case == "wrong_payee":
+        req.payee_id = env.b
+        req.requester_id = env.a
+    elif case == "wrong_requester":
+        third = _mk_user(env.db, "Cy", "Zed", "dep-c", "5500000003", "0.00")
+        req.requester_id = third.id
+    elif case == "amount":
+        amount = "101.00"
+    elif case == "status":
+        req.status = MoneyRequestStatus.cancelled
+    elif case == "expired":
+        req.expires_at = datetime.now(UTC) - timedelta(minutes=1)
+    elif case == "in_progress":
+        other = TransactionService(db=env.db).create(
+            user_id=env.a, type=TransactionType.p2p_sent, amount=Decimal("100.00")
+        )
+        req.pay_transaction_id = other.id
+    env.db.commit()
+    with pytest.raises(RequestNotOpen):
+        await _send(env, amount, request_id=rid)
+    assert env.fake._transfers == {}
+    sent = [t for t in _txs(env, TransactionType.p2p_sent) if t.meta.get("request_id")]
+    assert sent == []
+    assert env.db.query(AnchorBookTransfer).count() == 0
+
+
+async def test_request_with_failed_prior_payment_is_payable_again(env):
+    rid = _request(env)
+    env.fake.freeze_destination(DEP_B)
+    assert (await _send(env, "100.00", request_id=rid)).outcome is P2POutcome.failed
+    env.fake.frozen_destination.clear()
+    env.db.query(AnchorBookTransfer).delete()
+    env.db.commit()
+    assert (await _send(env, "100.00", request_id=rid)).outcome is P2POutcome.completed

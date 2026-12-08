@@ -68,6 +68,7 @@ from app.services.anchor_money_errors import (
     PaymentDeclined,
     PaymentsUnavailable,
     PurchaseInFlight,
+    RequestNotOpen,
     SelfTransfer,
 )
 from app.services.app_setting_service import AppSettingService
@@ -754,6 +755,12 @@ class AnchorMoneyService:
         if dst_id is None:
             raise RecipientNotFound()
 
+        req = None
+        if request_id is not None:
+            # Defence in depth (Task 7 checks too): never trust the caller.
+            req = self._request_for_update(request_id)
+            self._require_payable_request(req, sender_id, recipient_id, amount)
+
         meta: dict[str, Any] = {
             "recipient_name": recipient_name,
             "paid_from": "anchor",
@@ -786,10 +793,8 @@ class AnchorMoneyService:
             last_attempt=1,
         )
         self._db.add(row)
-        if request_id is not None:
-            req = self._request_for_update(request_id)
-            if req is not None:
-                req.pay_transaction_id = tx_id
+        if req is not None:
+            req.pay_transaction_id = tx_id
         self._db.commit()
         row_id = row.id
         base_ref = row.base_reference
@@ -846,6 +851,28 @@ class AnchorMoneyService:
             log.warning("anchor_p2p_declined tx=%s reason=%s", tx_ref, str(reason)[:60])
         self._fail_p2p(row_id, tx_id, str(reason)[:60], "anchor_p2p_failed", result)
         return P2PResult(P2POutcome.failed, tx_ref, code)
+
+    def _require_payable_request(
+        self, req: MoneyRequest | None, sender_id: UUID, recipient_id: UUID, amount: Decimal
+    ) -> None:
+        if (
+            req is None
+            or req.payee_id != sender_id
+            or req.requester_id != recipient_id
+            or Decimal(req.amount) != amount
+            or req.status != MoneyRequestStatus.pending
+        ):
+            self._db.rollback()
+            raise RequestNotOpen()
+        expires = _aware(req.expires_at)
+        if expires is not None and expires <= self._now():
+            self._db.rollback()
+            raise RequestNotOpen()
+        if req.pay_transaction_id is not None:
+            prior = self._db.get(Transaction, req.pay_transaction_id)
+            if prior is None or prior.status != TransactionStatus.failed:
+                self._db.rollback()
+                raise RequestNotOpen()
 
     def _request_for_update(self, request_id: UUID) -> MoneyRequest | None:
         return self._db.execute(
