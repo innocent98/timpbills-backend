@@ -49,8 +49,9 @@ from app.services.anchor_account_service import (
     OtpInvalid,
     OtpSendFailed,
     PhoneRequired,
-    activation_check_throttle,
-    activation_record_wrong,
+    activation_release_attempt,
+    activation_reserve_attempt,
+    passed_bvn_tail,
 )
 from app.services.anchor_rollout import anchor_enabled_for
 from app.services.auth_service import AuthService, OtpCooldownActive, OtpDailyCapExceeded
@@ -132,6 +133,7 @@ def _activation_available(db: Session, user: User) -> bool:
         anchor_enabled_for(db, user)
         and user.kyc_level in (KycLevel.tier_2, KycLevel.tier_3)
         and not user.bvn_bidx
+        and passed_bvn_tail(db, user.id) is not None
     )
 
 
@@ -248,11 +250,18 @@ async def activate_existing_user(
     """L5. The BVN is read once into the service and never logged or returned."""
     _require_enabled(db, user)
     svc = AnchorAccountService(db, None)
+    # One slot is reserved up front (atomic INCR). Only a wrong or already-held
+    # BVN keeps it; every other outcome hands it back, so the cap is five failed
+    # guesses, not five attempts.
     try:
-        await activation_check_throttle(redis, user.id)
+        await activation_reserve_attempt(redis, user.id)
+    except ActivationAttemptsExceeded as exc:
+        _raise(exc)
+    keep_slot = False
+    try:
         row = svc.activate_existing(user, body.bvn, body.gender, body.address)
-    except ActivationBvnMismatch as exc:
-        await activation_record_wrong(redis, user.id)
+    except (ActivationBvnMismatch, ActivationBvnInUse) as exc:
+        keep_slot = True
         _raise(exc)
     except ActivationProfileIncomplete as exc:
         raise HTTPException(
@@ -265,5 +274,8 @@ async def activate_existing_user(
         ) from None
     except tuple(_ERRORS) as exc:
         _raise(exc)
+    finally:
+        if not keep_slot:
+            await activation_release_attempt(redis, user.id)
     _enqueue_advance(user.id)
     return success(_body(db, row, user), request_id=getattr(request.state, "request_id", None))

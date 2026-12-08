@@ -137,3 +137,5 @@ def test_parse_build():
     assert app_version_gate.parse_build(" 1.2.8+11 ") == 11
     assert app_version_gate.parse_build(None) is None
     assert app_version_gate.parse_build("1.2.8") is None
+    assert app_version_gate.parse_build("1.0+\u00b2") is None
+    assert app_version_gate.parse_build("1.0+\u0663") is None

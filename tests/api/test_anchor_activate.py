@@ -180,7 +180,7 @@ async def test_already_has_bvn_409(client, db_session):
     user.bvn_bidx = blind_index(BVN)
     user.bvn_ciphertext = encrypt_pii(BVN)
     db_session.commit()
-    r = await _post(client, h, address=ADDR)
+    r = await _post(client, h, "33333333311", address=ADDR)
     assert r.status_code == 409
     d = r.json()["error"]
     assert d["code"] == "ALREADY_ACTIVATED" and d["message"] == "Your account is already active."
@@ -216,6 +216,7 @@ async def test_never_logs_or_returns_bvn(client, db_session, caplog, enqueued):
         bad = await _post(client, h, WRONG, address=ADDR)
         ok = await _post(client, h, address=ADDR)
         dup = await _post(client, h, address=ADDR)
+    assert dup.status_code == 200
     for r in (bad, ok, dup):
         assert BVN not in r.text and WRONG not in r.text
     assert BVN not in caplog.text and WRONG not in caplog.text
@@ -242,3 +243,99 @@ async def test_invalid_bvn_is_not_echoed_in_validation_error(client, db_session)
     r = await _post(client, h, "1234567890a")
     assert r.status_code == 422
     assert "1234567890a" not in r.text
+
+
+async def test_same_bvn_retry_is_200_and_does_not_tick_counter(client, db_session, enqueued):
+    _, h = await _setup(client, db_session)
+    assert (await _post(client, h, address=ADDR)).status_code == 200
+    for _ in range(6):
+        r = await _post(client, h, address=ADDR)
+        assert r.status_code == 200, r.text
+        assert r.json()["data"]["status"] == "awaiting_bvn"
+
+
+async def test_different_bvn_after_activation_still_409(client, db_session, enqueued):
+    _, h = await _setup(client, db_session)
+    assert (await _post(client, h, address=ADDR)).status_code == 200
+    r = await _post(client, h, "33333333311", address=ADDR)
+    assert r.status_code == 409 and r.json()["error"]["code"] == "ALREADY_ACTIVATED"
+
+
+async def test_bvn_in_use_counts_toward_cap(client, db_session, enqueued):
+    db_session.add(
+        User(
+            email="o@o.co", phone="+2348099999999", full_name="O", password_hash="x",
+            bvn_bidx=blind_index(BVN), bvn_ciphertext=encrypt_pii(BVN),
+        )  # fmt: skip
+    )
+    db_session.commit()
+    _, h = await _setup(client, db_session)
+    for _ in range(5):
+        r = await _post(client, h, address=ADDR)
+        assert r.status_code == 409 and r.json()["error"]["code"] == "BVN_IN_USE"
+    r = await _post(client, h, address=ADDR)
+    assert r.status_code == 429
+
+
+async def test_cap_is_five_failures_not_five_attempts(client, db_session, enqueued):
+    _, h = await _setup(client, db_session)
+    for _ in range(4):
+        assert (await _post(client, h, WRONG, address=ADDR)).status_code == 422
+    assert (await _post(client, h, address=ADDR)).status_code == 200  # 5th attempt succeeds
+
+
+async def test_profile_incomplete_does_not_use_an_attempt(client, db_session):
+    user, h = await _setup(client, db_session)
+    user.gender = None
+    db_session.commit()
+    for _ in range(7):
+        assert (await _post(client, h)).status_code == 422
+    r = await _post(client, h, gender="male", address=ADDR)
+    assert r.status_code == 200
+
+
+async def test_concurrent_wrong_attempts_cannot_exceed_cap(client, db_session):
+    import asyncio
+
+    _, h = await _setup(client, db_session)
+    rs = await asyncio.gather(*[_post(client, h, WRONG, address=ADDR) for _ in range(8)])
+    codes = sorted(r.status_code for r in rs)
+    assert codes.count(422) == 5 and codes.count(429) == 3
+
+
+async def test_redis_error_before_attempt_fails_closed(client, db_session, monkeypatch):
+    _, h = await _setup(client, db_session)
+
+    def down(*a, **k):
+        raise ConnectionError("down")
+
+    monkeypatch.setattr(FakeRedis, "pipeline", down)
+    r = await _post(client, h, address=ADDR)
+    assert r.status_code == 429
+    assert r.json()["error"]["code"] == "ACTIVATION_ATTEMPTS_EXCEEDED"
+
+
+async def test_redis_error_releasing_slot_still_returns_the_earned_error(
+    client, db_session, monkeypatch
+):
+    _, h = await _setup(client, db_session)
+    async def boom(self, *a, **k):
+        raise ConnectionError("down")
+
+    # Reserve works; a later DECR fails. A failing attempt keeps its slot so no
+    # DECR happens; a success whose release fails must still return 200.
+    monkeypatch.setattr(FakeRedis, "decr", boom)
+    r = await _post(client, h, address=ADDR)
+    assert r.status_code == 200
+
+
+async def test_activation_available_needs_two_trailing_digits(client, db_session, monkeypatch):
+    monkeypatch.setattr(anchor_rollout, "_DEFAULT_MODE", "public")
+    _, h = await _setup(client, db_session, masked="•••••••••••")
+    assert (await client.get(URL, headers=h)).json()["data"]["activation_available"] is False
+
+
+async def test_activation_available_false_without_passed_record(client, db_session, monkeypatch):
+    monkeypatch.setattr(anchor_rollout, "_DEFAULT_MODE", "public")
+    _, h = await _setup(client, db_session, passed=False)
+    assert (await client.get(URL, headers=h)).json()["data"]["activation_available"] is False

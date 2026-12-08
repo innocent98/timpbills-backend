@@ -146,7 +146,15 @@ def test_already_has_bvn_409(db_session):
     u.bvn_ciphertext = encrypt_pii(BVN)
     db_session.commit()
     with pytest.raises(ActivationAlreadyDone):
-        _svc(db_session).activate_existing(u, BVN, "female", ADDR)
+        _svc(db_session).activate_existing(u, SAME_TAIL, "female", ADDR)
+
+
+def test_same_bvn_retry_returns_the_row(db_session):
+    u = _user(db_session)
+    _passed(db_session, u)
+    first = _svc(db_session).activate_existing(u, BVN, "female", ADDR)
+    again = _svc(db_session).activate_existing(u, BVN, "female", ADDR)
+    assert again.id == first.id
 
 
 def test_missing_dob_is_profile_incomplete(db_session):
@@ -193,6 +201,7 @@ def test_never_logs_bvn(db_session, caplog):
     _passed(db_session, u)
     with caplog.at_level(logging.DEBUG):
         _svc(db_session).activate_existing(u, BVN, "female", ADDR)
+        _svc(db_session).activate_existing(u, BVN, "female", ADDR)
         with pytest.raises(ActivationAlreadyDone):
-            _svc(db_session).activate_existing(u, BVN, "female", ADDR)
+            _svc(db_session).activate_existing(u, OTHER_TAIL, "female", ADDR)
     assert BVN not in caplog.text

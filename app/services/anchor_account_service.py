@@ -154,19 +154,51 @@ def _activation_key(user_id: UUID) -> str:
     return f"anchor:activate:wrong:{user_id}:{datetime.now(_LAGOS).date().isoformat()}"
 
 
-async def activation_check_throttle(redis: Any, user_id: UUID) -> None:
-    """Raise once the user has used up today's (Lagos day) wrong-BVN attempts."""
-    raw = await redis.get(_activation_key(user_id))
-    if raw is not None and int(raw) >= ACTIVATION_WRONG_LIMIT:
+async def activation_reserve_attempt(redis: Any, user_id: UUID) -> None:
+    """Take one of today's (Lagos day) five activation slots, atomically.
+
+    INCR returns this attempt's ordinal, so two concurrent requests can never
+    both read "4" and both pass. A sixth ordinal is refused and handed back.
+    Redis trouble fails closed: the same 429 as an exhausted cap.
+    """
+    key = _activation_key(user_id)
+    try:
+        async with redis.pipeline(transaction=True) as pipe:
+            pipe.incr(key)
+            pipe.expire(key, 2 * 86400, nx=True)
+            used = int((await pipe.execute())[0])
+    except Exception as exc:  # noqa: BLE001
+        log.warning("anchor activate: throttle unavailable err=%s", type(exc).__name__)
+        raise ActivationAttemptsExceeded() from None
+    if used > ACTIVATION_WRONG_LIMIT:
+        await activation_release_attempt(redis, user_id)
         raise ActivationAttemptsExceeded()
 
 
-async def activation_record_wrong(redis: Any, user_id: UUID) -> None:
-    key = _activation_key(user_id)
-    async with redis.pipeline(transaction=True) as pipe:
-        pipe.incr(key)
-        pipe.expire(key, 2 * 86400, nx=True)
-        await pipe.execute()
+async def activation_release_attempt(redis: Any, user_id: UUID) -> None:
+    """Hand a slot back (success, idempotent retry, or an error that is not a
+    wrong-BVN guess). Best effort: a Redis error only costs the user one slot."""
+    try:
+        await redis.decr(_activation_key(user_id))
+    except Exception as exc:  # noqa: BLE001
+        log.warning("anchor activate: could not release attempt err=%s", type(exc).__name__)
+
+
+def passed_bvn_tail(db: Session, user_id: UUID) -> str | None:
+    """Last 2 digits of the latest passed BVN record's masked id, or None when
+    there is no such record or it does not yield exactly 2 trailing digits."""
+    masked = db.execute(
+        select(KycRecord.masked_id)
+        .where(
+            KycRecord.user_id == user_id,
+            KycRecord.verification_type == "bvn",
+            KycRecord.status == "success",
+        )
+        .order_by(KycRecord.created_at.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+    tail = "".join(ch for ch in (masked or "") if ch.isdigit())[-2:]
+    return tail if len(tail) == 2 else None
 
 
 def normalize_phone(raw: str) -> str:
@@ -290,22 +322,22 @@ class AnchorAccountService:
         The typed BVN is checked against the last 2 digits of the latest passed
         BVN record and the DOB already held; Anchor's own TIER_2 check follows.
         Nothing is stored until every check passes. Never logs the BVN."""
+        # Serialise against a second activation or a KYC confirm racing on the user.
+        self._db.execute(
+            select(User.id)
+            .where(User.id == user.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).scalar_one()
         if user.kyc_level not in (KycLevel.tier_2, KycLevel.tier_3):
             raise ActivationTierTooLow()
         if user.bvn_bidx:
+            if hmac.compare_digest(user.bvn_bidx.encode(), blind_index(bvn).encode()):
+                # Retry of an activation whose response was lost.
+                return self.ensure_row(user, address=None, gender=None)
             raise ActivationAlreadyDone()
-        masked = self._db.execute(
-            select(KycRecord.masked_id)
-            .where(
-                KycRecord.user_id == user.id,
-                KycRecord.verification_type == "bvn",
-                KycRecord.status == "success",
-            )
-            .order_by(KycRecord.created_at.desc())
-            .limit(1)
-        ).scalar_one_or_none()
-        tail = "".join(ch for ch in (masked or "") if ch.isdigit())[-2:]
-        if len(tail) != 2 or not hmac.compare_digest(bvn[-2:].encode(), tail.encode()):
+        tail = passed_bvn_tail(self._db, user.id)
+        if tail is None or not hmac.compare_digest(bvn[-2:].encode(), tail.encode()):
             raise ActivationBvnMismatch()
         row = self._db.execute(
             select(AnchorAccount).where(AnchorAccount.user_id == user.id)

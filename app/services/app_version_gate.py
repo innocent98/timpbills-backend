@@ -53,7 +53,7 @@ def parse_build(header: str | None) -> int | None:
     if not header or "+" not in header:
         return None
     build = header.rsplit("+", 1)[1].strip()
-    if not build.isdigit():
+    if not (build.isascii() and build.isdigit()):
         return None
     return int(build)
 
