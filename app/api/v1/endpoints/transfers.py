@@ -362,6 +362,7 @@ async def pay_money_request(
     """Pay a request addressed to you, through the same ``send_p2p`` as a
     normal transfer (limits, locks, in-flight guard, over-cap rule)."""
     rid = getattr(request.state, "request_id", None)
+    user_id = user.id
     try:
         money.guard_p2p_enabled()
     except PaymentsUnavailable as exc:
@@ -376,9 +377,9 @@ async def pay_money_request(
         raise await _tx_in_flight_error(idem, user, idem_key)
 
     try:
-        req = svc.lock_for_payment(user, request_id)
+        req = svc.lock_for_payment(user, request_id)  # commits: no lock held
         result = await money.send_p2p(
-            sender_id=user.id,
+            sender_id=user_id,
             recipient_id=req.requester_id,
             amount=Decimal(req.amount),
             narration=req.narration,
@@ -403,10 +404,6 @@ async def pay_money_request(
         raise _request_errors(exc) from None
     except HTTPException:
         await idem.release_in_flight(user_id=str(user.id), key=idem_key)
-        raise
-    except Exception:
-        # Unexpected: money may be held; keep the sentinel (same-key retry
-        # gets 409 TX_IN_FLIGHT, never a second payment).
         raise
 
 

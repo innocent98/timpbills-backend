@@ -7,6 +7,7 @@ expiry. Expiry is lazy: a pending row past ``expires_at`` is flipped to
 the query. The narration is never logged.
 """
 
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID
@@ -46,6 +47,14 @@ REQUEST_LIMIT_PAYEE_MESSAGE = "You already have open requests with this person."
 REQUEST_LIMIT_DAILY_MESSAGE = "You have reached today's request limit."
 CANNOT_REQUEST_SELF_MESSAGE = "You cannot request money from yourself."
 REQUEST_NOT_FOUND_MESSAGE = "We could not find that request."
+
+
+@dataclass(frozen=True)
+class PayableRequest:
+    id: UUID
+    requester_id: UUID
+    amount: Decimal
+    narration: str | None
 
 
 class CannotRequestSelf(Exception):
@@ -183,11 +192,21 @@ class MoneyRequestService:
             raise LimitExceeded("per_transaction", limit=MAX_REQUEST_AMOUNT)
         payee = recipients.resolve_by_id(payee_id, requester.id)  # neutral 404
 
+        # The Redis counter is awaited BEFORE any row lock: a DB lock held
+        # across an await can freeze the event loop. A request refused after
+        # the bump still uses a daily slot (fail closed).
+        requester_id = requester.id
+        today = await self._bump_daily(requester_id)
+        if today > MAX_NEW_PER_DAY:
+            self._db.rollback()
+            raise RequestLimit("daily")
+
         # Serialise the requester's creates so the open counts cannot race.
-        self._db.execute(select(User.id).where(User.id == requester.id).with_for_update())
+        # No await from here to the commit.
+        self._db.execute(select(User.id).where(User.id == requester_id).with_for_update())
         now = self._now()
         open_q = self._db.query(func.count(MoneyRequest.id)).filter(
-            MoneyRequest.requester_id == requester.id, *self._open_filter(now)
+            MoneyRequest.requester_id == requester_id, *self._open_filter(now)
         )
         if open_q.scalar() >= MAX_OPEN:
             self._db.rollback()
@@ -195,12 +214,9 @@ class MoneyRequestService:
         if open_q.filter(MoneyRequest.payee_id == payee.id).scalar() >= MAX_OPEN_PER_PAYEE:
             self._db.rollback()
             raise RequestLimit("payee")
-        if await self._bump_daily(requester.id) > MAX_NEW_PER_DAY:
-            self._db.rollback()
-            raise RequestLimit("daily")
 
         req = MoneyRequest(
-            requester_id=requester.id,
+            requester_id=requester_id,
             payee_id=payee.id,
             amount=amount,
             narration=narration,
@@ -241,13 +257,15 @@ class MoneyRequestService:
 
     # pay (the lock and checks; the caller then runs send_p2p) ------------
 
-    def lock_for_payment(self, payee: User, request_id: str) -> MoneyRequest:
-        """SELECT FOR UPDATE, party and state checks, lazy expiry. Raises
-        RequestNotFound, RequestNotOpen, PurchaseInFlight. On any raise the
-        transaction is closed. On success the row lock is held until
-        ``send_p2p`` commits or the caller rolls back."""
+    def lock_for_payment(self, payee: User, request_id: str) -> "PayableRequest":
+        """SELECT FOR UPDATE, party and state checks, lazy expiry, then COMMIT
+        so no row lock is held across the caller's awaits. ``send_p2p``
+        re-validates the request under its own lock. Raises RequestNotFound,
+        RequestNotOpen, PurchaseInFlight; the transaction is closed either
+        way."""
+        payee_id = payee.id
         req = self._lock(request_id)
-        if req is None or req.payee_id != payee.id:
+        if req is None or req.payee_id != payee_id:
             self._db.rollback()
             raise RequestNotFound()
         if self._expire_if_due(req):
@@ -265,12 +283,17 @@ class MoneyRequestService:
                 self._db.rollback()
                 raise RequestNotOpen()
             req.pay_transaction_id = None  # the earlier attempt failed
-        # A pending, unexpired row can still be past due if a payment is in
-        # flight (kept alive above); that case returned PurchaseInFlight.
         if _aware(req.expires_at) <= self._now():
             self._db.rollback()
             raise RequestNotOpen()
-        return req
+        out = PayableRequest(
+            id=req.id,
+            requester_id=req.requester_id,
+            amount=Decimal(req.amount),
+            narration=req.narration,
+        )
+        self._db.commit()  # release the row lock before any await
+        return out
 
     # decline / cancel ------------------------------------------------------
 

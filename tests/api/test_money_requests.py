@@ -7,6 +7,7 @@ from decimal import Decimal
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import event
 
 from app.api.deps import get_money_request_service
 from app.db.models._enums import (
@@ -607,3 +608,72 @@ async def test_notifications_sent_for_received_paid_declined_only(client, db_ses
     n = len(events)
     await client.get(BASE, headers=headers)
     assert len(events) == n and old.id is not None
+
+
+class _LockWatch:
+    """Tracks whether this session holds a FOR UPDATE lock (ORM level, so it
+    works on SQLite): set on a locking execute, cleared on commit/rollback."""
+
+    def __init__(self, db):
+        self.locked = False
+        self._db = db
+        event.listen(db, "do_orm_execute", self._exec)
+        event.listen(db, "after_commit", self._clear)
+        event.listen(db, "after_rollback", self._clear)
+
+    def _exec(self, state):
+        if state.is_select and state.statement._for_update_arg is not None:
+            self.locked = True
+
+    def _clear(self, _session):
+        self.locked = False
+
+    def close(self):
+        for name, fn in (
+            ("do_orm_execute", self._exec),
+            ("after_commit", self._clear),
+            ("after_rollback", self._clear),
+        ):
+            event.remove(self._db, name, fn)
+
+
+@pytest.mark.asyncio
+async def test_pay_holds_no_row_lock_across_send_p2p(client, db_session, monkeypatch):
+    me, other, headers, pin = await _ctx(client, db_session)
+    req = _mk(db_session, other, me)
+    watch = _LockWatch(db_session)
+    seen = {}
+    orig = AnchorMoneyService.send_p2p
+
+    async def spy(self, **kw):
+        seen["locked"] = watch.locked
+        seen["in_tx"] = db_session.in_transaction()
+        return await orig(self, **kw)
+
+    monkeypatch.setattr(AnchorMoneyService, "send_p2p", spy)
+    try:
+        r = await client.post(f"{BASE}/{req.id}/pay", headers=_pay_hdrs(headers, pin))
+    finally:
+        watch.close()
+    assert r.status_code == 200, r.text
+    assert seen == {"locked": False, "in_tx": False}
+
+
+@pytest.mark.asyncio
+async def test_create_holds_no_row_lock_across_redis_await(client, db_session, monkeypatch):
+    me, other, headers, _ = await _ctx(client, db_session)
+    watch = _LockWatch(db_session)
+    seen = {}
+    orig = MoneyRequestService._bump_daily
+
+    async def spy(self, user_id):
+        seen["locked"] = watch.locked
+        return await orig(self, user_id)
+
+    monkeypatch.setattr(MoneyRequestService, "_bump_daily", spy)
+    try:
+        r = await _create(client, db_session, headers, me, other)
+    finally:
+        watch.close()
+    assert r.status_code == 201, r.text
+    assert seen == {"locked": False}

@@ -50,7 +50,10 @@ def test_lock_returns_pending_request_for_payee(db_session, parties):
     a, b = parties
     req = _req(db_session, a, b)
     svc = MoneyRequestService(db_session, None)
-    assert svc.lock_for_payment(b, str(req.id)).id == req.id
+    rid = req.id
+    got = svc.lock_for_payment(b, str(rid))
+    assert not db_session.in_transaction()
+    assert got.id == rid
 
 
 def test_lock_refuses_non_payee_and_garbage_id(db_session, parties):
@@ -83,7 +86,9 @@ def test_lock_pending_link_is_in_flight_and_failed_link_is_cleared(db_session, p
     pending.status = TransactionStatus.failed
     db_session.commit()
     got = svc.lock_for_payment(b, str(req.id))
-    assert got.pay_transaction_id is None
+    assert got.requester_id == a.id
+    db_session.expire_all()
+    assert db_session.get(MoneyRequest, req.id).pay_transaction_id is None
 
 
 def test_expired_with_payment_in_flight_is_kept_alive(db_session, parties):
