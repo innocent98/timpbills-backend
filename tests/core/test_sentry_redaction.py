@@ -195,3 +195,18 @@ def test_kyc_start_raw_json_string_body_is_redacted():
     bvn = "22222222211"
     event = {"request": {"data": f'{{"verification_type": "bvn", "id_number": "{bvn}"}}'}}
     assert bvn not in str(_before_send(event, {}))
+
+
+def test_verify_account_url_number_masked_in_breadcrumbs_and_spans():
+    from app.core.sentry_setup import _scrub_event
+
+    url = "https://api.getanchor.co/api/v1/payments/verify-account/000014/0123456789"
+    event = {
+        "breadcrumbs": {"values": [{"category": "httplib", "data": {"url": url}}]},
+        "spans": [{"description": f"GET {url}", "data": {"http.url": url}}],
+        "message": f"request failed {url}?x=1",
+    }
+    out = _scrub_event(event, {})
+    text = str(out)
+    assert "0123456789" not in text
+    assert "/verify-account/000014/[REDACTED]" in text

@@ -14,6 +14,7 @@ Call `setup_sentry()` once at process start (web + worker).
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 from urllib.parse import parse_qsl, urlencode
 
@@ -136,7 +137,14 @@ def _key_before(text: str, end: int, copied: int) -> str:
     return text[j:end]
 
 
+# Anchor name enquiry carries the account number in the URL path
+# (/payments/verify-account/<bank>/<number>): httpx breadcrumbs and spans record
+# that URL, so the last segment is masked wherever free text is scrubbed.
+_VERIFY_ACCOUNT_PATH = re.compile(r"(/verify-account/[^/\s?#\"']+/)[^/\s?#\"'&]+")
+
+
 def _redact_text(text: str) -> str:
+    text = _VERIFY_ACCOUNT_PATH.sub(r"\1[REDACTED]", text)
     """Redact the value after every ``=`` / ``:`` whose key is sensitive,
     with any whitespace allowed either side of the separator. A quoted value
     runs to its closing quote, a ``[`` / ``{`` value to its matching bracket,

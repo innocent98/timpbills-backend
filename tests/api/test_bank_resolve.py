@@ -76,7 +76,7 @@ async def _caller(client, db, *, switch="true", ready=True, provider=WalletProvi
     if ready:
         db.add(
             AnchorAccount(
-                user_id=user.id, status=AnchorAccountStatus.active, account_number="9000000001"
+                user_id=user.id, status=AnchorAccountStatus.active, account_number="8000000001"
             )
         )
     db.commit()
@@ -126,7 +126,7 @@ async def test_resolve_error_bodies_exact_copy(client, db_session):
     assert err["message"] == "We could not verify this account. Check the account number and bank."
     r = await client.post(
         RESOLVE_URL,
-        json={"bank_code": "000023", "account_number": "9000000001"},
+        json={"bank_code": "000023", "account_number": "8000000001"},
         headers=headers,
     )
     assert r.status_code == 422 and r.json()["error"]["code"] == "CANNOT_SEND_TO_SELF"
@@ -176,3 +176,23 @@ async def test_banks_endpoint_sorted_list(client, db_session):
 
 async def test_requires_auth(client):
     assert (await client.get(BANKS_URL)).status_code in (401, 403)
+
+
+async def test_malformed_account_number_422_does_not_echo_it(client, db_session):
+    _, headers = await _caller(client, db_session)
+    bad = "12345abcde99"
+    r = await client.post(
+        RESOLVE_URL, json={"bank_code": "000014", "account_number": bad}, headers=headers
+    )
+    assert r.status_code == 422, r.text
+    assert bad not in r.text
+
+
+def test_scrub_pii_inputs_covers_bank_fields():
+    from app.middleware.error_handler import _scrub_pii_inputs
+
+    errs = [
+        {"loc": ("body", f), "input": "secret", "msg": "m", "type": "t"}
+        for f in ("account_number", "beneficiary_ref")
+    ]
+    assert all("input" not in e for e in _scrub_pii_inputs(errs))
