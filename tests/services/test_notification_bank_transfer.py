@@ -109,3 +109,16 @@ async def test_sync_failure_sends_no_push(env, sent):  # noqa: F811
     env.fake.set_nip_outcome("FAILED", "INVALID_ACCOUNT")
     await _send(env, "100.00")
     assert sent == []
+
+
+def test_failed_copy_variant_when_nothing_was_debited():
+    ctx = _ctx(None)
+    copy = _push_copy(NotificationEvent.bank_transfer_failed, ctx)
+    assert copy.body == (
+        "Your transfer of ₦10,000.00 to ZZTESTNAME ZZSURNAME did not go through. "
+        "No money left your account."
+    )
+    html, text = render_email("bank_transfer_failed", ctx)
+    for blob in (copy.body, html, text):
+        assert not DASH.search(blob)
+    assert "No money left your account." in text and "is back in your balance" not in text

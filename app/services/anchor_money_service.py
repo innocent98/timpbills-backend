@@ -1310,8 +1310,11 @@ class AnchorMoneyService:
         its own work and notifies after the commit. Returns a ``NipSettleOutcome``."""
         return self._nip().settle_nip(row_id, result)
 
-    def notify_bank_transfer(self, tx_id: UUID, state: str) -> bool:
-        return self._nip().notify_bank_transfer(tx_id, state)
+    def notify_bank_transfer(self, tx_id: UUID, state: str, refund: Decimal | None = None) -> bool:
+        return self._nip().notify_bank_transfer(tx_id, state, refund)
+
+    async def revisit_nip_absent(self, row_id: UUID):
+        return await self._nip().revisit_absent(row_id)
 
     async def sweep_nip_row(self, row_id: UUID):
         return await self._nip().sweep_row(row_id)

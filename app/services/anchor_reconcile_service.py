@@ -87,12 +87,14 @@ class AnchorReconcileService:
             self._db.query(AnchorNipTransfer.id)
             .filter(
                 AnchorNipTransfer.user_id == user_id,
+                AnchorNipTransfer.created_at >= self._now() - NIP_STUCK_AFTER,
                 or_(
-                    AnchorNipTransfer.status == NipStatus.sending,
+                    # unknown create: Anchor may or may not hold the money
                     and_(
-                        AnchorNipTransfer.status == NipStatus.pending,
-                        AnchorNipTransfer.created_at >= self._now() - NIP_STUCK_AFTER,
+                        AnchorNipTransfer.status == NipStatus.sending,
+                        AnchorNipTransfer.anchor_transfer_id.is_(None),
                     ),
+                    AnchorNipTransfer.status == NipStatus.pending,
                 ),
             )
             .first()

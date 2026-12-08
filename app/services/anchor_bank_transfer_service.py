@@ -40,6 +40,7 @@ from app.core.logger import log
 from app.db.models._enums import (
     BookPurpose,
     NipStatus,
+    SpendLockReason,
     TransactionStatus,
     TransactionType,
 )
@@ -47,6 +48,7 @@ from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
 from app.db.models.anchor_counterparty import AnchorCounterparty
 from app.db.models.anchor_nip_transfer import AnchorNipTransfer
 from app.db.models.transaction import Transaction
+from app.db.models.transaction_event import TransactionEvent
 from app.db.models.user import User
 from app.db.models.wallet import Wallet
 from app.integrations.anchor.errors import AnchorError, AnchorSendUnknown, AnchorUnavailable
@@ -101,12 +103,23 @@ if TYPE_CHECKING:
 NIP_SLOW_AFTER = timedelta(minutes=30)
 NIP_STUCK_AFTER = timedelta(hours=1)
 NIP_ORPHAN_AFTER = timedelta(minutes=10)
+# S1 (R7-p6): a sending row fails on absence only after this many absent
+# lookups AND this much age; a failed-from-absent row is still looked up by
+# reference for NIP_REVISIT_WINDOW and booked if Anchor has it after all.
+NIP_ABSENT_LOOKUPS = 3
+NIP_ABSENT_AFTER = timedelta(minutes=10)
+NIP_REVISIT_WINDOW = timedelta(hours=24)
+NIP_ABSENT_REASON = "absent"
 # Delay after the 1st, 2nd, 3rd and later pending checks (the first check is
 # NIP_FIRST_CHECK_AFTER after acceptance): 5, 10, 30 minutes, then hourly.
 _PENDING_BACKOFF = (timedelta(minutes=5), timedelta(minutes=10), timedelta(minutes=30))
 _PENDING_BACKOFF_LAST = timedelta(minutes=60)
 
 __all__ = [
+    "NIP_ABSENT_AFTER",
+    "NIP_ABSENT_LOOKUPS",
+    "NIP_ABSENT_REASON",
+    "NIP_REVISIT_WINDOW",
     "NIP_ORPHAN_AFTER",
     "NIP_SLOW_AFTER",
     "NIP_STUCK_AFTER",
@@ -366,6 +379,12 @@ class AnchorBankTransferService:
             status=NipStatus.sending,
         )
         row_id, base_ref = row.id, row.base_reference
+        # The orphan sweep fails a pending tx that has no NIP row; take the tx
+        # lock and re-check it before the row exists so the two cannot cross.
+        locked = self._lock_tx(tx_id)
+        if locked is None or locked.status != TransactionStatus.pending:
+            self._db.rollback()
+            return BankResult(BankOutcome.failed, tx_ref, CODE_UNAVAILABLE, quote)
         self._db.add(row)
         self._db.commit()
 
@@ -537,6 +556,7 @@ class AnchorBankTransferService:
         tx.meta = tx_meta
         row.status = NipStatus.pending
         row.anchor_transfer_id = result.id
+        row.session_id = result.session_id or row.session_id
         row.next_check_at = m._now() + NIP_FIRST_CHECK_AFTER
         row.checks = 0
         row.failure_reason = None
@@ -688,6 +708,19 @@ class AnchorBankTransferService:
             return NipSettleOutcome.not_found
         anchor = result.status
         state = row.status
+        if (
+            result.kind != "NIP"
+            or result.amount_kobo != row.amount_kobo
+            or (row.anchor_transfer_id and result.id != row.anchor_transfer_id)
+        ):
+            return self._conflict(row, anchor)
+        if (
+            state is NipStatus.failed
+            and row.failure_reason == NIP_ABSENT_REASON
+            and not row.anchor_transfer_id
+            and anchor in ("PENDING", "COMPLETED")
+        ):
+            return self._reopen_after_absent(row, tx, result)
         if state is NipStatus.sending:
             return self._settle_sending(row, tx, result)
         if state is NipStatus.pending:
@@ -695,7 +728,7 @@ class AnchorBankTransferService:
                 self._db.rollback()
                 return NipSettleOutcome.pending
             if anchor == "COMPLETED":
-                return self._finish_success(row, tx)
+                return self._finish_success(row, tx, result)
             return self._finish_refund(row, tx, result)
         if state is NipStatus.successful:
             if anchor == "COMPLETED":
@@ -730,6 +763,7 @@ class AnchorBankTransferService:
             self._db.rollback()
             return NipSettleOutcome.too_young
         row_id, tx_id, anchor = row.id, tx.id, result.status
+        fee_back = self._fee_amount(row)
         if anchor in ("PENDING", "COMPLETED"):
             self._db.rollback()  # _commit_accepted takes its own locks
             try:
@@ -741,16 +775,79 @@ class AnchorBankTransferService:
                 log.error("anchor_mirror_debit_short transfer=%s row=%s", result.id, row_id)
                 self._mark_accepted_unbooked(row_id, result)
                 return NipSettleOutcome.unbooked
-            if not done or anchor == "COMPLETED":
-                return self.settle_nip(row_id, result)  # the row has moved on
+            if not done:
+                # Recurse only when the row really left ``sending``; otherwise
+                # (the tx is not pending) this would loop.
+                self._db.expire_all()
+                cur = self._db.get(AnchorNipTransfer, row_id)
+                if cur is None or cur.status is NipStatus.sending:
+                    log.error("anchor_nip_state_conflict row=%s state=sending_stuck", row_id)
+                    self._db.rollback()
+                    return NipSettleOutcome.conflict
+                return self.settle_nip(row_id, result)
+            if anchor == "COMPLETED":
+                return self.settle_nip(row_id, result)  # the row is pending now
             return NipSettleOutcome.pending
         failure = str(result.failure_reason or anchor).strip()[:60]
         self._db.rollback()
         reason = "anchor_nip_failed" if anchor == "FAILED" else "anchor_nip_reversed"
         if self._fail_nip(row_id, tx_id, failure, reason, result):
-            self.notify_bank_transfer(tx_id, "failed")
+            self.notify_bank_transfer(tx_id, "failed", fee_back)
             return NipSettleOutcome.failed
         return NipSettleOutcome.noop
+
+    @staticmethod
+    def _fee_amount(row: AnchorNipTransfer) -> Decimal:
+        """What a fee refund brings back (0 for a free transfer)."""
+        return Decimal(row.fee_kobo) / 100 if row.fee_transaction_id else Decimal("0")
+
+    def _reopen_after_absent(
+        self, row: AnchorNipTransfer, tx: Transaction, result: TransferResult
+    ) -> NipSettleOutcome:
+        """S1: a row failed because Anchor never showed the transfer, and now it
+        does. Anchor holds the money, so the mirror must follow: reopen the row
+        and tx and book it through the accepted path (never re-send). The fee was
+        refunded at close; it stays refunded (the user keeps that credit)."""
+        m = self._m
+        row_id, tx_id = row.id, tx.id
+        if tx.status != TransactionStatus.failed:
+            return self._conflict(row, result.status)
+        self._db.add(
+            TransactionEvent(
+                transaction_id=tx.id,
+                from_status=tx.status,
+                to_status=TransactionStatus.pending,
+                reason="anchor_nip_completed_after_close",
+                context={},
+            )
+        )
+        tx.status = TransactionStatus.pending  # the state machine has no reopen
+        row.status = NipStatus.sending
+        row.failure_reason = None
+        row.settled_at = None
+        self._db.commit()
+        log.error("anchor_nip_completed_after_close row=%s transfer=%s", row_id, result.id)
+        try:
+            done = self._commit_accepted(row_id, tx_id, result)
+        except (BookRaceLost, IntegrityError):
+            self._db.rollback()
+            return NipSettleOutcome.noop
+        except InsufficientBalance:
+            # The mirror cannot follow yet: keep the id so the sweep retries,
+            # and lock spending so the user cannot widen the gap.
+            log.error("anchor_mirror_debit_short transfer=%s row=%s", result.id, row_id)
+            self._mark_accepted_unbooked(row_id, result)
+            w = self._db.query(Wallet).filter(Wallet.user_id == tx.user_id).with_for_update().first()
+            if w is not None:
+                w.spend_locked = True
+                w.spend_locked_reason = SpendLockReason.over_cap
+                self._db.commit()
+            return NipSettleOutcome.unbooked
+        if not done:
+            return NipSettleOutcome.noop
+        if result.status == "COMPLETED":
+            return self.settle_nip(row_id, result)
+        return NipSettleOutcome.pending
 
     @staticmethod
     def _walk_refunded(m: AnchorMoneyService, tx: Transaction, reason: str) -> None:
@@ -764,7 +861,9 @@ class AnchorBankTransferService:
         if tx.status == TransactionStatus.refund_pending:
             m._tx.transition(tx, to_status=TransactionStatus.refunded, reason=reason, commit=False)
 
-    def _finish_success(self, row: AnchorNipTransfer, tx: Transaction) -> NipSettleOutcome:
+    def _finish_success(
+        self, row: AnchorNipTransfer, tx: Transaction, result: TransferResult
+    ) -> NipSettleOutcome:
         m = self._m
         tx_id = tx.id
         m._tx.transition(tx, to_status=TransactionStatus.success, reason="anchor_nip_completed", commit=False)
@@ -779,6 +878,7 @@ class AnchorBankTransferService:
                     commit=False,
                 )
         row.status = NipStatus.successful
+        row.session_id = result.session_id or row.session_id
         row.failure_reason = None
         row.settled_at = m._now()
         row.next_check_at = None
@@ -821,7 +921,9 @@ class AnchorBankTransferService:
                 idempotency_key=key_l,
                 commit=False,
             )
-        if row.status != before:  # a key collision rolled the session back
+        # Unreachable today (row lock + the key pre-check above); a key collision
+        # would roll the session back and this check could not see it.
+        if row.status != before:
             self._db.rollback()
             return NipSettleOutcome.noop
         self._walk_refunded(m, tx, reason)
@@ -829,16 +931,21 @@ class AnchorBankTransferService:
             self._walk_refunded(m, levy_tx, reason)
         self.refund_fee(row.fee_transaction_id, user_id, reason)
         row.status = new
+        row.session_id = result.session_id or row.session_id
         row.failure_reason = str(result.failure_reason or result.status).strip()[:60]
         row.settled_at = m._now()
         row.next_check_at = None
+        refund = Decimal(row.amount_kobo) / 100 + Decimal(row.levy_kobo) / 100
+        refund += self._fee_amount(row)
         self._db.commit()
-        self.notify_bank_transfer(tx_id, new.value)
+        self.notify_bank_transfer(tx_id, new.value, refund)
         return NipSettleOutcome.failed if new is NipStatus.failed else NipSettleOutcome.reversed
 
     # ── notifications (L23) ─────────────────────────────────────────────────
 
-    def notify_bank_transfer(self, tx_id: UUID, state: str) -> bool:
+    def notify_bank_transfer(
+        self, tx_id: UUID, state: str, refund: Decimal | None = None
+    ) -> bool:
         """Push and email for ``successful`` / ``failed`` / ``reversed``, after
         the settle commit. ``meta.notified_<state>`` is claimed in its own small
         commit and only the call that set it dispatches. Never raises, never
@@ -864,11 +971,8 @@ class AnchorBankTransferService:
             tx = self._db.get(Transaction, tx_id)
             meta = dict(tx.meta or {})
             amount = Decimal(tx.amount)
-            refund = None
-            if state != "successful":
-                refund = amount + Decimal(meta.get("fee") or "0")
-                if meta.get("levy_reference"):
-                    refund += Decimal(meta.get("stamp_duty") or "0")
+            if state == "successful":
+                refund = None  # ``refund`` is what actually came back, from the caller
             event = {
                 "successful": NotificationEvent.bank_transfer_successful,
                 "failed": NotificationEvent.bank_transfer_failed,
@@ -906,6 +1010,7 @@ class AnchorBankTransferService:
         if row is None or row.status not in (NipStatus.sending, NipStatus.pending):
             return None
         status, anchor_id, tx_id = row.status, row.anchor_transfer_id, row.transaction_id
+        fee_back = self._fee_amount(row)
         reference = f"{row.base_reference}-a{row.last_attempt or 1}"
         created = _aware(row.created_at)
         self._db.rollback()  # no DB transaction open across the Anchor call
@@ -921,10 +1026,7 @@ class AnchorBankTransferService:
             return None
         if result is None:
             if status is NipStatus.sending and not anchor_id:
-                if self._fail_nip(row_id, tx_id, "absent", "anchor_nip_absent"):
-                    self.notify_bank_transfer(tx_id, "failed")
-                    return NipSettleOutcome.failed
-                return NipSettleOutcome.noop
+                return self._absent_lookup(row_id, tx_id, fee_back)
             log.error("anchor_nip_missing_at_anchor row=%s", row_id)
             self._after_pending_check(row_id)
             return None
@@ -932,6 +1034,59 @@ class AnchorBankTransferService:
         if outcome is NipSettleOutcome.pending:
             self._after_pending_check(row_id)
         return outcome
+
+    def _absent_lookup(self, row_id: UUID, tx_id: UUID, fee_back: Decimal) -> NipSettleOutcome:
+        """S1 (R7-p6): one absent lookup of a ``sending`` row. A single "not
+        found" proves nothing (Anchor's read can lag the write), so the row
+        fails only after NIP_ABSENT_LOOKUPS absent lookups and NIP_ABSENT_AFTER
+        of age. It is revisited for 24 hours afterwards (``revisit_absent``)."""
+        m = self._m
+        row = self._lock_row(row_id)
+        if row is None or row.status is not NipStatus.sending or row.anchor_transfer_id:
+            self._db.rollback()
+            return NipSettleOutcome.noop
+        row.checks = (row.checks or 0) + 1
+        created = _aware(row.created_at) or m._now()
+        due = row.checks >= NIP_ABSENT_LOOKUPS and m._now() - created >= NIP_ABSENT_AFTER
+        self._db.commit()
+        if not due:
+            return NipSettleOutcome.noop
+        if self._fail_nip(row_id, tx_id, NIP_ABSENT_REASON, "anchor_nip_absent"):
+            self.notify_bank_transfer(tx_id, "failed", fee_back)
+            return NipSettleOutcome.failed
+        return NipSettleOutcome.noop
+
+    async def revisit_absent(self, row_id: UUID) -> NipSettleOutcome | None:
+        """S1: a row that failed as absent is looked up by reference only (never
+        created) for 24 hours, at most every 10 minutes. Found PENDING or
+        COMPLETED -> ``settle_nip`` reopens and books it (ERROR
+        ``anchor_nip_completed_after_close``). Never re-sends."""
+        m = self._m
+        row = self._lock_row(row_id)
+        if (
+            row is None
+            or row.status is not NipStatus.failed
+            or row.failure_reason != NIP_ABSENT_REASON
+            or row.anchor_transfer_id
+        ):
+            self._db.rollback()
+            return None
+        created = _aware(row.created_at) or m._now()
+        if m._now() - created > NIP_REVISIT_WINDOW:
+            row.next_check_at = None
+            self._db.commit()
+            return None
+        reference = f"{row.base_reference}-a{row.last_attempt or 1}"
+        row.next_check_at = m._now() + timedelta(minutes=10)
+        self._db.commit()
+        try:
+            result = await m._client.get_transfer_by_reference(reference)
+        except AnchorError as exc:
+            log.warning("anchor_nip_revisit_failed row=%s err=%s", row_id, type(exc).__name__)
+            return None
+        if result is None or result.status not in ("PENDING", "COMPLETED"):
+            return None
+        return self.settle_nip(row_id, result)
 
     def _after_pending_check(self, row_id: UUID) -> None:
         m = self._m
@@ -946,15 +1101,24 @@ class AnchorBankTransferService:
             if row.checks <= len(_PENDING_BACKOFF)
             else _PENDING_BACKOFF_LAST
         )
-        row.next_check_at = now + delay
         created = _aware(row.created_at) or now
         age = now - created
         tx = self._lock_tx(row.transaction_id)
-        if age >= NIP_SLOW_AFTER and tx is not None and not (tx.meta or {}).get("slow"):
+        slow = bool((tx.meta or {}).get("slow")) if tx is not None else True
+        if age >= NIP_SLOW_AFTER and not slow and tx is not None:
             tx.meta = {**(tx.meta or {}), "slow": True}
+            slow = True
         if age >= NIP_STUCK_AFTER and row.stuck_alerted_at is None:
             row.stuck_alerted_at = now
             log.error("anchor_nip_stuck row=%s", row.id)  # once; never auto-failed
+        # Never sleep past a milestone that has not fired yet (slow at 30 min,
+        # stuck at 1 h), so the flag and the alert are on time.
+        nxt = now + delay
+        if not slow:
+            nxt = min(nxt, created + NIP_SLOW_AFTER)
+        if row.stuck_alerted_at is None:
+            nxt = min(nxt, created + NIP_STUCK_AFTER)
+        row.next_check_at = nxt
         self._db.commit()
 
     async def sweep_orphans(self) -> int:
@@ -996,6 +1160,11 @@ class AnchorBankTransferService:
                     .filter(Transaction.reference == ref, Transaction.user_id == tx.user_id)
                     .first()
                 )
+            if fee_tx is not None and fee_tx.status == TransactionStatus.pending:
+                # The fee debit is still unresolved (its book row is open): a
+                # late debit would go unrefunded. Wait for it to settle.
+                self._db.rollback()
+                continue
             tx.meta = {**(tx.meta or {}), "failure_code": "anchor_nip_orphan"}
             m._tx.transition(
                 tx, to_status=TransactionStatus.failed, reason="anchor_nip_orphan", commit=False

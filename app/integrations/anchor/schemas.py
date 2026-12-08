@@ -151,6 +151,7 @@ class AnchorTransaction(BaseModel):
     # credit that belongs to one of our own NIP transfers.
     reference: str | None = None
     transfer_id: str | None = None
+    session_id: str | None = None
     created_at: str | None = None
 
 
@@ -176,6 +177,7 @@ class AnchorPayment(BaseModel):
     paid_at: str | None = None
     created_at: str | None = None
     currency: str | None = None
+    session_id: str | None = None  # tolerant parse; unverified
     # Held in memory only; the service masks the number and never logs any of them.
     counter_party_name: str | None = None
     counter_party_account: str | None = None

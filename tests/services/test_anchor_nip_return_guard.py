@@ -93,3 +93,18 @@ async def test_non_settlement_nip_transaction_stays_ignored(env):  # noqa: F811
     res = await svc.apply_transaction(txn, source="webhook")
     assert res.outcome is InboundOutcome.not_payment_settlement
     assert _funding_txs(env) == 0 and _bal(env) == Decimal("50000.00")
+
+
+async def test_return_carrying_our_session_id_is_ignored(env):
+    env.fake.set_nip_outcome("COMPLETED")
+    await _send(env, "100.00")
+    row = _nip(env)
+    assert row.session_id
+    inbound = env.fake.add_inbound(DEP_A, 1_000_000)
+    env.fake._inbound[inbound].session_id = row.session_id
+    res = await AnchorInboundService(env.db, env.fake).apply(inbound, source="webhook")
+    assert res.outcome is InboundOutcome.nip_return_ignored
+    txn = env.fake.add_transaction(DEP_A, 1_000_000, payment_id="py-z")
+    env.fake._transactions[txn].session_id = row.session_id
+    res = await AnchorInboundService(env.db, env.fake).apply_transaction(txn, source="webhook")
+    assert res.outcome is InboundOutcome.nip_return_ignored

@@ -59,3 +59,20 @@ async def test_reconcile_matched_after_failed_after_pending(env):
     assert _bal(env) == Decimal("50000.00")
     assert env.fake._balances[DEP_A] == 5_000_000
     assert await _reconcile(env) is ReconcileOutcome.matched
+
+
+async def test_reconcile_does_not_skip_unbooked_sending_row(env):
+    """S2: Anchor holds the transfer (id known) but the mirror never followed."""
+    env.fake.fail_next_nip_create(503)
+    await _send(env, "100.00")
+    row = _nip(env)
+    row.anchor_transfer_id = "anc-known"
+    env.db.commit()
+    assert await _reconcile(env) is not ReconcileOutcome.skipped_in_flight
+
+
+async def test_reconcile_stops_skipping_old_sending_row(env):
+    env.fake.fail_next_nip_create(503)
+    await _send(env, "100.00")
+    env.clock["now"] += timedelta(hours=2)
+    assert await _reconcile(env) is not ReconcileOutcome.skipped_in_flight

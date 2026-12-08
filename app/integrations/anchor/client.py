@@ -209,6 +209,7 @@ def _parse_transaction(item: Any) -> AnchorTransaction:
         payment_id=_rel_id(rels, "payment"),
         reference=_opt_str(attrs, "reference"),
         transfer_id=_rel_id(rels, "transfer") or _rel_id(rels, "nipTransfer"),
+        session_id=_opt_str(attrs, "sessionId"),
         created_at=_opt_str(attrs, "createdAt"),
     )
 
@@ -263,6 +264,7 @@ def _parse_payment(item: Any, included: Any = None) -> AnchorPayment:
         paid_at=_opt_str(attrs, "paidAt"),
         created_at=_opt_str(attrs, "createdAt"),
         currency=_opt_str(attrs, "currency"),
+        session_id=_opt_str(attrs, "sessionId"),
         counter_party_name=_opt_str(party, "accountName"),
         counter_party_account=_opt_str(party, "accountNumber"),
         counter_party_bank=_opt_str(party.get("bank") if isinstance(party, dict) else None, "name"),

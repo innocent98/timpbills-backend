@@ -240,3 +240,89 @@ def test_settle_nip_is_a_sync_method():
     import inspect
 
     assert not inspect.iscoroutinefunction(AnchorMoneyService.settle_nip)
+
+
+async def _unbooked(env, fee="0.00"):
+    """Anchor holds the transfer, the mirror was short: row sending with an id."""
+    env.fake.fail_next_nip_create(503)
+    res = await _send(env, "100.00", fee=fee)
+    assert res.outcome.value == "pending"
+    row = _nip(env)
+    t = await env.fake.create_nip_transfer(
+        source_account_id=DEP_A,
+        counterparty_id="cp-1",
+        amount_kobo=row.amount_kobo,
+        reference=f"{row.base_reference}-a1",
+        reason="x",
+    )
+    env.db.query(Wallet).filter_by(user_id=env.a).update({"balance": Decimal("0.00")})
+    env.db.commit()
+    env.clock["now"] += timedelta(minutes=3)
+    assert env.svc.settle_nip(row.id, t) is NipSettleOutcome.unbooked
+    assert _nip(env).anchor_transfer_id == t.id
+    return row
+
+
+async def test_unbooked_free_failed_says_no_money_left(env, _capture_notifications):
+    from app.services.notification_service import _push_copy
+
+    row = await _unbooked(env)
+    failed = env.fake.settle_nip(_nip(env).anchor_transfer_id, "FAILED", "SYSTEM_UNAVAILABLE")
+    assert env.svc.settle_nip(row.id, failed) is NipSettleOutcome.failed
+    (_, ev, ctx) = _capture_notifications[-1]
+    assert ev.value == "bank_transfer_failed" and ctx["refund"] is None
+    assert _push_copy(ev, ctx).body == (
+        "Your transfer of ₦100.00 to ZZTESTNAME ZZSURNAME did not go through. "
+        "No money left your account."
+    )
+
+
+async def test_unbooked_with_fee_failed_says_fee_back(env, _capture_notifications):
+    _prior_bank_transfers(env, 3)
+    row = await _unbooked(env, fee="10.00")
+    failed = env.fake.settle_nip(_nip(env).anchor_transfer_id, "FAILED", "SYSTEM_UNAVAILABLE")
+    env.svc.settle_nip(row.id, failed)
+    (_, _ev, ctx) = _capture_notifications[-1]
+    assert ctx["refund"] == "10.00"
+
+
+async def test_pending_failed_notifies_amount_fee_and_levy(env, _capture_notifications):
+    _prior_bank_transfers(env, 3)
+    row, _ = await _accepted(env, "10000.00", fee="10.00")
+    env.svc.settle_nip(row.id, _anchor(env, row, "FAILED", "SYSTEM_UNAVAILABLE"))
+    assert _capture_notifications[-1][2]["refund"] == "10,060.00"
+
+
+async def test_settle_sending_with_tx_not_pending_is_conflict_not_recursion(env, logs):
+    env.fake.fail_next_nip_create(503)
+    await _send(env, "100.00")
+    row = _nip(env)
+    t = await env.fake.create_nip_transfer(
+        source_account_id=DEP_A, counterparty_id="cp-1", amount_kobo=row.amount_kobo,
+        reference=f"{row.base_reference}-a1", reason="x",
+    )
+    tx = _txs(env, TransactionType.bank_transfer)[0]
+    tx.status = TransactionStatus.failed
+    env.db.commit()
+    env.clock["now"] += timedelta(minutes=3)
+    assert env.svc.settle_nip(row.id, t) is NipSettleOutcome.conflict
+    assert "anchor_nip_state_conflict" in logs.text
+
+
+async def test_settle_rejects_a_result_that_does_not_match_the_row(env, logs):
+    row, _ = await _accepted(env, "100.00")
+    good = env.fake._transfers_by_id[row.anchor_transfer_id]
+    for bad in (
+        good.model_copy(update={"kind": "BOOK"}),
+        good.model_copy(update={"amount_kobo": good.amount_kobo + 1, "status": "FAILED"}),
+        good.model_copy(update={"id": "other-id", "status": "FAILED"}),
+    ):
+        assert env.svc.settle_nip(row.id, bad) is NipSettleOutcome.conflict
+    assert _nip(env).status == NipStatus.pending and _bal(env) == Decimal("49900.00")
+    assert logs.text.count("anchor_nip_state_conflict") == 3
+
+
+async def test_session_id_stored_at_accept_and_settle(env):
+    env.fake.set_nip_outcome("COMPLETED")
+    await _send(env, "100.00")
+    assert _nip(env).session_id == "1232323232323232323"

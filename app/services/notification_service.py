@@ -451,6 +451,13 @@ def _push_copy(event: NotificationEvent, ctx: dict[str, Any]) -> _PushCopy | Non
             body=f"₦{ctx['amount']} sent to {ctx['account_name']}, {ctx['bank_name']}.",
         )
     if event is NotificationEvent.bank_transfer_failed:
+        if not ctx.get("refund"):
+            # Nothing was debited (a free transfer that never reached Anchor).
+            return _PushCopy(
+                title="Transfer failed",
+                body=f"Your transfer of ₦{ctx['amount']} to {ctx['account_name']} did not "
+                     "go through. No money left your account.",
+            )
         return _PushCopy(
             title="Transfer failed",
             body=f"Your transfer of ₦{ctx['amount']} to {ctx['account_name']} did not go "
@@ -917,7 +924,7 @@ def build_bank_transfer_context(
         "reference": reference,
         "account_name": account_name,
         "bank_name": bank_name,
-        "refund": _naira(refund) if refund is not None else None,
+        "refund": _naira(refund) if refund else None,
     }
 
 

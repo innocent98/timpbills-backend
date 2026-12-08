@@ -116,7 +116,12 @@ class AnchorInboundService:
     def _ensure_wallet(self, user_id: UUID) -> None:
         WalletService(db=self._db).ensure_wallet(user_id)
 
-    def _is_nip_return(self, ids: list[str | None], references: list[str | None]) -> bool:
+    def _is_nip_return(
+        self,
+        ids: list[str | None],
+        references: list[str | None],
+        sessions: list[str | None] | None = None,
+    ) -> bool:
         """R5-p6: a credit that points at one of OUR outbound NIP transfers (by
         Anchor transfer id, or a reference that starts with a base reference of
         ours) is the money Anchor returned for a failed or reversed transfer.
@@ -128,6 +133,13 @@ class AnchorInboundService:
         if found and (
             self._db.query(AnchorNipTransfer.id)
             .filter(AnchorNipTransfer.anchor_transfer_id.in_(found))
+            .first()
+        ):
+            return True
+        sess = [x for x in (sessions or []) if x]
+        if sess and (
+            self._db.query(AnchorNipTransfer.id)
+            .filter(AnchorNipTransfer.session_id.in_(sess))
             .first()
         ):
             return True
@@ -144,7 +156,7 @@ class AnchorInboundService:
         t = await self._client.get_inbound_transfer(inbound_id)
         if t is None:
             return InboundResult(InboundOutcome.not_found)
-        if self._is_nip_return([t.id], [t.reference]):
+        if self._is_nip_return([t.id], [t.reference], [t.session_id]):
             log.info("anchor_nip_return_ignored inbound=%s", t.id)
             return InboundResult(InboundOutcome.nip_return_ignored)
         if not _type_allowed(t.type) or t.amount_kobo <= 0:
@@ -277,7 +289,7 @@ class AnchorInboundService:
         if txn is None:
             log.warning("anchor_payment_not_found transaction=%s", transaction_id)
             return InboundResult(InboundOutcome.not_found)
-        if self._is_nip_return([txn.id, txn.transfer_id], [txn.reference]):
+        if self._is_nip_return([txn.id, txn.transfer_id], [txn.reference], [txn.session_id]):
             log.info("anchor_nip_return_ignored transaction=%s", txn.id)
             return InboundResult(InboundOutcome.nip_return_ignored)
         if not (
@@ -305,7 +317,7 @@ class AnchorInboundService:
         if p is None:
             log.warning("anchor_payment_not_found payment=%s", payment_id)
             return InboundResult(InboundOutcome.not_found)
-        if self._is_nip_return([p.id], [p.reference]):
+        if self._is_nip_return([p.id], [p.reference], [p.session_id]):
             log.info("anchor_nip_return_ignored payment=%s", p.id)
             return InboundResult(InboundOutcome.nip_return_ignored)
 

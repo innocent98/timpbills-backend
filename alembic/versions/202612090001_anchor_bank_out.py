@@ -89,6 +89,7 @@ def upgrade() -> None:
         sa.Column("next_check_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("checks", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("stuck_alerted_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("session_id", sa.String(), nullable=True),
         sa.Column(
             "created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
         ),

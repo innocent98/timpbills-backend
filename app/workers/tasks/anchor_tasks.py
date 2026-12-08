@@ -544,6 +544,17 @@ async def settle_anchor_nip_transfers_impl(
                             AnchorNipTransfer.next_check_at <= current,
                         ),
                     ),
+                    # S1: rows failed as absent are looked up for 24 hours
+                    and_(
+                        AnchorNipTransfer.status == NipStatus.failed,
+                        AnchorNipTransfer.failure_reason == "absent",
+                        AnchorNipTransfer.anchor_transfer_id.is_(None),
+                        AnchorNipTransfer.created_at > current - timedelta(hours=24),
+                        or_(
+                            AnchorNipTransfer.next_check_at.is_(None),
+                            AnchorNipTransfer.next_check_at <= current,
+                        ),
+                    ),
                 )
             )
             .order_by(AnchorNipTransfer.created_at.asc())
@@ -554,7 +565,12 @@ async def settle_anchor_nip_transfers_impl(
     for row_id in ids:
         try:
             with session_scope() as db:
-                await AnchorMoneyService(db, client, redis, now=now).sweep_nip_row(row_id)
+                svc = AnchorMoneyService(db, client, redis, now=now)
+                row = db.get(AnchorNipTransfer, row_id)
+                if row is not None and row.status == NipStatus.failed:
+                    await svc.revisit_nip_absent(row_id)
+                else:
+                    await svc.sweep_nip_row(row_id)
             ran += 1
         except Exception as exc:  # noqa: BLE001
             log.warning(

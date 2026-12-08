@@ -1,6 +1,6 @@
 Transfer failed
 
-Your transfer of ₦{{ amount }} to {{ account_name }} did not go through. ₦{{ refund }} is back in your balance.
+Your transfer of ₦{{ amount }} to {{ account_name }} did not go through.{% if refund %} ₦{{ refund }} is back in your balance.{% else %} No money left your account.{% endif %}
 Reference: {{ reference }}
 
 Need help? Reply to this email.

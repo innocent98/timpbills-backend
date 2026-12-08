@@ -84,6 +84,9 @@ class AnchorNipTransfer(Base):
     next_check_at = Column(DateTime(timezone=True), nullable=True)
     checks = Column(Integer, nullable=False, default=0, server_default="0")
     stuck_alerted_at = Column(DateTime(timezone=True), nullable=True)
+    # NIBSS session id, stored when Anchor reports it (the NIP return guard
+    # matches a credit that carries it).
+    session_id = Column(String, nullable=True)
     created_at = Column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
