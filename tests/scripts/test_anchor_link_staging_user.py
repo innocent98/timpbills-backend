@@ -157,20 +157,6 @@ async def test_refuses_deleted_user(db_session):
     assert code == 2
 
 
-async def test_refuses_missing_wallet(db_session):
-    user = User(
-        email=f"{uuid4().hex[:8]}@t.co",
-        phone=f"+23480{uuid4().int % 10**8:08d}",
-        full_name="No Wallet",
-        password_hash="x",
-        kyc_level=KycLevel.tier_1,
-    )
-    db_session.add(user)
-    db_session.commit()
-    code, out = await _run(db_session, user, apply=True)
-    assert code == 2 and "no wallet" in out
-
-
 async def test_refuses_active_row_for_different_account(db_session, user):
     db_session.add(
         AnchorAccount(
@@ -301,3 +287,103 @@ async def test_rerun_after_partial_apply_resumes(db_session, user):
     code, out = await _run(db_session, user, apply=True, anchor=anchor)
     assert code == 0 and "resuming" in out
     assert _wallet(db_session, user).provider == WalletProvider.anchor
+
+
+# ── review fixes: missing wallet, in-flight row, unbooked inbound, race, key ──
+
+
+async def test_user_without_wallet_gets_one_on_apply(db_session):
+    user = User(
+        email=f"{uuid4().hex[:8]}@t.co",
+        phone=f"+23480{uuid4().int % 10**8:08d}",
+        full_name="No Wallet Yet",
+        password_hash="x",
+        kyc_level=KycLevel.tier_1,
+    )
+    db_session.add(user)
+    db_session.commit()
+    anchor = StubAnchor()
+    anchor.set_balance(DEP, 500_000)
+    code, out = await _run(db_session, user, anchor=anchor)
+    assert code == 0 and "wallet: none (created by --apply)" in out
+    assert db_session.query(Wallet).filter_by(user_id=user.id).count() == 0
+    code, out = await _run(db_session, user, apply=True, anchor=anchor)
+    assert code == 0 and "backfilled_kobo: 500000" in out
+    wallet = _wallet(db_session, user)
+    assert wallet.balance == Decimal("5000.00") and wallet.provider == WalletProvider.anchor
+
+
+async def test_refuses_while_a_book_transfer_is_sending(db_session, user):
+    from app.db.models._enums import (
+        BookDirection,
+        BookPurpose,
+        BookStatus,
+        TransactionStatus,
+        TransactionType,
+    )
+    from app.db.models.anchor_book_transfer import AnchorBookTransfer
+
+    tx = Transaction(
+        user_id=user.id,
+        reference=f"ref-{uuid4().hex[:12]}",
+        type=TransactionType.airtime,
+        status=TransactionStatus.processing,
+        amount=Decimal("100.00"),
+        fee=Decimal("0.00"),
+    )
+    db_session.add(tx)
+    db_session.flush()
+    db_session.add(
+        AnchorBookTransfer(
+            user_id=user.id,
+            transaction_id=tx.id,
+            direction=BookDirection.debit,
+            purpose=BookPurpose.purchase,
+            status=BookStatus.sending,
+            amount_kobo=10_000,
+            base_reference=f"bk-{uuid4().hex[:12]}",
+        )
+    )
+    db_session.commit()
+    code, out = await _run(db_session, user, apply=True)
+    assert code == 2 and "in flight" in out
+    assert db_session.query(AnchorAccount).count() == 0
+
+
+async def test_unbooked_inbound_at_backfill_time_stops_on_paystack(db_session, user):
+    anchor = StubAnchor()
+    anchor.set_balance(DEP, 500_000)
+    inbound_id = anchor.add_inbound(DEP, 100_000)
+    # Too young for the backstop, already inside Anchor's available balance.
+    young = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S")
+    anchor._inbound[inbound_id] = anchor._inbound[inbound_id].model_copy(
+        update={"created_at": young}
+    )
+    code, out = await _run(db_session, user, apply=True, anchor=anchor)
+    assert code == 3 and "not yet booked" in out
+    wallet = _wallet(db_session, user)
+    assert wallet.provider == WalletProvider.paystack and wallet.balance == 0
+
+
+async def test_backstop_race_exits_for_a_rerun(db_session, user, monkeypatch):
+    from app.services.anchor_inbound_service import InboundRaceLost
+    from app.services.anchor_reconcile_service import AnchorReconcileService
+
+    async def lost(self, user_id, deposit_id):
+        raise InboundRaceLost("fake-inb")
+
+    monkeypatch.setattr(AnchorReconcileService, "_backstop", lost)
+    code, out = await _run(db_session, user, apply=True)
+    assert code == 3 and "rerun" in out
+    assert _wallet(db_session, user).provider == WalletProvider.paystack
+
+
+async def test_backfill_credit_key_is_per_run(db_session, user):
+    from app.db.models.wallet_credit_key import WalletCreditKey
+
+    anchor = StubAnchor()
+    anchor.set_balance(DEP, 200_000)
+    assert (await _run(db_session, user, apply=True, anchor=anchor))[0] == 0
+    [tx] = _funding(db_session, user)
+    keys = [k.key for k in db_session.query(WalletCreditKey).all()]
+    assert any(tx.reference in k for k in keys)
