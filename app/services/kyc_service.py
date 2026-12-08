@@ -423,9 +423,12 @@ class KycService:
             # The rollout gate is decided once, at start, and the record carries
             # it: a BVN start inside the gate always keeps the typed BVN
             # (_require_profile), so a BVN record with no app ID started outside
-            # it and takes today's path even if the gate changed since.
-            if vt == "bvn" or not anchor_enabled_for(self._db, user):
-                return None
+            # it and takes today's path even if the gate changed since. A failed
+            # record also has no app ID (_fail clears it), so a re-confirm of a
+            # failed BVN record stays failed rather than passing here. The
+            # one-ID-per-user check still runs on Dojah's own ID either way.
+            if vt == "bvn" and record.status == "failed":
+                return record.failure_reason or "id_missing"
             return self._in_use(result, vt, user, None)
         dojah_id = result.id_number.get_secret_value() if result.id_number else None
         if dojah_id is not None:
