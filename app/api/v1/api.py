@@ -14,6 +14,7 @@ from app.api.v1.endpoints import (
     push_tokens,
     referrals,
     transactions,
+    transfers,
     users,
     wallet,
     webhooks,
@@ -31,6 +32,7 @@ api_router.include_router(webhooks.router)
 api_router.include_router(transactions.router)
 api_router.include_router(bills.router)
 api_router.include_router(gift_cards.router)
+api_router.include_router(transfers.router)
 api_router.include_router(push_tokens.router)
 api_router.include_router(referrals.router)
 api_router.include_router(users.router)
