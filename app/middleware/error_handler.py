@@ -24,6 +24,10 @@ def _retry_after_seconds(request: Request) -> int | None:
         return None
 
 
+# Fields whose submitted value must never come back in a 422 body.
+_PII_FIELDS = frozenset({"narration", "note", "value", "recipient_ref"})
+
+
 def _scrub_pii_inputs(errors: list[dict]) -> list[dict]:
     """Drop the echoed `input` from errors on, or carrying, an `id_number`
     (a BVN/NIN) so a malformed ID never comes back in a 422 body."""
@@ -32,6 +36,8 @@ def _scrub_pii_inputs(errors: list[dict]) -> list[dict]:
         value = err.get("input")
         raw = isinstance(value, (str, bytes)) and "id_number" in str(value)
         if raw or tuple(err.get("loc", ())) == ("body",) or "id_number" in err.get("loc", ()) or (
+            _PII_FIELDS.intersection(err.get("loc", ()))
+        ) or (
             isinstance(value, dict) and "id_number" in value
         ):
             err = {k: v for k, v in err.items() if k != "input"}

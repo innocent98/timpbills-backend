@@ -39,8 +39,9 @@ class P2PSendRequest(BaseModel):
     recipient_ref: str = Field(min_length=1, max_length=2000)
     # Naira, at most 2 decimals, greater than zero. Never a float.
     amount: Decimal = Field(gt=0, max_digits=15, decimal_places=2)
-    # Raw input is bounded here; the 100 character rule applies after cleaning.
-    narration: str | None = Field(default=None, max_length=1000)
+    # No raw cap here: a schema error would echo the text. The 100 character
+    # rule is enforced after cleaning, as NARRATION_TOO_LONG.
+    narration: str | None = None
 
     @field_validator("amount", mode="before")
     @classmethod

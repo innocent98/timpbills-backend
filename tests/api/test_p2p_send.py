@@ -241,6 +241,47 @@ async def test_narration_too_long_422_exact_copy(client, db_session):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("length", [101, 1001, 5000])
+async def test_narration_over_100_any_raw_length_is_coded_and_not_echoed(
+    client, db_session, length
+):
+    sender, rcpt, headers, pin = await _setup(client, db_session)
+    ref = _ref(db_session, client, sender, rcpt)
+    text = "zq" * (length // 2) + "z" * (length % 2)
+    r = await client.post(URL, json=_body(ref, narration=text), headers=_hdrs(headers, pin))
+    assert r.status_code == 422
+    assert _err(r)["code"] == "NARRATION_TOO_LONG"
+    assert _err(r)["message"] == "Keep your note to 100 characters or fewer."
+    assert "zqzq" not in r.text
+    assert len(get_fake_anchor()._transfers) == 0
+
+
+@pytest.mark.asyncio
+async def test_validation_errors_never_echo_pii_fields(client, db_session):
+    sender, rcpt, headers, pin = await _setup(client, db_session)
+    r = await client.post(
+        URL,
+        json={"recipient_ref": "refsecret" * 400, "amount": "abc", "narration": 12345},
+        headers=_hdrs(headers, pin),
+    )
+    assert r.status_code == 422
+    assert "refsecret" not in r.text
+    assert "12345" not in r.text
+
+
+def test_scrub_pii_inputs_drops_input_for_named_fields():
+    from app.middleware.error_handler import _scrub_pii_inputs
+
+    errs = [
+        {"loc": ("body", f), "input": "secret", "msg": "m", "type": "t"}
+        for f in ("narration", "note", "value", "recipient_ref")
+    ] + [{"loc": ("body", "amount"), "input": "abc", "msg": "m", "type": "t"}]
+    out = _scrub_pii_inputs(errs)
+    assert all("input" not in e for e in out[:4])
+    assert out[4]["input"] == "abc"
+
+
+@pytest.mark.asyncio
 async def test_narration_returned_and_stored(client, db_session):
     sender, rcpt, headers, pin = await _setup(client, db_session)
     ref = _ref(db_session, client, sender, rcpt)
@@ -282,6 +323,7 @@ async def test_self_422(client, db_session):
     assert r.status_code == 422
     assert _err(r)["code"] == "CANNOT_SEND_TO_SELF"
     assert _err(r)["message"] == "You cannot send money to yourself."
+    assert len(get_fake_anchor()._transfers) == 0
 
 
 @pytest.mark.asyncio
@@ -292,6 +334,20 @@ async def test_not_anchor_sender_409_account_not_ready(client, db_session):
     assert r.status_code == 409
     assert _err(r)["code"] == "ACCOUNT_NOT_READY"
     assert _err(r)["message"] == "Sending is not available on your account yet."
+    assert len(get_fake_anchor()._transfers) == 0
+
+
+@pytest.mark.asyncio
+async def test_locally_frozen_sender_403_no_anchor_call(client, db_session):
+    sender, rcpt, headers, pin = await _setup(client, db_session)
+    ref = _ref(db_session, client, sender, rcpt)
+    acct = db_session.query(AnchorAccount).filter_by(user_id=sender.id).one()
+    acct.status = AnchorAccountStatus.frozen
+    db_session.commit()
+    r = await client.post(URL, json=_body(ref), headers=_hdrs(headers, pin))
+    assert r.status_code == 403
+    assert _err(r)["code"] == "ACCOUNT_FROZEN"
+    assert len(get_fake_anchor()._transfers) == 0
 
 
 @pytest.mark.asyncio
@@ -473,6 +529,9 @@ async def test_response_identical_for_recipient_over_cap(client, db_session):
 
     assert shape(normal) == shape(over)
     # the cap crossing is real (recipient is spend locked) but invisible to the sender
+    db_session.expire_all()
+    locked = db_session.query(Wallet).filter(Wallet.user_id == other.id).one()
+    assert locked.spend_locked is True
     assert "lock" not in over.text.lower() and "cap" not in over.text.lower()
 
 

@@ -4,6 +4,7 @@
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from redis.exceptions import RedisError
 from sqlalchemy.orm import Session
 
 from app.api.deps import (
@@ -15,7 +16,6 @@ from app.api.deps import (
     require_idempotency_key,
     require_pin_token,
 )
-from app.api.v1.endpoints.bills import _tx_in_flight
 from app.core.config import settings
 from app.core.limiter import limiter, per_user_or_ip
 from app.db.models.transaction import Transaction
@@ -74,6 +74,18 @@ async def lookup_recipient(
         raise http_error(exc) from None
     data = P2PLookupResponse(**result).model_dump(mode="json")
     return success(data, request_id=getattr(request.state, "request_id", None))
+
+
+async def _tx_in_flight_error(idem: IdempotencyService, user: User, idem_key: str) -> HTTPException:
+    """409 TX_IN_FLIGHT, with the reference when the sentinel knows it."""
+    http = p2p_money_http_error(PurchaseInFlight())
+    try:
+        reference = await idem.in_flight_reference(user_id=str(user.id), key=idem_key)
+    except RedisError:
+        reference = None
+    if reference:
+        http.detail["details"] = {"reference": reference}  # type: ignore[index]
+    return http
 
 
 P2P_SEND_ERRORS = (
@@ -152,7 +164,7 @@ async def send_p2p(
         assert cached is not None
         return _refresh_pending(db, cached[1])
     if state == "in_flight":
-        raise await _tx_in_flight(idem, user, idem_key)
+        raise await _tx_in_flight_error(idem, user, idem_key)
 
     try:
         recipient_id = svc.read_ref(body.recipient_ref, user.id)
