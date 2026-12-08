@@ -11,6 +11,7 @@ from app.api.deps import (
     require_idempotency_key,
     require_pin_token,
     require_service_enabled,
+    require_supported_app,
 )
 from app.api.v1.endpoints.bills import (
     ANCHOR_PURCHASE_ERRORS,
@@ -146,7 +147,7 @@ async def quote_gift_card(
     return success(out.model_dump(mode="json"), request_id=_rid(request))
 
 
-@router.post("", response_model=None, status_code=200)
+@router.post("", response_model=None, status_code=200, dependencies=[Depends(require_supported_app)])
 @limiter.limit("30/minute", key_func=per_user_or_ip)
 async def purchase_gift_card(
     request: Request,

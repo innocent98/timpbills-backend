@@ -1445,7 +1445,10 @@ class BillService:
         anchor = self._anchor()
         on_anchor = anchor.uses_anchor(user_id)
         if on_anchor:
-            anchor.guard_enabled()
+            owner = self._db.get(User, user_id)
+            if owner is None:
+                raise PaymentsUnavailable("unknown user")
+            anchor.guard_enabled(owner)
 
         # 1. Create the tx (pending). Commits immediately. ``amount`` is the
         # full debit; ``fee`` is the part of it the provider never sees.

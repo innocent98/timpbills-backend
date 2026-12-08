@@ -32,7 +32,6 @@ from sqlalchemy import event, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
 from app.core.logger import log
 from app.db.models._enums import (
     BookDirection,
@@ -76,6 +75,7 @@ from app.services.anchor_money_errors import (
     RequestNotOpen,
     SelfTransfer,
 )
+from app.services.anchor_rollout import anchor_enabled_for
 from app.services.app_setting_service import AppSettingService
 from app.services.narration import clean_narration
 from app.services.outbound_limit_service import MIN_TRANSFER, OutboundLimitService
@@ -353,12 +353,20 @@ class AnchorMoneyService:
         w = self._db.query(Wallet.provider).filter(Wallet.user_id == user_id).first()
         return w is not None and w[0] == WalletProvider.anchor
 
-    def guard_enabled(self) -> None:
-        if not settings.ANCHOR_ENABLED or not self._settings.get_bool(_KILL_SWITCH, default=True):
+    def guard_enabled(self, user: User) -> None:
+        """Per-user rollout gate (phase 7 L2) plus the money-out kill switch."""
+        if not anchor_enabled_for(self._db, user) or not self._settings.get_bool(
+            _KILL_SWITCH, default=True
+        ):
             raise PaymentsUnavailable("anchor money out is disabled")
 
-    def guard_p2p_enabled(self) -> None:
-        self.guard_enabled()
+    def guard_p2p_enabled(self, sender: User, recipient: User | None = None) -> None:
+        """P2P needs BOTH parties through the gate. ``recipient`` is None only
+        where it is not known yet (request creation); send_p2p re-checks it in
+        the recipient resolution."""
+        self.guard_enabled(sender)
+        if recipient is not None and not anchor_enabled_for(self._db, recipient):
+            raise PaymentsUnavailable("anchor disabled for recipient")
         if not self._settings.get_bool(_P2P_SWITCH, default=True):
             raise PaymentsUnavailable("p2p is disabled")
 
@@ -383,7 +391,10 @@ class AnchorMoneyService:
 
     async def debit_for_purchase(self, tx: Transaction) -> DebitResult:
         try:
-            self.guard_enabled()
+            owner = self._db.get(User, tx.user_id)
+            if owner is None:
+                raise PaymentsUnavailable("unknown user")
+            self.guard_enabled(owner)
         except PaymentsUnavailable:
             self._fail_tx(tx, "anchor_payments_unavailable")
             return DebitResult(DebitOutcome.failed, CODE_UNAVAILABLE)
@@ -753,7 +764,10 @@ class AnchorMoneyService:
         AccountFrozen, RecipientNotFound, PurchaseInFlight, WalletSpendLocked,
         AmountTooLow, LimitExceeded, InsufficientBalance. Once the sender tx
         exists it returns a ``P2PResult`` (completed, pending or failed+code)."""
-        self.guard_p2p_enabled()
+        sender_user = self._db.get(User, sender_id)
+        if sender_user is None:
+            raise AccountNotReady()
+        self.guard_p2p_enabled(sender_user)
         note = clean_narration(narration)
         amount = Decimal(amount)
         if amount != amount.quantize(Decimal("0.01")):

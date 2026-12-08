@@ -25,6 +25,7 @@ from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
 from app.db.models.user import User
 from app.db.models.wallet import Wallet
 from app.services.anchor_money_errors import PaymentsUnavailable
+from app.services.anchor_rollout import anchor_enabled_for
 from app.services.p2p_errors import (
     AccountNotReady,
     LookupLimit,
@@ -103,28 +104,26 @@ class P2PRecipientService:
             )
         )
 
+    def _gated(self, user: User | None) -> User:
+        """Phase 7 L2: a recipient outside the rollout is not reachable (the
+        same neutral not-found as an unactivated account)."""
+        if user is None or not anchor_enabled_for(self._db, user):
+            raise RecipientNotFound()
+        return user
+
     def resolve_by_id(self, user_id: UUID, caller_id: UUID) -> User:
         """Re-validation at send time: the same reachability rule as lookup."""
-        user = self._reachable(caller_id).filter(User.id == user_id).first()
-        if user is None:
-            raise RecipientNotFound()
-        return user
+        return self._gated(self._reachable(caller_id).filter(User.id == user_id).first())
 
     def resolve_by_phone(self, e164: str, caller_id: UUID) -> User:
-        user = self._reachable(caller_id).filter(User.phone == e164).first()
-        if user is None:
-            raise RecipientNotFound()
-        return user
+        return self._gated(self._reachable(caller_id).filter(User.phone == e164).first())
 
     def resolve_by_account_number(self, account_number: str, caller_id: UUID) -> User:
-        user = (
+        return self._gated(
             self._reachable(caller_id)
             .filter(AnchorAccount.account_number == account_number)
             .first()
         )
-        if user is None:
-            raise RecipientNotFound()
-        return user
 
     # signed ref -------------------------------------------------------
 

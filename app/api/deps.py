@@ -615,3 +615,25 @@ def get_money_request_service(
     redis: Redis = Depends(get_redis),
 ) -> MoneyRequestService:
     return MoneyRequestService(db=db, redis=redis)
+
+
+from app.services import app_version_gate as _app_version_gate
+
+
+def require_supported_app(
+    x_app_version: str | None = Header(default=None),
+    x_app_platform: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> None:
+    """Phase 7 L4: 426 APP_UPDATE_REQUIRED on money and account routes when the
+    build in ``X-App-Version`` is below ``min_app_build_<platform>``. Off while
+    the minimum is 0. Applied per route, never to auth, profile, catalog,
+    history, admin or webhooks (N10)."""
+    if not _app_version_gate.is_supported(db, x_app_version, x_app_platform):
+        raise HTTPException(
+            status_code=426,
+            detail={
+                "code": _app_version_gate.APP_UPDATE_REQUIRED_CODE,
+                "message": _app_version_gate.APP_UPDATE_REQUIRED_MESSAGE,
+            },
+        )

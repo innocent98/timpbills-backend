@@ -354,16 +354,35 @@ async def test_enqueue_happens_before_spend_lock_work(db_session, flag_on, enque
     assert enqueued == [((str(user.id),), {})]
 
 
-async def test_bvn_without_app_id_fails_closed_id_missing(db_session, enqueued, monkeypatch):
+async def test_bvn_started_outside_gate_passes_on_todays_path(db_session, enqueued, monkeypatch):
+    """Phase 7: the gate is decided at start. A BVN check started outside it
+    (before the flag, or before the public switch) passes on today's path when
+    the gate opens mid-flight: no BVN kept, no account queued. The user is then
+    tier 2 without a stored BVN and opens an account by L5 activation."""
     user = _user(db_session)
     ref = _start(db_session, user, id_number=None)  # started before the flag
     monkeypatch.setattr(settings, "ANCHOR_ENABLED", True)
     _provider(monkeypatch, _result(id_number=BVN))
     rec = await KycService(db=db_session).confirm_verification(reference_id=ref)
-    assert (rec.status, rec.failure_reason) == ("failed", "id_missing")
+    assert rec.status == "success"
     db_session.refresh(user)
-    assert user.bvn_ciphertext is None and user.kyc_level == KycLevel.tier_1
+    assert user.bvn_ciphertext is None and user.bvn_bidx is None
+    assert user.kyc_level == KycLevel.tier_2
     assert enqueued == []
+
+
+async def test_bvn_started_inside_gate_still_opens_after_gate_closes(
+    db_session, flag_on, enqueued, monkeypatch
+):
+    """The start decision stands: the AnchorAccount row was created at start, so
+    the account still opens even if the user leaves the staff list meanwhile."""
+    user = _user(db_session)
+    ref = _start(db_session, user, address=ADDR)
+    monkeypatch.setattr("app.services.anchor_rollout._DEFAULT_MODE", "off")
+    _provider(monkeypatch, _result(id_number=BVN))
+    rec = await KycService(db=db_session).confirm_verification(reference_id=ref)
+    assert rec.status == "success"
+    assert enqueued == [((str(user.id),), {})]
 
 
 async def test_nin_in_use_checked_on_dojah_id_without_app_id(db_session, enqueued, monkeypatch):
@@ -518,3 +537,31 @@ async def test_sandbox_alias_reverification_keeps_identity_and_does_not_reopen(
     db_session.refresh(user)
     assert user.bvn_bidx == blind_index(SANDBOX_RETURNED)
     assert len(enqueued) == 1
+
+
+async def test_failed_bvn_record_reconfirmed_stays_failed(db_session, flag_on, enqueued, monkeypatch):
+    """_fail clears the app ID; a second confirm of that record must not pass
+    on the no-app-ID path (security review of ad55b9d)."""
+    user = _user(db_session)
+    ref = _start(db_session, user, address=ADDR)
+    _provider(monkeypatch, _result(id_number=OTHER_BVN, masked="•" * 9 + "33"))
+    rec = await KycService(db=db_session).confirm_verification(reference_id=ref)
+    assert (rec.status, rec.failure_reason) == ("failed", "id_mismatch")
+    rec2 = await KycService(db=db_session).confirm_verification(reference_id=ref)
+    assert rec2.status == "failed"
+    db_session.refresh(user)
+    assert user.kyc_level == KycLevel.tier_1 and user.bvn_bidx is None
+    assert enqueued == []
+
+
+async def test_bvn_outside_gate_still_checks_dojah_id_in_use(db_session, enqueued, monkeypatch):
+    other = _user(db_session)
+    other.bvn_ciphertext = encrypt_pii(BVN)
+    other.bvn_bidx = blind_index(BVN)
+    db_session.commit()
+    user = _user(db_session)
+    ref = _start(db_session, user, id_number=None)
+    monkeypatch.setattr(settings, "ANCHOR_ENABLED", True)
+    _provider(monkeypatch, _result(id_number=BVN))
+    rec = await KycService(db=db_session).confirm_verification(reference_id=ref)
+    assert (rec.status, rec.failure_reason) == ("failed", "bvn_in_use")

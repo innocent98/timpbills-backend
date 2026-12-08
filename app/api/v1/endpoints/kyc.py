@@ -16,7 +16,7 @@ from datetime import UTC, datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, get_db, get_kyc_service
+from app.api.deps import get_current_user, get_db, get_kyc_service, require_supported_app
 from app.core.config import settings
 from app.core.limiter import limiter
 from app.core.logger import log
@@ -32,6 +32,7 @@ from app.schemas.kyc import (
     KycStatusResponse,
     KycVerifyResponse,
 )
+from app.services.anchor_rollout import anchor_enabled_for
 from app.services.kyc_service import (
     DobRequired,
     KycProviderError,
@@ -73,6 +74,7 @@ def _verify_response_from_record(record: KycRecord) -> KycVerifyResponse:
 def get_kyc_config(
     request: Request,
     user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
     body = KycConfigResponse(
         app_id=settings.DOJAH_APP_ID,
@@ -80,7 +82,7 @@ def get_kyc_config(
         bvn_widget_id=settings.DOJAH_BVN_WIDGET_ID,
         nin_widget_id=settings.DOJAH_NIN_WIDGET_ID,
         environment=settings.DOJAH_ENVIRONMENT,
-        anchor_enabled=bool(settings.ANCHOR_ENABLED),
+        anchor_enabled=anchor_enabled_for(db, user),
     )
     return success(
         body.model_dump(mode="json"),
@@ -88,7 +90,7 @@ def get_kyc_config(
     )
 
 
-@router.post("/verify/start")
+@router.post("/verify/start", dependencies=[Depends(require_supported_app)])
 def start_verify(
     request: Request,
     body: KycStartRequest,
