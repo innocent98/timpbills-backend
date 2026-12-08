@@ -76,3 +76,7 @@ Cited from `docs/fe-integration-guide-anchor-p2p.md` as `[P5-NN]` (the file numb
 | 86 | DB: both active accounts reconciled at 14:35. User 2 has 0 live drifts |
 
 Not captured (marked NOT verified live in the guide): lookup throttle and report by a third user (no third staging account), daily limit, recipient over cap, request expiry, request to an unreachable payee, admin list and resolve.
+
+## Task 16 simulator pass
+
+`sim-pass-2026-12-08.md`: text notes from the one-simulator pass against staging (no screenshots, which show phone and account numbers).
