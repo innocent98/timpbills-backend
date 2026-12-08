@@ -1,6 +1,6 @@
 # SOP: Anchor BaaS phase 4, money out (bills, gift cards, refunds, rewards on book transfers) (2026-12-04)
 
-> Status: PR open to `develop` from `feature/anchor-phase4-money-out` (not merged). Production stays off (`ANCHOR_ENABLED`) until the L16 gate. Staging captures and the FE guide (Task 11) and the device smoke (Task 12) come after the merge.
+> Status: MERGED to `develop` (PR #71, merge `4bf8d4f`, 2026-12-03, on Adebayo's own "Merge #71 when green") and live on staging. Production stays off (`ANCHOR_ENABLED`) until the L16 gate. Staging captures and the FE guide: `docs/fe-integration-guide-anchor-money-out.md` (Task 11). Device smoke (Task 12) is next.
 
 ## What shipped
 For a user whose wallet provider is `anchor`, every naira that leaves or returns to their wallet now moves at Anchor first, by book transfer between the user's deposit account and our Master account. `wallets.balance` changes only after Anchor says `COMPLETED`.
@@ -51,7 +51,8 @@ Phase 3 brought money in. Purchases and refunds still moved only the local mirro
 ## Verification
 - Per task TDD with the plan's named tests; per-task Sonnet reviews; Opus reviews for Tasks 3 to 7 (Task 3: 1 Critical + 4 Important fixed in two rounds; Tasks 5 and 6: 2 and 1 Important fixed); one Opus whole-branch review (Review Focus 1 to 5 hold) and one fix wave.
 - Locally: `ruff check app tests`, `ruff format --check` on new files, the touched test files only, Alembic single head plus upgrade, downgrade, upgrade on a scratch Postgres 16 (container removed). CI runs the full suite.
-- Sandbox probes (Task 0): 31 captures. Live staging captures and the FE guide are Task 11 (after merge).
+- Sandbox probes (Task 0): 31 captures.
+- **Live on staging (2026-12-03, image `4bf8d4f`), captures [P-01] to [P-20] in `docs/fe-integration-captures/anchor-phase4-staging/`:** `GET /wallet` returns `provider: "anchor"`, `card_funding_enabled: false`; card top up 409 `CARD_FUNDING_UNAVAILABLE`; a ₦100 airtime purchase debited user 1 -> Master (`-d`, completed about 0.8 s after the request, mirror ₦400 -> ₦300); a forced VTPass failure was refunded Master -> user (`-c`, completed 0.9 s after staging), push and email `sent`; 402 `INSUFFICIENT_BALANCE` unchanged; the drift `ecf375be` diff stayed at 50,000 kobo (Anchor and mirror moved together); no `book.transfer.*` webhooks (the one-minute sweep ran); the ops script dry run refused the ₦500 (exit 2).
 
 ## Operate
 - **Kill switch (purchases only):** app setting `anchor_money_out_enabled`. There is no seeded row and no admin UI; set it with SQL on the target DB:
@@ -62,7 +63,7 @@ Phase 3 brought money in. Purchases and refunds still moved only the local mirro
 - **Alerts:** `anchor_book_credit_stuck` (5th consecutive failure or deferral of a credit, then hourly), `anchor_book_debit_stuck`, `anchor_book_unmatched`, `anchor_book_reversed`, `anchor_mirror_above_available` (Anchor says insufficient while the mirror said enough), `anchor_mirror_debit_short`, `card_funding_on_anchor_wallet`, `anchor_outbox_paused`, plus phase 3's `anchor_drift_open` and `anchor_master_low`.
 - **Master float:** refunds and rewards queue (and alert) while Master is short; fund Master and they complete on the next pass.
 - **Card charge on an `anchor` wallet** (checkout opened before the flip): tx `failed` + `needs_ops_review`; refund the card in the Paystack dashboard. The user sees a failed top up with no message (open UX decision for Adebayo: add a push or not).
-- **Script:** `poetry run python scripts/apply_anchor_book_transfer.py <transfer id>` is a dry run; `--apply` writes, only for a `COMPLETED` Master -> active-account transfer with no outbox row. Exit codes: 0 dry run, applied or already applied; 1 not found; 2 refused; 3 an outbox row already matches; 4 race lost (run again); 5 `--apply` ran but did not apply (outcome printed).
+- **Script:** on a server run `docker exec -e PYTHONPATH=/app <api container> python scripts/apply_anchor_book_transfer.py <transfer id>` (without `PYTHONPATH` it fails at import, exit 1; locally `poetry run python scripts/...`). It is a dry run by default; `--apply` writes, only for a `COMPLETED` Master -> active-account transfer with no outbox row. Exit codes: 0 dry run, applied or already applied; 1 not found; 2 refused; 3 an outbox row already matches; 4 race lost (run again); 5 `--apply` ran but did not apply (outcome printed).
 - **Test user 1's ₦500 (staging):** transfer `17963092402241539-anc_trsf`, 50,000 kobo, source = our sandbox probe deposit account (the dashboard "Simulate Transfer" button), not Master. Under strict L12 the script refuses it. Decision (Adebayo 2026-12-03, "(a) Master only"): acknowledged staging-only drift (drift `ecf375be`); no exception.
 
 ## Roll back
@@ -74,6 +75,8 @@ Phase 3 brought money in. Purchases and refunds still moved only the local mirro
 - Paystack wallets are untouched by every step.
 
 ## Known gaps and follow-ups
+- Found live (Task 11): the ops script shortens Anchor ids to their last 4 characters, so every account prints as `..._acc`; show more of the id (for example the last 8 digits before the suffix). The script also needs `PYTHONPATH=/app` in the container; a `sys.path` line or `python -m` would remove the footgun.
+- Found live (Task 11): a purchase refused before money moves (402, and by code the 503/403/422/409 Anchor errors) still leaves a `failed` row in history without `paid_from`. Pre-existing behaviour (`_execute_bill` at `3be2fa8` marks it failed with reason `insufficient_balance_before_provider`), now documented in the FE guide; consider hiding these rows.
 - Paystack DVA inflows into an `anchor` wallet still credit the mirror (phase 3 ruling: the money really landed). Phase 7 removes the DVA rail; until then flag + ERROR `dva_inflow_on_anchor_wallet` is a follow-up.
 - Clawbacks: no code sets `clawback_pending` today, so the path is dormant. When live: an `anchor` referrer clawed back while the Paystack referee is short is recovered on a later sweep; a broke anchor referee makes one failed clawback tx per daily sweep.
 - No DB unique constraint on refund-per-original (callers' row lock + final-state check is the guarantee). Add a partial unique index before prod.

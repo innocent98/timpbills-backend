@@ -1,0 +1,21 @@
+-- staging worker log (docker logs, filtered to Anchor tasks, task ids replaced), 2026-12-03T21:51:23Z
+[2026-12-03 21:48:00,152: INFO/MainProcess] Task app.workers.tasks.anchor_tasks.settle_anchor_book_transfers[<task-id>] received
+[2026-12-03 21:48:00,170: INFO/MainProcess] Task app.workers.tasks.anchor_tasks.replay_anchor_events[<task-id>] received
+[2026-12-03 21:48:00,391: INFO/MainProcess] Task app.workers.tasks.anchor_tasks.sweep_anchor_accounts[<task-id>] received
+[2026-12-03 21:48:00,477: INFO/ForkPoolWorker-1] Task app.workers.tasks.anchor_tasks.settle_anchor_book_transfers[<task-id>] succeeded in 0.09439336694777012s: 0
+[2026-12-03 21:48:01,863: INFO/ForkPoolWorker-1] Task app.workers.tasks.anchor_tasks.replay_anchor_events[<task-id>] succeeded in 1.3350041736848652s: 0
+[2026-12-03 21:48:01,936: INFO/ForkPoolWorker-1] Task app.workers.tasks.anchor_tasks.sweep_anchor_accounts[<task-id>] succeeded in 0.039931931998580694s: 0
+[2026-12-03 21:49:00,037: INFO/MainProcess] Task app.workers.tasks.anchor_tasks.settle_anchor_book_transfers[<task-id>] received
+[2026-12-03 21:49:00,082: INFO/ForkPoolWorker-1] Task app.workers.tasks.anchor_tasks.settle_anchor_book_transfers[<task-id>] succeeded in 0.03694548597559333s: 0
+[2026-12-03 21:49:50,058: INFO/MainProcess] Task app.workers.tasks.anchor_tasks.send_anchor_book_transfer[<task-id>] received
+[2026-12-03 21:49:51,045: INFO/ForkPoolWorker-1] Task app.workers.tasks.anchor_tasks.send_anchor_book_transfer[<task-id>] succeeded in 0.9826111407019198s: 'completed'
+[2026-12-03 21:50:00,030: INFO/MainProcess] Task app.workers.tasks.anchor_tasks.reconcile_anchor_balances[<task-id>] received
+[2026-12-03 21:50:00,038: INFO/MainProcess] Task app.workers.tasks.anchor_tasks.replay_anchor_events[<task-id>] received
+[2026-12-03 21:50:00,054: INFO/MainProcess] Task app.workers.tasks.anchor_tasks.sweep_anchor_accounts[<task-id>] received
+[2026-12-03 21:50:05,240: INFO/ForkPoolWorker-1] Task app.workers.tasks.anchor_tasks.reconcile_anchor_balances[<task-id>] succeeded in 5.207042356953025s: {'failed': 0, 'drift_open': 1}
+[2026-12-03 21:50:05,274: INFO/ForkPoolWorker-1] Task app.workers.tasks.anchor_tasks.replay_anchor_events[<task-id>] succeeded in 0.030486403964459896s: 0
+[2026-12-03 21:50:05,292: INFO/ForkPoolWorker-1] Task app.workers.tasks.anchor_tasks.sweep_anchor_accounts[<task-id>] succeeded in 0.01528858719393611s: 0
+[2026-12-03 21:50:05,298: INFO/MainProcess] Task app.workers.tasks.anchor_tasks.settle_anchor_book_transfers[<task-id>] received
+[2026-12-03 21:50:05,402: INFO/ForkPoolWorker-1] Task app.workers.tasks.anchor_tasks.settle_anchor_book_transfers[<task-id>] succeeded in 0.03727337904274464s: 0
+[2026-12-03 21:51:00,142: INFO/MainProcess] Task app.workers.tasks.anchor_tasks.settle_anchor_book_transfers[<task-id>] received
+[2026-12-03 21:51:00,232: INFO/ForkPoolWorker-1] Task app.workers.tasks.anchor_tasks.settle_anchor_book_transfers[<task-id>] succeeded in 0.06854152074083686s: 0

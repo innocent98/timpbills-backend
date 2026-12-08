@@ -1,0 +1,10 @@
+-- staging DB, read-only, 2026-12-03T21:51:08Z. Anchor webhook rows since the deploy (event_type, id, times, processed, attempts, last_error; no payloads).
+ event_type | provider_event_id | created_at | processed | attempts | last_error 
+------------+-------------------+------------+-----------+----------+------------
+(0 rows)
+
+ book_transfer_events_ever 
+---------------------------
+                         0
+(1 row)
+

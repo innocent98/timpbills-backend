@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/bills/gift-cards/quote",
+    "headers": {
+      "Content-Type": "application/json",
+      "Authorization": "PLACEHOLDER_TOKEN"
+    },
+    "body": {
+      "product_id": 18721,
+      "country_code": "NG",
+      "amount": "10",
+      "quantity": 1
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "unit_price_ngn": "16995.00",
+        "cost_ngn": "16995.00",
+        "fee": "0.00",
+        "total": "16995.00",
+        "quantity": 1,
+        "amount": "10.00",
+        "currency": "USD"
+      },
+      "error": null,
+      "request_id": "f5615ba98ab7404d85be2ebe9d76b251"
+    }
+  }
+}
