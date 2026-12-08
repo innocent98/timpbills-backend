@@ -12,6 +12,7 @@ from loguru import logger as log
 
 import tests.e2e.test_auth_full_flows as _e2e_mod
 from app.api.deps import get_db, get_email_provider, get_redis, get_token_store
+from app.core.config import settings
 from app.core.limiter import limiter
 from app.db.models._enums import (
     MoneyRequestStatus,
@@ -87,6 +88,12 @@ async def _setup(client, db):
 
 def _url(ref="TX-ME"):
     return f"/api/v1/transactions/{ref}/report"
+
+
+@pytest.fixture(autouse=True)
+def _anchor_on(monkeypatch):
+    # /transfers/* sits behind the Anchor rollout gate (phase 7).
+    monkeypatch.setattr(settings, "ANCHOR_ENABLED", True)
 
 
 @pytest.fixture

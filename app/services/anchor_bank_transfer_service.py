@@ -223,15 +223,15 @@ class AnchorBankTransferService:
         BeneficiaryExpired, PurchaseInFlight, WalletSpendLocked, AmountTooLow,
         LimitExceeded, FeeChanged, InsufficientBalance. Once the transfer tx
         exists it returns a ``BankResult``."""
-        guard_bank_out(self._db)
+        sender = self._db.get(User, user_id)
+        if sender is None:
+            raise AccountNotReady()
+        guard_bank_out(self._db, sender)
         note = clean_narration(narration)
         amount = Decimal(amount)
         if amount != amount.quantize(Decimal("0.01")):
             raise ValueError("amount must be a whole number of kobo")
         expected_fee = Decimal(expected_fee)
-        sender = self._db.get(User, user_id)
-        if sender is None:
-            raise AccountNotReady()
         acct = (
             self._db.query(AnchorAccount.status).filter(AnchorAccount.user_id == user_id).first()
         )

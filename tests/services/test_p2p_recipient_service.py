@@ -62,6 +62,12 @@ def make_user(
     return user
 
 
+@pytest.fixture(autouse=True)
+def _anchor_on(monkeypatch):
+    # Recipients must pass the per-user Anchor rollout gate (phase 7).
+    monkeypatch.setattr(settings, "ANCHOR_ENABLED", True)
+
+
 @pytest.fixture
 def redis():
     return FakeRedis(decode_responses=True)

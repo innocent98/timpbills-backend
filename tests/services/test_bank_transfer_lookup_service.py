@@ -29,6 +29,13 @@ PROVIDUS = "000023"
 NUBAN = "0123456789"
 
 
+@pytest.fixture(autouse=True)
+def _anchor_on(monkeypatch):
+    # Phase 7: a Timpbills recipient must pass the rollout gate, which needs the
+    # env flag (the transfers routes are unreachable without it anyway).
+    monkeypatch.setattr(settings, "ANCHOR_ENABLED", True)
+
+
 @pytest.fixture
 def redis():
     return FakeRedis(decode_responses=True)

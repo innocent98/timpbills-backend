@@ -193,17 +193,17 @@ def test_fake_rejects_uppercase_reference(env):
 
 
 def test_kill_switch_raises_payments_unavailable(env):
-    env.svc.guard_enabled()
+    env.svc.guard_enabled(env.user)
     env.db.add(AppSetting(key="anchor_money_out_enabled", value="false"))
     env.db.commit()
     with pytest.raises(PaymentsUnavailable):
-        AnchorMoneyService(env.db, env.fake, env.redis).guard_enabled()
+        AnchorMoneyService(env.db, env.fake, env.redis).guard_enabled(env.user)
 
 
 def test_anchor_disabled_raises(env, monkeypatch):
     monkeypatch.setattr(settings, "ANCHOR_ENABLED", False)
     with pytest.raises(PaymentsUnavailable):
-        env.svc.guard_enabled()
+        env.svc.guard_enabled(env.user)
 
 
 def test_uses_anchor(env):

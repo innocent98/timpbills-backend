@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -41,3 +41,9 @@ class BankPhoneStartRequest(BaseModel):
 
 class BankPhoneConfirmRequest(BaseModel):
     code: Annotated[str, Field(pattern=r"^\d{6}$")]
+
+
+class BankActivateRequest(BaseModel):
+    bvn: Annotated[str, Field(pattern=r"^\d{11}$", repr=False)]
+    gender: Literal["male", "female"] | None = None
+    address: AddressIn | None = None

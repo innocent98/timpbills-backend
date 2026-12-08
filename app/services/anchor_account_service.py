@@ -25,25 +25,29 @@ Never log or store a BVN here. Anchor echoes the full BVN on customer reads, so
 no Anchor response body is ever logged or persisted; only status and detail.
 """
 
+import hmac
 import re
 import secrets
 from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.logger import log
 from app.core.pii_access import PiiMissing, read_bvn
-from app.core.pii_crypto import decrypt_pii
+from app.core.pii_crypto import blind_index, decrypt_pii, encrypt_pii
 from app.core.security import hash_pin_async, verify_pin_async
 from app.db.models.anchor_account import AnchorAccount
 from app.db.models.anchor_account import AnchorAccountStatus as S
+from app.db.models.kyc_record import KycRecord
 from app.db.models.otp import OtpCode, OtpPurpose
-from app.db.models.user import User
+from app.db.models.user import KycLevel, User
 from app.integrations.anchor.errors import (
     AnchorBvnInUse,
     AnchorEmailInUse,
@@ -112,6 +116,89 @@ class AccountBusy(Exception):
 
 class AnchorPhoneUpdateUnavailable(Exception):
     """Anchor could not be reached to update the phone; nothing was consumed."""
+
+
+class ActivationTierTooLow(Exception):
+    """Tier 0/1 users verify their BVN through the normal KYC step instead."""
+
+
+class ActivationAlreadyDone(Exception):
+    """The user already has a stored BVN: the account is, or is being, opened."""
+
+
+class ActivationBvnMismatch(Exception):
+    """The typed BVN does not match the BVN the user verified with (or none passed)."""
+
+
+class ActivationBvnInUse(Exception):
+    """Another user already holds this BVN (blind index)."""
+
+
+class ActivationProfileIncomplete(Exception):
+    """Details the Anchor account needs are still missing; nothing was stored."""
+
+    def __init__(self, fields: list[str]) -> None:
+        super().__init__("PROFILE_INCOMPLETE")
+        self.fields = fields
+
+
+class ActivationAttemptsExceeded(Exception):
+    """Five wrong BVNs today."""
+
+
+ACTIVATION_WRONG_LIMIT = 5
+_LAGOS = ZoneInfo("Africa/Lagos")
+
+
+def _activation_key(user_id: UUID) -> str:
+    return f"anchor:activate:wrong:{user_id}:{datetime.now(_LAGOS).date().isoformat()}"
+
+
+async def activation_reserve_attempt(redis: Any, user_id: UUID) -> None:
+    """Take one of today's (Lagos day) five activation slots, atomically.
+
+    INCR returns this attempt's ordinal, so two concurrent requests can never
+    both read "4" and both pass. A sixth ordinal is refused and handed back.
+    Redis trouble fails closed: the same 429 as an exhausted cap.
+    """
+    key = _activation_key(user_id)
+    try:
+        async with redis.pipeline(transaction=True) as pipe:
+            pipe.incr(key)
+            pipe.expire(key, 2 * 86400, nx=True)
+            used = int((await pipe.execute())[0])
+    except Exception as exc:  # noqa: BLE001
+        log.warning("anchor activate: throttle unavailable err=%s", type(exc).__name__)
+        raise ActivationAttemptsExceeded() from None
+    if used > ACTIVATION_WRONG_LIMIT:
+        await activation_release_attempt(redis, user_id)
+        raise ActivationAttemptsExceeded()
+
+
+async def activation_release_attempt(redis: Any, user_id: UUID) -> None:
+    """Hand a slot back (success, idempotent retry, or an error that is not a
+    wrong-BVN guess). Best effort: a Redis error only costs the user one slot."""
+    try:
+        await redis.decr(_activation_key(user_id))
+    except Exception as exc:  # noqa: BLE001
+        log.warning("anchor activate: could not release attempt err=%s", type(exc).__name__)
+
+
+def passed_bvn_tail(db: Session, user_id: UUID) -> str | None:
+    """Last 2 digits of the latest passed BVN record's masked id, or None when
+    there is no such record or it does not yield exactly 2 trailing digits."""
+    masked = db.execute(
+        select(KycRecord.masked_id)
+        .where(
+            KycRecord.user_id == user_id,
+            KycRecord.verification_type == "bvn",
+            KycRecord.status == "success",
+        )
+        .order_by(KycRecord.created_at.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+    tail = "".join(ch for ch in (masked or "") if ch.isdigit())[-2:]
+    return tail if len(tail) == 2 else None
 
 
 def normalize_phone(raw: str) -> str:
@@ -225,6 +312,60 @@ class AnchorAccountService:
         self._db.commit()
         self._db.refresh(row)
         return row
+
+    def activate_existing(
+        self, user: User, bvn: str, gender: str | None, address: AddressIn | None
+    ) -> AnchorAccount:
+        """L5: a tier 2/3 user with no stored BVN opens an Anchor account by
+        retyping the BVN, no new selfie. The caller enqueues `open_anchor_account`.
+
+        The typed BVN is checked against the last 2 digits of the latest passed
+        BVN record and the DOB already held; Anchor's own TIER_2 check follows.
+        Nothing is stored until every check passes. Never logs the BVN."""
+        # Serialise against a second activation or a KYC confirm racing on the user.
+        self._db.execute(
+            select(User.id)
+            .where(User.id == user.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).scalar_one()
+        if user.kyc_level not in (KycLevel.tier_2, KycLevel.tier_3):
+            raise ActivationTierTooLow()
+        if user.bvn_bidx:
+            if hmac.compare_digest(user.bvn_bidx.encode(), blind_index(bvn).encode()):
+                # Retry of an activation whose response was lost.
+                return self.ensure_row(user, address=None, gender=None)
+            raise ActivationAlreadyDone()
+        tail = passed_bvn_tail(self._db, user.id)
+        if tail is None or not hmac.compare_digest(bvn[-2:].encode(), tail.encode()):
+            raise ActivationBvnMismatch()
+        row = self._db.execute(
+            select(AnchorAccount).where(AnchorAccount.user_id == user.id)
+        ).scalar_one_or_none()
+        missing: list[str] = []
+        if user.date_of_birth is None:
+            missing.append("date_of_birth")
+        if not (map_gender(user.gender) or (row and row.gender) or map_gender(gender)):
+            missing.append("gender")
+        if not (row and row.address_line1 and row.city and row.state) and address is None:
+            missing.append("address")
+        bidx = blind_index(bvn)
+        taken = self._db.execute(
+            select(User.id).where(User.bvn_bidx == bidx, User.id != user.id)
+        ).first()
+        if taken is not None:
+            raise ActivationBvnInUse()
+        if missing:
+            raise ActivationProfileIncomplete(missing)
+        user.bvn_ciphertext = encrypt_pii(bvn)
+        user.bvn_bidx = bidx
+        if gender and not user.gender:
+            user.gender = gender.lower()
+        try:
+            return self.ensure_row(user, address=address, gender=gender)
+        except IntegrityError:  # lost a race on the unique blind index
+            self._db.rollback()
+            raise ActivationBvnInUse() from None
 
     async def advance(self, user_id: UUID) -> AnchorAccount:
         acct = self._lock(user_id)

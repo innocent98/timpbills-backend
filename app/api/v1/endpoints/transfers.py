@@ -19,8 +19,8 @@ from app.api.deps import (
     require_full_auth_gates,
     require_idempotency_key,
     require_pin_token,
+    require_supported_app,
 )
-from app.core.config import settings
 from app.core.limiter import limiter, per_user_or_ip
 from app.db.models._enums import TransactionStatus, TransactionType
 from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
@@ -56,6 +56,7 @@ from app.services.anchor_money_errors import (
     SelfTransfer,
 )
 from app.services.anchor_money_service import AnchorMoneyService, P2POutcome
+from app.services.anchor_rollout import anchor_enabled_for
 from app.services.bank_out_gate import guard_bank_out
 from app.services.bank_transfer_fee_service import BankTransferFeeService
 from app.services.bank_transfer_lookup_service import BankTransferLookupService
@@ -98,7 +99,20 @@ from app.services.transfer_report_service import (
 from app.services.wallet_service import InsufficientBalance, WalletService, WalletSpendLocked
 from app.utils.responses import success
 
-router = APIRouter(prefix="/transfers", tags=["transfers"])
+
+def require_anchor_rollout(
+    user: User = Depends(require_full_auth_gates),
+    db: Session = Depends(get_db),
+) -> None:
+    """Phase 7 L2: a user outside the rollout sees today's 503 on every
+    transfers route (the Paystack app has no transfers)."""
+    if not anchor_enabled_for(db, user):
+        raise http_error(PaymentsUnavailable("anchor disabled"))
+
+
+router = APIRouter(
+    prefix="/transfers", tags=["transfers"], dependencies=[Depends(require_supported_app), Depends(require_anchor_rollout)]
+)
 
 
 @router.post("/p2p/lookup", response_model=None, status_code=200)
@@ -111,9 +125,7 @@ async def lookup_recipient(
     svc: P2PRecipientService = Depends(get_p2p_recipient_service),
 ):
     # Lookup keeps working with anchor_p2p_enabled off (Rollback); it needs
-    # the Anchor rail itself.
-    if not settings.ANCHOR_ENABLED:
-        raise http_error(PaymentsUnavailable("anchor disabled"))
+    # the Anchor rail itself (gated per user by require_anchor_rollout).
     try:
         svc.ensure_ready(user)
         result = await svc.lookup(user, body.type, body.value)
@@ -135,7 +147,7 @@ BANK_LOOKUP_ERRORS = (
 def _bank_lookup_gate(db: Session, p2p: P2PRecipientService, user: User) -> None:
     """Gate of the bank list and resolve: the phase 5 lookup gate plus the
     bank-out setting (default off). Raises a domain error."""
-    guard_bank_out(db, include_money_out=False)
+    guard_bank_out(db, user, include_money_out=False)
     p2p.ensure_ready(user)
 
 
@@ -209,7 +221,7 @@ async def preview_bank_transfer(
     checks so the app can show an error before the PIN. Moves nothing."""
     amount = body.amount.quantize(Decimal("0.01"))
     try:
-        guard_bank_out(db)
+        guard_bank_out(db, user)
         acct = db.query(AnchorAccount.status).filter(AnchorAccount.user_id == user.id).first()
         if acct is not None and acct[0] == AnchorAccountStatus.frozen:
             raise AccountFrozen()
@@ -511,7 +523,7 @@ async def send_bank_transfer(
         raise await _tx_in_flight_error(idem, user, idem_key)
 
     try:
-        guard_bank_out(db)  # same order as preview: a switched-off gate wins over a stale ref
+        guard_bank_out(db, user)  # same order as preview: a switched-off gate wins over a stale ref
         beneficiary = lookup.read_beneficiary_ref(body.beneficiary_ref, user.id)
         result = await money.send_bank_transfer(
             user_id=user.id,
@@ -599,7 +611,7 @@ async def create_money_request(
         if body.narration is not None and len(body.narration) > MAX_RAW_NARRATION_CHARS:
             raise NarrationTooLong()
         note = clean_narration(body.narration)
-        money.guard_p2p_enabled()
+        money.guard_p2p_enabled(user)
     except (NarrationTooLong, PaymentsUnavailable) as exc:
         raise p2p_money_http_error(exc) from None
     amount = body.amount.quantize(Decimal("0.01"))
@@ -671,7 +683,7 @@ async def pay_money_request(
     rid = getattr(request.state, "request_id", None)
     user_id = user.id
     try:
-        money.guard_p2p_enabled()
+        money.guard_p2p_enabled(user)
     except PaymentsUnavailable as exc:
         raise p2p_money_http_error(exc) from None
     req_hash, state, cached = await _idem_acquire(

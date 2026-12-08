@@ -32,6 +32,7 @@ from app.integrations.dojah.fake import remember_id
 from app.integrations.dojah.schemas import KycVerificationResult
 from app.schemas.anchor_account import AddressIn
 from app.services.anchor_account_service import AnchorAccountService, map_gender, normalize_phone
+from app.services.anchor_rollout import anchor_enabled_for
 
 
 def _using_fake_provider() -> bool:
@@ -173,7 +174,7 @@ class KycService:
                 f"user is {user.kyc_level.value}"
             )
 
-        anchor = bool(settings.ANCHOR_ENABLED)
+        anchor = anchor_enabled_for(self._db, user)
         if anchor:
             self._require_profile(
                 user=user, verification_type=verification_type,
@@ -417,11 +418,18 @@ class KycService:
 
         With Anchor on, a BVN record with no app ID fails closed.
         """
-        if not settings.ANCHOR_ENABLED and app_id is None:
-            return None
         vt = record.verification_type
         if app_id is None:
-            return "id_missing" if vt == "bvn" else self._in_use(result, vt, user, None)
+            # The rollout gate is decided once, at start, and the record carries
+            # it: a BVN start inside the gate always keeps the typed BVN
+            # (_require_profile), so a BVN record with no app ID started outside
+            # it and takes today's path even if the gate changed since. A failed
+            # record also has no app ID (_fail clears it), so a re-confirm of a
+            # failed BVN record stays failed rather than passing here. The
+            # one-ID-per-user check still runs on Dojah's own ID either way.
+            if vt == "bvn" and record.status == "failed":
+                return record.failure_reason or "id_missing"
+            return self._in_use(result, vt, user, None)
         dojah_id = result.id_number.get_secret_value() if result.id_number else None
         if dojah_id is not None:
             matches = hmac.compare_digest(app_id.encode(), dojah_id.encode())
@@ -487,8 +495,9 @@ class KycService:
             return False
         user.bvn_ciphertext = token
         user.bvn_bidx = id_bidx
-        if not settings.ANCHOR_ENABLED:
-            return False
+        # Only a start inside the rollout gate keeps an app ID, so reaching here
+        # means the user was in the gate at start: that decision stands (the
+        # AnchorAccount row was created then), even if the gate changed since.
         row = self._db.execute(
             select(AnchorAccount).where(AnchorAccount.user_id == user.id)
         ).scalar_one_or_none()

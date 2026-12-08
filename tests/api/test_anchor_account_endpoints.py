@@ -197,6 +197,7 @@ async def test_status_active_shape(client, db_session):
         "needs_phone_input": False,
         "message": None,
         "bvn_step_available": False,
+        "activation_available": False,
         "receiving_enabled": True,
     }
 
@@ -579,7 +580,7 @@ async def test_confirm_verify_failure_falls_back_to_customer_pending(
 
 def test_post_endpoints_are_rate_limited_per_user():
     keys = [k for k in limiter._route_limits if "anchor_account" in k]
-    assert len(keys) == 2
+    assert len(keys) == 3  # phone/start, phone/confirm, activate
     for k in keys:
         (lim,) = limiter._route_limits[k]
         assert "5 per 1 minute" in str(lim.limit)
