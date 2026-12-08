@@ -67,6 +67,7 @@ def test_enums_and_defaults(db_session):
         "clawback",
         "external",
         "p2p",
+        "fee",
     }
     assert {s.value for s in BookStatus} == {
         "queued",
