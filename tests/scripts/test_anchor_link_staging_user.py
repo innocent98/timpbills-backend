@@ -192,3 +192,13 @@ async def test_second_apply_is_a_noop(db_session, user):
     code, out = await _run(db_session, user, apply=True)
     assert code == 0 and "already linked" in out
     assert db_session.query(AnchorAccount).filter_by(user_id=user.id).count() == 1
+
+
+async def test_refuses_when_anchor_base_url_is_not_sandbox(db_session, user, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "ANCHOR_BASE_URL", "https://api.getanchor.co")
+    code, out = await _run(db_session, user, apply=True)
+    assert code == 2 and "sandbox" in out
+    assert db_session.query(AnchorAccount).count() == 0
+    assert _provider(db_session, user) == WalletProvider.paystack

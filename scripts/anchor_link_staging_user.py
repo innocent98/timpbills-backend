@@ -17,7 +17,8 @@ the customer. ``--apply`` REQUIRES ``--verify`` so the account number, bank and
 name come from Anchor and are never typed. Output carries ids only (shortened to
 the last 4 characters), never names, BVN, phone or full account numbers.
 
-Refused unless ENVIRONMENT is staging, development or test, the user is active and
+Refused unless ENVIRONMENT is staging, development or test AND the configured Anchor
+base URL is the sandbox host, the user is active and
 not deleted, has a wallet holding zero (so the mirror matches Anchor), has no live
 Paystack DVA, has no active Anchor row for a different account, and neither
 Anchor id is linked to another user.
@@ -56,6 +57,7 @@ async def run(
     deposit_account_id: str,
     apply: bool,
     verify: bool,
+    sandbox_host: bool | None = None,
     out: Callable[[str], None] = print,
 ) -> int:
     from app.db.models._enums import DVA_BLOCKING_STATUSES, WalletProvider
@@ -63,6 +65,11 @@ async def run(
     from app.db.models.user import User
     from app.db.models.virtual_account import VirtualAccount
     from app.db.models.wallet import Wallet
+
+    if sandbox_host is None:
+        from app.services.anchor_inbound_service import _is_sandbox_host
+
+        sandbox_host = _is_sandbox_host()
 
     def refuse(reason: str) -> int:
         out(f"REFUSED: {reason}")
@@ -74,6 +81,8 @@ async def run(
     out(f"deposit_account: {_short(deposit_account_id)}")
     if environment.strip().lower() not in ALLOWED_ENVIRONMENTS:
         return refuse("this tool runs only in staging, development or test")
+    if not sandbox_host:
+        return refuse("the configured Anchor base URL is not the sandbox host")
     if apply and not verify:
         return refuse("--apply requires --verify so the account details come from Anchor")
 

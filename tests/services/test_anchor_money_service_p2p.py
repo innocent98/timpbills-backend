@@ -1188,3 +1188,36 @@ async def test_fake_enforces_100_utf8_bytes(env):
             reference="r-a1",
             reason="\u20a6" * 40,
         )
+
+
+async def test_exception_inside_money_lock_rolls_back_before_release(env):
+    """F1: an unexpected error in the locked block drops the DB row locks
+    (rolls the session back) BEFORE the Redis release is awaited."""
+    seen: dict[str, bool] = {}
+    real = env.svc._release_lock
+
+    async def spy(key, token):
+        seen["in_tx"] = env.db.in_transaction()
+        await real(key, token)
+
+    env.svc._release_lock = spy
+    with pytest.raises(RuntimeError):
+        async with env.svc._money_lock(env.a):
+            env.db.query(Wallet).filter_by(user_id=env.a).with_for_update().one()
+            assert env.db.in_transaction()
+            raise RuntimeError("boom")
+    assert seen == {"in_tx": False}
+
+
+async def test_normal_exit_of_money_lock_does_not_roll_back(env):
+    seen: dict[str, bool] = {}
+    real = env.svc._release_lock
+
+    async def spy(key, token):
+        seen["in_tx"] = env.db.in_transaction()
+        await real(key, token)
+
+    env.svc._release_lock = spy
+    async with env.svc._money_lock(env.a):
+        env.db.query(Wallet).filter_by(user_id=env.a).one()
+    assert seen == {"in_tx": True}

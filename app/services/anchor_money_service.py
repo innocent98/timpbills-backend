@@ -676,6 +676,11 @@ class AnchorMoneyService:
             raise _LockBusy()
         try:
             yield
+        except BaseException:
+            # An unexpected error may leave FOR UPDATE row locks held: drop them
+            # BEFORE awaiting Redis, so no coroutine blocks the loop on them.
+            self._db.rollback()
+            raise
         finally:
             try:
                 await self._release_lock(lock_key, token)
