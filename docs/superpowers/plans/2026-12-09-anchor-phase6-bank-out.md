@@ -50,7 +50,7 @@ Staging cannot settle (sandbox NIP stays `PENDING` forever). A **staging-only si
 - Phase 5 probes `2026-12-08-phase5/README.md`: `reason` max 100 characters with every character accepted, stored percent-encoded. References: 64 characters fine, lowercase only.
 - Format followed: phase 5 plan `docs/superpowers/plans/2026-12-08-anchor-phase5-p2p.md` (its L12 requires free routing and narration here; its L9 says to append the type to `COUNTED_TYPES`).
 
-> **STATUS: DRAFT, to approve.** L1 to L24 are the lead's calls. N1 to N7 need Adebayo, and none of them blocks Tasks 0 to 5.
+> **STATUS: APPROVED 2026-12-08 19:35 WAT** (Adebayo: "Approve, start build"): N1-N7 = the recommended defaults, R1-R4 accepted. Was: **DRAFT, to approve.** L1 to L24 are the lead's calls. N1 to N7 need Adebayo, and none of them blocks Tasks 0 to 5.
 
 ## How we work (rules for every task and every sub-agent brief)
 
