@@ -238,8 +238,19 @@ async def test_send_happy_path_posts_correct_body():
         "event": "bill_success",
         "reference": "TMP-260421-1",
     }
-    assert msg["android"] == {"priority": "high"}
-    assert msg["apns"] == {"headers": {"apns-priority": "10"}}
+    # Heads-up popup + sound: Android needs the app's HIGH importance
+    # channel (created in the app's MainActivity), iOS needs aps.sound.
+    assert msg["android"] == {
+        "priority": "high",
+        "notification": {
+            "channel_id": "timpbills_alerts",
+            "sound": "default",
+        },
+    }
+    assert msg["apns"] == {
+        "headers": {"apns-priority": "10"},
+        "payload": {"aps": {"sound": "default"}},
+    }
 
 
 # ── 4. Dead-token on 404 UNREGISTERED ───────────────────────────────────
