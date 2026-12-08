@@ -140,6 +140,10 @@ class ActivationAlreadyDone(Exception):
     """The user already has a stored BVN: the account is, or is being, opened."""
 
 
+class ActivationNeedsSupport(Exception):
+    """This row used up its L5 re-entries: ops must look before another try."""
+
+
 class ActivationBvnMismatch(Exception):
     """The typed BVN does not match the BVN the user verified with (or none passed)."""
 
@@ -299,6 +303,11 @@ class AnchorAccountService:
         ).scalar_one()
         if user.kyc_level not in (KycLevel.tier_2, KycLevel.tier_3):
             raise ActivationTierTooLow()
+        spent = self._db.execute(
+            select(AnchorAccount.l5_reentries).where(AnchorAccount.user_id == user.id)
+        ).scalar_one_or_none()
+        if (spent or 0) > MAX_L5_REENTRIES:
+            raise ActivationNeedsSupport()
         if user.bvn_bidx:
             if hmac.compare_digest(user.bvn_bidx.encode(), blind_index(bvn).encode()):
                 # Retry of an activation whose response was lost.
@@ -626,29 +635,37 @@ class AnchorAccountService:
         return True
 
     def _release_l5_bvn(self, acct: AnchorAccount, *, reason: str) -> bool:
-        """An Anchor rejection of a BVN the user retyped (L5) frees that BVN so
-        activation can be retried. Only for ``bvn_in_use`` or a BVN / DOB /
-        identity mismatch, and at most ``MAX_L5_REENTRIES`` times per row. Any
-        other rejection (or the cap) stays terminal: the row is ``kyc_rejected``,
-        the BVN is kept and ops are alerted. Same commit as the status change
-        (caller commits). Never for phase 2 rows. Returns True when released."""
+        """An Anchor rejection of a BVN the user retyped (L5).
+
+        ``bvn_in_use`` or a BVN / DOB / identity mismatch means that BVN is not
+        proven theirs: it is ALWAYS released (and counted in ``l5_reentries``),
+        also past the cap. Once the count exceeds ``MAX_L5_REENTRIES`` the row
+        is terminal: ERROR ``anchor_l5_rejected_needs_ops`` and
+        ``activate_existing`` refuses further attempts. Any other rejection
+        keeps the BVN and stays terminal with the same alert. Same commit as the
+        status change (caller commits). Never for phase 2 rows. True when released."""
         if acct.bvn_source != "l5":
             return False
         fixable = reason == "bvn_in_use" or any(
             hint in reason.lower() for hint in _IDENTITY_MISMATCH_HINTS
         )
-        if not fixable or (acct.l5_reentries or 0) >= MAX_L5_REENTRIES:
+        if not fixable:
             log.error(
-                "anchor_l5_rejected_needs_ops user_id=%s reentries=%s fixable=%s",
+                "anchor_l5_rejected_needs_ops user_id=%s reentries=%s fixable=False",
                 acct.user_id,
                 acct.l5_reentries or 0,
-                fixable,
             )
             return False
         acct.l5_reentries = (acct.l5_reentries or 0) + 1
         user = self._user(acct.user_id)
         user.bvn_ciphertext = None
         user.bvn_bidx = None
+        if acct.l5_reentries > MAX_L5_REENTRIES:
+            log.error(
+                "anchor_l5_rejected_needs_ops user_id=%s reentries=%s fixable=True",
+                acct.user_id,
+                acct.l5_reentries,
+            )
         return True
 
     async def _kyc_pending(self, acct: AnchorAccount) -> bool:

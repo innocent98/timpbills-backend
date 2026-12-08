@@ -353,3 +353,21 @@ async def test_already_activated_wrong_bvn_counts_toward_cap(client, db_session)
         assert r.status_code == 409
     r = await _post(client, h, WRONG, address=ADDR)
     assert r.status_code == 429
+
+
+async def test_spent_l5_reentries_409_needs_support(client, db_session, enqueued):
+    from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
+
+    user, h = await _setup(client, db_session)
+    db_session.add(
+        AnchorAccount(
+            user_id=user.id, status=AnchorAccountStatus.kyc_rejected, bvn_source="l5", l5_reentries=3
+        )
+    )
+    db_session.commit()
+    r = await _post(client, h, address=ADDR)
+    assert r.status_code == 409
+    err = r.json()["error"]
+    assert err["code"] == "ACTIVATION_NEEDS_SUPPORT"
+    assert err["message"] == "We could not open your account. Please contact support."
+    assert enqueued == []

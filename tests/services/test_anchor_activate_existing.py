@@ -274,31 +274,33 @@ def _reject_cycle(db_session, svc, fake, u, bvn, outcome="rejected_other"):
     return row
 
 
-def test_l5_reentries_are_capped_at_two_then_terminal(db_session, caplog_errors):
+def test_l5_identity_rejection_always_releases_bvn_cap_then_needs_support(
+    db_session, caplog_errors
+):
     from app.integrations.anchor.fake import FakeAnchorClient
+    from app.services.anchor_account_service import ActivationNeedsSupport
 
     fake = FakeAnchorClient()
     svc = AnchorAccountService(db_session, fake)
     u = _user(db_session)
     _passed(db_session, u)
     wrong = "99999999911"
+    for n in (1, 2):
+        row = _reject_cycle(db_session, svc, fake, u, wrong)
+        assert row.l5_reentries == n
+        db_session.refresh(u)
+        assert u.bvn_bidx is None
+    assert "anchor_l5_rejected_needs_ops" not in caplog_errors.text
+    # third rejection: the BVN is STILL released, the row is terminal, ops alerted
     row = _reject_cycle(db_session, svc, fake, u, wrong)
-    assert row.l5_reentries == 1
+    assert row.l5_reentries == 3 and row.status == S.kyc_rejected
     db_session.refresh(u)
-    assert u.bvn_bidx is None
-    row = _reject_cycle(db_session, svc, fake, u, wrong)
-    assert row.l5_reentries == 2
-    db_session.refresh(u)
-    assert u.bvn_bidx is None
-    # third rejection: terminal, BVN kept, ops alerted, same row
-    row = _reject_cycle(db_session, svc, fake, u, wrong)
-    assert row.l5_reentries == 2 and row.status == S.kyc_rejected
-    db_session.refresh(u)
-    assert u.bvn_bidx is not None and u.bvn_ciphertext is not None
+    assert u.bvn_bidx is None and u.bvn_ciphertext is None
     assert "anchor_l5_rejected_needs_ops" in caplog_errors.text
-    # retyping now changes nothing (same BVN returns the row, a different one is refused)
-    again = svc.activate_existing(u, wrong, None, None)
-    assert again.status == S.kyc_rejected
+    with pytest.raises(ActivationNeedsSupport):
+        svc.activate_existing(u, wrong, "female", ADDR)
+    db_session.refresh(u)
+    assert u.bvn_bidx is None  # nothing stored by the refused attempt
     rows = db_session.execute(select(AnchorAccount).where(AnchorAccount.user_id == u.id)).all()
     assert len(rows) == 1
 
