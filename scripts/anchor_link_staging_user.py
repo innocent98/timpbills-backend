@@ -18,10 +18,26 @@ name come from Anchor and are never typed. Output carries ids only (shortened to
 the last 4 characters), never names, BVN, phone or full account numbers.
 
 Refused unless ENVIRONMENT is staging, development or test AND the configured Anchor
-base URL is the sandbox host, the user is active and
-not deleted, has a wallet holding zero (so the mirror matches Anchor), has no live
-Paystack DVA, has no active Anchor row for a different account, and neither
-Anchor id is linked to another user.
+base URL is the sandbox host, the user is active and not deleted, has a wallet
+holding zero, has no live Paystack DVA, has no active Anchor row for a different
+account, and neither Anchor id is linked to another user.
+
+Mirror backfill (staging only). The deposit account already holds money at Anchor,
+so a linked wallet at zero would read as drift. ``--apply`` therefore:
+
+1. links the Anchor row as active while the wallet stays on paystack (the
+   reconciler compares balances for anchor wallets only, so no drift row yet);
+2. runs the reconciler's inbound backstop once, which books the account's old
+   NIP inflows and payments through the normal credit path (and notifies);
+3. books the remainder (Anchor available minus the mirror) as ONE
+   ``wallet_funding`` row with ``credit_source = staging_link_backfill``, and
+   switches the wallet provider to anchor.
+
+Book transfers into the account (probe A to probe B) are never credited by the
+backstop, which is why step 3 exists. If the mirror ends above Anchor the script
+stops before step 3 and leaves the wallet on paystack. A rerun after a partial
+apply resumes (the zero balance check is skipped for that one case). The dry run
+prints an estimate of steps 2 and 3; ``--apply`` uses the real numbers.
 
 Exit codes: 0 dry run, applied or already linked; 2 refused; 3 Anchor check failed.
 """
@@ -32,6 +48,8 @@ import argparse
 import asyncio
 import sys
 from collections.abc import Callable
+from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
@@ -39,12 +57,48 @@ EXIT_OK = 0
 EXIT_REFUSED = 2
 EXIT_ANCHOR = 3
 
+BACKFILL_SOURCE = "staging_link_backfill"
+
 ALLOWED_ENVIRONMENTS = {"staging", "development", "test"}
 
 
 def _short(value: object) -> str:
     text = str(value) if value else ""
     return f"...{text[-4:]}" if text else "none"
+
+
+def _kobo(amount: Decimal) -> int:
+    return int((amount * 100).to_integral_value())
+
+
+async def _backstop_estimate(db: Any, client: Any, deposit_account_id: str) -> tuple[int, int, int]:
+    """What the reconciler's backstop would credit now, using its own filters.
+    Returns (inbound count, payment count, kobo). An estimate: apply_payment also
+    re-checks settlements, so the real pass in ``--apply`` may credit less."""
+    from app.db.models.payment import Payment
+    from app.services.anchor_inbound_service import _type_allowed
+    from app.services.anchor_reconcile_service import BACKSTOP_MIN_AGE, _parse_created_at
+
+    cutoff = datetime.now(UTC) - BACKSTOP_MIN_AGE
+
+    def unapplied(ref: str, raw_created: str | None) -> bool:
+        created = _parse_created_at(raw_created)
+        if created is None or created > cutoff:
+            return False
+        return db.query(Payment.id).filter(Payment.provider_reference == ref).first() is None
+
+    inbound = payments = kobo = 0
+    for item in await client.list_inbound_transfers(deposit_account_id):
+        if item.status != "COMPLETED" or not _type_allowed(item.type) or item.amount_kobo <= 0:
+            continue
+        if unapplied(f"anchor:{item.id}", item.created_at):
+            inbound += 1
+            kobo += item.amount_kobo
+    for pay in await client.list_payments(deposit_account_id, size=20):
+        if unapplied(f"anchor_py:{pay.id}", pay.paid_at or pay.created_at):
+            payments += 1
+            kobo += pay.amount_kobo - pay.fee_kobo
+    return inbound, payments, kobo
 
 
 async def run(
@@ -94,8 +148,6 @@ async def run(
     wallet = db.query(Wallet).filter(Wallet.user_id == user_id).first()
     if wallet is None:
         return refuse("user has no wallet")
-    if wallet.balance != 0:
-        return refuse("wallet balance is not zero, the mirror would not match Anchor")
     dva = (
         db.query(VirtualAccount.id)
         .filter(VirtualAccount.user_id == user_id, VirtualAccount.status.in_(DVA_BLOCKING_STATUSES))
@@ -114,6 +166,15 @@ async def run(
     )
     if row is not None and row.status == AnchorAccountStatus.active and not same_account:
         return refuse("user already has an active Anchor account for a different account")
+    resuming = (
+        same_account
+        and row.status == AnchorAccountStatus.active
+        and wallet.provider != WalletProvider.anchor
+    )
+    if wallet.balance != 0 and not resuming:
+        return refuse("wallet balance is not zero, the mirror would not match Anchor")
+    if resuming:
+        out("resuming: the Anchor row is active, the wallet is not yet on anchor")
     for column, value, label in (
         (AnchorAccount.deposit_account_id, deposit_account_id, "deposit account"),
         (AnchorAccount.customer_id, customer_id, "customer"),
@@ -152,14 +213,36 @@ async def run(
             out("anchor check failed: deposit account has no active account number")
             return EXIT_ANCHOR
         out("anchor check: ok (customer owns the deposit account, active number present)")
+        try:
+            available = (await client.get_balance(deposit_account_id)).available_kobo
+            inbound, payments, estimate = await _backstop_estimate(db, client, deposit_account_id)
+        except AnchorError as exc:
+            out(f"anchor check failed: status={exc.status}")
+            return EXIT_ANCHOR
+        out(f"anchor_available_kobo: {available}")
+        out(f"mirror_kobo: {_kobo(wallet.balance)}")
+        out(f"backstop_estimate: {inbound} inbound, {estimate} kobo ({payments} payments)")
+        out(f"backfill_estimate_kobo: {available - _kobo(wallet.balance) - estimate}")
 
     out(
-        "plan: set wallet provider to anchor, "
-        f"{'update' if row is not None else 'create'} the Anchor row as active"
+        f"plan: {'update' if row is not None else 'create'} the Anchor row as active, "
+        "run the inbound backstop, backfill the rest as one wallet_funding row, "
+        "set wallet provider to anchor"
     )
     if not apply:
         out("dry run: nothing written (use --verify --apply to write)")
         return EXIT_OK
+
+    if not resuming:
+        _link_row(db, row, user_id, customer_id, deposit_account_id, number)
+    return await _backfill_and_switch(db, client, user_id, deposit_account_id, out)
+
+
+def _link_row(
+    db: Any, row: Any, user_id: UUID, customer_id: str, deposit_account_id: str, number: Any
+) -> None:
+    """Step 1: the Anchor row goes active; the wallet provider is NOT touched."""
+    from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
 
     if row is None:
         row = AnchorAccount(user_id=user_id)
@@ -176,13 +259,77 @@ async def run(
     row.attempts = 0
     row.next_attempt_at = None
     row.lease_until = None
-    wallet.provider = WalletProvider.anchor
     try:
         db.commit()
     except Exception:
         db.rollback()
         raise
-    out("applied: user linked, wallet provider is anchor")
+
+
+async def _backfill_and_switch(
+    db: Any, client: Any, user_id: UUID, deposit_account_id: str, out: Callable[[str], None]
+) -> int:
+    """Steps 2 and 3: real backstop, then one backfill row for the remainder."""
+    from app.db.models._enums import TransactionStatus, TransactionType, WalletProvider
+    from app.db.models.wallet import Wallet
+    from app.services.anchor_reconcile_service import AnchorReconcileService
+    from app.services.transaction_service import TransactionService
+    from app.services.wallet_service import OverCapPolicy, WalletService
+
+    reconcile = AnchorReconcileService(db, client, now=lambda: datetime.now(UTC))
+    credited = await reconcile._backstop(user_id, deposit_account_id)
+    out(f"backstop_credited: {'yes' if credited else 'no'}")
+
+    db.expire_all()
+    available = (await client.get_balance(deposit_account_id)).available_kobo
+    wallet = db.query(Wallet).filter(Wallet.user_id == user_id).one()
+    residual = available - _kobo(wallet.balance)
+    out(f"anchor_available_kobo: {available}")
+    out(f"mirror_kobo: {_kobo(wallet.balance)}")
+    if residual < 0:
+        out(
+            "REFUSED: the mirror is above Anchor after the backstop; "
+            "the wallet stays on paystack, fix by hand"
+        )
+        return EXIT_REFUSED
+
+    try:
+        if residual > 0:
+            amount = Decimal(residual) / 100
+            tx_svc = TransactionService(db=db)
+            tx = tx_svc.create(
+                user_id=user_id,
+                type=TransactionType.wallet_funding,
+                amount=amount,
+                meta={
+                    "credit_source": BACKFILL_SOURCE,
+                    "anchor_deposit_account": _short(deposit_account_id),
+                    "note": "staging only: mirror set to the Anchor balance at link time",
+                },
+                commit=False,
+            )
+            WalletService(db=db).credit(
+                user_id=user_id,
+                amount=amount,
+                over_cap=OverCapPolicy.LOCK,
+                idempotency_key=f"{BACKFILL_SOURCE}:{deposit_account_id}",
+                commit=False,
+            )
+            tx_svc.transition(
+                tx,
+                to_status=TransactionStatus.success,
+                reason=f"anchor.{BACKFILL_SOURCE}",
+                context={"anchor_available_kobo": available},
+                commit=False,
+            )
+        wallet = db.query(Wallet).filter(Wallet.user_id == user_id).one()
+        wallet.provider = WalletProvider.anchor
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    out(f"backfilled_kobo: {residual}")
+    out("applied: user linked, mirror matches Anchor, wallet provider is anchor")
     return EXIT_OK
 
 
