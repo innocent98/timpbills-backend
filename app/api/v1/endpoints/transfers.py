@@ -422,7 +422,11 @@ def _fee_was_taken(db: Session, tx_reference: str | None) -> bool:
     fee_tx = db.query(Transaction).filter(Transaction.reference == fee_ref).first()
     if fee_tx is None:
         return False
-    if fee_tx.status in (TransactionStatus.processing, TransactionStatus.success):
+    if fee_tx.status in (
+        TransactionStatus.pending,  # outcome unknown: a late fee may still land (sweep refunds it)
+        TransactionStatus.processing,
+        TransactionStatus.success,
+    ):
         return True
     refunds = (
         db.query(Transaction)

@@ -88,7 +88,6 @@ from app.services.wallet_service import (
 )
 
 if TYPE_CHECKING:
-    from app.db.models.anchor_counterparty import AnchorCounterparty  # noqa: F401
     from app.services.anchor_bank_transfer_service import BankResult
     from app.services.bank_transfer_lookup_service import BeneficiaryRef
 

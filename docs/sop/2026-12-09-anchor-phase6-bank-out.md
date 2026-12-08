@@ -13,7 +13,7 @@ Endpoints (`app/api/v1/endpoints/transfers.py`): `GET /api/v1/transfers/banks`, 
 
 Commits (`git log --oneline aeadecb..HEAD`, oldest first): `e73f9c9` schema; `d47ae7b` + `5990ff5` NIP client, banks, resolve, PII fixes; `b70bfb5` send core; `889c800` + fix round settle, webhooks, sweep, notifications; `741c30d` endpoints, wallet flag, admin, simulator; whole-branch review fixes (see the PR).
 
-References: plan `docs/superpowers/plans/2026-12-09-anchor-phase6-bank-out.md`; sandbox probes `timp/docs/research/anchor-sandbox-captures/2026-12-09-phase6/README.md`; ledger `timp/docs/ledgers/2026-12-09-anchor-phase6-bank-out/progress.md` (rulings R1-p6 to R8-p6 and every review); phase 4 SOP `docs/sop/2026-12-04-anchor-phase4-money-out.md`; phase 5 SOP `docs/sop/2026-12-08-anchor-phase5-p2p.md`.
+References: plan `docs/superpowers/plans/2026-12-09-anchor-phase6-bank-out.md`; sandbox probes `timp/docs/research/anchor-sandbox-captures/2026-12-09-phase6/README.md`; ledger `timp/docs/ledgers/2026-12-09-anchor-phase6-bank-out/progress.md` (rulings R1-p6 to R9-p6 and every review); phase 4 SOP `docs/sop/2026-12-04-anchor-phase4-money-out.md`; phase 5 SOP `docs/sop/2026-12-08-anchor-phase5-p2p.md`.
 
 ## Why
 Phases 4 and 5 moved money to bills and to other Timpbills users. Users still could not pay out to a bank account, the most common money-out need. NIP through Anchor completes the wallet migration's money-out surface (spec section 5.6).
@@ -43,6 +43,9 @@ Lead's calls L1 to L24 were accepted; the build changed or clarified these (plan
 | L23 failed copy | The refund figure counts only money that actually moved. When nothing was debited: "Your transfer of ₦{amount} to {account_name} did not go through. No money left your account." (R8-p6) |
 | L18 sweep | `pending` rows re-verified at 2, 5, 10, 30 minutes then hourly, with checks forced at the 30 minute (slow flag) and 1 hour (stuck alert) marks |
 | L20 simulator | A server script, not an HTTP route (R1) |
+| Declined after a fee (R9-p6) | A declined send whose fee was taken (or whose fee outcome is still unknown) says "This transfer could not go through. Any fee taken will be returned to your balance." instead of "No money left your account" |
+| Admin manual refund | `POST /admin/refunds/{ref}/trigger` refuses `bank_transfer`, `transfer_fee` and `levy` with 409 `SETTLED_BY_ANCHOR`: only Anchor's outcome refunds them (whole-branch review I1) |
+| Admin tx detail | `meta.account_number` is masked to the last 4 digits |
 
 ## What's involved
 | Area | Files |
@@ -95,7 +98,7 @@ Staging simulator (staging only; refuses unless `ENVIRONMENT` is a sandbox env A
 docker compose exec -T api python scripts/simulate_nip_outcome.py <tx reference> reversed          # dry run
 docker compose exec -T api python scripts/simulate_nip_outcome.py <tx reference> reversed --apply
 ```
-Use it for `reversed` (and `failed` on a row still pending). The sandbox really completes NIP within a second, so a simulated `failed` or `reversed` leaves staging drift: the mirror sits above Anchor by amount + levy. Acknowledge those drift rows in admin.
+Use it for `reversed` (and `failed` on a row still pending). Never run it in a local or dev environment pointed at a production database: its refusal checks only `ENVIRONMENT` and the Anchor host, not the database. The sandbox really completes NIP within a second, so a simulated `failed` or `reversed` leaves staging drift: the mirror sits above Anchor by amount + levy. Acknowledge those drift rows in admin.
 
 ## Roll back
 - Stop bank-out without a deploy: `anchor_bank_out_enabled = false`. Preview and send return 503; the app hides "To bank" on the next `GET /wallet`. Settlement of `pending` rows continues (webhooks and sweep must keep running).
@@ -106,3 +109,8 @@ Use it for `reversed` (and `failed` on a row still pending). The sandbox really 
 - An inbound levy row for credits of ₦10,000 and above if live shows Anchor takes it.
 - Moving the fee into the REVENUE account instead of Master.
 - `send` compares the fee only; a stamp duty mode flip between preview and send is not caught.
+- Admin manual refund of `p2p_sent` has the same stacking risk (phase 5); refuse it too.
+- A reopened transfer that fails again: the `notified_failed` marker suppresses the second push, and the refund figure would count a fee already refunded (rare: needs a late completion then a reversal).
+- One send chains up to three Anchor calls with GET retries (about 80 s each) and can outlast the 180 s money lock; row locks and the absent rule keep it safe. Tighten the timeouts.
+- The simulator's test-only `sandbox_host` / `base_url` parameters (not reachable from the CLI): move to settings monkeypatching.
+- CI advisory checks: `ruff format` would reformat four new files; mypy reports the usual Column typing pattern in `anchor_bank_transfer_service.py`.

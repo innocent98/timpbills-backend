@@ -182,3 +182,11 @@ def test_gift_card_item_masks_everything_but_kind_and_expiry():
         "kind": "gift_card", "value": "****", "serial": "****",
         "pin": "****", "url": "****", "expires_at": "2027-01-01",
     }
+
+
+def test_mask_tx_meta_masks_bank_account_number_to_last_four():
+    from app.utils.masking import mask_tx_meta
+
+    out = mask_tx_meta({"account_number": "0123456789", "bank_name": "ACCESS BANK"})
+    assert out["account_number"] == "****6789"
+    assert out["bank_name"] == "ACCESS BANK"

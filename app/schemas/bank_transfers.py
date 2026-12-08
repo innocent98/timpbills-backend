@@ -8,7 +8,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator
 
 _ACCOUNT_NUMBER = re.compile(r"[0-9]{10}")
-_BANK_CODE = re.compile(r"[A-Za-z0-9]{1,12}")
+_BANK_CODE = re.compile(r"[A-Za-z0-9]{1,10}")  # anchor_counterparties.bank_code is String(10)
 
 
 class BankOut(BaseModel):

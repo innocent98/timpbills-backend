@@ -74,6 +74,10 @@ def mask_tx_meta(meta: dict | None) -> dict:
             ]
         elif items is not None:
             out["delivered_items"] = _MASK
+    # Bank transfer beneficiary account number (phase 6): last four only.
+    acct = out.get("account_number")
+    if isinstance(acct, str) and acct:
+        out["account_number"] = _MASK + acct[-4:]
     return out
 
 

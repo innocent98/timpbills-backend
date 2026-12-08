@@ -165,6 +165,26 @@ async def admin_trigger_refund(
             },
         )
 
+    # Bank transfers settle only through Anchor (settle_nip, the NIP sweep and
+    # the orphan-fee sweep own every refund of the amount, the fee and the
+    # stamp duty). A manual refund would stack on Anchor's own outcome: a
+    # payout plus a refund, or a second refund of a failed transfer.
+    if tx.type in (
+        TransactionType.bank_transfer,
+        TransactionType.transfer_fee,
+        TransactionType.levy,
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "SETTLED_BY_ANCHOR",
+                "message": (
+                    "Bank transfers, their fees and stamp duty are refunded only from "
+                    "Anchor's outcome. Check the NIP transfer list instead."
+                ),
+            },
+        )
+
     # A gift card that Sogo may still deliver must not be refunded by hand:
     # the refund would stack on a later `completed` (card AND money).
     if tx.type is TransactionType.gift_card and tx.status in (

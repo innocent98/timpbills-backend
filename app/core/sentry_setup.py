@@ -148,7 +148,6 @@ _VERIFY_ACCOUNT_PATH = re.compile(r"(/verify-account/[^/\s?#\"']+/)[^/\s?#\"'&]+
 
 
 def _redact_text(text: str) -> str:
-    text = _VERIFY_ACCOUNT_PATH.sub(r"\1[REDACTED]", text)
     """Redact the value after every ``=`` / ``:`` whose key is sensitive,
     with any whitespace allowed either side of the separator. A quoted value
     runs to its closing quote, a ``[`` / ``{`` value to its matching bracket,
@@ -159,6 +158,7 @@ def _redact_text(text: str) -> str:
     jumped, never rescanned, whitespace is walked back only as far as the
     previous separator and keys by at most ``_MAX_KEY``, so nothing
     backtracks."""
+    text = _VERIFY_ACCOUNT_PATH.sub(r"\1[REDACTED]", text)
     truncated = len(text) > _MAX_TEXT
     text = text[:_MAX_TEXT]
     n = len(text)

@@ -429,3 +429,35 @@ async def test_admin_manual_refund_anchor_wallet_stages(admin_ctx, login_admin, 
     )
     assert db.get(Transaction, refund.id).status is TransactionStatus.success
     assert db.get(Transaction, tx.id).status is TransactionStatus.refunded
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "tx_type", [TransactionType.bank_transfer, TransactionType.transfer_fee, TransactionType.levy]
+)
+async def test_admin_refund_refuses_bank_transfer_types(admin_ctx, login_admin, tx_type):
+    """Bank transfers, their fees and stamp duty are refunded only from
+    Anchor's outcome (settle_nip, sweeps); a manual refund would stack."""
+    client, db, _redis = admin_ctx
+    csrf = await login_admin()
+    target = _seed_target_user(db)
+    tx = Transaction(
+        user_id=target.id,
+        reference=new_transaction_reference(user_id=str(target.id), prefix="TMPB"),
+        type=tx_type,
+        status=TransactionStatus.processing,
+        amount=Decimal("100.00"),
+        fee=Decimal("0.00"),
+        meta={},
+    )
+    db.add(tx)
+    db.commit()
+    r = await client.post(
+        f"/api/v1/admin/refunds/{tx.reference}/trigger",
+        json={"reason": "ops tried a manual refund"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert r.status_code == 409
+    assert r.json()["error"]["code"] == "SETTLED_BY_ANCHOR"
+    db.expire_all()
+    assert db.query(Transaction).filter_by(type=TransactionType.refund).count() == 0
