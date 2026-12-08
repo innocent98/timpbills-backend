@@ -52,6 +52,7 @@ DVA_BLOCKING_STATUSES = (
 
 class SpendLockReason(str, enum.Enum):
     over_cap = "over_cap"
+    migrating = "migrating"
 
 
 class WalletProvider(str, enum.Enum):
@@ -80,6 +81,13 @@ class BookPurpose(str, enum.Enum):
     external = "external"
     p2p      = "p2p"
     fee      = "fee"
+    migration   = "migration"
+    dva_forward = "dva_forward"
+
+
+class MigrationStatus(str, enum.Enum):
+    staged    = "staged"
+    completed = "completed"
 
 
 class BookStatus(str, enum.Enum):

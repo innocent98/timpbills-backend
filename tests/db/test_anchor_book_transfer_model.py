@@ -68,6 +68,8 @@ def test_enums_and_defaults(db_session):
         "external",
         "p2p",
         "fee",
+        "migration",
+        "dva_forward",
     }
     assert {s.value for s in BookStatus} == {
         "queued",
