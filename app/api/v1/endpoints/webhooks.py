@@ -57,6 +57,7 @@ from app.services.anchor_inbound_service import (
     InboundResult,
     dispatch_money_received,
 )
+from app.services.anchor_money_service import AnchorMoneyService
 from app.services.bill_service import REFUNDABLE_ON_FAILURE, BillService
 from app.services.card_funding_guard import (
     flag_card_funding_on_anchor,
@@ -299,6 +300,15 @@ async def paystack_webhook(
                 "paystack_fee": data.get("fees"),
             },
         )
+        # Phase 7 L11: a wallet already on Anchor gets the money by a Master to
+        # user book transfer; the mirror is credited only when Anchor confirms.
+        # The provider is read under the wallet row lock, which stays held (no
+        # commit in between) for the Paystack credit below.
+        if AnchorMoneyService(db, None, None).forward_dva_credit(tx):
+            we.processed = True
+            db.commit()
+            return success({"ok": True})
+
         # LOCK policy: landed money is never rejected. Over-cap credits in full
         # and locks outbound spend until the next KYC upgrade covers it.
         # idempotency_key=tx.reference records a uniquely-constrained marker in

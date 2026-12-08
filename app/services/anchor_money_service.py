@@ -1371,6 +1371,38 @@ class AnchorMoneyService:
         self._db.info.setdefault(_OUTBOX_KEY, []).append(str(row.id))
         return row
 
+    def forward_dva_credit(self, tx: Transaction) -> bool:
+        """Phase 7 L11: a late Paystack account credit for a wallet that now
+        lives on Anchor. The money sits in our Paystack balance, so it reaches
+        the customer by a Master -> user book transfer; the mirror is credited
+        only when Anchor confirms (``_finish_credit``).
+
+        Takes the wallet row lock and decides on the provider UNDER it, so a
+        migration cannot flip the wallet between the decision and the credit
+        (the lock is held until the caller's commit on the False branch). On
+        True the tx is ``processing``, the outbox row is staged, and one commit
+        has happened (the send follows it). ``tx`` must be ``pending``."""
+        wallet = self._db.execute(
+            select(Wallet)
+            .where(Wallet.user_id == tx.user_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).scalar_one_or_none()
+        if wallet is None or wallet.provider != WalletProvider.anchor:
+            return False
+        tx.meta = {**(tx.meta or {}), "forwarded_to_anchor": True}
+        self._tx.transition(
+            tx,
+            to_status=TransactionStatus.processing,
+            reason="dva_forward_staged",
+            commit=False,
+        )
+        self.stage_credit(
+            user_id=tx.user_id, tx=tx, purpose=BookPurpose.dva_forward, amount=tx.amount
+        )
+        self._db.commit()  # the after_commit hook enqueues the send
+        return True
+
     def stage_credit(
         self, *, user_id: UUID, tx: Transaction, purpose: BookPurpose, amount: Decimal
     ) -> AnchorBookTransfer:
@@ -1881,6 +1913,8 @@ class AnchorMoneyService:
                         amount=amount,
                         reason=_CUSTOMER_FAILURE_REASON,
                     )
+            elif purpose == BookPurpose.dva_forward:
+                self._notify_wallet_funded(user_id, tx_reference, amount, new_balance)
             elif purpose == BookPurpose.reward:
                 notify_reward_credited(
                     user_id=user_id,
@@ -1893,6 +1927,32 @@ class AnchorMoneyService:
             log.warning(
                 "anchor_settle: notify failed tx=%s err=%s", tx_reference, type(exc).__name__
             )
+
+    def _notify_wallet_funded(
+        self, user_id: UUID, tx_reference: str, amount: Decimal, new_balance: Decimal
+    ) -> None:
+        """The same ``wallet_funded`` push the Paystack-path DVA credit sends."""
+        from app.db.models.user import User  # noqa: PLC0415
+        from app.services.notification_service import (  # noqa: PLC0415
+            NotificationEvent,
+            build_wallet_funded_context,
+        )
+        from app.workers.tasks.notification_tasks import dispatch_delay  # noqa: PLC0415
+
+        user = self._db.query(User).filter(User.id == user_id).first()
+        if user is None:
+            return
+        dispatch_delay(
+            user_id=str(user_id),
+            user_email=user.email,
+            event=NotificationEvent.wallet_funded,
+            context=build_wallet_funded_context(
+                amount=amount,
+                balance=new_balance,
+                reference=tx_reference,
+                channel="transfer",
+            ),
+        )
 
     # purchase debits found by the sweep -----------------------------------
 

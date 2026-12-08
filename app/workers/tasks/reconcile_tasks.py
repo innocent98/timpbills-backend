@@ -39,6 +39,7 @@ from app.integrations.vtpass.base import (
 from app.integrations.vtpass.client import REQUERY_NOT_FOUND_CODE
 from app.integrations.vtpass.factory import select_vtpass_client
 from app.integrations.vtpass.schemas import BillDeliveryStatus
+from app.services.anchor_money_service import AnchorMoneyService
 from app.services.bill_service import REFUNDABLE_ON_FAILURE, BillService
 from app.services.card_funding_guard import (
     flag_card_funding_on_anchor,
@@ -592,6 +593,21 @@ def reconcile_dva_funding() -> dict:
             )
             if locked.status != TransactionStatus.pending:
                 skipped += 1
+                continue
+
+            # Phase 7 L11: a wallet now on Anchor is forwarded through Master
+            # (the sweep re-drives a credit the webhook never staged).
+            try:
+                forwarded = AnchorMoneyService(db, None, None).forward_dva_credit(locked)
+            except Exception as exc:
+                db.rollback()
+                log.warning(
+                    "reconcile_dva: forward failed ref=%s user=%s err=%s",
+                    locked.reference, locked.user_id, type(exc).__name__,
+                )
+                continue
+            if forwarded:
+                recovered += 1
                 continue
 
             # Idempotent credit keyed on the tx reference. Sub-case (A) credits
