@@ -26,7 +26,7 @@ from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
-from app.db.models._enums import BookPurpose, TransactionStatus
+from app.db.models._enums import BookPurpose, TransactionStatus, WalletProvider
 from app.db.models.transaction import Transaction
 from app.services.anchor_money_service import AnchorMoneyService
 from app.services.transaction_service import TransactionService
@@ -60,6 +60,11 @@ def credit_refund_ex(
     """
     tx_svc = tx_svc or TransactionService(db=db)
     anchor = AnchorMoneyService(db, None, None)  # routing + staging only, no Anchor call
+    # Decide the rail UNDER the wallet row lock: a balance migration flips the
+    # provider under the same lock, so the decision cannot go stale before the
+    # credit (the lock is held until the caller's commit).
+    wallet_svc = wallet_svc or WalletService(db=db)
+    wallet_svc.lock_wallets([original_tx.user_id])
     if anchor.uses_anchor(original_tx.user_id):
         refund, created = tx_svc.create_refund(
             original_tx=original_tx,
@@ -80,11 +85,12 @@ def credit_refund_ex(
 
     refund, created = tx_svc.create_refund(original_tx=original_tx, amount=amount, reason=reason)
     if created:
-        wallet_svc = wallet_svc or WalletService(db=db)
-        if commit:
-            wallet_svc.credit(user_id=original_tx.user_id, amount=refund.amount)
-        else:
-            wallet_svc.credit(user_id=original_tx.user_id, amount=refund.amount, commit=False)
+        wallet_svc.credit(
+            user_id=original_tx.user_id,
+            amount=refund.amount,
+            commit=commit,
+            expected_provider=WalletProvider.paystack,
+        )
     return RefundCredit(refund, created, deferred=False)
 
 

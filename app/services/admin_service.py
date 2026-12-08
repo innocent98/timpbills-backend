@@ -23,6 +23,7 @@ from app.db.models._enums import (
     TransactionStatus,
     TransactionType,
     TransferReportStatus,
+    WalletProvider,
 )
 from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
 from app.db.models.anchor_balance_drift import AnchorBalanceDrift, DriftStatus
@@ -1339,6 +1340,7 @@ class AdminService:
         from app.services.wallet_service import (
             InsufficientBalance,
             KycCapExceeded,
+            WalletProviderChanged,
         )
 
         if v.status == "success":
@@ -1354,7 +1356,15 @@ class AdminService:
                 self._db.refresh(tx)
                 return tx.status.value
             try:
-                wallet_svc.credit(user_id=tx.user_id, amount=tx.amount)
+                wallet_svc.credit(
+                    user_id=tx.user_id,
+                    amount=tx.amount,
+                    expected_provider=WalletProvider.paystack,
+                )
+            except WalletProviderChanged:
+                flag_card_funding_on_anchor(self._db, tx, tx_svc, source="admin_requery")
+                self._db.refresh(tx)
+                return tx.status.value
             except (KycCapExceeded, InsufficientBalance):
                 # Domain exception on an otherwise-valid funding — defer,
                 # exactly as _reconcile does. The credit raised BEFORE its

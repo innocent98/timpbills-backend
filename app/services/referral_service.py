@@ -44,14 +44,14 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.core.logger import log
-from app.db.models._enums import BookPurpose, TransactionStatus, TransactionType
+from app.db.models._enums import BookPurpose, TransactionStatus, TransactionType, WalletProvider
 from app.db.models.referral import Referral, ReferralStatus
 from app.db.models.transaction import Transaction
 from app.db.models.user import User
 from app.services.anchor_money_service import AnchorMoneyService
 from app.services.app_setting_service import AppSettingService
 from app.services.transaction_service import TransactionService
-from app.services.wallet_service import KycCapExceeded, WalletService
+from app.services.wallet_service import KycCapExceeded, WalletProviderChanged, WalletService
 
 # ── Public types ───────────────────────────────────────────────────────
 
@@ -144,8 +144,15 @@ def pay_reward(
     """
     anchor = AnchorMoneyService(db, None, None)  # routing + staging only
     if not anchor.uses_anchor(user_id):
-        wallet_svc.credit(user_id=user_id, amount=amount)
-        return False
+        try:
+            wallet_svc.credit(
+                user_id=user_id, amount=amount, expected_provider=WalletProvider.paystack
+            )
+            return False
+        except WalletProviderChanged:
+            # A migration flipped the wallet between the read above and the row
+            # lock. Nothing was written and the lock is held: pay on Anchor.
+            log.info("referral_reward_rerouted_to_anchor referral_id=%s role=%s", referral_id, role)
     if _find_reward_tx(db, user_id=user_id, referral_id=referral_id, role=role) is not None:
         return True
     headroom = wallet_svc.projected_cap_headroom(user_id)

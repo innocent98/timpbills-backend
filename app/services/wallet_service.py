@@ -68,6 +68,17 @@ class OverCapPolicy(str, enum.Enum):
     LOCK = "lock"
 
 
+class WalletProviderChanged(Exception):
+    """The wallet's provider is not the one the caller decided on before it
+    took the row lock (a migration flipped it in between). Nothing was written;
+    the row lock is still held, so the caller re-routes on the current rail."""
+
+    def __init__(self, expected: WalletProvider, actual: WalletProvider) -> None:
+        super().__init__(f"expected {expected.value}, wallet is {actual.value}")
+        self.expected = expected
+        self.actual = actual
+
+
 class WalletSpendLocked(Exception):
     """Outbound money-move attempted while the wallet is spend-locked."""
 
@@ -103,8 +114,13 @@ class WalletService:
         over_cap: OverCapPolicy = OverCapPolicy.RAISE,
         idempotency_key: str | None = None,
         commit: bool = True,
+        expected_provider: WalletProvider | None = None,
     ) -> Decimal:
         """Credit atomically under SELECT … FOR UPDATE.
+
+        ``expected_provider`` is for a caller that chose its rail BEFORE this
+        row lock: the provider is re-read under the lock and a mismatch raises
+        ``WalletProviderChanged`` before anything is written.
 
         ``over_cap`` selects the over-cap behaviour (see OverCapPolicy).
         Default RAISE keeps the checkout path identical to before.
@@ -122,20 +138,21 @@ class WalletService:
         credits first wins and the other is a no-op. Callers that omit the key
         (checkout, refund credits) keep their previous behaviour unchanged.
         """
-        w = (
-            self._db.query(Wallet)
-            .filter(Wallet.user_id == user_id)
-            .with_for_update()
-            .first()
-        )
+        q = self._db.query(Wallet).filter(Wallet.user_id == user_id).with_for_update()
+        if expected_provider is not None:
+            q = q.execution_options(populate_existing=True)
+        w = q.first()
         if w is None:
             w = self.get_or_create(user_id=user_id)
             w = (
                 self._db.query(Wallet)
                 .filter(Wallet.id == w.id)
                 .with_for_update()
+                .execution_options(populate_existing=True)
                 .first()
             )
+        if expected_provider is not None and w.provider != expected_provider:
+            raise WalletProviderChanged(expected_provider, w.provider)
 
         # Refresh cap from user's current KYC level. `cap is None` means
         # unlimited (tier_3) — no user record is the only case that falls
@@ -197,8 +214,12 @@ class WalletService:
         idempotency_key: str | None = None,
         commit: bool = True,
         paystack_rail_only: bool = False,
+        expected_provider: WalletProvider | None = None,
     ) -> Decimal:
         """Debit atomically. Raises InsufficientBalance.
+
+        ``expected_provider``: as in ``credit``, re-checked after the row lock;
+        a mismatch raises ``WalletProviderChanged`` and nothing is written.
 
         ``paystack_rail_only`` is for the Paystack-path purchase, which chose its
         rail BEFORE taking this row lock. If a balance migration flipped the
@@ -232,6 +253,8 @@ class WalletService:
         ):
             self._db.rollback()
             raise WalletSpendLocked("wallet moved rails before the debit")
+        if expected_provider is not None and w is not None and w.provider != expected_provider:
+            raise WalletProviderChanged(expected_provider, w.provider)
         if idempotency_key is not None and (
             self._db.query(WalletCreditKey.id)
             .filter(WalletCreditKey.key == idempotency_key)
