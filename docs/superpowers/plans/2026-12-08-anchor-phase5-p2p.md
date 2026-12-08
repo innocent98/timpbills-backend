@@ -10,7 +10,7 @@
 
 **Spec:** `/Users/adebayovictor/Documents/mobile/timp/docs/specs/2026-12-01-anchor-baas-design.md` sections 2 (anti-goals), 3 (D4, D8, D11), 5.1, 5.5, 5.6 (the one shared daily total), 7 (no PII in logs), 8 (notifications), 10 phase 5, 12. Spec 5.9 and 5.10 card bits are superseded by phase 4 (L2). Evidence: `timp/docs/research/2026-12-01-anchor-api-notes.md` section 7 (book transfer, free, limits apply, `TRANSFER_LIMIT_EXCEEDED`); phase 4 probes `timp/docs/research/anchor-sandbox-captures/2026-12-04-phase4/README.md` (POST returns 201 even when `FAILED`; unknown transfer 404; **references must be lowercase**; frozen source gives `FAILED ACCOUNT_FROZEN`); phase 4 SOP `docs/sop/2026-12-04-anchor-phase4-money-out.md`; phase 4 FE guide (real shapes, error envelope, 402 `INSUFFICIENT_BALANCE`) `docs/fe-integration-guide-anchor-money-out.md` (on branch `docs/anchor-phase4-fe-guide`); phase 4 plan `docs/superpowers/plans/2026-12-04-anchor-phase4-money-out.md` (format and L-numbering style followed here).
 
-> **STATUS: REVISED 2026-12-07 for Adebayo's decisions (N1, N4, N5, N7, N8, N9, N10, N11). Awaiting his final approval. Nothing is built.**
+> **STATUS: APPROVED 2026-12-08 13:27 WAT** (Adebayo: "Approve, start build"). Decisions as in the table below; N12 = default ₦5,000,000; L1 to L20 accepted. N11 `--apply` still needs Adebayo's own yes after the dry run.
 
 ## Decisions (Adebayo, 2026-12-07)
 
