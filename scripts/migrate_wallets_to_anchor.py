@@ -59,7 +59,9 @@ from app.services.anchor_money_service import PaymentsUnavailable, _kobo  # noqa
 from app.services.app_setting_service import AppSettingService  # noqa: E402
 from app.services.wallet_migration_service import (  # noqa: E402
     WalletMigrationService,
+    applied_inbound_kobo,
     has_paystack_work_in_flight,
+    migration_delta_kobo,
 )
 
 EXIT_OK = 0
@@ -100,6 +102,9 @@ def _classify(
         if has_paystack_work_in_flight(db, uid):
             counts["skipped_in_flight"] += 1
             return
+        # The amount Master will send: mirror minus inbound credits Anchor
+        # already holds (same pure function and query the migration uses).
+        kobo = max(migration_delta_kobo(kobo, applied_inbound_kobo(db, uid)), 0)
         counts["eligible"] += 1
         counts["eligible_total_kobo"] += kobo
         if kobo <= 0:

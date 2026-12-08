@@ -251,20 +251,54 @@ async def test_wallet_created_on_anchor_when_none_exists(db_session, fake_redis)
 # ── Anchor already holds money (review fix) ─────────────────────────────────
 
 
-async def test_stages_only_the_difference_when_anchor_already_holds_money(env, _enabled):
-    env.fake.set_balance(DEP, 100_000)  # 1,000 naira arrived by inbound NIP
-    env.db.query(Wallet).update({"balance": Decimal("6000.00")})  # the mirror holds it too
-    env.db.commit()
+async def _inbound(env, kobo, *, apply):
+    """An inbound transfer Anchor holds; ``apply`` also credits the mirror."""
+    from app.services.anchor_inbound_service import AnchorInboundService
+
+    iid = env.fake.add_inbound(DEP, kobo)
+    if apply:
+        res = await AnchorInboundService(env.db, env.fake).apply(iid, source="reconcile")
+        assert res.outcome.value == "credited"
+        env.db.commit()
+    return iid
+
+
+async def test_stages_only_the_difference_when_inbound_already_applied(env, _enabled):
+    await _inbound(env, 100_000, apply=True)  # 1,000 naira in both Anchor and the mirror
+    assert _wallet(env).balance == Decimal("6000.00")
     assert await env.mig.migrate(env.user.id) is MigrationOutcome.staged
     (book,) = _book_rows(env)
     assert book.amount_kobo == 500_000  # P, not P + X
     assert _migration_row(env).amount_kobo == 500_000
     assert env.db.get(Transaction, book.transaction_id).amount == Decimal("5000.00")
     assert _wallet(env).balance == Decimal("6000.00")
+    assert await env.money.settle(book.id) is SettleOutcome.completed
+    assert env.fake._balances[DEP] == 600_000 == int(_wallet(env).balance * 100)
 
 
-async def test_anchor_holds_everything_flips_and_completes_no_outbox(env, _enabled):
-    env.fake.set_balance(DEP, 500_000)  # equals the mirror
+async def test_inbound_unapplied_at_migration_lands_once_and_ends_equal(env, _enabled):
+    from app.services.anchor_inbound_service import AnchorInboundService
+
+    iid = await _inbound(env, 100_000, apply=False)  # Anchor holds X, mirror does not
+    assert env.fake._balances[DEP] == 100_000
+    assert await env.mig.migrate(env.user.id) is MigrationOutcome.staged
+    (book,) = _book_rows(env)
+    assert book.amount_kobo == 500_000  # the mirror, not mirror minus Anchor
+    assert await env.money.settle(book.id) is SettleOutcome.completed
+    # the webhook (or the backstop) lands the inbound afterwards, any number of times
+    svc = AnchorInboundService(env.db, env.fake)
+    first = await svc.apply(iid, source="webhook")
+    env.db.commit()
+    second = await svc.apply(iid, source="reconcile")
+    env.db.commit()
+    assert first.outcome.value == "credited" and second.outcome.value == "already_applied"
+    assert _wallet(env).balance == Decimal("6000.00")
+    assert env.fake._balances[DEP] == 600_000  # mirror == Anchor
+
+
+async def test_all_mirror_is_applied_inbound_flips_and_completes_no_outbox(db_session, fake_redis, _enabled):
+    env = _make_env(db_session, fake_redis, balance="0.00")
+    await _inbound(env, 100_000, apply=True)
     assert await env.mig.migrate(env.user.id) is MigrationOutcome.completed_zero
     w = _wallet(env)
     assert w.provider is WalletProvider.anchor and not w.spend_locked
@@ -272,12 +306,25 @@ async def test_anchor_holds_everything_flips_and_completes_no_outbox(env, _enabl
     assert _enabled.sent == []
 
 
-async def test_negative_delta_not_migrated_and_logged(env, caplog, _enabled):
-    env.fake.set_balance(DEP, 600_000)  # Anchor above the mirror
+async def test_negative_delta_not_migrated_and_logged(db_session, fake_redis, caplog, _enabled):
+    env = _make_env(db_session, fake_redis, balance="0.00")
+    await _inbound(env, 100_000, apply=True)
+    env.db.query(Wallet).update({"balance": Decimal("400.00")})  # spent on the Paystack rail
+    env.db.commit()
     assert await env.mig.migrate(env.user.id) is MigrationOutcome.negative_delta
     assert "anchor_migration_negative_delta" in caplog.text
     assert _wallet(env).provider is WalletProvider.paystack
     assert env.db.query(AnchorWalletMigration).count() == 0 and _enabled.sent == []
+
+
+async def test_anchor_below_applied_inbound_is_a_retryable_mismatch(env, caplog, _enabled):
+    await _inbound(env, 100_000, apply=True)
+    env.fake.set_balance(DEP, 50_000)  # money left the deposit account
+    out = await env.mig.migrate(env.user.id)
+    assert out is MigrationOutcome.balance_mismatch and out in RETRYABLE
+    assert "anchor_migration_balance_mismatch" in caplog.text
+    assert _wallet(env).provider is WalletProvider.paystack
+    assert env.db.query(AnchorWalletMigration).count() == 0
 
 
 async def test_open_anchor_book_row_skips_retryable(env, _enabled):

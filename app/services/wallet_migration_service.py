@@ -22,7 +22,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -41,6 +41,7 @@ from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
 from app.db.models.anchor_book_transfer import AnchorBookTransfer
 from app.db.models.anchor_nip_transfer import AnchorNipTransfer
 from app.db.models.anchor_wallet_migration import AnchorWalletMigration
+from app.db.models.payment import Payment
 from app.db.models.transaction import Transaction
 from app.db.models.wallet import Wallet
 from app.services.anchor_money_service import (
@@ -82,7 +83,8 @@ class MigrationOutcome(str, enum.Enum):
     lock_unavailable = "lock_unavailable"  # Redis down: nothing done
     anchor_rows_open = "anchor_rows_open"  # an unsettled Anchor outbox or NIP row
     anchor_unavailable = "anchor_unavailable"  # the Anchor balance fetch failed
-    negative_delta = "negative_delta"  # Anchor holds more than the mirror: not moved
+    negative_delta = "negative_delta"  # inbound credits exceed the mirror: not moved
+    balance_mismatch = "balance_mismatch"  # Anchor holds less than applied inbound
     negative_mirror = "negative_mirror"  # mirror below zero: not moved
 
 
@@ -94,6 +96,7 @@ RETRYABLE = frozenset(
         MigrationOutcome.lock_unavailable,
         MigrationOutcome.anchor_rows_open,
         MigrationOutcome.anchor_unavailable,
+        MigrationOutcome.balance_mismatch,
     }
 )
 
@@ -130,6 +133,34 @@ def has_paystack_work_in_flight(db: Session, user_id: UUID, *, now: datetime | N
         if created >= stale_before:
             return True
     return False
+
+
+def applied_inbound_kobo(db: Session, user_id: UUID) -> int:
+    """Sum of Anchor inbound credits (NIP and bank transfer) already applied to
+    this user's mirror: successful funding transactions that carry an Anchor
+    payment row. A Paystack-rail wallet cannot move money out of Anchor, so
+    this is the money Anchor holds that the mirror already counts."""
+    total = (
+        db.query(func.coalesce(func.sum(Transaction.amount), 0))
+        .join(Payment, Payment.transaction_id == Transaction.id)
+        .filter(
+            Transaction.user_id == user_id,
+            Transaction.type == TransactionType.wallet_funding,
+            Transaction.status == TransactionStatus.success,
+            Payment.provider == "anchor",
+            or_(
+                Payment.provider_reference.like("anchor:%"),
+                Payment.provider_reference.like("anchor\\_py:%", escape="\\"),
+            ),
+        )
+        .scalar()
+    )
+    return _kobo(Decimal(total))
+
+
+def migration_delta_kobo(mirror_kobo: int, applied_inbound_kobo: int) -> int:
+    """What Master must send: the mirror minus what Anchor already counted."""
+    return mirror_kobo - applied_inbound_kobo
 
 
 def has_open_anchor_rows(db: Session, user_id: UUID) -> bool:
@@ -212,10 +243,13 @@ class WalletMigrationService:
             return early
         mirror_before = _kobo(self._read_wallet(user_id).balance)
 
-        # The deposit account may already hold money (inbound transfers credit
-        # the mirror and Anchor for every active account, whatever the wallet
-        # provider). Master must send only the difference. Fetch it without a
-        # wallet row lock held across the network call.
+        # The deposit account may already hold money: inbound transfers credit
+        # Anchor and (once applied) the mirror for every active account, whatever
+        # the wallet provider. Master sends mirror minus the inbound credits
+        # already applied to the mirror; an inbound Anchor holds but the mirror
+        # has not got yet is applied later and lands on top, so the end state is
+        # exact whatever the timing. The Anchor balance is only a sanity floor,
+        # fetched without a wallet row lock held across the network call.
         self._db.rollback()
         try:
             balance = await self._client.get_balance(deposit_id)
@@ -244,14 +278,26 @@ class WalletMigrationService:
             self._db.rollback()
             log.error("anchor_migration_negative_mirror user_id=%s", user_id)
             return MigrationOutcome.negative_mirror
-        kobo = mirror_kobo - anchor_kobo
+        applied_kobo = applied_inbound_kobo(self._db, user_id)
+        if anchor_kobo < applied_kobo:
+            # Anchor holds less than the inbound credits already in the mirror:
+            # something moved money out of the deposit account. Not ours to guess.
+            self._db.rollback()
+            log.error(
+                "anchor_migration_balance_mismatch user_id=%s anchor_kobo=%s applied_kobo=%s",
+                user_id,
+                anchor_kobo,
+                applied_kobo,
+            )
+            return MigrationOutcome.balance_mismatch
+        kobo = migration_delta_kobo(mirror_kobo, applied_kobo)
         if kobo < 0:
             self._db.rollback()
             log.error(
-                "anchor_migration_negative_delta user_id=%s mirror_kobo=%s anchor_kobo=%s",
+                "anchor_migration_negative_delta user_id=%s mirror_kobo=%s applied_kobo=%s",
                 user_id,
                 mirror_kobo,
-                anchor_kobo,
+                applied_kobo,
             )
             return MigrationOutcome.negative_delta
         amount = Decimal(kobo) / 100

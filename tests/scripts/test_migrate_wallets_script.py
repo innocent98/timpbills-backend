@@ -209,3 +209,25 @@ async def test_output_has_no_ids_or_names(env):
     assert "@" not in text and "5500000001" not in text and "+234" not in text
     for line in env.lines:
         assert re.fullmatch(r"[A-Z ]+|[a-z_]+=[0-9a-z]+|REFUSED.*", line), line
+
+
+async def test_dry_run_totals_subtract_applied_inbound(env, _enabled):
+    from app.db.models._enums import TransactionStatus
+    from app.db.models.payment import Payment
+
+    user = _user(env.db, balance="1500.00")
+    tx = TransactionService(db=env.db).create(
+        user_id=user.id, type=TransactionType.wallet_funding, amount=Decimal("500.00")
+    )
+    TransactionService(db=env.db).transition(tx, to_status=TransactionStatus.success, reason="t")
+    env.db.add(
+        Payment(
+            transaction_id=tx.id,
+            provider="anchor",
+            provider_reference="anchor:inb-1",
+            status="success",
+        )
+    )
+    env.db.commit()
+    _code, out = await _run(env)
+    assert out["eligible_total_kobo"] == "100000"  # 1,500 mirror minus 500 already in Anchor
