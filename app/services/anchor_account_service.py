@@ -316,7 +316,18 @@ class AnchorAccountService:
         if gender and not user.gender:
             user.gender = gender.lower()
         try:
-            return self.ensure_row(user, address=address, gender=gender)
+            row = self.ensure_row(user, address=address, gender=gender)
+            row.bvn_source = "l5"
+            if row.status == S.kyc_rejected:
+                # Retry after an Anchor rejection released the old BVN: reuse the
+                # row (and its Anchor customer) and run the verification again.
+                row.status = S.awaiting_bvn
+                row.rejection_reason = None
+                row.kyc_submitted_at = None
+                self._clear_error(row, reset_attempts=True)
+            self._db.commit()
+            self._db.refresh(row)
+            return row
         except IntegrityError:  # lost a race on the unique blind index
             self._db.rollback()
             raise ActivationBvnInUse() from None
@@ -586,6 +597,7 @@ class AnchorAccountService:
         if outcome == "bvn_in_use":
             acct.status = S.kyc_rejected
             acct.rejection_reason = "bvn_in_use"
+            self._release_l5_bvn(acct)
             self._clear_error(acct, reset_attempts=True)
             self._db.commit()
             return False
@@ -597,6 +609,16 @@ class AnchorAccountService:
         self._clear_error(acct, reset_attempts=False)
         self._db.commit()
         return True
+
+    def _release_l5_bvn(self, acct: AnchorAccount) -> None:
+        """An Anchor rejection of a BVN the user retyped (L5) frees that BVN so
+        activation can be retried. Same commit as the status change (caller
+        commits). Never for phase 2 rows."""
+        if acct.bvn_source != "l5":
+            return
+        user = self._user(acct.user_id)
+        user.bvn_ciphertext = None
+        user.bvn_bidx = None
 
     async def _kyc_pending(self, acct: AnchorAccount) -> bool:
         expected, customer_id, user_id = acct.status, acct.customer_id, acct.user_id
@@ -628,6 +650,7 @@ class AnchorAccountService:
         elif status in _REJECT_STATUSES:
             acct.status = S.kyc_rejected
             acct.rejection_reason = detail or status
+            self._release_l5_bvn(acct)
             self._clear_error(acct, reset_attempts=True)
         elif status == "error":
             self._enter_error(acct, "kyc_status_error")
@@ -910,6 +933,7 @@ class AnchorAccountService:
                 }[outcome]
                 if outcome == "bvn_in_use":
                     acct.rejection_reason = "bvn_in_use"
+                    self._release_l5_bvn(acct)
             self._clear_error(acct, reset_attempts=True)
         self._db.commit()
         self._db.refresh(acct)

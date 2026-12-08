@@ -205,3 +205,46 @@ def test_never_logs_bvn(db_session, caplog):
         with pytest.raises(ActivationAlreadyDone):
             _svc(db_session).activate_existing(u, OTHER_TAIL, "female", ADDR)
     assert BVN not in caplog.text
+
+
+def test_rejection_then_reactivation_with_the_right_bvn_reuses_the_row(db_session):
+    import asyncio
+
+    from app.integrations.anchor.fake import FakeAnchorClient
+
+    fake = FakeAnchorClient()
+    svc = AnchorAccountService(db_session, fake)
+    u = _user(db_session)
+    _passed(db_session, u)
+    wrong = "99999999911"  # same last two digits, wrong BVN
+    row = svc.activate_existing(u, wrong, "female", ADDR)
+    assert row.bvn_source == "l5"
+    fake.set_kyc_outcome("rejected_other")
+    row = asyncio.run(svc.advance(u.id))
+    assert row.status == S.kyc_rejected
+    customer_id = row.customer_id
+    db_session.refresh(u)
+    assert u.bvn_bidx is None and u.bvn_ciphertext is None
+
+    fake.set_kyc_outcome("approved")
+    row = svc.activate_existing(u, BVN, None, None)
+    assert row.status == S.awaiting_bvn
+    assert row.customer_id == customer_id
+    assert row.rejection_reason is None and row.attempts == 0
+    db_session.refresh(u)
+    assert u.bvn_bidx == blind_index(BVN)
+    rows = db_session.execute(select(AnchorAccount).where(AnchorAccount.user_id == u.id)).all()
+    assert len(rows) == 1
+    row = asyncio.run(svc.advance(u.id))
+    assert row.status == S.active
+
+
+def test_same_bvn_retry_after_phone_refusal_does_not_reset_row(db_session):
+    u = _user(db_session)
+    _passed(db_session, u)
+    row = _svc(db_session).activate_existing(u, BVN, "female", ADDR)
+    row.status = S.kyc_rejected
+    row.rejection_reason = "phone_update_refused"
+    db_session.commit()
+    row = _svc(db_session).activate_existing(u, BVN, None, None)
+    assert row.status == S.kyc_rejected and row.rejection_reason == "phone_update_refused"

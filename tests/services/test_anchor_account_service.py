@@ -9,7 +9,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from app.core.config import settings
 from app.core.pii_access import PiiMissing, read_bvn
-from app.core.pii_crypto import encrypt_pii
+from app.core.pii_crypto import blind_index, encrypt_pii
 from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus as S
 from app.db.models.user import User
 from app.integrations.anchor.errors import AnchorUnavailable
@@ -29,6 +29,7 @@ def _pii_keys(monkeypatch):
         settings, "PII_ENCRYPTION_KEYS", "k1:" + base64.b64encode(b"\x01" * 32).decode()
     )
     monkeypatch.setattr(settings, "PII_ACTIVE_KEY_ID", "k1")
+    monkeypatch.setattr(settings, "PII_BLIND_INDEX_KEY", "b" * 40)
 
 
 @pytest.fixture
@@ -712,3 +713,48 @@ def test_create_customer_uses_kyc_phone_over_login_phone(db_session):
     assert acct.status != S.phone_reverify
     (inp,) = fake._customer_inputs.values()
     assert inp.phone_local == "08031234567"
+
+
+# ── L5 BVN re-entry: an Anchor rejection releases the typed BVN ───────────
+def _l5(db, user, source="l5"):
+    row = _row(db, user)
+    row.bvn_source = source
+    user.bvn_bidx = blind_index(BVN)
+    db.commit()
+
+
+def test_l5_kyc_rejection_clears_user_bvn(db_session):
+    user, fake, svc = _ready(db_session)
+    _l5(db_session, user)
+    fake.set_kyc_outcome("rejected_other")
+    assert _adv(svc, user).status == S.kyc_rejected
+    db_session.refresh(user)
+    assert user.bvn_ciphertext is None and user.bvn_bidx is None
+
+
+def test_l5_bvn_in_use_clears_user_bvn(db_session):
+    user, fake, svc = _ready(db_session)
+    _l5(db_session, user)
+    fake.bvn_registry[BVN] = "someone-else"
+    assert _adv(svc, user).status == S.kyc_rejected
+    assert _row(db_session, user).rejection_reason == "bvn_in_use"
+    db_session.refresh(user)
+    assert user.bvn_ciphertext is None and user.bvn_bidx is None
+
+
+def test_l5_phone_reverify_does_not_clear_bvn(db_session):
+    user, fake, svc = _ready(db_session)
+    _l5(db_session, user)
+    fake.set_kyc_outcome("rejected_phone")
+    assert _adv(svc, user).status == S.phone_reverify
+    db_session.refresh(user)
+    assert user.bvn_ciphertext is not None and user.bvn_bidx is not None
+
+
+def test_phase2_rejection_does_not_clear_bvn(db_session):
+    user, fake, svc = _ready(db_session)
+    _l5(db_session, user, source=None)
+    fake.set_kyc_outcome("rejected_other")
+    assert _adv(svc, user).status == S.kyc_rejected
+    db_session.refresh(user)
+    assert user.bvn_ciphertext is not None and user.bvn_bidx is not None

@@ -52,6 +52,7 @@ def _pii_keys(monkeypatch):
         settings, "PII_ENCRYPTION_KEYS", "k1:" + base64.b64encode(b"\x01" * 32).decode()
     )
     monkeypatch.setattr(settings, "PII_ACTIVE_KEY_ID", "k1")
+    monkeypatch.setattr(settings, "PII_BLIND_INDEX_KEY", "b" * 40)
     monkeypatch.setattr(settings, "ANCHOR_ENABLED", True)
 
 
@@ -681,3 +682,20 @@ async def test_receiving_enabled_false_without_row(client):
     _, headers = await _seed_logged_in_user(client)
     data = (await client.get(URL, headers=headers)).json()["data"]
     assert data["receiving_enabled"] is False
+
+
+@pytest.mark.asyncio
+async def test_confirm_refused_keeps_l5_bvn(client, db_session, fake_anchor, enqueued):
+    from app.core.pii_crypto import blind_index
+
+    user, row, headers = await _setup(client, db_session, bvn_source="l5")
+    user.bvn_bidx = blind_index(BVN)
+    db_session.commit()
+    cust = await _customer(fake_anchor, row, db_session)
+    fake_anchor._submitted.add(cust.id)
+    await _start(client, headers)
+    r = await _confirm(client, headers, _sms()[0].code_or_message)
+    assert r.json()["data"]["status"] == "kyc_rejected"
+    db_session.expire_all()
+    user = db_session.get(User, user.id)
+    assert user.bvn_ciphertext is not None and user.bvn_bidx is not None

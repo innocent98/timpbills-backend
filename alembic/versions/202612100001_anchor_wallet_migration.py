@@ -67,10 +67,12 @@ def upgrade() -> None:
         "anchor_wallet_migrations",
         ["status", "created_at"],
     )
+    op.add_column("anchor_accounts", sa.Column("bvn_source", sa.String(), nullable=True))
 
 
 def downgrade() -> None:
     bind = op.get_bind()
+    op.drop_column("anchor_accounts", "bvn_source")
     op.drop_index("ix_wallet_migration_status_created", table_name="anchor_wallet_migrations")
     op.drop_table("anchor_wallet_migrations")
     if bind.dialect.name == "postgresql":
