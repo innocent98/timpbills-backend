@@ -1,0 +1,32 @@
+{
+  "user": "u1",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transfers/p2p",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN",
+      "X-Pin-Token": "PLACEHOLDER_TOKEN",
+      "Idempotency-Key": "PLACEHOLDER_UUID_V4_E"
+    },
+    "body": {
+      "recipient_ref": "PLACEHOLDER_RECIPIENT_REF",
+      "amount": "10.00"
+    }
+  },
+  "response": {
+    "status": 422,
+    "elapsed_ms": 1114,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "AMOUNT_TOO_LOW",
+        "message": "The least you can send is ₦50.",
+        "details": null
+      },
+      "request_id": "51e2c0a25eca4125877ef0872b9180cb"
+    }
+  }
+}

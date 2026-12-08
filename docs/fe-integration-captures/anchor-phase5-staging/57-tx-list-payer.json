@@ -1,0 +1,58 @@
+{
+  "user": "u2",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/transactions?limit=2",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "elapsed_ms": 1671,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "reference": "202612081538TMPT27d241NX8J74DX8E",
+            "type": "p2p_sent",
+            "status": "success",
+            "amount": "200.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-08T14:38:29.770963Z",
+            "meta": {
+              "narration": "request 1",
+              "paid_from": "anchor",
+              "request_id": "2b95889f-898e-459d-a56a-48875d401c1e",
+              "recipient_name": "PLACEHOLDER_NAME",
+              "idempotency_key": "PLACEHOLDER_UUID_V4_E",
+              "counterparty_reference": "202612081538TMPI3c2eec4XXYNV02XD"
+            }
+          },
+          {
+            "reference": "202612081537TMPI27d2412ZP0R95TCN",
+            "type": "p2p_received",
+            "status": "success",
+            "amount": "100.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-08T14:37:30.725001Z",
+            "meta": {
+              "notified": true,
+              "sender_name": "PLACEHOLDER_NAME",
+              "counterparty_reference": "202612081537TMPT3c2eecB15DHJZ14F"
+            }
+          }
+        ],
+        "total": 7
+      },
+      "error": null,
+      "request_id": "2472abd0987a4cff84f50a80b33ec7b1"
+    }
+  }
+}

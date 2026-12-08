@@ -1,0 +1,3 @@
+-- staging api log, filtered /transfer_report_opened/, 2026-12-08T14:39:32Z
+2026-12-08 14:38:56.921 | ERROR    | app.services.transfer_report_service:_alert:149 - transfer_report_opened report_id=710c17df-16ea-4d75-833a-45d701dc700c reason=wrong_amount
+2026-12-08 14:38:57.663 | ERROR    | app.services.transfer_report_service:_alert:149 - transfer_report_opened report_id=ce191c0e-0a32-4b28-b1e0-53dbb740c5db reason=suspicious

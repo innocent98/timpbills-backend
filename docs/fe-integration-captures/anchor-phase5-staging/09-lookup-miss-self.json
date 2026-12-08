@@ -1,0 +1,30 @@
+{
+  "user": "u1",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transfers/p2p/lookup",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN"
+    },
+    "body": {
+      "type": "phone",
+      "value": "PLACEHOLDER_PHONE_USER_1"
+    }
+  },
+  "response": {
+    "status": 404,
+    "elapsed_ms": 691,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "RECIPIENT_NOT_FOUND",
+        "message": "We could not find a Timpbills account that can receive money with these details.",
+        "details": null
+      },
+      "request_id": "66f8f351ea684c10974737e0d1623fa5"
+    }
+  }
+}

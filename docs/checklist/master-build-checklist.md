@@ -88,6 +88,18 @@ Plan: `docs/superpowers/plans/2026-12-03-anchor-phase3-money-in.md`. SOP: `docs/
 - [ ] Live verification: live ₦10,000 inbound (levy, must equal `amount - fee` or it fails closed), then the production flag (phase 4). Allow-list behind the proxy: done. `nip.inbound.completed` payload: not produced by the sandbox
 - Deferred minors: see the ledger and the PR body
 
+## 🟨 Anchor BaaS phase 5, Timpbills to Timpbills transfers, request money, reports (merged to `develop` 2026-12-08, #73 `641e32f`, live on staging), production flag off (L15)
+
+Plan: `docs/superpowers/plans/2026-12-08-anchor-phase5-p2p.md`. SOP: `docs/sop/2026-12-08-anchor-phase5-p2p.md`. Ledger: `timp/docs/ledgers/2026-12-08-anchor-phase5-p2p/`. FE guide: `docs/fe-integration-guide-anchor-p2p.md`.
+
+- [x] Backend Tasks 1 to 9 (lookup, free send, requests, reports, limits, admin list) merged in #73 (`641e32f`, 2026-12-08)
+- [x] Mobile Tasks 10 to 14 on timpbills `main` (`31c3eda..4cbbdb3`)
+- [x] N11 staging link script with mirror backfill (PR #74, open); test user 2 linked to probe B on staging 2026-12-08, mirror equal to Anchor, no drift
+- [x] Task 15 staging captures [P5-01] to [P5-86] + FE guide (live only, gaps labelled; 2026-12-08)
+- [ ] Not verified live: lookup throttle and third-party report (no third account), daily limit, over cap, request expiry, stale `recipient_ref`, admin list/resolve, `TX_IN_FLIGHT`, `PAYMENT_DECLINED`, `PAYMENTS_UNAVAILABLE`, late completion
+- [ ] Task 16 device smoke on staging (recipient push, request flow on the app)
+- [ ] L15 production gate
+
 ## 🟨 Anchor BaaS phase 4, money out (merged to `develop` 2026-12-03, #71 `4bf8d4f`, live on staging), production flag off (L16)
 
 Plan: `docs/superpowers/plans/2026-12-04-anchor-phase4-money-out.md` (approved 2026-12-03 21:12 WAT, "Approve, A + L12 yes"). SOP: `docs/sop/2026-12-04-anchor-phase4-money-out.md`. Ledger: `timp/docs/ledgers/2026-12-04-anchor-phase4-money-out/`. Probes: `timp/docs/research/anchor-sandbox-captures/2026-12-04-phase4/`.

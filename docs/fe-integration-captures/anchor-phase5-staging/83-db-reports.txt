@@ -1,0 +1,7 @@
+-- staging DB, read-only, 2026-12-08T14:39:30Z
+   id8    |    reason    | status |          created_at           
+----------+--------------+--------+-------------------------------
+ ce191c0e | suspicious   | open   | 2026-12-08 14:38:57.649482+00
+ 710c17df | wrong_amount | open   | 2026-12-08 14:38:56.901578+00
+(2 rows)
+
