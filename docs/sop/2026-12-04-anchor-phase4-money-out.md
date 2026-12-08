@@ -92,3 +92,6 @@ Phase 3 brought money in. Purchases and refunds still moved only the local mirro
 - `GET /transfers?accountId=` exists (probe 7): add book transfers to the reconciler backstop.
 - Production gate L16 unchanged: device smoke, live ₦10,000 inbound, one live ₦100 bill and one forced refund on a staff account, Anchor per-account limit raised, Master float, app release hiding card funding live in both stores.
 - Deferred minors and their triage: ledger, "Final whole-branch Opus review" entry.
+
+## Update 2026-12-09 (phase 6): fee rows
+Phase 6 bank transfers charge a ₦10 fee (from the 4th bank transfer of the day) as a phase 4 purchase-style book debit, user to Master, with `BookPurpose.fee` on its own `transfer_fee` transaction. `_debit_locked` takes a `purpose`, and fee rows behave exactly like purchase rows in every sweep branch (`PURCHASE_LIKE`), including the late-debit refund. A fee is refunded by a separate `refund` transaction. The purchase in-flight guard also blocks while a NIP row is `sending`. See `docs/sop/2026-12-09-anchor-phase6-bank-out.md`.
