@@ -47,7 +47,7 @@ def test_new_enum_members_present(db_session):
     assert BookPurpose.migration.value == "migration"
     assert BookPurpose.dva_forward.value == "dva_forward"
     assert SpendLockReason.migrating.value == "migrating"
-    assert {m.value for m in MigrationStatus} == {"staged", "completed"}
+    assert {m.value for m in MigrationStatus} == {"staged", "completed", "retrying", "needs_ops"}
     u = _user(db_session)
     row = AnchorWalletMigration(user_id=u.id, amount_kobo=1)
     db_session.add(row)

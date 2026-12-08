@@ -685,7 +685,10 @@ async def test_receiving_enabled_false_without_row(client):
 
 
 @pytest.mark.asyncio
-async def test_confirm_refused_keeps_l5_bvn(client, db_session, fake_anchor, enqueued):
+async def test_confirm_refused_releases_l5_bvn(client, db_session, fake_anchor, enqueued):
+    """A refused phone update on an L5 row is terminal and cannot be fixed by
+    retyping the BVN: the stored BVN is released (so it never squats the blind
+    index), no re-entry is counted, and the user is sent to support."""
     from app.core.pii_crypto import blind_index
 
     user, row, headers = await _setup(client, db_session, bvn_source="l5")
@@ -698,4 +701,6 @@ async def test_confirm_refused_keeps_l5_bvn(client, db_session, fake_anchor, enq
     assert r.json()["data"]["status"] == "kyc_rejected"
     db_session.expire_all()
     user = db_session.get(User, user.id)
-    assert user.bvn_ciphertext is not None and user.bvn_bidx is not None
+    assert user.bvn_ciphertext is None and user.bvn_bidx is None
+    row = db_session.get(AnchorAccount, row.id)
+    assert row.l5_reentries == 0
