@@ -65,6 +65,13 @@ Phase 3 brought money in. Purchases and refunds still moved only the local mirro
 - **Script:** `poetry run python scripts/apply_anchor_book_transfer.py <transfer id>` is a dry run; `--apply` writes, only for a `COMPLETED` Master -> active-account transfer with no outbox row. Exit codes: 0 dry run, applied or already applied; 1 not found; 2 refused; 3 an outbox row already matches; 4 race lost (run again); 5 `--apply` ran but did not apply (outcome printed).
 - **Test user 1's ₦500 (staging):** transfer `17963092402241539-anc_trsf`, 50,000 kobo, source = our sandbox probe deposit account (the dashboard "Simulate Transfer" button), not Master. Under strict L12 the script refuses it. Decision (Adebayo 2026-12-03, "(a) Master only"): acknowledged staging-only drift (drift `ecf375be`); no exception.
 
+## Phase 5 updates (2026-12-08, see `2026-12-08-anchor-phase5-p2p.md`)
+- The one minute sweep also covers user to user `transfer` rows, lookup only (it never creates a transfer), and revisits failed `transfer` rows for 24 h like failed purchase debits; a late `COMPLETED` is booked through the P2P commit.
+- The reconciler's in-flight skip (L13) now applies to the counterparty as well as the row's user: an account is skipped while it is either party of a `sending` row.
+- A purchase is refused while the user has a P2P row in `sending` (purchase after purchase is unchanged; "Anchor's real-balance debit bounds it").
+- The per-user money lock moved into a shared `_money_lock` used by purchases, clawbacks and P2P. On an unexpected exception it now rolls the DB session back before awaiting the Redis release.
+- `anchor_money_out_enabled` also stops P2P send and request payment.
+
 ## Roll back
 - **Stop purchases without a deploy:** the app setting above.
 - **Code revert:** first drain: the admin list shows zero `queued`/`sending` rows, AND no purchase-debit row failed in the last 24 h is still unresolved (the revisit window). Then:
