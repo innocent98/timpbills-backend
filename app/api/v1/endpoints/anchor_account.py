@@ -3,6 +3,7 @@
 GET  /account/bank               status for the app (never BVN, never the full phone)
 POST /account/bank/phone/start   OTP to the phone on the BVN record
 POST /account/bank/phone/confirm check the OTP, update the Anchor customer phone
+POST /account/bank/activate      tier 2/3 user with no stored BVN retypes it to open an account
 
 The OTP, BVN and full BVN phone never appear in a response body or a log line.
 Only `bvn_phone_masked` is returned.
@@ -14,15 +15,31 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_auth_service, get_current_user, get_db, require_supported_app
+from app.api.deps import (
+    get_auth_service,
+    get_current_user,
+    get_db,
+    get_redis,
+    require_supported_app,
+)
 from app.core.limiter import limiter, per_user_or_ip
 from app.core.logger import log
 from app.db.models.anchor_account import AnchorAccount
 from app.db.models.anchor_account import AnchorAccountStatus as S
-from app.db.models.user import User
-from app.schemas.anchor_account import BankPhoneConfirmRequest, BankPhoneStartRequest
+from app.db.models.user import KycLevel, User
+from app.schemas.anchor_account import (
+    BankActivateRequest,
+    BankPhoneConfirmRequest,
+    BankPhoneStartRequest,
+)
 from app.services.anchor_account_service import (
     AccountBusy,
+    ActivationAlreadyDone,
+    ActivationAttemptsExceeded,
+    ActivationBvnInUse,
+    ActivationBvnMismatch,
+    ActivationProfileIncomplete,
+    ActivationTierTooLow,
     AnchorAccountService,
     AnchorPhoneUpdateUnavailable,
     InvalidPhone,
@@ -32,6 +49,8 @@ from app.services.anchor_account_service import (
     OtpInvalid,
     OtpSendFailed,
     PhoneRequired,
+    activation_check_throttle,
+    activation_record_wrong,
 )
 from app.services.anchor_rollout import anchor_enabled_for
 from app.services.auth_service import AuthService, OtpCooldownActive, OtpDailyCapExceeded
@@ -60,6 +79,11 @@ _ERRORS: dict[type[Exception], tuple[int, str, str]] = {
     OtpAttemptsExceeded: (429, "OTP_ATTEMPTS_EXCEEDED", "Too many wrong attempts. Request a new code."),
     AccountBusy: (409, "ACCOUNT_BUSY", "Your account is being updated. Please try again shortly."),
     AnchorPhoneUpdateUnavailable: (503, "ANCHOR_UNAVAILABLE", "We could not reach our bank partner. Please try again."),
+    ActivationTierTooLow: (409, "BVN_STEP_REQUIRED", "Verify your BVN first to open your account."),
+    ActivationAlreadyDone: (409, "ALREADY_ACTIVATED", "Your account is already active."),
+    ActivationBvnMismatch: (422, "BVN_MISMATCH", "This BVN does not match the one you verified with."),
+    ActivationBvnInUse: (409, "BVN_IN_USE", "This BVN is already linked to another Timpbills account."),
+    ActivationAttemptsExceeded: (429, "ACTIVATION_ATTEMPTS_EXCEEDED", "Too many wrong attempts. Try again tomorrow."),
 }  # fmt: skip
 
 
@@ -101,6 +125,16 @@ def _bvn_step_available(db: Session, user: User) -> bool:
     return anchor_enabled_for(db, user) and user.kyc_level == _TIER_REQUIRED_FOR_START["bvn"]
 
 
+def _activation_available(db: Session, user: User) -> bool:
+    """A verified user (tier 2/3) with no stored BVN: the L5 path. Tier 1 uses
+    the normal BVN step (`bvn_step_available`)."""
+    return (
+        anchor_enabled_for(db, user)
+        and user.kyc_level in (KycLevel.tier_2, KycLevel.tier_3)
+        and not user.bvn_bidx
+    )
+
+
 def _body(db: Session, row: AnchorAccount | None, user: User) -> dict:
     if not anchor_enabled_for(db, user):
         return {"enabled": False}
@@ -115,6 +149,7 @@ def _body(db: Session, row: AnchorAccount | None, user: User) -> dict:
             "needs_phone_input": False,
             "message": None,
             "bvn_step_available": _bvn_step_available(db, user),
+            "activation_available": _activation_available(db, user),
             "receiving_enabled": False,
         }
     reverify = row.status == S.phone_reverify
@@ -128,6 +163,7 @@ def _body(db: Session, row: AnchorAccount | None, user: User) -> dict:
         "needs_phone_input": bool(reverify and not row.bvn_phone_ciphertext),
         "message": _message(row),
         "bvn_step_available": _bvn_step_available(db, user),
+        "activation_available": _activation_available(db, user),
         "receiving_enabled": row.status == S.active,
     }
 
@@ -197,4 +233,37 @@ async def confirm_phone_reverify(
         _raise(exc)
     if row.status in (S.kyc_pending, S.customer_pending):
         _enqueue_advance(user.id)
+    return success(_body(db, row, user), request_id=getattr(request.state, "request_id", None))
+
+
+@router.post("/activate", response_model=None)
+@limiter.limit("5/minute", key_func=per_user_or_ip)
+async def activate_existing_user(
+    request: Request,
+    body: BankActivateRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    redis: Any = Depends(get_redis),
+):
+    """L5. The BVN is read once into the service and never logged or returned."""
+    _require_enabled(db, user)
+    svc = AnchorAccountService(db, None)
+    try:
+        await activation_check_throttle(redis, user.id)
+        row = svc.activate_existing(user, body.bvn, body.gender, body.address)
+    except ActivationBvnMismatch as exc:
+        await activation_record_wrong(redis, user.id)
+        _raise(exc)
+    except ActivationProfileIncomplete as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "PROFILE_INCOMPLETE",
+                "message": "Some details are missing before we can open your account",
+                "details": {"fields": exc.fields},
+            },
+        ) from None
+    except tuple(_ERRORS) as exc:
+        _raise(exc)
+    _enqueue_advance(user.id)
     return success(_body(db, row, user), request_id=getattr(request.state, "request_id", None))
