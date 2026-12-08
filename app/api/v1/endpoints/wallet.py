@@ -14,6 +14,7 @@ from app.api.deps import (
     require_full_auth_gates,
     require_idempotency_key,
     require_pin_token,
+    require_supported_app,
 )
 from app.core.config import settings
 from app.core.limiter import limiter, per_user_or_ip
@@ -80,7 +81,7 @@ async def get_wallet(
     )
 
 
-@router.post("/fund", response_model=None, status_code=200)
+@router.post("/fund", response_model=None, status_code=200, dependencies=[Depends(require_supported_app)])
 @limiter.limit("30/minute", key_func=per_user_or_ip)
 async def fund_wallet(
     request: Request,

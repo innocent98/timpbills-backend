@@ -19,6 +19,7 @@ from app.api.deps import (
     require_full_auth_gates,
     require_idempotency_key,
     require_pin_token,
+    require_supported_app,
 )
 from app.core.limiter import limiter, per_user_or_ip
 from app.db.models._enums import TransactionStatus, TransactionType
@@ -110,7 +111,7 @@ def require_anchor_rollout(
 
 
 router = APIRouter(
-    prefix="/transfers", tags=["transfers"], dependencies=[Depends(require_anchor_rollout)]
+    prefix="/transfers", tags=["transfers"], dependencies=[Depends(require_supported_app), Depends(require_anchor_rollout)]
 )
 
 

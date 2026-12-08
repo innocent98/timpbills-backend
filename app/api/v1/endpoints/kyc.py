@@ -16,7 +16,7 @@ from datetime import UTC, datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, get_db, get_kyc_service
+from app.api.deps import get_current_user, get_db, get_kyc_service, require_supported_app
 from app.core.config import settings
 from app.core.limiter import limiter
 from app.core.logger import log
@@ -90,7 +90,7 @@ def get_kyc_config(
     )
 
 
-@router.post("/verify/start")
+@router.post("/verify/start", dependencies=[Depends(require_supported_app)])
 def start_verify(
     request: Request,
     body: KycStartRequest,

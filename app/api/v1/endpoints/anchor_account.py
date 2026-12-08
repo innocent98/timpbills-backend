@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_auth_service, get_current_user, get_db
+from app.api.deps import get_auth_service, get_current_user, get_db, require_supported_app
 from app.core.limiter import limiter, per_user_or_ip
 from app.core.logger import log
 from app.db.models.anchor_account import AnchorAccount
@@ -38,7 +38,9 @@ from app.services.auth_service import AuthService, OtpCooldownActive, OtpDailyCa
 from app.services.kyc_service import _TIER_REQUIRED_FOR_START
 from app.utils.responses import success
 
-router = APIRouter(prefix="/account/bank", tags=["account"])
+router = APIRouter(
+    prefix="/account/bank", tags=["account"], dependencies=[Depends(require_supported_app)]
+)
 
 _MSG_REJECTED = "We could not confirm your BVN details. Our team will review and contact you."
 _MSG_PHONE_REFUSED = (

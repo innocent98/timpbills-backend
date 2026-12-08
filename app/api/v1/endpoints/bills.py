@@ -18,6 +18,7 @@ from app.api.deps import (
     require_idempotency_key,
     require_pin_token,
     require_service_enabled,
+    require_supported_app,
 )
 from app.core.config import settings
 from app.core.limiter import limiter, per_user_or_ip
@@ -395,7 +396,7 @@ async def list_intl_airtime_variations(
     )
 
 
-@router.post("/airtime/international", response_model=None, status_code=200)
+@router.post("/airtime/international", response_model=None, status_code=200, dependencies=[Depends(require_supported_app)])
 @limiter.limit("30/minute", key_func=per_user_or_ip)
 async def purchase_intl_airtime(
     request: Request,
@@ -533,7 +534,7 @@ async def purchase_intl_airtime(
         raise
 
 
-@router.post("/airtime", response_model=None, status_code=200)
+@router.post("/airtime", response_model=None, status_code=200, dependencies=[Depends(require_supported_app)])
 @limiter.limit("30/minute", key_func=per_user_or_ip)
 async def purchase_airtime(
     request: Request,
@@ -687,7 +688,7 @@ async def validate_meter(
     )
 
 
-@router.post("/electricity", response_model=None, status_code=200)
+@router.post("/electricity", response_model=None, status_code=200, dependencies=[Depends(require_supported_app)])
 @limiter.limit("30/minute", key_func=per_user_or_ip)
 async def purchase_electricity(
     request: Request,
@@ -990,7 +991,7 @@ async def list_cable_plans(
     )
 
 
-@router.post("/cable", response_model=None, status_code=200)
+@router.post("/cable", response_model=None, status_code=200, dependencies=[Depends(require_supported_app)])
 @limiter.limit("30/minute", key_func=per_user_or_ip)
 async def purchase_cable(
     request: Request,
@@ -1168,7 +1169,7 @@ async def list_showmax_plans(
     )
 
 
-@router.post("/showmax", response_model=None, status_code=200)
+@router.post("/showmax", response_model=None, status_code=200, dependencies=[Depends(require_supported_app)])
 @limiter.limit("30/minute", key_func=per_user_or_ip)
 async def purchase_showmax(
     request: Request,
@@ -1385,7 +1386,7 @@ async def validate_jamb_profile(
     )
 
 
-@router.post("/education", response_model=None, status_code=200)
+@router.post("/education", response_model=None, status_code=200, dependencies=[Depends(require_supported_app)])
 @limiter.limit("30/minute", key_func=per_user_or_ip)
 async def purchase_education(
     request: Request,
@@ -1559,7 +1560,7 @@ async def list_data_plans(
     )
 
 
-@router.post("/data", response_model=None, status_code=200)
+@router.post("/data", response_model=None, status_code=200, dependencies=[Depends(require_supported_app)])
 @limiter.limit("30/minute", key_func=per_user_or_ip)
 async def purchase_data(
     request: Request,
