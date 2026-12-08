@@ -32,6 +32,7 @@ from app.integrations.dojah.fake import remember_id
 from app.integrations.dojah.schemas import KycVerificationResult
 from app.schemas.anchor_account import AddressIn
 from app.services.anchor_account_service import AnchorAccountService, map_gender, normalize_phone
+from app.services.anchor_rollout import anchor_enabled_for
 
 
 def _using_fake_provider() -> bool:
@@ -173,7 +174,7 @@ class KycService:
                 f"user is {user.kyc_level.value}"
             )
 
-        anchor = bool(settings.ANCHOR_ENABLED)
+        anchor = anchor_enabled_for(self._db, user)
         if anchor:
             self._require_profile(
                 user=user, verification_type=verification_type,
@@ -417,7 +418,7 @@ class KycService:
 
         With Anchor on, a BVN record with no app ID fails closed.
         """
-        if not settings.ANCHOR_ENABLED and app_id is None:
+        if not anchor_enabled_for(self._db, user) and app_id is None:
             return None
         vt = record.verification_type
         if app_id is None:
@@ -487,7 +488,7 @@ class KycService:
             return False
         user.bvn_ciphertext = token
         user.bvn_bidx = id_bidx
-        if not settings.ANCHOR_ENABLED:
+        if not anchor_enabled_for(self._db, user):
             return False
         row = self._db.execute(
             select(AnchorAccount).where(AnchorAccount.user_id == user.id)

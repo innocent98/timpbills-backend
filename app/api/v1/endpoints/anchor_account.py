@@ -15,7 +15,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_auth_service, get_current_user, get_db
-from app.core.config import settings
 from app.core.limiter import limiter, per_user_or_ip
 from app.core.logger import log
 from app.db.models.anchor_account import AnchorAccount
@@ -34,6 +33,7 @@ from app.services.anchor_account_service import (
     OtpSendFailed,
     PhoneRequired,
 )
+from app.services.anchor_rollout import anchor_enabled_for
 from app.services.auth_service import AuthService, OtpCooldownActive, OtpDailyCapExceeded
 from app.services.kyc_service import _TIER_REQUIRED_FOR_START
 from app.utils.responses import success
@@ -67,8 +67,8 @@ def get_anchor_client() -> Any:
     return select_anchor_client()
 
 
-def _require_enabled() -> None:
-    if not settings.ANCHOR_ENABLED:
+def _require_enabled(db: Session, user: User) -> None:
+    if not anchor_enabled_for(db, user):
         raise HTTPException(
             status_code=409,
             detail={"code": "ANCHOR_DISABLED", "message": "Bank accounts are not available yet."},
@@ -93,14 +93,14 @@ def _message(row: AnchorAccount) -> str | None:
     return None
 
 
-def _bvn_step_available(user: User) -> bool:
+def _bvn_step_available(db: Session, user: User) -> bool:
     """Same rule as POST /kyc/verify/start for a BVN: the user must be at the
     tier that starts it. Tier 2/3 users cannot, whatever their Anchor row says."""
-    return settings.ANCHOR_ENABLED and user.kyc_level == _TIER_REQUIRED_FOR_START["bvn"]
+    return anchor_enabled_for(db, user) and user.kyc_level == _TIER_REQUIRED_FOR_START["bvn"]
 
 
-def _body(row: AnchorAccount | None, user: User) -> dict:
-    if not settings.ANCHOR_ENABLED:
+def _body(db: Session, row: AnchorAccount | None, user: User) -> dict:
+    if not anchor_enabled_for(db, user):
         return {"enabled": False}
     if row is None:
         return {
@@ -112,7 +112,7 @@ def _body(row: AnchorAccount | None, user: User) -> dict:
             "bvn_phone_masked": None,
             "needs_phone_input": False,
             "message": None,
-            "bvn_step_available": _bvn_step_available(user),
+            "bvn_step_available": _bvn_step_available(db, user),
             "receiving_enabled": False,
         }
     reverify = row.status == S.phone_reverify
@@ -125,7 +125,7 @@ def _body(row: AnchorAccount | None, user: User) -> dict:
         "bvn_phone_masked": row.bvn_phone_masked if reverify else None,
         "needs_phone_input": bool(reverify and not row.bvn_phone_ciphertext),
         "message": _message(row),
-        "bvn_step_available": _bvn_step_available(user),
+        "bvn_step_available": _bvn_step_available(db, user),
         "receiving_enabled": row.status == S.active,
     }
 
@@ -156,7 +156,7 @@ def get_bank_account(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    return success(_body(_row(db, user), user), request_id=getattr(request.state, "request_id", None))
+    return success(_body(db, _row(db, user), user), request_id=getattr(request.state, "request_id", None))
 
 
 @router.post("/phone/start", response_model=None)
@@ -169,7 +169,7 @@ async def start_phone_reverify(
     auth: AuthService = Depends(get_auth_service),
     anchor: Any = Depends(get_anchor_client),
 ):
-    _require_enabled()
+    _require_enabled(db, user)
     svc = AnchorAccountService(db, anchor)
     try:
         await svc.start_phone_reverify(user.id, phone=body.phone, send_sms=auth._send_otp_sms)
@@ -187,7 +187,7 @@ async def confirm_phone_reverify(
     db: Session = Depends(get_db),
     anchor: Any = Depends(get_anchor_client),
 ):
-    _require_enabled()
+    _require_enabled(db, user)
     svc = AnchorAccountService(db, anchor)
     try:
         row = await svc.confirm_phone_reverify(user.id, body.code)
@@ -195,4 +195,4 @@ async def confirm_phone_reverify(
         _raise(exc)
     if row.status in (S.kyc_pending, S.customer_pending):
         _enqueue_advance(user.id)
-    return success(_body(row, user), request_id=getattr(request.state, "request_id", None))
+    return success(_body(db, row, user), request_id=getattr(request.state, "request_id", None))

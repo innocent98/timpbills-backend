@@ -45,13 +45,13 @@ log = logging.getLogger(__name__)
 router = APIRouter(prefix="/wallet", tags=["wallet"])
 
 
-def _bank_transfers_enabled(db: Session, provider: WalletProvider) -> bool:
+def _bank_transfers_enabled(db: Session, user: User, provider: WalletProvider) -> bool:
     """L2: the app shows "To bank" only when this is true. An Anchor wallet and
     every bank-out switch on; absent settings read as off."""
     if provider is not WalletProvider.anchor:
         return False
     try:
-        guard_bank_out(db)
+        guard_bank_out(db, user)
     except PaymentsUnavailable:
         return False
     return True
@@ -72,7 +72,7 @@ async def get_wallet(
         balance_cap=w.balance_cap,
         provider=provider,
         card_funding_enabled=w.provider is not WalletProvider.anchor,
-        bank_transfers_enabled=_bank_transfers_enabled(db, w.provider),
+        bank_transfers_enabled=_bank_transfers_enabled(db, user, w.provider),
     )
     return success(
         body.model_dump(mode="json"),

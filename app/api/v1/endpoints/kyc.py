@@ -32,6 +32,7 @@ from app.schemas.kyc import (
     KycStatusResponse,
     KycVerifyResponse,
 )
+from app.services.anchor_rollout import anchor_enabled_for
 from app.services.kyc_service import (
     DobRequired,
     KycProviderError,
@@ -73,6 +74,7 @@ def _verify_response_from_record(record: KycRecord) -> KycVerifyResponse:
 def get_kyc_config(
     request: Request,
     user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
     body = KycConfigResponse(
         app_id=settings.DOJAH_APP_ID,
@@ -80,7 +82,7 @@ def get_kyc_config(
         bvn_widget_id=settings.DOJAH_BVN_WIDGET_ID,
         nin_widget_id=settings.DOJAH_NIN_WIDGET_ID,
         environment=settings.DOJAH_ENVIRONMENT,
-        anchor_enabled=bool(settings.ANCHOR_ENABLED),
+        anchor_enabled=anchor_enabled_for(db, user),
     )
     return success(
         body.model_dump(mode="json"),
