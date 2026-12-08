@@ -1,0 +1,34 @@
+{
+  "user": "u2",
+  "note": "",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transfers/bank/preview",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN"
+    },
+    "body": {
+      "beneficiary_ref": "PLACEHOLDER_BENEFICIARY_REF_A",
+      "amount": "4999999.00"
+    }
+  },
+  "response": {
+    "status": 422,
+    "elapsed_ms": 619,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "TRANSFER_LIMIT_EXCEEDED",
+        "message": "The most you can send at once is ₦100,000.",
+        "details": {
+          "limit": "per_transaction",
+          "remaining": "100000.00"
+        }
+      },
+      "request_id": "9feca84850f544718de54eaa3d0719af"
+    }
+  }
+}

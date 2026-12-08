@@ -1,0 +1,42 @@
+{
+  "user": "u2",
+  "note": "",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transfers/bank",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN",
+      "X-Pin-Token": "PLACEHOLDER_TOKEN",
+      "Idempotency-Key": "PLACEHOLDER_UUID_V4_A"
+    },
+    "body": {
+      "beneficiary_ref": "PLACEHOLDER_BENEFICIARY_REF_A",
+      "amount": "100.00",
+      "expected_fee": "0.00",
+      "narration": "rent share"
+    }
+  },
+  "response": {
+    "status": 200,
+    "elapsed_ms": 639,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "202612082205TMPB27d241ZP93JDR55P",
+        "status": "processing",
+        "amount": "100.00",
+        "fee": "0.00",
+        "stamp_duty": "0.00",
+        "total": "100.00",
+        "recipient_name": "PLACEHOLDER_NAME_OTHER",
+        "bank_name": "GTBANK PLC",
+        "narration": "rent share",
+        "created_at": "2026-12-08T21:05:25.028007Z"
+      },
+      "error": null,
+      "request_id": "9ea824059a7442caaa724aa8b373b745"
+    }
+  }
+}

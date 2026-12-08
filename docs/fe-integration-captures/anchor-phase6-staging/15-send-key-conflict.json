@@ -1,0 +1,35 @@
+{
+  "user": "u2",
+  "note": "",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transfers/bank",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN",
+      "X-Pin-Token": "PLACEHOLDER_TOKEN",
+      "Idempotency-Key": "PLACEHOLDER_UUID_V4_A"
+    },
+    "body": {
+      "beneficiary_ref": "PLACEHOLDER_BENEFICIARY_REF_A",
+      "amount": "100.00",
+      "expected_fee": "10.00",
+      "narration": "rent share"
+    }
+  },
+  "response": {
+    "status": 409,
+    "elapsed_ms": 541,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "IDEMPOTENCY_CONFLICT",
+        "message": "Idempotency key reused with different request",
+        "details": null
+      },
+      "request_id": "3a8666803d574e26932b5a989639a80e"
+    }
+  }
+}

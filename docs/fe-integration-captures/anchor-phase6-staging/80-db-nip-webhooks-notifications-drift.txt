@@ -1,0 +1,60 @@
+-- staging DB, read-only (BEGIN READ ONLY ... ROLLBACK), captured 2026-12-08 ~21:10Z
+BEGIN
+                ?column?                 
+-----------------------------------------
+ -- anchor_nip_transfers (ids shortened)
+(1 row)
+
+   id8    |   status   | amount_kobo | fee_kobo | levy_kobo | last_attempt | anchor_id8 | has_session_id | failure_reason | checks |          created_at           |          settled_at           
+----------+------------+-------------+----------+-----------+--------------+------------+----------------+----------------+--------+-------------------------------+-------------------------------
+ 08c20cb4 | successful |       10000 |        0 |         0 |            1 | anc_trsf   | t              |                |      0 | 2026-12-08 21:05:25.379206+00 | 2026-12-08 21:05:27.051843+00
+ 45ff9491 | successful |       10000 |        0 |         0 |            1 | anc_trsf   | t              |                |      0 | 2026-12-08 21:06:13.058243+00 | 2026-12-08 21:06:14.573462+00
+ c464c3e4 | successful |       10000 |        0 |         0 |            1 | anc_trsf   | t              |                |      0 | 2026-12-08 21:06:17.575941+00 | 2026-12-08 21:06:18.844014+00
+ f130fb87 | successful |       10000 |     1000 |         0 |            1 | anc_trsf   | t              |                |      0 | 2026-12-08 21:06:24.092269+00 | 2026-12-08 21:06:25.558992+00
+ d1559254 | successful |     1000000 |     1000 |      5000 |            1 | anc_trsf   | t              |                |      0 | 2026-12-08 21:06:35.925104+00 | 2026-12-08 21:06:37.428588+00
+(5 rows)
+
+               ?column?               
+--------------------------------------
+ -- webhook_events nip.* since 21:00Z
+(1 row)
+
+       event_type        | processed | attempts | has_error |          created_at           
+-------------------------+-----------+----------+-----------+-------------------------------
+ nip.transfer.initiated  | f         |        0 | f         | 2026-12-08 21:05:26.278745+00
+ nip.transfer.successful | t         |        0 | f         | 2026-12-08 21:05:26.765812+00
+ nip.transfer.initiated  | f         |        0 | f         | 2026-12-08 21:06:13.76126+00
+ nip.transfer.successful | t         |        0 | f         | 2026-12-08 21:06:14.39193+00
+ nip.transfer.initiated  | f         |        0 | f         | 2026-12-08 21:06:18.226052+00
+ nip.transfer.successful | t         |        0 | f         | 2026-12-08 21:06:18.691224+00
+ nip.transfer.initiated  | f         |        0 | f         | 2026-12-08 21:06:24.823644+00
+ nip.transfer.successful | t         |        0 | f         | 2026-12-08 21:06:25.375358+00
+ nip.transfer.initiated  | f         |        0 | f         | 2026-12-08 21:06:36.64418+00
+ nip.transfer.successful | t         |        0 | f         | 2026-12-08 21:06:37.15017+00
+(10 rows)
+
+                     ?column?                     
+--------------------------------------------------
+ -- notification_logs for the sender since 21:00Z
+(1 row)
+
+          event           | channel | status | provider | has_error |          created_at           
+--------------------------+---------+--------+----------+-----------+-------------------------------
+ bank_transfer_successful | email   | sent   | resend   | f         | 2026-12-08 21:05:27.455112+00
+ bank_transfer_successful | email   | sent   | resend   | f         | 2026-12-08 21:06:14.888086+00
+ bank_transfer_successful | email   | sent   | resend   | f         | 2026-12-08 21:06:18.888406+00
+ bank_transfer_successful | email   | sent   | resend   | f         | 2026-12-08 21:06:25.621519+00
+ bank_transfer_successful | email   | sent   | resend   | f         | 2026-12-08 21:06:37.517884+00
+(5 rows)
+
+           ?column?            
+-------------------------------
+ -- anchor_balance_drifts open
+(1 row)
+
+ user4 | status | anchor_available_kobo | mirror_kobo | diff_kobo |         last_seen_at          
+-------+--------+-----------------------+-------------+-----------+-------------------------------
+ 856d  | open   |                 50000 |           0 |     50000 | 2026-12-08 21:05:05.998974+00
+(1 row)
+
+ROLLBACK

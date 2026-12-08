@@ -1,0 +1,31 @@
+{
+  "user": "u2",
+  "note": "",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transfers/bank/preview",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN"
+    },
+    "body": {
+      "beneficiary_ref": "PLACEHOLDER_BENEFICIARY_REF_A",
+      "amount": "10894.00"
+    }
+  },
+  "response": {
+    "status": 402,
+    "elapsed_ms": 625,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "INSUFFICIENT_BALANCE",
+        "message": "Wallet balance is not enough for this purchase",
+        "details": null
+      },
+      "request_id": "9dea18b2331a4276861dfb7930e6a5e6"
+    }
+  }
+}

@@ -88,9 +88,9 @@ Plan: `docs/superpowers/plans/2026-12-03-anchor-phase3-money-in.md`. SOP: `docs/
 - [ ] Live verification: live ₦10,000 inbound (levy, must equal `amount - fee` or it fails closed), then the production flag (phase 4). Allow-list behind the proxy: done. `nip.inbound.completed` payload: not produced by the sandbox
 - Deferred minors: see the ledger and the PR body
 
-## 🟨 Anchor BaaS phase 6, bank transfers out by NIP (PR open to `develop`, not merged), production flag off, `anchor_bank_out_enabled` defaults off
+## 🟨 Anchor BaaS phase 6, bank transfers out by NIP (merged to `develop` 2026-12-08, #78 `ca625fa`, live on staging with `anchor_bank_out_enabled` on), production flag off, the switch defaults off
 
-Plan: `docs/superpowers/plans/2026-12-09-anchor-phase6-bank-out.md` (approved 2026-12-08 19:35 WAT, N1 to N7 defaults, lead amendments R1 to R5). SOP: `docs/sop/2026-12-09-anchor-phase6-bank-out.md`. Ledger: `timp/docs/ledgers/2026-12-09-anchor-phase6-bank-out/`. Probes: `timp/docs/research/anchor-sandbox-captures/2026-12-09-phase6/`.
+Plan: `docs/superpowers/plans/2026-12-09-anchor-phase6-bank-out.md` (approved 2026-12-08 19:35 WAT, N1 to N7 defaults, lead amendments R1 to R5). SOP: `docs/sop/2026-12-09-anchor-phase6-bank-out.md`. Ledger: `timp/docs/ledgers/2026-12-09-anchor-phase6-bank-out/`. Probes: `timp/docs/research/anchor-sandbox-captures/2026-12-09-phase6/`. FE guide: `docs/fe-integration-guide-anchor-bank-out.md`. Captures: `docs/fe-integration-captures/anchor-phase6-staging/`.
 
 - [x] Task 0 sandbox probes + one read-only staging `webhook_events` look: sandbox NIP completes in about 1 s and debits at create (no hold); real `nip.transfer.*` webhooks reach staging (relationship `transfer`); name enquiry never fails in sandbox; `SYSTEM_UNAVAILABLE` seen
 - [x] Task 1 schema: `bank_transfer` / `transfer_fee` / `levy` types, `BookPurpose.fee`, `anchor_nip_transfers`, `anchor_counterparties` (migration `202612090001`)
@@ -98,10 +98,14 @@ Plan: `docs/superpowers/plans/2026-12-09-anchor-phase6-bank-out.md` (approved 20
 - [x] Task 3 send: 3 free per day (bank transfers only, Lagos midnight), then ₦10 fee by book debit first; ₦50 stamp duty levy row from ₦10,000; shared daily limit with P2P; `FEE_CHANGED` (Opus reviewed, fixes folded into Task 4)
 - [x] Task 4 `settle_nip` (webhook, sweep, create COMPLETED), NIP webhooks, 2-minute sweep, orphan-fee sweep, reconciler skip, notifications, NIP return credit excluded from inbound (Opus reviewed + security scan, 1 fix round)
 - [x] Task 5 preview + send endpoints, wallet `bank_transfers_enabled`, admin NIP list, reportable, staging script `scripts/simulate_nip_outcome.py` (Opus reviewed)
-- [ ] Task 6 whole-branch Opus review, PR CI green (lead merges on Adebayo's word)
-- [ ] Mobile Tasks 7 to 9 (data layer, screens, history/detail) on timpbills `main`
-- [ ] Task 10 staging captures + FE guide `docs/fe-integration-guide-anchor-bank-out.md` (after merge)
+- [x] Task 6 whole-branch Opus review, PR #78 CI green, merged 2026-12-08 (`ca625fa`), deployed to staging
+- [x] Mobile Tasks 7 to 9 (data layer, screens, history/detail) on timpbills `main` (`39deb5f..0f07637`)
+- [x] Task 10 staging captures [P6-01] to [P6-84] + FE guide `docs/fe-integration-guide-anchor-bank-out.md` (2026-12-08; PR `docs/anchor-phase6-fe-guide`): five live NIP sends settled by real webhooks, free/₦10/duty previews, `FEE_CHANGED`, 402 with duty, replays, throttle, simulated reversals with the fee refund row
+  - [ ] Not verified live: failed after accept and levy refund (no pending row on the sandbox; the simulator refuses `failed` on a completed row), declines, `BANK_UNAVAILABLE`, `TX_IN_FLIGHT`, switch off, name enquiry miss, daily limit error, push (no device on test user 2)
+  - [ ] Staging drift on test user 2 (mirror about ₦160 above Anchor) from the simulated reversals and the sandbox not taking duty: expected (L20), not acknowledged (no staging admin)
 - [ ] Task 11 iOS simulator pass on staging
+- Follow-ups from Task 10:
+  - [ ] `scripts/simulate_nip_outcome.py` needs `PYTHONPATH=/app` under `docker exec` on staging (fails with `No module named 'app'` otherwise); fix the script's import path or the SOP command
 - [ ] Moved to phase 7 live proof (R2): ₦100 + ₦10,000 live NIP (N7), Anchor's ₦50 fee source, stamp duty mode (N4, R3), recipient statement text (N6), and one failed-after-pending or reversed live transfer to confirm the return credit shape (R5-p6)
 
 ## ✅ Anchor BaaS phase 5, Timpbills to Timpbills transfers, request money, reports (DONE on staging 2026-12-08: #73 `641e32f`, #74, #75, #76; staging `92efeaf`), production flag off (L15)
