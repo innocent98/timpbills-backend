@@ -18,11 +18,12 @@ from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 from app.core.logger import log
-from app.db.models._enums import BookStatus, NipStatus, WalletProvider
+from app.db.models._enums import BookStatus, MigrationStatus, NipStatus, WalletProvider
 from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
 from app.db.models.anchor_balance_drift import AnchorBalanceDrift, DriftStatus
 from app.db.models.anchor_book_transfer import AnchorBookTransfer
 from app.db.models.anchor_nip_transfer import AnchorNipTransfer
+from app.db.models.anchor_wallet_migration import AnchorWalletMigration
 from app.db.models.payment import Payment
 from app.db.models.wallet import Wallet
 from app.integrations.anchor.errors import AnchorError
@@ -100,6 +101,19 @@ class AnchorReconcileService:
             .first()
         )
         if nip is not None:
+            return True
+        if (
+            self._db.query(AnchorWalletMigration.id)
+            .filter(
+                AnchorWalletMigration.user_id == user_id,
+                AnchorWalletMigration.status == MigrationStatus.staged,
+            )
+            .first()
+            is not None
+        ):
+            # Phase 7 L19: the mirror holds the balance while Anchor catches up
+            # through the migration credit, in every row state (a retrying
+            # credit sits in ``queued``, which the check below ignores).
             return True
         row = (
             self._db.query(AnchorBookTransfer.id)

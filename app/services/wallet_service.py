@@ -175,8 +175,12 @@ class WalletService:
                 )
             # LOCK: credit in full, never reject landed money; gate outbound.
             w.balance = new_balance
+            if not (w.spend_locked and w.spend_locked_reason == SpendLockReason.migrating):
+                # A balance move to Anchor in flight keeps its own reason: the
+                # lock must hold until Anchor has the money, and completion
+                # re-checks the cap.
+                w.spend_locked_reason = SpendLockReason.over_cap
             w.spend_locked = True
-            w.spend_locked_reason = SpendLockReason.over_cap
         else:
             w.balance = new_balance
         if commit:
@@ -273,7 +277,7 @@ class WalletService:
         """Room left under the KYC cap once every Anchor credit still owed to
         the wallet (outbox rows queued or sending) has landed. ``None`` means
         unlimited (tier 3). May be negative."""
-        from app.db.models._enums import BookDirection, BookStatus
+        from app.db.models._enums import BookDirection, BookPurpose, BookStatus
         from app.db.models.anchor_book_transfer import AnchorBookTransfer
 
         user = self._db.query(User).filter(User.id == user_id).first()
@@ -291,6 +295,9 @@ class WalletService:
                 AnchorBookTransfer.user_id == user_id,
                 AnchorBookTransfer.direction == BookDirection.credit,
                 AnchorBookTransfer.status.in_((BookStatus.queued, BookStatus.sending)),
+                # A migration credit never lands in the mirror (it already
+                # holds the money), so it is not owed headroom.
+                AnchorBookTransfer.purpose != BookPurpose.migration,
             )
             .all()
         )

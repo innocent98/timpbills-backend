@@ -38,8 +38,10 @@ from app.db.models._enums import (
     BookDirection,
     BookPurpose,
     BookStatus,
+    MigrationStatus,
     MoneyRequestStatus,
     NipStatus,
+    SpendLockReason,
     TransactionStatus,
     TransactionType,
     WalletProvider,
@@ -47,6 +49,7 @@ from app.db.models._enums import (
 from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
 from app.db.models.anchor_book_transfer import AnchorBookTransfer
 from app.db.models.anchor_nip_transfer import AnchorNipTransfer
+from app.db.models.anchor_wallet_migration import AnchorWalletMigration
 from app.db.models.money_request import MoneyRequest
 from app.db.models.payment import Payment, PaymentStatus
 from app.db.models.transaction import Transaction
@@ -85,6 +88,7 @@ from app.services.wallet_service import (
     WalletKeyAlreadyApplied,
     WalletService,
     WalletSpendLocked,
+    _resolve_cap,
 )
 
 if TYPE_CHECKING:
@@ -711,6 +715,11 @@ class AnchorMoneyService:
             except RedisError as exc:
                 log.warning("anchor money lock release failed err=%s", type(exc).__name__)
 
+    def money_lock(self, user_id: UUID):
+        """The per-user money lock for callers outside this service (the
+        balance migration). Same lock, same errors as ``_money_lock``."""
+        return self._money_lock(user_id)
+
     def _p2p_parties(self, sender_id: UUID, recipient_id: UUID) -> tuple[User, User]:
         """Sender readiness and recipient re-validation (same predicate as the
         lookup, Task 2). Every recipient failure is the one neutral error."""
@@ -1138,7 +1147,11 @@ class AnchorMoneyService:
             recipient_wallet = self._db.query(Wallet).filter(Wallet.user_id == got.user_id).first()
             sender_user = self._db.get(User, sent.user_id)
             recipient_user = self._db.get(User, got.user_id)
-            over_cap = bool(recipient_wallet is not None and recipient_wallet.spend_locked)
+            over_cap = bool(
+                recipient_wallet is not None
+                and recipient_wallet.spend_locked
+                and recipient_wallet.spend_locked_reason == SpendLockReason.over_cap
+            )
             paid_request = bool(got_meta.get("request_id") or sent_meta.get("request_id"))
 
             _dispatch_safely(
@@ -1513,11 +1526,12 @@ class AnchorMoneyService:
             return
         alerted = _aware(row.alerted_at)
         if alerted is None or now - alerted >= _ALERT_EVERY:
-            event_name = (
-                "anchor_book_credit_stuck"
-                if row.direction == BookDirection.credit
-                else "anchor_book_debit_stuck"
-            )
+            if row.purpose == BookPurpose.migration:
+                event_name = "anchor_migration_stuck"
+            elif row.direction == BookDirection.credit:
+                event_name = "anchor_book_credit_stuck"
+            else:
+                event_name = "anchor_book_debit_stuck"
             log.error(
                 "%s row=%s purpose=%s deferrals=%s error=%s kobo=%s",
                 event_name,
@@ -1643,7 +1657,10 @@ class AnchorMoneyService:
             alerted = _aware(row.alerted_at)
             if alerted is None or now - alerted >= _ALERT_EVERY:
                 log.error(
-                    "anchor_book_credit_stuck row=%s purpose=%s attempts=%s reason=%s kobo=%s",
+                    "%s row=%s purpose=%s attempts=%s reason=%s kobo=%s",
+                    "anchor_migration_stuck"
+                    if claim.purpose == BookPurpose.migration
+                    else "anchor_book_credit_stuck",
                     row.id,
                     claim.purpose.value,
                     n,
@@ -1662,6 +1679,8 @@ class AnchorMoneyService:
         result: TransferResult,
         n: int,
     ) -> SettleOutcome:
+        if claim.purpose == BookPurpose.migration:
+            return self._finish_migration(claim, row, tx, result, n)
         key = f"anchor_bk:{result.id}"
         amount = Decimal(claim.amount_kobo) / 100
         user_id = claim.user_id
@@ -1706,6 +1725,88 @@ class AnchorMoneyService:
         if outcome is SettleOutcome.completed:
             self._notify_credit(claim.purpose, user_id, tx_reference, meta, amount, new_balance)
         return outcome
+
+    def _finish_migration(
+        self,
+        claim: _Claim,
+        row: AnchorBookTransfer,
+        tx: Transaction,
+        result: TransferResult,
+        n: int,
+    ) -> SettleOutcome:
+        """L8: Anchor now holds the user's balance. The mirror already did, so
+        ``wallets.balance`` is NOT touched (crediting it again would double the
+        balance). Writes the audit link, finishes the migration row, and lifts
+        the ``migrating`` spend lock (only that reason: an ``over_cap`` lock is
+        someone else's). Caller holds the row and tx locks."""
+        key = f"anchor_bk:{result.id}"
+        outcome = SettleOutcome.completed
+        if self._key_applied(key):
+            log.error("anchor_bk_key_collision row=%s", row.id)
+            outcome = SettleOutcome.already_applied
+        elif self._db.query(Payment.id).filter(Payment.transaction_id == tx.id).first() is None:
+            self._add_payment(tx.id, key)
+        now = self._now()
+        row.status = BookStatus.completed
+        row.anchor_transfer_id = result.id
+        row.last_attempt = n
+        row.completed_at = now
+        row.failure_reason = None
+        row.last_error = None
+        row.next_attempt_at = None
+        if tx.status == TransactionStatus.processing:
+            self._tx.transition(
+                tx,
+                to_status=TransactionStatus.success,
+                reason="anchor_migration_completed",
+                commit=False,
+            )
+        migration = self._db.execute(
+            select(AnchorWalletMigration)
+            .where(AnchorWalletMigration.user_id == claim.user_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).scalar_one_or_none()
+        if migration is not None and migration.status != MigrationStatus.completed:
+            migration.status = MigrationStatus.completed
+            migration.completed_at = now
+        self._lift_migrating_lock(claim.user_id)
+        self._db.commit()
+        if outcome is SettleOutcome.completed:
+            self._notify_migration_completed(claim.user_id)
+        return outcome
+
+    def _lift_migrating_lock(self, user_id: UUID) -> None:
+        wallet = self._db.execute(
+            select(Wallet)
+            .where(Wallet.user_id == user_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).scalar_one_or_none()
+        if (
+            wallet is None
+            or not wallet.spend_locked
+            or wallet.spend_locked_reason != SpendLockReason.migrating
+        ):
+            return
+        wallet.spend_locked = False
+        wallet.spend_locked_reason = None
+        # Credits that landed over the cap while the lock was `migrating` kept
+        # that reason; hand the lock back to the cap rule if it still applies.
+        user = self._db.get(User, user_id)
+        cap = _resolve_cap(user.kyc_level) if user is not None else None
+        if cap is not None and wallet.balance > cap:
+            wallet.spend_locked = True
+            wallet.spend_locked_reason = SpendLockReason.over_cap
+
+    def _notify_migration_completed(self, user_id: UUID) -> None:
+        """After the commit. A notification fault never undoes a migration."""
+        from app.services.wallet_migration_service import notify_account_moved  # noqa: PLC0415
+
+        try:
+            notify_account_moved(self._db, user_id)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("anchor_migration: notify failed err=%s", type(exc).__name__)
 
     def _walk_original_to_refunded(self, purpose: BookPurpose, refund_meta: dict) -> None:
         """An admin manual refund leaves the original ``refund_pending`` until the

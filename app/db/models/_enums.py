@@ -30,6 +30,7 @@ class TransactionType(str, enum.Enum):
     bank_transfer  = "bank_transfer"
     transfer_fee   = "transfer_fee"
     levy           = "levy"
+    migration      = "migration"
 
 
 class VirtualAccountStatus(str, enum.Enum):

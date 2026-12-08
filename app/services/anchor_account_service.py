@@ -151,52 +151,6 @@ def _split_name(full_name: str) -> tuple[str, str, str | None]:
     return parts[0], parts[-1], middle
 
 
-def flip_wallet_provider(db: Session, user_id: UUID) -> bool:
-    """L6: the wallet moves to Anchor only when it holds no money and the user
-    has no live (pending or active) Paystack DVA (an active DVA still funds the wallet through
-    Paystack, so the mirror could never match Anchor). Stages only; the caller
-    commits. Returns True when the wallet is (now) on Anchor."""
-    from app.db.models._enums import DVA_BLOCKING_STATUSES, WalletProvider  # noqa: PLC0415
-    from app.db.models.virtual_account import VirtualAccount  # noqa: PLC0415
-    from app.db.models.wallet import Wallet  # noqa: PLC0415
-
-    wallet = db.query(Wallet).filter(Wallet.user_id == user_id).with_for_update().first()
-    if wallet is not None and wallet.balance != 0:
-        return False
-    has_blocking_dva = (
-        db.query(VirtualAccount.id)
-        .filter(
-            VirtualAccount.user_id == user_id,
-            VirtualAccount.status.in_(DVA_BLOCKING_STATUSES),
-        )
-        .first()
-        is not None
-    )
-    if has_blocking_dva:
-        return False
-    if wallet is None:
-        # Wallets are created lazily; an unborn wallet is a zero wallet. Create
-        # it on Anchor now so it is never born as a Paystack wallet.
-        from decimal import Decimal  # noqa: PLC0415
-
-        from app.services.wallet_service import _UNLIMITED_CAP, _resolve_cap  # noqa: PLC0415
-
-        user = db.get(User, user_id)
-        cap = _resolve_cap(user.kyc_level) if user else Decimal("50000.00")
-        db.add(
-            Wallet(
-                user_id=user_id,
-                balance=Decimal("0.00"),
-                balance_cap=cap if cap is not None else _UNLIMITED_CAP,
-                provider=WalletProvider.anchor,
-            )
-        )
-        db.flush()
-        return True
-    wallet.provider = WalletProvider.anchor
-    return True
-
-
 class AnchorAccountService:
     def __init__(self, db: Session, client: Any) -> None:
         self._db = db
@@ -628,10 +582,24 @@ class AnchorAccountService:
         acct.bank_code = active.bank_code
         acct.status = S.active
         self._clear_error(acct, reset_attempts=True)
-        flip_wallet_provider(self._db, user_id)  # same commit as the status change
         self._db.commit()
+        self._enqueue_migration(user_id)
         self._notify_opened(acct)
         return False
+
+    def _enqueue_migration(self, user_id: UUID) -> None:
+        """L10: moving the wallet (and any balance) to Anchor is its own task,
+        queued after the status commit. A lost enqueue is safe: the wallet just
+        stays on Paystack until ``scripts/migrate_wallets_to_anchor.py`` picks
+        the account up (it covers every active account)."""
+        try:
+            from app.workers.tasks.anchor_tasks import migrate_wallet_to_anchor  # noqa: PLC0415
+
+            migrate_wallet_to_anchor.delay(str(user_id))
+        except Exception as exc:  # noqa: BLE001 - the batch script is the backstop
+            log.warning(
+                "anchor_migration: enqueue failed user=%s err=%s", user_id, type(exc).__name__
+            )
 
     def _notify_opened(self, acct: AnchorAccount) -> None:
         from app.services.notification_service import NotificationEvent  # noqa: PLC0415

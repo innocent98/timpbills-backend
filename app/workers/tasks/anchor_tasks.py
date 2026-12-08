@@ -69,6 +69,40 @@ def open_anchor_account(user_id: str) -> str | None:
         db.close()
 
 
+async def migrate_wallet_impl(db: Session, client: Any, redis: Any, user_id: UUID) -> str:
+    """Move one user's wallet to Anchor (L10). Returns the outcome value."""
+    from app.services.wallet_migration_service import WalletMigrationService
+
+    return (await WalletMigrationService(db, client, redis).migrate(user_id)).value
+
+
+async def _migrate_then_close(user_id: UUID, client: Any) -> str:
+    """Own Redis connection and DB session per run: the shared ones are bound
+    to another loop. The shared httpx client is closed before the loop ends."""
+    from redis.asyncio import Redis
+
+    redis = Redis.from_url(settings.REDIS_URL, decode_responses=True)
+    db = SessionLocal()
+    try:
+        return await migrate_wallet_impl(db, client, redis, user_id)
+    finally:
+        db.close()
+        await redis.aclose()
+        await shutdown_http()
+
+
+@celery_app.task(name="app.workers.tasks.anchor_tasks.migrate_wallet_to_anchor")
+def migrate_wallet_to_anchor(user_id: str) -> str | None:
+    """Queued when an Anchor account turns active. Safe to repeat (one
+    migration row per user); a skipped user waits for the next batch run."""
+    from app.integrations.anchor.factory import select_anchor_client
+
+    if not settings.ANCHOR_ENABLED:
+        log.info("migrate_wallet_to_anchor: ANCHOR_ENABLED is off, skipping")
+        return None
+    return asyncio.run(_migrate_then_close(UUID(user_id), select_anchor_client()))
+
+
 _SWEEP_STATUSES = (
     AnchorAccountStatus.customer_pending,
     AnchorAccountStatus.kyc_pending,

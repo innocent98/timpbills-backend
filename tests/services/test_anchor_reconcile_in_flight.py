@@ -13,6 +13,7 @@ from app.db.models._enums import (
     BookDirection,
     BookPurpose,
     BookStatus,
+    MigrationStatus,
     TransactionStatus,
     TransactionType,
     WalletProvider,
@@ -20,6 +21,7 @@ from app.db.models._enums import (
 from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
 from app.db.models.anchor_balance_drift import AnchorBalanceDrift
 from app.db.models.anchor_book_transfer import AnchorBookTransfer
+from app.db.models.anchor_wallet_migration import AnchorWalletMigration
 from app.db.models.transaction import Transaction
 from app.db.models.user import KycLevel, User
 from app.db.models.wallet import Wallet
@@ -162,3 +164,26 @@ def test_reconcile_no_overcredit_alarm_mid_purchase(db_session, log_lines):
     assert _run(db_session, fake, acct) is ReconcileOutcome.skipped_in_flight
     assert db_session.query(AnchorBalanceDrift).filter_by(user_id=user.id).count() == 0
     assert not [m for lvl, m in log_lines if lvl == "ERROR"]
+
+
+def test_reconcile_skips_staged_migration(db_session):
+    """Phase 7 L19: while a migration is staged the mirror holds the balance
+    and Anchor does not yet, in EVERY outbox state (a retrying credit sits in
+    ``queued``, which the ``sending`` check alone would compare and alarm on)."""
+    user, acct = _setup(db_session)
+    row = _row(db_session, user, BookStatus.queued, age_s=3600, direction=BookDirection.credit)
+    db_session.add(
+        AnchorWalletMigration(
+            user_id=user.id,
+            amount_kobo=100_000,
+            book_transfer_id=row.id,
+            status=MigrationStatus.staged,
+        )
+    )
+    db_session.commit()
+    assert _run(db_session, _fake(0), acct) is ReconcileOutcome.skipped_in_flight
+    assert db_session.query(AnchorBalanceDrift).filter_by(user_id=user.id).count() == 0
+    # once completed, the balances are compared again
+    db_session.query(AnchorWalletMigration).update({"status": MigrationStatus.completed})
+    db_session.commit()
+    assert _run(db_session, _fake(0), acct) is ReconcileOutcome.drift_suspect

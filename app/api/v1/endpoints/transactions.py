@@ -79,7 +79,10 @@ async def list_transactions(
     types = _parse_types(type)
     statuses = _parse_statuses(status)
 
-    q = db.query(Transaction).filter(Transaction.user_id == user.id)
+    # The balance migration row is an internal record, never customer history.
+    q = db.query(Transaction).filter(
+        Transaction.user_id == user.id, Transaction.type != TransactionType.migration
+    )
     if types:
         q = q.filter(Transaction.type.in_(types))
     if statuses:
@@ -120,7 +123,11 @@ async def get_transaction(
 ):
     t = (
         db.query(Transaction)
-        .filter(Transaction.user_id == user.id, Transaction.reference == reference)
+        .filter(
+            Transaction.user_id == user.id,
+            Transaction.reference == reference,
+            Transaction.type != TransactionType.migration,
+        )
         .first()
     )
     if not t:
@@ -147,6 +154,7 @@ async def get_transaction_events(
         .filter(
             Transaction.user_id == user.id,
             Transaction.reference == reference,
+            Transaction.type != TransactionType.migration,
         )
         .first()
     )
