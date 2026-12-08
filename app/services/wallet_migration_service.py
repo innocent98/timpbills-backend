@@ -22,7 +22,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -43,6 +43,7 @@ from app.db.models.anchor_nip_transfer import AnchorNipTransfer
 from app.db.models.anchor_wallet_migration import AnchorWalletMigration
 from app.db.models.payment import Payment
 from app.db.models.transaction import Transaction
+from app.db.models.user import User
 from app.db.models.wallet import Wallet
 from app.services.anchor_money_service import (
     AnchorMoneyService,
@@ -106,12 +107,61 @@ RETRYABLE = frozenset(
 )
 
 
-def notify_account_moved(db: Session, user_id: UUID) -> None:
-    """Call site for the ``anchor_account_moved`` notice (L14).
+def notify_account_moved(db: Session, user_id: UUID) -> bool:
+    """Send the ``anchor_account_moved`` notice (L14), at most once per user.
 
-    TODO(Task 8): dispatch the push and email once per user (``notified_at``).
-    Deliberately a no-op in Task 5, which adds no notification event."""
-    return None
+    The claim is ``notified_at``: one conditional UPDATE (null to now) that
+    commits BEFORE the enqueue, so two racing callers, a rerun and the
+    ``moved_backfill`` script can never both send. If the enqueue itself fails
+    the claim is released so the backfill can pick the user up. Returns True
+    when this call sent it. The account number goes to the owner's push and
+    email only; nothing here logs it."""
+    mig = db.query(AnchorWalletMigration).filter(AnchorWalletMigration.user_id == user_id).first()
+    if mig is None or mig.status != MigrationStatus.completed or mig.notified_at is not None:
+        return False
+    acct = db.query(AnchorAccount).filter(AnchorAccount.user_id == user_id).first()
+    user = db.get(User, user_id)
+    if acct is None or not acct.account_number or user is None:
+        return False
+    bank_name = (acct.bank_name or "Providus Bank").title()
+    account_number = acct.account_number
+    email = user.email
+    claimed = db.execute(
+        update(AnchorWalletMigration)
+        .where(AnchorWalletMigration.id == mig.id, AnchorWalletMigration.notified_at.is_(None))
+        .values(notified_at=datetime.now(UTC))
+        .execution_options(synchronize_session=False)
+    ).rowcount
+    db.commit()
+    if claimed != 1:
+        return False
+    try:
+        from app.services.notification_service import (  # noqa: PLC0415
+            NotificationEvent,
+            build_account_moved_context,
+        )
+        from app.workers.tasks.notification_tasks import dispatch_delay  # noqa: PLC0415
+
+        dispatch_delay(
+            user_id=str(user_id),
+            user_email=email,
+            event=NotificationEvent.anchor_account_moved,
+            context=build_account_moved_context(
+                bank_name=bank_name, account_number=account_number
+            ),
+        )
+    except Exception as exc:  # noqa: BLE001 - release the claim so the backfill retries
+        log.warning("anchor_migration: moved notice enqueue failed err=%s", type(exc).__name__)
+        db.rollback()
+        db.execute(
+            update(AnchorWalletMigration)
+            .where(AnchorWalletMigration.id == mig.id)
+            .values(notified_at=None)
+            .execution_options(synchronize_session=False)
+        )
+        db.commit()
+        return False
+    return True
 
 
 def has_paystack_work_in_flight(db: Session, user_id: UUID, *, now: datetime | None = None) -> bool:

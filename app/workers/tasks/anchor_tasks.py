@@ -652,3 +652,15 @@ def settle_anchor_nip_transfers() -> int:
     if not settings.ANCHOR_ENABLED:
         return 0
     return asyncio.run(_nip_sweep_then_close(select_anchor_client()))
+
+
+@celery_app.task(name="app.workers.tasks.anchor_tasks.anchor_migration_summary")
+def anchor_migration_summary() -> dict[str, int]:
+    """Daily migration report (L19): one INFO line with counts and kobo, and an
+    ERROR once the DVA window has passed while a Paystack wallet holds money."""
+    from app.services.anchor_migration_report import log_migration_summary
+
+    if not settings.ANCHOR_ENABLED:
+        return {}
+    with _session_scope() as db:
+        return log_migration_summary(db)

@@ -695,3 +695,37 @@ async def test_activation_with_live_dva_still_migrates(db_session, fake_redis, _
     assert (
         db_session.query(Wallet).filter_by(user_id=user.id).one().provider is WalletProvider.anchor
     )
+
+
+# ── L14: the moved notice, once per user ─────────────────────────────────────
+
+
+@pytest.fixture
+def moved_calls(monkeypatch):
+    from app.workers.tasks import notification_tasks
+
+    calls: list[dict] = []
+    monkeypatch.setattr(notification_tasks, "dispatch_delay", lambda **kw: calls.append(kw))
+    return calls
+
+
+async def test_settled_migration_sends_the_moved_notice_once(env, _enabled, moved_calls):
+    assert await env.mig.migrate(env.user.id) is MigrationOutcome.staged
+    assert moved_calls == []  # nothing until the money is at Anchor
+    (book,) = _book_rows(env)
+    assert await env.money.settle(book.id) is SettleOutcome.completed
+    assert [c["event"].value for c in moved_calls] == ["anchor_account_moved"]
+    assert moved_calls[0]["user_id"] == str(env.user.id)
+    assert _migration_row(env).notified_at is not None
+    assert await env.money.settle(book.id) is SettleOutcome.already_applied  # a replay
+    assert await env.mig.migrate(env.user.id) is MigrationOutcome.already_migrated
+    assert len(moved_calls) == 1
+
+
+async def test_zero_balance_migration_sends_the_moved_notice_at_once(env, _enabled, moved_calls):
+    env.db.query(Wallet).update({"balance": Decimal("0.00")})
+    env.db.commit()
+    assert await env.mig.migrate(env.user.id) is MigrationOutcome.completed_zero
+    assert [c["event"].value for c in moved_calls] == ["anchor_account_moved"]
+    assert await env.mig.migrate(env.user.id) is MigrationOutcome.already_migrated
+    assert len(moved_calls) == 1

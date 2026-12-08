@@ -255,6 +255,29 @@ class PaystackClient:
         stop=stop_after_attempt(3),
         wait=wait_exponential(multiplier=1, min=1, max=8),
     )
+    async def deactivate_dedicated_account(self, *, dedicated_account_id: str) -> None:
+        """Turn a dedicated account off at Paystack (phase 7 L16, window end).
+
+        ASSUMPTION, NOT VERIFIED AGAINST PAYSTACK DOCS: ``DELETE
+        /dedicated_account/{id}`` is the deactivate call, and it answers
+        ``status: true`` once the account is off. Paystack's docs returned 403
+        to automated fetches, so the verb, path and response were not read.
+        Confirm on staging with a throwaway DVA before running
+        ``scripts/deactivate_paystack_dvas.py --apply`` in production. A
+        rejection raises PaystackError (not retried)."""
+        async with httpx.AsyncClient(timeout=15) as c:
+            r = await c.delete(
+                f"{self._base}/dedicated_account/{dedicated_account_id}",
+                headers=self._headers,
+            )
+        _check(r)
+
+    @retry(
+        reraise=True,
+        retry=retry_if_exception(_is_retryable_paystack_error),
+        stop=stop_after_attempt(3),
+        wait=wait_exponential(multiplier=1, min=1, max=8),
+    )
     async def fetch_customer_dedicated_account(
         self, *, customer_code: str
     ) -> DedicatedAccountDetails | None:

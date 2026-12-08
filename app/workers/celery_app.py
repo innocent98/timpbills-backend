@@ -106,6 +106,12 @@ celery_app.conf.beat_schedule = {
         "task": "app.workers.tasks.anchor_tasks.settle_anchor_nip_transfers",
         "schedule": crontab(minute="*/2"),
     },
+    # Phase 7 (L19): daily migration summary and, after the DVA window, the
+    # Paystack liability error. Counts and kobo only.
+    "anchor-migration-summary-daily": {
+        "task": "app.workers.tasks.anchor_tasks.anchor_migration_summary",
+        "schedule": crontab(hour=6, minute=0),  # 06:00 UTC, 07:00 in Lagos
+    },
     "sweep-referrals-nightly": {
         "task": "app.workers.tasks.referral_tasks.sweep_referrals",
         "schedule": crontab(hour=2, minute=15),  # 02:15 UTC

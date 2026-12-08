@@ -68,6 +68,21 @@ def upgrade() -> None:
         "anchor_wallet_migrations",
         ["status", "created_at"],
     )
+    op.create_table(
+        "anchor_notice_sends",
+        sa.Column("id", uuid_t, primary_key=True),
+        sa.Column(
+            "user_id",
+            uuid_t,
+            sa.ForeignKey("users.id", ondelete="RESTRICT"),
+            nullable=False,
+        ),
+        sa.Column("kind", sa.String(), nullable=False),
+        sa.Column("period", sa.String(), nullable=False, server_default=""),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.UniqueConstraint("user_id", "kind", "period", name="uq_anchor_notice_user_kind_period"),
+    )
+    op.create_index("ix_anchor_notice_kind_period", "anchor_notice_sends", ["kind", "period"])
     op.add_column("anchor_accounts", sa.Column("bvn_source", sa.String(), nullable=True))
     op.add_column(
         "anchor_accounts",
@@ -79,6 +94,8 @@ def downgrade() -> None:
     bind = op.get_bind()
     op.drop_column("anchor_accounts", "l5_reentries")
     op.drop_column("anchor_accounts", "bvn_source")
+    op.drop_index("ix_anchor_notice_kind_period", table_name="anchor_notice_sends")
+    op.drop_table("anchor_notice_sends")
     op.drop_index("ix_wallet_migration_status_created", table_name="anchor_wallet_migrations")
     op.drop_table("anchor_wallet_migrations")
     if bind.dialect.name == "postgresql":
