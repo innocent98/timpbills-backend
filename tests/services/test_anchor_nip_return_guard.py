@@ -108,3 +108,24 @@ async def test_return_carrying_our_session_id_is_ignored(env):
     env.fake._transactions[txn].session_id = row.session_id
     res = await AnchorInboundService(env.db, env.fake).apply_transaction(txn, source="webhook")
     assert res.outcome is InboundOutcome.nip_return_ignored
+
+
+async def test_same_session_id_on_another_account_is_not_suppressed(env):  # noqa: F811
+    """A Timpbills user can NIP-pay another Timpbills NUBAN: that recipient's
+    credit carries the same session id (and may echo our reference) and must
+    still be credited. Only a credit to the transfer's own sender account is a
+    return."""
+    env.fake.set_nip_outcome("COMPLETED")
+    await _send(env, "100.00")
+    row = _nip(env)
+    svc = AnchorInboundService(env.db, env.fake)
+    other = "17000000000000-anc_acc"
+    assert not svc._is_nip_return(
+        other, [row.anchor_transfer_id], [f"{row.base_reference}-a1"], [row.session_id]
+    )
+    assert not svc._is_nip_return(None, [row.anchor_transfer_id], [], [row.session_id])
+    assert svc._is_nip_return(DEP_A, [], [], [row.session_id])
+    inbound = env.fake.add_inbound(other, 1_000_000)
+    env.fake._inbound[inbound].session_id = row.session_id
+    res = await svc.apply(inbound, source="webhook")
+    assert res.outcome is not InboundOutcome.nip_return_ignored
