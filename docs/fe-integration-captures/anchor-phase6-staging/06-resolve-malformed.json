@@ -1,0 +1,43 @@
+{
+  "user": "u2",
+  "note": "",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transfers/bank/resolve",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN"
+    },
+    "body": {
+      "bank_code": "000013",
+      "account_number": "12345"
+    }
+  },
+  "response": {
+    "status": 422,
+    "elapsed_ms": 605,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "VALIDATION_ERROR",
+        "message": "Validation failed",
+        "details": [
+          {
+            "type": "value_error",
+            "loc": [
+              "body",
+              "account_number"
+            ],
+            "msg": "Value error, account number must be 10 digits",
+            "ctx": {
+              "error": {}
+            }
+          }
+        ]
+      },
+      "request_id": "b4a1f5efe5db48fb82c9f68c93785b52"
+    }
+  }
+}

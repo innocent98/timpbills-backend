@@ -1,0 +1,35 @@
+{
+  "user": "u2",
+  "note": "",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transfers/bank",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN",
+      "X-Pin-Token": "PLACEHOLDER_TOKEN",
+      "Idempotency-Key": "PLACEHOLDER_UUID_V4_C"
+    },
+    "body": {
+      "beneficiary_ref": "PLACEHOLDER_BENEFICIARY_REF_A",
+      "amount": "100.00",
+      "expected_fee": "0.00",
+      "narration": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+  },
+  "response": {
+    "status": 422,
+    "elapsed_ms": 554,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "NARRATION_TOO_LONG",
+        "message": "Keep your note to 100 characters or fewer.",
+        "details": null
+      },
+      "request_id": "b6037212a76a48f39c236d7d040bdc4c"
+    }
+  }
+}

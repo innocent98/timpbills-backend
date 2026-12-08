@@ -1,0 +1,46 @@
+{
+  "user": "u2",
+  "note": "",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/transactions/202612082206TMPB27d2417G8N3T42Y3",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "elapsed_ms": 534,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "202612082206TMPB27d2417G8N3T42Y3",
+        "type": "bank_transfer",
+        "status": "success",
+        "amount": "10000.00",
+        "fee": "0.00",
+        "currency": "NGN",
+        "created_at": "2026-12-08T21:06:35.020230Z",
+        "meta": {
+          "fee": "10.00",
+          "bank_code": "000013",
+          "bank_name": "GTBANK PLC",
+          "narration": "school fees",
+          "paid_from": "anchor",
+          "stamp_duty": "50.00",
+          "account_name": "PLACEHOLDER_NAME",
+          "fee_reference": "202612082206TMPF27d241JDJSKBV6V5",
+          "account_number": "PLACEHOLDER_NUBAN_OTHER",
+          "levy_reference": "202612082206TMPL27d241EJT3HB1DAZ",
+          "idempotency_key": "PLACEHOLDER_UUID_V4_I",
+          "notified_successful": true
+        }
+      },
+      "error": null,
+      "request_id": "d0d913c2b12c449bb183d5214653a9b9"
+    }
+  }
+}

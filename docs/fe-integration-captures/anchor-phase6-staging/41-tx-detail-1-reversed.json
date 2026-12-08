@@ -1,0 +1,46 @@
+{
+  "user": "u2",
+  "note": "",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/transactions/202612082205TMPB27d241ZP93JDR55P",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "elapsed_ms": 537,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "202612082205TMPB27d241ZP93JDR55P",
+        "type": "bank_transfer",
+        "status": "refunded",
+        "amount": "100.00",
+        "fee": "0.00",
+        "currency": "NGN",
+        "created_at": "2026-12-08T21:05:25.028007Z",
+        "meta": {
+          "fee": "0.00",
+          "bank_code": "000013",
+          "bank_name": "GTBANK PLC",
+          "narration": "rent share",
+          "paid_from": "anchor",
+          "simulated": true,
+          "stamp_duty": "0.00",
+          "account_name": "PLACEHOLDER_NAME_OTHER",
+          "account_number": "PLACEHOLDER_NUBAN_OTHER",
+          "idempotency_key": "PLACEHOLDER_UUID_V4_A",
+          "notified_reversed": true,
+          "notified_successful": true
+        }
+      },
+      "error": null,
+      "request_id": "6cecd31934c04901b03452c76ec5fbd1"
+    }
+  }
+}

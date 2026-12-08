@@ -1,0 +1,31 @@
+{
+  "user": "u2",
+  "note": "",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transfers/bank/resolve",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN"
+    },
+    "body": {
+      "bank_code": "000023",
+      "account_number": "PLACEHOLDER_NUBAN_U2"
+    }
+  },
+  "response": {
+    "status": 422,
+    "elapsed_ms": 533,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "CANNOT_SEND_TO_SELF",
+        "message": "You cannot send money to yourself.",
+        "details": null
+      },
+      "request_id": "d3ed906bcc5c4dedbec15d9252aea71b"
+    }
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "user": "u2",
+  "note": "",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transfers/bank",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN",
+      "X-Pin-Token": "PLACEHOLDER_TOKEN",
+      "Idempotency-Key": "PLACEHOLDER_UUID_V4_F"
+    },
+    "body": {
+      "beneficiary_ref": "PLACEHOLDER_BENEFICIARY_REF_A",
+      "amount": "100.00",
+      "expected_fee": "0.00"
+    }
+  },
+  "response": {
+    "status": 409,
+    "elapsed_ms": 612,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "FEE_CHANGED",
+        "message": "The fee for this transfer has changed. Check the new total and try again.",
+        "details": {
+          "amount": "100.00",
+          "fee": "10.00",
+          "stamp_duty": "0.00",
+          "total": "110.00",
+          "free_transfers_left_today": 0,
+          "daily_remaining": "199500.00"
+        }
+      },
+      "request_id": "a906bff9fba948e2a90794205545dd91"
+    }
+  }
+}

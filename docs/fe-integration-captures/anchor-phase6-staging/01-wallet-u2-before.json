@@ -1,0 +1,31 @@
+{
+  "user": "u2",
+  "note": "",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/wallet",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "elapsed_ms": 676,
+    "body": {
+      "success": true,
+      "data": {
+        "balance": "11334.00",
+        "balance_cap": "300000.00",
+        "currency": "NGN",
+        "provider": "anchor",
+        "card_funding_enabled": false,
+        "bank_transfers_enabled": true
+      },
+      "error": null,
+      "request_id": "5fd0204a284c48d8b54c36c57679ea11"
+    }
+  }
+}

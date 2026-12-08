@@ -1,0 +1,46 @@
+{
+  "source": "staging webhook_events.raw (as received from Anchor sandbox), read-only",
+  "event_type": "nip.transfer.initiated",
+  "payload": {
+    "data": {
+      "id": "17967639259171059-anc_et_ts",
+      "type": "nip.transfer.initiated",
+      "attributes": {
+        "createdAt": "2026-12-08T21:05:25.917232458"
+      },
+      "relationships": {
+        "account": {
+          "data": {
+            "id": "17961631169632-anc_acc",
+            "type": "DepositAccount"
+          }
+        },
+        "program": {
+          "data": {
+            "id": "Default",
+            "type": "Program"
+          }
+        },
+        "customer": {
+          "data": {
+            "id": "17961630973991-anc_ind_cst",
+            "type": "IndividualCustomer"
+          }
+        },
+        "transfer": {
+          "data": {
+            "id": "1796763925899457-anc_trsf",
+            "type": "NIP_TRANSFER"
+          }
+        },
+        "counterParty": {
+          "data": {
+            "id": "17967639252566-anc_cp",
+            "type": "CounterParty"
+          }
+        }
+      }
+    },
+    "included": []
+  }
+}

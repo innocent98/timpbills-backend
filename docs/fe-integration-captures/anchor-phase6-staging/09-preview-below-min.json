@@ -1,0 +1,31 @@
+{
+  "user": "u2",
+  "note": "",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transfers/bank/preview",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN"
+    },
+    "body": {
+      "beneficiary_ref": "PLACEHOLDER_BENEFICIARY_REF_A",
+      "amount": "10.00"
+    }
+  },
+  "response": {
+    "status": 422,
+    "elapsed_ms": 563,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "AMOUNT_TOO_LOW",
+        "message": "The least you can send is ₦50.",
+        "details": null
+      },
+      "request_id": "e777a47e7a624bbcb9415942fc9b256e"
+    }
+  }
+}

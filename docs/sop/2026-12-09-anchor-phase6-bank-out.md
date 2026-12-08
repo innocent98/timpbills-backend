@@ -1,6 +1,6 @@
 # SOP: Anchor BaaS phase 6, bank transfers out by NIP (2026-12-09)
 
-> Status: PR open to `develop` (branch `feature/anchor-phase6-bank-out`), not merged. Production stays off: `ANCHOR_ENABLED` is off in prod, and the new switch `anchor_bank_out_enabled` defaults to OFF when the row is absent. Staging captures and the FE guide (Task 10) come after the merge. The live proof (real ₦100 and ₦10,000 transfers) moved to phase 7 (lead amendment R2).
+> Status: merged to `develop` 2026-12-08 (PR #78, `ca625fa`) and live on staging, where `anchor_bank_out_enabled` is on since 2026-12-08. Production stays off: `ANCHOR_ENABLED` is off in prod, and the new switch `anchor_bank_out_enabled` defaults to OFF when the row is absent. Staging captures and the FE guide (Task 10): `docs/fe-integration-guide-anchor-bank-out.md`, captures `docs/fe-integration-captures/anchor-phase6-staging/`. Task 11 (iOS simulator pass) follows. The live proof (real ₦100 and ₦10,000 transfers) moved to phase 7 (lead amendment R2).
 
 ## What shipped
 A user with an active Anchor account can send naira to any Nigerian bank account by NIP: pick a bank, type the account number, see the account name, enter the amount and an optional note, see a preview (fee, free transfers left today, stamp duty, total), approve with the money-ops PIN token, and get a status page.
@@ -64,7 +64,8 @@ Lead's calls L1 to L24 were accepted; the build changed or clarified these (plan
 - Every task TDD with the touched test files plus named neighbour files (phase 4 and 5 money, P2P, inbound, reconcile, book webhook, replay); CI runs the full suite.
 - Opus reviews on Tasks 3, 4, 5 and the whole branch; a security scan on Task 4; all findings fixed or recorded in the ledger.
 - Alembic: one head, upgrade, downgrade, upgrade on a scratch Postgres 16.
-- Not yet verified live: everything after the merge (Task 10 captures, Task 11 iOS simulator pass); real settlement timing, the return credit shape, Anchor's ₦50 fee source, stamp duty deduction, what the recipient's statement shows, name enquiry misses, per-account NIP limits (phase 7).
+- Verified live on staging (Task 10, 2026-12-08): five NIP sends settled by real `nip.transfer.successful` webhooks in about 1.5 s, free/₦10/duty previews, `FEE_CHANGED`, 402 with duty, replays, throttle, simulated `reversed` with the fee refund row, emails. See the guide's verification table.
+- Not yet verified live: Task 11 iOS simulator pass; failed after accept and the levy refund (the sandbox completes at once; the simulator refuses `failed` on a completed row, by design); push on a device; real settlement timing, the return credit shape, Anchor's ₦50 fee source, stamp duty deduction, what the recipient's statement shows, name enquiry misses, per-account NIP limits (phase 7).
 
 ## Operate
 Switches and settings (`app_settings`, no deploy):
@@ -95,6 +96,8 @@ The reconciler skips a user while a NIP row is young `sending` (no Anchor id) or
 
 Staging simulator (staging only; refuses unless `ENVIRONMENT` is a sandbox env AND the Anchor host is the sandbox host):
 ```bash
+# on staging with plain docker exec, set PYTHONPATH (else: No module named 'app'):
+#   docker exec -i -e PYTHONPATH=/app timpbills-staging_api python scripts/simulate_nip_outcome.py <ref> reversed
 docker compose exec -T api python scripts/simulate_nip_outcome.py <tx reference> reversed          # dry run
 docker compose exec -T api python scripts/simulate_nip_outcome.py <tx reference> reversed --apply
 ```
