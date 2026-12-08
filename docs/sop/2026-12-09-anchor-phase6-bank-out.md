@@ -1,6 +1,6 @@
 # SOP: Anchor BaaS phase 6, bank transfers out by NIP (2026-12-09)
 
-> Status: merged to `develop` 2026-12-08 (PR #78, `ca625fa`) and live on staging, where `anchor_bank_out_enabled` is on since 2026-12-08. Production stays off: `ANCHOR_ENABLED` is off in prod, and the new switch `anchor_bank_out_enabled` defaults to OFF when the row is absent. Staging captures and the FE guide (Task 10): `docs/fe-integration-guide-anchor-bank-out.md`, captures `docs/fe-integration-captures/anchor-phase6-staging/`. Task 11 (iOS simulator pass) follows. The live proof (real ₦100 and ₦10,000 transfers) moved to phase 7 (lead amendment R2).
+> Status: merged to `develop` 2026-12-08 (PR #78, `ca625fa`) and live on staging, where `anchor_bank_out_enabled` is on since 2026-12-08. Production stays off: `ANCHOR_ENABLED` is off in prod, and the new switch `anchor_bank_out_enabled` defaults to OFF when the row is absent. Staging captures and the FE guide (Task 10): `docs/fe-integration-guide-anchor-bank-out.md`, captures `docs/fe-integration-captures/anchor-phase6-staging/`. Task 11 (iOS simulator pass) passed on staging 2026-12-08: `docs/fe-integration-captures/anchor-phase6-staging/sim-pass-2026-12-09.md`. The live proof (real ₦100 and ₦10,000 transfers) moved to phase 7 (lead amendment R2).
 
 ## What shipped
 A user with an active Anchor account can send naira to any Nigerian bank account by NIP: pick a bank, type the account number, see the account name, enter the amount and an optional note, see a preview (fee, free transfers left today, stamp duty, total), approve with the money-ops PIN token, and get a status page.
@@ -65,7 +65,8 @@ Lead's calls L1 to L24 were accepted; the build changed or clarified these (plan
 - Opus reviews on Tasks 3, 4, 5 and the whole branch; a security scan on Task 4; all findings fixed or recorded in the ledger.
 - Alembic: one head, upgrade, downgrade, upgrade on a scratch Postgres 16.
 - Verified live on staging (Task 10, 2026-12-08): five NIP sends settled by real `nip.transfer.successful` webhooks in about 1.5 s, free/₦10/duty previews, `FEE_CHANGED`, 402 with duty, replays, throttle, simulated `reversed` with the fee refund row, emails. See the guide's verification table.
-- Not yet verified live: Task 11 iOS simulator pass; failed after accept and the levy refund (the sandbox completes at once; the simulator refuses `failed` on a completed row, by design); push on a device; real settlement timing, the return credit shape, Anchor's ₦50 fee source, stamp duty deduction, what the recipient's statement shows, name enquiry misses, per-account NIP limits (phase 7).
+- Verified on the iOS simulator (Task 11, 2026-12-08, test user 2): options sheet with the switch on and off, bank search and name enquiry, a Timpbills number routed to free P2P, free sends with the counter line, the 4th send with the ₦10 fee and its "Transfer fee" row, double tap sends once, low balance (inline, and fee-inclusive from the server preview), detail rows, a filed report, and a simulated `reversed` refunding amount + fee with the `bank_transfer_reversed` email. Notes: `docs/fe-integration-captures/anchor-phase6-staging/sim-pass-2026-12-09.md`.
+- Not yet verified live: the ₦10,000 duty flow and the pending "Transfer on its way" state in the app; failed after accept and the levy refund (the sandbox completes at once; the simulator refuses `failed` on a completed row, by design); push on a device; real settlement timing, the return credit shape, Anchor's ₦50 fee source, stamp duty deduction, what the recipient's statement shows, name enquiry misses, per-account NIP limits (phase 7).
 
 ## Operate
 Switches and settings (`app_settings`, no deploy):
@@ -116,4 +117,5 @@ Use it for `reversed` (and `failed` on a row still pending). Never run it in a l
 - A reopened transfer that fails again: the `notified_failed` marker suppresses the second push, and the refund figure would count a fee already refunded (rare: needs a late completion then a reversal).
 - One send chains up to three Anchor calls with GET retries (about 80 s each) and can outlast the 180 s money lock; row locks and the absent rule keep it safe. Tighten the timeouts.
 - The simulator's test-only `sandbox_host` / `base_url` parameters (not reachable from the CLI): move to settings monkeypatching.
+- Task 11 app findings: hardcoded "3 free / ₦10" fee copy (`p2p_confirm_sheet.dart:29`), counter line meaning, bank search aliases, "purchase" wording on the fee-inclusive balance error, two report buttons on the detail page, one slow detail load.
 - CI advisory checks: `ruff format` would reformat four new files; mypy reports the usual Column typing pattern in `anchor_bank_transfer_service.py`.

@@ -88,7 +88,7 @@ Plan: `docs/superpowers/plans/2026-12-03-anchor-phase3-money-in.md`. SOP: `docs/
 - [ ] Live verification: live ₦10,000 inbound (levy, must equal `amount - fee` or it fails closed), then the production flag (phase 4). Allow-list behind the proxy: done. `nip.inbound.completed` payload: not produced by the sandbox
 - Deferred minors: see the ledger and the PR body
 
-## 🟨 Anchor BaaS phase 6, bank transfers out by NIP (merged to `develop` 2026-12-08, #78 `ca625fa`, live on staging with `anchor_bank_out_enabled` on), production flag off, the switch defaults off
+## 🟨 Anchor BaaS phase 6, bank transfers out by NIP (CLOSED pending merge of the closing docs PR; merged to `develop` 2026-12-08, #78 `ca625fa`, live on staging with `anchor_bank_out_enabled` on), production flag off, the switch defaults off
 
 Plan: `docs/superpowers/plans/2026-12-09-anchor-phase6-bank-out.md` (approved 2026-12-08 19:35 WAT, N1 to N7 defaults, lead amendments R1 to R5). SOP: `docs/sop/2026-12-09-anchor-phase6-bank-out.md`. Ledger: `timp/docs/ledgers/2026-12-09-anchor-phase6-bank-out/`. Probes: `timp/docs/research/anchor-sandbox-captures/2026-12-09-phase6/`. FE guide: `docs/fe-integration-guide-anchor-bank-out.md`. Captures: `docs/fe-integration-captures/anchor-phase6-staging/`.
 
@@ -102,10 +102,19 @@ Plan: `docs/superpowers/plans/2026-12-09-anchor-phase6-bank-out.md` (approved 20
 - [x] Mobile Tasks 7 to 9 (data layer, screens, history/detail) on timpbills `main` (`39deb5f..0f07637`)
 - [x] Task 10 staging captures [P6-01] to [P6-84] + FE guide `docs/fe-integration-guide-anchor-bank-out.md` (2026-12-08; PR `docs/anchor-phase6-fe-guide`): five live NIP sends settled by real webhooks, free/₦10/duty previews, `FEE_CHANGED`, 402 with duty, replays, throttle, simulated reversals with the fee refund row
   - [ ] Not verified live: failed after accept and levy refund (no pending row on the sandbox; the simulator refuses `failed` on a completed row), declines, `BANK_UNAVAILABLE`, `TX_IN_FLIGHT`, switch off, name enquiry miss, daily limit error, push (no device on test user 2)
-  - [ ] Staging drift on test user 2 (mirror about ₦160 above Anchor) from the simulated reversals and the sandbox not taking duty: expected (L20), not acknowledged (no staging admin)
-- [ ] Task 11 iOS simulator pass on staging
+  - [ ] Staging drift on test user 2 (mirror about ₦160 above Anchor, about ₦110 more after the Task 11 reversal on 2026-12-08) from the simulated reversals and the sandbox not taking duty: expected (L20), not acknowledged (no staging admin)
+- [x] Task 11 iOS simulator pass on staging (2026-12-08, user 2): options sheet on/off, bank search + name, Timpbills number routed to P2P, ₦100 free with note, webhook settle + email, 4th send ₦10 fee + "Transfer fee" row, double tap sends once, low balance (inline and fee-inclusive), detail rows, report, simulated `reversed` with fee refund + email PASS; notes in `docs/fe-integration-captures/anchor-phase6-staging/sim-pass-2026-12-09.md`
+  - [ ] Not on the sim: ₦10,000 stamp duty (balance; API captures [P6-32] to [P6-35]), daily limit (tier 1 limit above the balance), "Transfer on its way" pending state (sandbox settles at once)
+  - [ ] Push popup and sound: needs a real device (optional, Adebayo)
 - Follow-ups from Task 10:
   - [ ] `scripts/simulate_nip_outcome.py` needs `PYTHONPATH=/app` under `docker exec` on staging (fails with `No module named 'app'` otherwise); fix the script's import path or the SOP command
+- Follow-ups from Task 11 (mobile, not blocking):
+  - [ ] Confirm sheet fee copy hardcodes "3 free" and "₦10" (`p2p_confirm_sheet.dart:29`); use the quote or add `free_per_day` to the preview
+  - [ ] "Free transfers left today: N" counts before this transfer; pick one meaning and word it
+  - [ ] Bank search has no aliases ("guaranty" finds nothing)
+  - [ ] Fee-inclusive low balance shows the generic "not enough for this purchase" banner; map it to the transfer copy, and check amount + fee on the amount page
+  - [ ] Two report buttons on the detail page (footer "Report issue" sends nothing), same as phase 5
+  - [ ] One detail page took about 6 s to load (not reproduced)
 - [ ] Moved to phase 7 live proof (R2): ₦100 + ₦10,000 live NIP (N7), Anchor's ₦50 fee source, stamp duty mode (N4, R3), recipient statement text (N6), and one failed-after-pending or reversed live transfer to confirm the return credit shape (R5-p6)
 
 ## ✅ Anchor BaaS phase 5, Timpbills to Timpbills transfers, request money, reports (DONE on staging 2026-12-08: #73 `641e32f`, #74, #75, #76; staging `92efeaf`), production flag off (L15)
