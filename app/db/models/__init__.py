@@ -2,6 +2,8 @@ from app.db.models.admin_user import AdminUser  # noqa: F401
 from app.db.models.anchor_account import AnchorAccount  # noqa: F401
 from app.db.models.anchor_balance_drift import AnchorBalanceDrift  # noqa: F401
 from app.db.models.anchor_book_transfer import AnchorBookTransfer  # noqa: F401
+from app.db.models.anchor_counterparty import AnchorCounterparty  # noqa: F401
+from app.db.models.anchor_nip_transfer import AnchorNipTransfer  # noqa: F401
 from app.db.models.kyc_record import KycRecord  # noqa: F401
 from app.db.models.money_request import MoneyRequest  # noqa: F401
 from app.db.models.notification_log import NotificationLog  # noqa: F401

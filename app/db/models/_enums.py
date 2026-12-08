@@ -27,6 +27,9 @@ class TransactionType(str, enum.Enum):
     reward_clawback = "reward_clawback"
     p2p_sent       = "p2p_sent"
     p2p_received   = "p2p_received"
+    bank_transfer  = "bank_transfer"
+    transfer_fee   = "transfer_fee"
+    levy           = "levy"
 
 
 class VirtualAccountStatus(str, enum.Enum):
@@ -76,6 +79,7 @@ class BookPurpose(str, enum.Enum):
     clawback = "clawback"
     external = "external"
     p2p      = "p2p"
+    fee      = "fee"
 
 
 class BookStatus(str, enum.Enum):
@@ -84,6 +88,14 @@ class BookStatus(str, enum.Enum):
     completed      = "completed"
     failed         = "failed"
     late_completed = "late_completed"
+
+
+class NipStatus(str, enum.Enum):
+    sending    = "sending"     # create outcome unknown, looked up by reference
+    pending    = "pending"     # accepted by Anchor, money held
+    successful = "successful"
+    failed     = "failed"
+    reversed   = "reversed"
 
 
 class MoneyRequestStatus(str, enum.Enum):
