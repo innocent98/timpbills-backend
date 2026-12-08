@@ -2,6 +2,7 @@
 (Task 7) add routes."""
 
 from decimal import Decimal
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from redis.exceptions import RedisError
@@ -11,6 +12,7 @@ from app.api.deps import (
     get_anchor_money_service,
     get_db,
     get_idempotency_service,
+    get_money_request_service,
     get_p2p_recipient_service,
     require_full_auth_gates,
     require_idempotency_key,
@@ -20,6 +22,7 @@ from app.core.config import settings
 from app.core.limiter import limiter, per_user_or_ip
 from app.db.models.transaction import Transaction
 from app.db.models.user import User
+from app.schemas.money_requests import MoneyRequestCreate, MoneyRequestOut
 from app.schemas.transfer_reports import ReportRequest, ReportResponse
 from app.schemas.transfers import (
     P2PLookupRequest,
@@ -38,7 +41,18 @@ from app.services.anchor_money_errors import (
 )
 from app.services.anchor_money_service import AnchorMoneyService, P2POutcome
 from app.services.idempotency_service import IdempotencyConflict, IdempotencyService
+from app.services.money_request_service import (
+    CannotRequestSelf,
+    MoneyRequestService,
+    RequestLimit,
+    RequestNotFound,
+    request_http_error,
+)
 from app.services.narration import NarrationTooLong, NoteTooLong, clean_narration
+from app.services.notification_service import (
+    notify_money_request_declined,
+    notify_money_request_received,
+)
 from app.services.p2p_errors import (
     AccountNotReady,
     LookupLimit,
@@ -222,6 +236,220 @@ def _refresh_pending(db: Session, cached_body: dict) -> dict:
     if tx is None or tx.status.value == "pending":
         return cached_body
     return {**cached_body, "data": {**data, "status": tx.status.value}}
+
+
+# ── money requests (L17 to L19) ────────────────────────────────────────────
+
+
+def _request_errors(exc: Exception) -> HTTPException:
+    if isinstance(exc, RequestNotFound | RequestLimit | CannotRequestSelf):
+        return request_http_error(exc)
+    return p2p_money_http_error(exc)
+
+
+REQUEST_CREATE_ERRORS = (
+    *P2P_SEND_ERRORS,
+    RequestLimit,
+    CannotRequestSelf,
+    RequestNotFound,
+)
+
+
+async def _idem_acquire(idem: IdempotencyService, user: User, idem_key: str, endpoint: str, body):
+    req_hash = idem.hash_body(user_id=str(user.id), endpoint=endpoint, body=body)
+    try:
+        state, cached = await idem.lookup_or_acquire(
+            user_id=str(user.id), key=idem_key, request_hash=req_hash
+        )
+    except IdempotencyConflict:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "IDEMPOTENCY_CONFLICT",
+                "message": "Idempotency key reused with different request",
+            },
+        ) from None
+    return req_hash, state, cached
+
+
+@router.post("/requests", response_model=None, status_code=201)
+@limiter.limit("30/minute", key_func=per_user_or_ip)
+async def create_money_request(
+    request: Request,
+    body: MoneyRequestCreate,
+    idem_key: str = Depends(require_idempotency_key),
+    user: User = Depends(require_full_auth_gates),
+    svc: MoneyRequestService = Depends(get_money_request_service),
+    recipients: P2PRecipientService = Depends(get_p2p_recipient_service),
+    money: AnchorMoneyService = Depends(get_anchor_money_service),
+    idem: IdempotencyService = Depends(get_idempotency_service),
+    db: Session = Depends(get_db),
+):
+    """Ask a Timpbills user (from a lookup ``recipient_ref``) to pay you. No
+    money moves, so no PIN token."""
+    rid = getattr(request.state, "request_id", None)
+    try:
+        if body.narration is not None and len(body.narration) > MAX_RAW_NARRATION_CHARS:
+            raise NarrationTooLong()
+        note = clean_narration(body.narration)
+        money.guard_p2p_enabled()
+    except (NarrationTooLong, PaymentsUnavailable) as exc:
+        raise p2p_money_http_error(exc) from None
+    amount = body.amount.quantize(Decimal("0.01"))
+    req_hash, state, cached = await _idem_acquire(
+        idem,
+        user,
+        idem_key,
+        "/transfers/requests",
+        {"recipient_ref": body.recipient_ref, "amount": str(amount), "narration": note},
+    )
+    if state == "hit":
+        assert cached is not None
+        return cached[1]
+    if state == "in_flight":
+        raise await _tx_in_flight_error(idem, user, idem_key)
+
+    try:
+        req = await svc.create(user, recipients, body.recipient_ref, amount, note)
+        out = success(
+            MoneyRequestOut(**svc.view(req, user.id)).model_dump(mode="json"), request_id=rid
+        )
+        await idem.store(
+            user_id=str(user.id),
+            key=idem_key,
+            request_hash=req_hash,
+            response_status=201,
+            response_body=out,
+        )
+    except REQUEST_CREATE_ERRORS as exc:
+        db.rollback()
+        await idem.release_in_flight(user_id=str(user.id), key=idem_key)
+        raise _request_errors(exc) from None
+    except HTTPException:
+        await idem.release_in_flight(user_id=str(user.id), key=idem_key)
+        raise
+    notify_money_request_received(db, req.id)
+    return out
+
+
+@router.get("/requests", response_model=None, status_code=200)
+@limiter.limit("60/minute", key_func=per_user_or_ip)
+async def list_money_requests(
+    request: Request,
+    direction: Literal["incoming", "outgoing"] = "incoming",
+    status: Literal["pending", "paid", "declined", "cancelled", "expired"] | None = None,
+    user: User = Depends(require_full_auth_gates),
+    svc: MoneyRequestService = Depends(get_money_request_service),
+):
+    rows = svc.list(user, direction, status)
+    data = [MoneyRequestOut(**r).model_dump(mode="json") for r in rows]
+    return success(data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.post("/requests/{request_id}/pay", response_model=None, status_code=200)
+@limiter.limit("30/minute", key_func=per_user_or_ip)
+async def pay_money_request(
+    request_id: str,
+    request: Request,
+    idem_key: str = Depends(require_idempotency_key),
+    user: User = Depends(require_full_auth_gates),
+    _pin_token: str = Depends(require_pin_token),
+    svc: MoneyRequestService = Depends(get_money_request_service),
+    money: AnchorMoneyService = Depends(get_anchor_money_service),
+    idem: IdempotencyService = Depends(get_idempotency_service),
+    db: Session = Depends(get_db),
+):
+    """Pay a request addressed to you, through the same ``send_p2p`` as a
+    normal transfer (limits, locks, in-flight guard, over-cap rule)."""
+    rid = getattr(request.state, "request_id", None)
+    try:
+        money.guard_p2p_enabled()
+    except PaymentsUnavailable as exc:
+        raise p2p_money_http_error(exc) from None
+    req_hash, state, cached = await _idem_acquire(
+        idem, user, idem_key, f"/transfers/requests/{request_id}/pay", {}
+    )
+    if state == "hit":
+        assert cached is not None
+        return _refresh_pending(db, cached[1])
+    if state == "in_flight":
+        raise await _tx_in_flight_error(idem, user, idem_key)
+
+    try:
+        req = svc.lock_for_payment(user, request_id)
+        result = await money.send_p2p(
+            sender_id=user.id,
+            recipient_id=req.requester_id,
+            amount=Decimal(req.amount),
+            narration=req.narration,
+            idem_key=idem_key,
+            request_id=req.id,
+        )
+        if result.outcome is P2POutcome.failed:
+            raise p2p_failed_error(result.code)
+        tx = db.query(Transaction).filter(Transaction.reference == result.tx_reference).one()
+        body_out = success(_send_body(tx), request_id=rid)
+        await idem.store(
+            user_id=str(user.id),
+            key=idem_key,
+            request_hash=req_hash,
+            response_status=200,
+            response_body=body_out,
+        )
+        return body_out
+    except (*P2P_SEND_ERRORS, RequestNotFound) as exc:
+        db.rollback()  # release the request row lock
+        await idem.release_in_flight(user_id=str(user.id), key=idem_key)
+        raise _request_errors(exc) from None
+    except HTTPException:
+        await idem.release_in_flight(user_id=str(user.id), key=idem_key)
+        raise
+    except Exception:
+        # Unexpected: money may be held; keep the sentinel (same-key retry
+        # gets 409 TX_IN_FLIGHT, never a second payment).
+        raise
+
+
+async def _resolve_request(
+    request: Request, user: User, db: Session, action, request_id: str, svc, *, notify
+):
+    try:
+        req = action(user, request_id)
+    except (RequestNotFound, RequestNotOpen, PurchaseInFlight) as exc:
+        db.rollback()
+        raise _request_errors(exc) from None
+    if notify is not None:
+        notify(db, req.id)
+    data = MoneyRequestOut(**svc.view(req, user.id)).model_dump(mode="json")
+    return success(data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.post("/requests/{request_id}/decline", response_model=None, status_code=200)
+@limiter.limit("30/minute", key_func=per_user_or_ip)
+async def decline_money_request(
+    request_id: str,
+    request: Request,
+    user: User = Depends(require_full_auth_gates),
+    svc: MoneyRequestService = Depends(get_money_request_service),
+    db: Session = Depends(get_db),
+):
+    """Payee only. Only from pending, else 409 REQUEST_NOT_OPEN."""
+    return await _resolve_request(
+        request, user, db, svc.decline, request_id, svc, notify=notify_money_request_declined
+    )
+
+
+@router.post("/requests/{request_id}/cancel", response_model=None, status_code=200)
+@limiter.limit("30/minute", key_func=per_user_or_ip)
+async def cancel_money_request(
+    request_id: str,
+    request: Request,
+    user: User = Depends(require_full_auth_gates),
+    svc: MoneyRequestService = Depends(get_money_request_service),
+    db: Session = Depends(get_db),
+):
+    """Requester only. Only from pending, else 409 REQUEST_NOT_OPEN. No push."""
+    return await _resolve_request(request, user, db, svc.cancel, request_id, svc, notify=None)
 
 
 @router.post("/requests/{request_id}/report", response_model=None, status_code=201)

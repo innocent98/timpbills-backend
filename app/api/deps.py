@@ -24,6 +24,7 @@ from app.integrations.termii import factory as _termii_factory
 from app.services.admin_session_store import AdminSessionStore
 from app.services.auth_service import AuthService
 from app.services.gift_card_service import GiftCardService
+from app.services.money_request_service import MoneyRequestService
 from app.services.p2p_recipient_service import P2PRecipientService
 from app.services.token_store import RedisTokenStore, TokenStore
 
@@ -599,3 +600,10 @@ def get_p2p_recipient_service(
     redis: Redis = Depends(get_redis),
 ) -> P2PRecipientService:
     return P2PRecipientService(db=db, redis=redis)
+
+
+def get_money_request_service(
+    db: Session = Depends(get_db),
+    redis: Redis = Depends(get_redis),
+) -> MoneyRequestService:
+    return MoneyRequestService(db=db, redis=redis)
