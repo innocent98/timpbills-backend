@@ -52,6 +52,7 @@ from app.services.anchor_account_service import (
     PhoneRequired,
     activation_release_attempt,
     activation_reserve_attempt,
+    l5_needs_support,
     passed_bvn_tail,
 )
 from app.services.anchor_rollout import anchor_enabled_for
@@ -128,13 +129,14 @@ def _bvn_step_available(db: Session, user: User) -> bool:
     return anchor_enabled_for(db, user) and user.kyc_level == _TIER_REQUIRED_FOR_START["bvn"]
 
 
-def _activation_available(db: Session, user: User) -> bool:
+def _activation_available(db: Session, user: User, row: AnchorAccount | None = None) -> bool:
     """A verified user (tier 2/3) with no stored BVN: the L5 path. Tier 1 uses
     the normal BVN step (`bvn_step_available`)."""
     return (
         anchor_enabled_for(db, user)
         and user.kyc_level in (KycLevel.tier_2, KycLevel.tier_3)
         and not user.bvn_bidx
+        and not l5_needs_support(row)
         and passed_bvn_tail(db, user.id) is not None
     )
 
@@ -153,7 +155,7 @@ def _body(db: Session, row: AnchorAccount | None, user: User) -> dict:
             "needs_phone_input": False,
             "message": None,
             "bvn_step_available": _bvn_step_available(db, user),
-            "activation_available": _activation_available(db, user),
+            "activation_available": _activation_available(db, user, None),
             "receiving_enabled": False,
         }
     reverify = row.status == S.phone_reverify
@@ -167,7 +169,7 @@ def _body(db: Session, row: AnchorAccount | None, user: User) -> dict:
         "needs_phone_input": bool(reverify and not row.bvn_phone_ciphertext),
         "message": _message(row),
         "bvn_step_available": _bvn_step_available(db, user),
-        "activation_available": _activation_available(db, user),
+        "activation_available": _activation_available(db, user, row),
         "receiving_enabled": row.status == S.active,
     }
 

@@ -327,7 +327,7 @@ class WalletMigrationService:
         early = self._skip_reason(user_id, self._read_wallet(user_id))
         if early is not None:
             self._db.rollback()
-            return early
+            return self._counted(user_id, early)
         mirror_before = _kobo(self._read_wallet(user_id).balance)
 
         # The deposit account may already hold money: inbound transfers credit
@@ -345,6 +345,7 @@ class WalletMigrationService:
             return MigrationOutcome.anchor_unavailable
         anchor_kobo = int(balance.available_kobo)
 
+        await self._before_wallet_lock()
         wallet = self._db.execute(
             select(Wallet)
             .where(Wallet.user_id == user_id)
@@ -354,7 +355,7 @@ class WalletMigrationService:
         skip = self._skip_reason(user_id, wallet)
         if skip is not None:
             self._db.rollback()
-            return skip
+            return self._counted(user_id, skip)
         mirror_kobo = _kobo(wallet.balance)
         if mirror_kobo != mirror_before:
             # The mirror moved while the Anchor balance was in flight: the
@@ -441,6 +442,11 @@ class WalletMigrationService:
         log.info("anchor_migration_staged kobo=%s", kobo)
         return MigrationOutcome.staged
 
+    async def _before_wallet_lock(self) -> None:
+        """No-op seam, called after the provider/mirror reads and right before
+        the wallet row lock. Concurrency tests replace it to release a racing
+        writer into exactly this window."""
+
     def _write_row(self, user_id: UUID, *, now: datetime, **fields: Any) -> None:
         """Insert the user's migration row, or finish the ``retrying`` one in
         place (the unique user_id allows one row, whose attempts are kept)."""
@@ -456,8 +462,18 @@ class WalletMigrationService:
         for key, value in fields.items():
             setattr(row, key, value)
 
+    def _counted(self, user_id: UUID, outcome: MigrationOutcome) -> MigrationOutcome:
+        """Skips ops must be able to see: Paystack work still open blocks the
+        move, and a gift card stuck in review would otherwise be invisible after
+        the task's retries run out. Count it on the (retrying) migration row;
+        nothing is staged. Other skips (busy, rows open, not paystack) stay quiet."""
+        if outcome is MigrationOutcome.in_flight:
+            return self._failed_attempt(user_id, outcome)
+        return outcome
+
     def _failed_attempt(self, user_id: UUID, outcome: MigrationOutcome) -> MigrationOutcome:
-        """Count a failed balance check on the user's migration row (one commit,
+        """Count a failed check (balance mismatch, negative delta, or Paystack
+        work still open) on the user's migration row (one commit,
         nothing staged, wallet untouched). At the cap the row becomes
         ``needs_ops`` and stays that way until ops reset it."""
         try:

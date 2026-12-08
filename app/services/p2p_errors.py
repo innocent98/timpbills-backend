@@ -14,6 +14,7 @@ from app.services.anchor_money_errors import (
     BALANCE_MOVING_MESSAGE,
     BVN_REQUIRED_MESSAGE,
     PAYMENTS_UNAVAILABLE_MESSAGE,
+    WALLET_SPEND_LOCKED_MESSAGE,  # noqa: F401 - re-exported for callers and tests
     AccountFrozen,
     AmountTooLow,
     BalanceMoving,
@@ -25,6 +26,7 @@ from app.services.anchor_money_errors import (
     RequestNotOpen,
     SelfTransfer,
     WalletFrozenUntilBvn,
+    spend_locked_error,
 )
 from app.services.narration import NarrationTooLong
 from app.services.wallet_service import InsufficientBalance, WalletSpendLocked
@@ -141,11 +143,6 @@ def http_error(exc: Exception) -> HTTPException:
 ACCOUNT_FROZEN_MESSAGE = "Your account is on hold. Please contact support."
 PAYMENT_DECLINED_MESSAGE = "This payment could not go through. No money left your account."
 INSUFFICIENT_BALANCE_MESSAGE = "Wallet balance is not enough for this purchase"
-WALLET_SPEND_LOCKED_MESSAGE = (
-    "Your wallet is on hold because a recent transfer put "
-    "your balance above your KYC limit. Upgrade your KYC to "
-    "spend from your wallet."
-)
 TX_IN_FLIGHT_MESSAGE = "Transaction is still being processed; retry shortly"
 RECIPIENT_UNAVAILABLE_MESSAGE = (
     "We could not send to this account right now. Please try again later."
@@ -222,7 +219,7 @@ def p2p_money_http_error(exc: Exception) -> HTTPException:
     if isinstance(exc, PaymentDeclined):
         return _coded(422, "PAYMENT_DECLINED", PAYMENT_DECLINED_MESSAGE)
     if isinstance(exc, WalletSpendLocked):
-        return _coded(423, "WALLET_SPEND_LOCKED", WALLET_SPEND_LOCKED_MESSAGE)
+        return _coded(*spend_locked_error(exc))
     if isinstance(exc, PurchaseInFlight):
         return _coded(409, "TX_IN_FLIGHT", TX_IN_FLIGHT_MESSAGE)
     if isinstance(exc, RecipientUnavailable):

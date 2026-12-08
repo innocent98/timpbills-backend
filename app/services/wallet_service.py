@@ -80,7 +80,14 @@ class WalletProviderChanged(Exception):
 
 
 class WalletSpendLocked(Exception):
-    """Outbound money-move attempted while the wallet is spend-locked."""
+    """Outbound money-move attempted while the wallet is spend-locked.
+
+    ``reason`` is the wallet's lock reason (``over_cap`` or ``migrating``) so
+    the API can say "balance is moving" instead of "above your KYC limit"."""
+
+    def __init__(self, *args: object, reason: SpendLockReason | None = None) -> None:
+        super().__init__(*args)
+        self.reason = reason
 
 
 class WalletService:
@@ -252,7 +259,9 @@ class WalletService:
             and (w.provider != WalletProvider.paystack or w.spend_locked)
         ):
             self._db.rollback()
-            raise WalletSpendLocked("wallet moved rails before the debit")
+            raise WalletSpendLocked(
+                "wallet moved rails before the debit", reason=w.spend_locked_reason
+            )
         if expected_provider is not None and w is not None and w.provider != expected_provider:
             raise WalletProviderChanged(expected_provider, w.provider)
         if idempotency_key is not None and (
@@ -348,7 +357,7 @@ class WalletService:
         w = self._db.query(Wallet).filter(Wallet.user_id == user_id).first()
         if w is not None and w.spend_locked:
             raise WalletSpendLocked(
-                "wallet is spend-locked pending a KYC upgrade"
+                "wallet is spend-locked pending a KYC upgrade", reason=w.spend_locked_reason
             )
 
     def clear_spend_lock_if_within_cap(self, *, user_id: UUID) -> bool:

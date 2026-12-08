@@ -299,3 +299,20 @@ async def test_balance_moving_on_transfer_and_gift_card(client, db_session):
 def test_balance_moving_copy_has_no_dashes():
     text = anchor_money_errors.BALANCE_MOVING_MESSAGE
     assert text == MOVING and "—" not in text and "–" not in text
+
+
+@pytest.mark.asyncio
+async def test_wallet_exposes_spend_locked_reason(client, db_session):
+    from app.db.models._enums import SpendLockReason
+
+    _, headers = await _seed_logged_in_user(client)
+    user = _paystack_wallet(db_session)
+    data = (await client.get("/api/v1/wallet", headers=headers)).json()["data"]
+    assert data["spend_locked"] is False and data["spend_locked_reason"] is None
+    w = db_session.query(Wallet).filter(Wallet.user_id == user.id).one()
+    w.provider = WalletProvider.anchor
+    w.spend_locked = True
+    w.spend_locked_reason = SpendLockReason.migrating
+    db_session.commit()
+    data = (await client.get("/api/v1/wallet", headers=headers)).json()["data"]
+    assert data["spend_locked"] is True and data["spend_locked_reason"] == "migrating"

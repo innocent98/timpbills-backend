@@ -213,7 +213,10 @@ async def test_in_flight_paystack_tx_skipped(env, _enabled, tx_type, status):
     assert await env.mig.migrate(env.user.id) is MigrationOutcome.in_flight
     w = _wallet(env)
     assert w.provider is WalletProvider.paystack and not w.spend_locked
-    assert env.db.query(AnchorWalletMigration).count() == 0 and _enabled.sent == []
+    assert _enabled.sent == [] and _book_rows(env) == []
+    row = _migration_row(env)
+    assert row.status == MigrationStatus.retrying and row.attempts == 1
+    assert row.amount_kobo == 0 and row.book_transfer_id is None
     # once it resolves, the next run moves the money
     env.db.refresh(tx)
     TransactionService(db=env.db).transition(
@@ -729,3 +732,35 @@ async def test_zero_balance_migration_sends_the_moved_notice_at_once(env, _enabl
     assert [c["event"].value for c in moved_calls] == ["anchor_account_moved"]
     assert await env.mig.migrate(env.user.id) is MigrationOutcome.already_migrated
     assert len(moved_calls) == 1
+
+
+async def test_in_flight_is_counted_then_needs_ops_at_the_cap(env, caplog, _enabled):
+    from app.services.wallet_migration_service import MAX_FAILED_ATTEMPTS
+
+    TransactionService(db=env.db).create(
+        user_id=env.user.id, type=TransactionType.gift_card, amount=Decimal("100.00")
+    )
+    for _ in range(MAX_FAILED_ATTEMPTS - 1):
+        assert await env.mig.migrate(env.user.id) is MigrationOutcome.in_flight
+    assert _migration_row(env).status == MigrationStatus.retrying
+    assert await env.mig.migrate(env.user.id) is MigrationOutcome.needs_ops
+    row = _migration_row(env)
+    assert row.status == MigrationStatus.needs_ops and row.attempts == MAX_FAILED_ATTEMPTS
+    assert "anchor_migration_needs_ops" in caplog.text
+    assert _book_rows(env) == [] and _wallet(env).provider is WalletProvider.paystack
+    assert env.db.query(AnchorWalletMigration).filter_by(user_id=env.user.id).count() == 1
+
+
+async def test_in_flight_then_cleared_finishes_the_same_row(env, _enabled):
+    tx = TransactionService(db=env.db).create(
+        user_id=env.user.id, type=TransactionType.airtime, amount=Decimal("100.00")
+    )
+    assert await env.mig.migrate(env.user.id) is MigrationOutcome.in_flight
+    assert await env.mig.migrate(env.user.id) is MigrationOutcome.in_flight
+    TransactionService(db=env.db).transition(tx, to_status=TransactionStatus.failed, reason="t")
+    env.db.commit()
+    assert await env.mig.migrate(env.user.id) is MigrationOutcome.staged
+    assert env.db.query(AnchorWalletMigration).filter_by(user_id=env.user.id).count() == 1
+    row = _migration_row(env)
+    assert row.status == MigrationStatus.staged and row.attempts == 2
+    assert row.amount_kobo > 0 and len(_book_rows(env)) == 1

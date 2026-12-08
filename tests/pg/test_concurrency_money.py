@@ -276,10 +276,12 @@ def test_migrate_twice_concurrently_one_outbox_row(pg, fake_anchor, race, _pg_mo
 # ── 4. a late DVA credit against the migration ───────────────────────────────
 
 
-def dva_credit(session, user_id, amount) -> str:
+def dva_credit(session, user_id, amount, start_hook=None) -> str:
     """The money block of the Paystack DVA webhook (webhooks.py, dedicated_nuban):
     create the funding tx, forward it if the wallet now lives on Anchor, else
     credit the mirror. Same service calls, same order, one commit."""
+    if start_hook is not None:
+        start_hook()
     tx_svc = TransactionService(db=session)
     tx = tx_svc.create(
         user_id=user_id,
@@ -306,14 +308,23 @@ def test_dva_forward_and_migration_race_balance_correct(pg, fake_anchor, race):
     s.close()
     seed_anchor(fake_anchor, dep_acct_a=0)
 
+    # The barrier is NOT at thread start. Migrate has already passed its in-flight
+    # check, read the mirror and fetched the Anchor balance, and waits right
+    # before its wallet row lock; the webhook waits at its first step. Both are
+    # released together, so the provider decision in forward_dva_credit and the
+    # flip in migrate genuinely contend on the wallet FOR UPDATE. (A DVA tx that
+    # is already pending is a separate guard: migrate returns in_flight.)
     async def migrate(r):
         svc = WalletMigrationService(r.session, fake_anchor, r.redis)
-        r.sync()
+
+        async def hook():
+            r.sync()
+
+        svc._before_wallet_lock = hook
         return await svc.migrate(uid)
 
     async def late_dva(r):
-        r.sync()
-        return dva_credit(r.session, uid, "2000.00")
+        return dva_credit(r.session, uid, "2000.00", start_hook=r.sync)
 
     mig, dva = race(migrate, late_dva)
 
@@ -325,9 +336,13 @@ def test_dva_forward_and_migration_race_balance_correct(pg, fake_anchor, race):
     async def converge():
         redis = fresh_redis()
         c = check(pg)
-        if count(c, AnchorWalletMigration, AnchorWalletMigration.user_id == uid) == 0:
-            retry = WalletMigrationService(c, fake_anchor, redis)
-            assert await retry.migrate(uid) is MigrationOutcome.staged
+        # A pass that was busy or saw the webhook's pending tx (in_flight, which
+        # leaves a `retrying` row) is simply run again; one that staged is a no-op.
+        retry = WalletMigrationService(c, fake_anchor, redis)
+        assert await retry.migrate(uid) in (
+            MigrationOutcome.staged,
+            MigrationOutcome.already_migrated,
+        )
         c.close()
         await drain(pg, fake_anchor, redis)
         await redis.aclose()

@@ -253,14 +253,20 @@ def test_rejection_then_reactivation_with_the_right_bvn_reuses_the_row(db_sessio
     assert row.status == S.active
 
 
-def test_same_bvn_retry_after_phone_refusal_does_not_reset_row(db_session):
+def test_same_bvn_retry_after_phone_refusal_is_needs_support(db_session):
+    from app.services.anchor_account_service import ActivationNeedsSupport
+
     u = _user(db_session)
     _passed(db_session, u)
     row = _svc(db_session).activate_existing(u, BVN, "female", ADDR)
     row.status = S.kyc_rejected
     row.rejection_reason = "phone_update_refused"
     db_session.commit()
-    row = _svc(db_session).activate_existing(u, BVN, None, None)
+    # u.bvn_bidx is still set here (a row from before the release): the guard
+    # must fire BEFORE the "retry of a lost response" branch, not loop on 200.
+    with pytest.raises(ActivationNeedsSupport):
+        _svc(db_session).activate_existing(u, BVN, None, None)
+    db_session.refresh(row)
     assert row.status == S.kyc_rejected and row.rejection_reason == "phone_update_refused"
 
 
@@ -319,8 +325,9 @@ def test_l5_reentry_does_not_reset_attempts(db_session):
     assert row.status == S.awaiting_bvn and row.attempts == 3
 
 
-def test_l5_non_identity_rejection_stays_terminal(db_session, caplog_errors):
+def test_l5_non_identity_rejection_releases_bvn_and_is_terminal(db_session, caplog_errors):
     from app.integrations.anchor.fake import FakeAnchorClient
+    from app.services.anchor_account_service import ActivationNeedsSupport
 
     fake = FakeAnchorClient()
     svc = AnchorAccountService(db_session, fake)
@@ -329,5 +336,32 @@ def test_l5_non_identity_rejection_stays_terminal(db_session, caplog_errors):
     row = _reject_cycle(db_session, svc, fake, u, "99999999911", outcome="rejected_policy")
     assert row.l5_reentries == 0
     db_session.refresh(u)
-    assert u.bvn_bidx is not None  # BVN kept
+    assert u.bvn_bidx is None and u.bvn_ciphertext is None  # released, never squatted
     assert "anchor_l5_rejected_needs_ops" in caplog_errors.text
+    with pytest.raises(ActivationNeedsSupport):
+        svc.activate_existing(u, "99999999911", "female", ADDR)
+    db_session.refresh(u)
+    assert u.bvn_bidx is None
+
+
+def test_l5_phone_refusal_releases_bvn(db_session):
+    import asyncio
+
+    from app.integrations.anchor.fake import FakeAnchorClient
+
+    fake = FakeAnchorClient()
+    svc = AnchorAccountService(db_session, fake)
+    u = _user(db_session)
+    _passed(db_session, u)
+    row = svc.activate_existing(u, BVN, "female", ADDR)
+    asyncio.run(svc.advance(u.id))
+    row = db_session.execute(select(AnchorAccount).where(AnchorAccount.user_id == u.id)).scalar_one()
+    row.status = S.phone_reverify
+    db_session.commit()
+    # release path used by the phone-refused branch
+    row.status = S.kyc_rejected
+    row.rejection_reason = "phone_update_refused"
+    assert svc._release_l5_bvn(row, reason="phone_update_refused") is True
+    db_session.commit()
+    db_session.refresh(u)
+    assert u.bvn_bidx is None and u.bvn_ciphertext is None

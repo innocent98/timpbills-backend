@@ -24,6 +24,7 @@ from app.db.models._enums import (
     MigrationStatus,
     WalletProvider,
 )
+from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
 from app.db.models.anchor_book_transfer import AnchorBookTransfer
 from app.db.models.anchor_wallet_migration import AnchorWalletMigration
 from app.db.models.user import User
@@ -71,6 +72,19 @@ def collect_summary(db: Session, *, now: datetime) -> dict[str, int]:
         .scalar()
         or 0
     )
+    # Active Anchor account, wallet still on Paystack: the users the task and
+    # script have not managed to move (blocked, retrying, needs_ops, or not tried).
+    stuck, oldest = (
+        db.query(func.count(AnchorAccount.id), func.min(AnchorAccount.created_at))
+        .join(Wallet, Wallet.user_id == AnchorAccount.user_id)
+        .filter(AnchorAccount.status == AnchorAccountStatus.active, paystack)
+        .one()
+    )
+    oldest_hours = 0
+    if oldest is not None:
+        if oldest.tzinfo is None:
+            oldest = oldest.replace(tzinfo=UTC)
+        oldest_hours = max(int((now - oldest).total_seconds() // 3600), 0)
     start = now.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
     fwd, fwd_kobo = db.query(
         func.count(AnchorBookTransfer.id),
@@ -89,6 +103,8 @@ def collect_summary(db: Session, *, now: datetime) -> dict[str, int]:
         "staged": int(staged),
         "staged_kobo": int(staged_kobo),
         "needs_ops": int(needs_ops),
+        "active_unmigrated": int(stuck),
+        "active_unmigrated_oldest_hours": oldest_hours,
         "forwarded_today": int(fwd),
         "forwarded_today_kobo": int(fwd_kobo),
     }
@@ -100,7 +116,8 @@ def log_migration_summary(db: Session, *, now: datetime | None = None) -> dict[s
     log.info(
         "anchor_migration_summary paystack_wallets=%s paystack_with_balance=%s "
         "paystack_balance_kobo=%s frozen_wallets=%s frozen_kobo=%s staged=%s "
-        "staged_kobo=%s needs_ops=%s forwarded_today=%s forwarded_today_kobo=%s",
+        "staged_kobo=%s needs_ops=%s active_unmigrated=%s "
+        "active_unmigrated_oldest_hours=%s forwarded_today=%s forwarded_today_kobo=%s",
         s["paystack_wallets"],
         s["paystack_with_balance"],
         s["paystack_balance_kobo"],
@@ -109,6 +126,8 @@ def log_migration_summary(db: Session, *, now: datetime | None = None) -> dict[s
         s["staged"],
         s["staged_kobo"],
         s["needs_ops"],
+        s["active_unmigrated"],
+        s["active_unmigrated_oldest_hours"],
         s["forwarded_today"],
         s["forwarded_today_kobo"],
     )

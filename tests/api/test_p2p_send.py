@@ -619,3 +619,36 @@ def test_reused_copy_matches_phase4():
     assert ACCOUNT_FROZEN_MESSAGE == bills.ACCOUNT_FROZEN_MESSAGE
     assert PAYMENT_DECLINED_MESSAGE == bills.PAYMENT_DECLINED_MESSAGE
     assert INSUFFICIENT_BALANCE_MESSAGE == "Wallet balance is not enough for this purchase"
+
+
+@pytest.mark.asyncio
+async def test_send_while_migration_credit_outstanding_409_balance_moving(client, db_session):
+    from app.db.models._enums import SpendLockReason
+    from app.services.anchor_money_errors import BALANCE_MOVING_MESSAGE
+
+    sender, rcpt, headers, pin = await _setup(client, db_session)
+    w = db_session.query(Wallet).filter(Wallet.user_id == sender.id).one()
+    w.spend_locked = True
+    w.spend_locked_reason = SpendLockReason.migrating
+    db_session.commit()
+    r = await client.post(
+        URL, json=_body(_ref(db_session, client, sender, rcpt)), headers=_hdrs(headers, pin)
+    )
+    assert r.status_code == 409, r.text
+    assert _err(r)["code"] == "BALANCE_MOVING" and _err(r)["message"] == BALANCE_MOVING_MESSAGE
+    assert get_fake_anchor()._balances[RCPT_DEP] == 0
+
+
+@pytest.mark.asyncio
+async def test_send_over_cap_lock_keeps_423(client, db_session):
+    from app.db.models._enums import SpendLockReason
+
+    sender, rcpt, headers, pin = await _setup(client, db_session)
+    w = db_session.query(Wallet).filter(Wallet.user_id == sender.id).one()
+    w.spend_locked = True
+    w.spend_locked_reason = SpendLockReason.over_cap
+    db_session.commit()
+    r = await client.post(
+        URL, json=_body(_ref(db_session, client, sender, rcpt)), headers=_hdrs(headers, pin)
+    )
+    assert r.status_code == 423 and _err(r)["code"] == "WALLET_SPEND_LOCKED"

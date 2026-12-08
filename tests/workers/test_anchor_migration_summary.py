@@ -59,10 +59,25 @@ def _user(db, *, balance, provider=WalletProvider.paystack, bvn=False):
     return u
 
 
+def _active_account(db, user, *, age_hours):
+    from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
+
+    db.add(
+        AnchorAccount(
+            user_id=user.id,
+            status=AnchorAccountStatus.active,
+            deposit_account_id=f"dep-{uuid4().hex[:8]}",
+            created_at=NOW - timedelta(hours=age_hours),
+        )
+    )
+    db.commit()
+
+
 def _seed(db):
     _user(db, balance="1500.50")  # frozen: paystack, money, no BVN
-    _user(db, balance="300.00", bvn=True)  # paystack, money, has BVN: not frozen
-    _user(db, balance="0.00")  # paystack, empty
+    blocked = _user(db, balance="300.00", bvn=True)  # paystack, money, has BVN: not frozen
+    _active_account(db, blocked, age_hours=72)  # active but still on Paystack (blocked)
+    _active_account(db, _user(db, balance="0.00"), age_hours=5)  # paystack, empty, active
     _user(db, balance="9000.00", provider=WalletProvider.anchor)  # not counted
     staged_user = _user(db, balance="500.00", provider=WalletProvider.anchor)
     ops_user = _user(db, balance="0.00", provider=WalletProvider.anchor)
@@ -115,13 +130,16 @@ def test_summary_counts_and_kobo_no_pii(db_session, logs):
         "staged": 1,
         "staged_kobo": 50_000,
         "needs_ops": 1,
+        "active_unmigrated": 2,
+        "active_unmigrated_oldest_hours": 72,
         "forwarded_today": 1,
         "forwarded_today_kobo": 2_000,
     }
     info = logs.text("INFO")
     assert "anchor_migration_summary" in info
     for needle in ("paystack_wallets=3", "frozen_kobo=150050", "staged_kobo=50000",
-                   "needs_ops=1", "forwarded_today=1"):
+                   "needs_ops=1", "active_unmigrated=2",
+                   "active_unmigrated_oldest_hours=72", "forwarded_today=1"):
         assert needle in info
     assert "private.example" not in info and "Private Person" not in info
     assert "paystack_liability_nonzero" not in logs.text()  # no window set
@@ -171,3 +189,9 @@ def test_task_is_scheduled_daily():
     entry = celery_app.conf.beat_schedule["anchor-migration-summary-daily"]
     assert entry["task"] == "app.workers.tasks.anchor_tasks.anchor_migration_summary"
     assert entry["schedule"].hour == {6} and entry["schedule"].minute == {0}
+
+
+def test_summary_without_active_unmigrated_reports_zero(db_session, logs):
+    _user(db_session, balance="10.00")
+    s = log_migration_summary(db_session, now=NOW)
+    assert s["active_unmigrated"] == 0 and s["active_unmigrated_oldest_hours"] == 0

@@ -84,6 +84,10 @@ async def get_wallet(
             and not balance_moving(db, user.id)
         ),
         bank_transfers_enabled=_bank_transfers_enabled(db, user, w.provider),
+        spend_locked=bool(w.spend_locked),
+        spend_locked_reason=(
+            w.spend_locked_reason.value if w.spend_locked and w.spend_locked_reason else None
+        ),
     )
     return success(
         body.model_dump(mode="json"),

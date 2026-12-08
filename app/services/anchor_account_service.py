@@ -140,6 +140,22 @@ class ActivationAlreadyDone(Exception):
     """The user already has a stored BVN: the account is, or is being, opened."""
 
 
+def _is_fixable_reason(reason: str | None) -> bool:
+    """An Anchor rejection the user can fix by retyping the BVN."""
+    text = (reason or "").lower()
+    return text == "bvn_in_use" or any(hint in text for hint in _IDENTITY_MISMATCH_HINTS)
+
+
+def l5_needs_support(row: "AnchorAccount | None") -> bool:
+    """An L5 row that is terminal: re-entries spent, or rejected for a reason
+    retyping cannot fix (support must look at it)."""
+    if row is None or row.bvn_source != "l5":
+        return False
+    if (row.l5_reentries or 0) > MAX_L5_REENTRIES:
+        return True
+    return row.status == S.kyc_rejected and not _is_fixable_reason(row.rejection_reason)
+
+
 class ActivationNeedsSupport(Exception):
     """This row used up its L5 re-entries: ops must look before another try."""
 
@@ -303,10 +319,11 @@ class AnchorAccountService:
         ).scalar_one()
         if user.kyc_level not in (KycLevel.tier_2, KycLevel.tier_3):
             raise ActivationTierTooLow()
-        spent = self._db.execute(
-            select(AnchorAccount.l5_reentries).where(AnchorAccount.user_id == user.id)
-        ).scalar_one_or_none()
-        if (spent or 0) > MAX_L5_REENTRIES:
+        if l5_needs_support(
+            self._db.execute(
+                select(AnchorAccount).where(AnchorAccount.user_id == user.id)
+            ).scalar_one_or_none()
+        ):
             raise ActivationNeedsSupport()
         if user.bvn_bidx:
             if hmac.compare_digest(user.bvn_bidx.encode(), blind_index(bvn).encode()):
@@ -641,21 +658,25 @@ class AnchorAccountService:
         proven theirs: it is ALWAYS released (and counted in ``l5_reentries``),
         also past the cap. Once the count exceeds ``MAX_L5_REENTRIES`` the row
         is terminal: ERROR ``anchor_l5_rejected_needs_ops`` and
-        ``activate_existing`` refuses further attempts. Any other rejection
-        keeps the BVN and stays terminal with the same alert. Same commit as the
+        ``activate_existing`` refuses further attempts. Any other rejection is
+        terminal at once (same alert, ``activate_existing`` refuses) and ALSO
+        releases the BVN, without counting. Same commit as the
         status change (caller commits). Never for phase 2 rows. True when released."""
         if acct.bvn_source != "l5":
             return False
-        fixable = reason == "bvn_in_use" or any(
-            hint in reason.lower() for hint in _IDENTITY_MISMATCH_HINTS
-        )
-        if not fixable:
+        if not _is_fixable_reason(reason):
+            # Terminal for a reason the user cannot fix by retyping. The BVN is
+            # released in this same commit so a missed keyword match never
+            # leaves it squatting on someone's identity.
             log.error(
                 "anchor_l5_rejected_needs_ops user_id=%s reentries=%s fixable=False",
                 acct.user_id,
                 acct.l5_reentries or 0,
             )
-            return False
+            user = self._user(acct.user_id)
+            user.bvn_ciphertext = None
+            user.bvn_bidx = None
+            return True
         acct.l5_reentries = (acct.l5_reentries or 0) + 1
         user = self._user(acct.user_id)
         user.bvn_ciphertext = None
@@ -970,6 +991,7 @@ class AnchorAccountService:
             if outcome == "refused":
                 acct.status = S.kyc_rejected
                 acct.rejection_reason = "phone_update_refused"
+                self._release_l5_bvn(acct, reason="phone_update_refused")
             else:
                 acct.kyc_phone = phone
                 if outcome == "submitted":
