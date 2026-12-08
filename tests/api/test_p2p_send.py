@@ -346,13 +346,13 @@ async def test_self_422(client, db_session):
 
 
 @pytest.mark.asyncio
-async def test_not_anchor_sender_409_account_not_ready(client, db_session):
+async def test_paystack_sender_in_public_mode_403_bvn_required(client, db_session):
     sender, rcpt, headers, pin = await _setup(client, db_session, anchor=False)
     ref = _ref(db_session, client, sender, rcpt)
     r = await client.post(URL, json=_body(ref), headers=_hdrs(headers, pin))
-    assert r.status_code == 409
-    assert _err(r)["code"] == "ACCOUNT_NOT_READY"
-    assert _err(r)["message"] == "Sending is not available on your account yet."
+    assert r.status_code == 403
+    assert _err(r)["code"] == "BVN_REQUIRED"
+    assert _err(r)["message"] == "Verify your BVN to use your balance. Your money is safe."
     assert len(get_fake_anchor()._transfers) == 0
 
 

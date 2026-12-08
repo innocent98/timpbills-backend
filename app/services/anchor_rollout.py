@@ -74,3 +74,9 @@ def anchor_enabled_for(db: Session, user: User) -> bool:
     if mode == "off":
         return False
     return str(user.id) in _staff_ids(db)
+
+
+def public_switch_on(db: Session) -> bool:
+    """L12/L13: the env flag is on AND the rollout row says ``public``. Staff and
+    off modes change nothing for the public. Never use this to gate settlement."""
+    return bool(settings.ANCHOR_ENABLED) and rollout_mode(db) == "public"

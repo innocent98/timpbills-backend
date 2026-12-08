@@ -11,6 +11,7 @@ from decimal import Decimal
 from fastapi import HTTPException
 
 from app.services.anchor_money_errors import (
+    BVN_REQUIRED_MESSAGE,
     PAYMENTS_UNAVAILABLE_MESSAGE,
     AccountFrozen,
     AmountTooLow,
@@ -21,6 +22,7 @@ from app.services.anchor_money_errors import (
     RecipientUnavailable,
     RequestNotOpen,
     SelfTransfer,
+    WalletFrozenUntilBvn,
 )
 from app.services.narration import NarrationTooLong
 from app.services.wallet_service import InsufficientBalance, WalletSpendLocked
@@ -58,6 +60,11 @@ class LookupLimit(Exception):
 
 class AccountNotReady(Exception):
     """The caller is not on Anchor with an active account."""
+
+
+class SendingFrozenUntilBvn(WalletFrozenUntilBvn, AccountNotReady):
+    """L12: the caller's wallet is still on Paystack after the public switch.
+    An AccountNotReady too, so every existing handler keeps catching it."""
 
 
 class BankAccountNotFound(Exception):
@@ -98,6 +105,8 @@ def http_error(exc: Exception) -> HTTPException:
         return _coded(400, "RECIPIENT_EXPIRED", RECIPIENT_EXPIRED_MESSAGE)
     if isinstance(exc, LookupLimit):
         return _coded(429, "LOOKUP_LIMIT", LOOKUP_LIMIT_MESSAGE)
+    if isinstance(exc, WalletFrozenUntilBvn):
+        return _coded(403, "BVN_REQUIRED", BVN_REQUIRED_MESSAGE)
     if isinstance(exc, AccountNotReady):
         return _coded(409, "ACCOUNT_NOT_READY", ACCOUNT_NOT_READY_MESSAGE)
     if isinstance(exc, PaymentsUnavailable):

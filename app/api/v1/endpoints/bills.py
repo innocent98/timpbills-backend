@@ -70,11 +70,13 @@ from app.schemas.bills import (
     SmartcardValidationResponse,
 )
 from app.services.anchor_money_errors import (
+    BVN_REQUIRED_MESSAGE,
     PAYMENTS_UNAVAILABLE_MESSAGE,
     AccountFrozen,
     PaymentDeclined,
     PaymentsUnavailable,
     PurchaseInFlight,
+    WalletFrozenUntilBvn,
 )
 from app.services.bill_service import (
     EDUCATION_MAX_QUANTITY,
@@ -131,6 +133,7 @@ PAYMENT_DECLINED_MESSAGE = "This payment could not go through. No money left you
 # the tx is already failed and nothing was debited, so the idempotency slot is
 # released and the user may retry.
 ANCHOR_PURCHASE_ERRORS = (
+    WalletFrozenUntilBvn,
     PaymentsUnavailable,
     AccountFrozen,
     PaymentDeclined,
@@ -145,6 +148,11 @@ async def anchor_purchase_http_error(
     idempotency sentinel (after reading the reference it carries)."""
     if isinstance(exc, PurchaseInFlight):
         http = await _tx_in_flight(idem, user, idem_key, with_reference=False)
+    elif isinstance(exc, WalletFrozenUntilBvn):
+        http = HTTPException(
+            status_code=403,
+            detail={"code": "BVN_REQUIRED", "message": BVN_REQUIRED_MESSAGE},
+        )
     elif isinstance(exc, AccountFrozen):
         http = HTTPException(
             status_code=403,

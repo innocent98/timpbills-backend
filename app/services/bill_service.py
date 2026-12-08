@@ -92,6 +92,7 @@ from app.services.anchor_money_errors import (
     AccountFrozen,
     PaymentDeclined,
     PaymentsUnavailable,
+    WalletFrozenUntilBvn,
 )
 from app.services.anchor_money_service import (
     CODE_DECLINED,
@@ -100,6 +101,7 @@ from app.services.anchor_money_service import (
     AnchorMoneyService,
     DebitOutcome,
 )
+from app.services.anchor_rollout import public_switch_on
 from app.services.delivered_items import (
     DELIVERABLE_SERVICES,
     extract_delivered_items,
@@ -1263,6 +1265,8 @@ class BillService:
         places the order and leaves the tx ``processing``."""
         from app.integrations.sogo.factory import select_sogo_client
 
+        if not self._anchor().uses_anchor(user.id):
+            self._guard_not_frozen()  # before any Sogo quote
         sogo = self._sogo or select_sogo_client()
         gc = GiftCardService(db=self._db, redis=self._redis, sogo=sogo)
         # Serialise per user so two concurrent purchases cannot both pass the
@@ -1430,6 +1434,12 @@ class BillService:
             raise PaymentDeclined()
         raise PaymentsUnavailable()
 
+    def _guard_not_frozen(self) -> None:
+        """L12: after the public switch a wallet still on Paystack cannot spend
+        (403 BVN_REQUIRED). Refused before any tx row, quote or provider call."""
+        if public_switch_on(self._db):
+            raise WalletFrozenUntilBvn()
+
     async def _execute_bill(
         self,
         *,
@@ -1444,6 +1454,8 @@ class BillService:
         # any tx row or money exists (503 PAYMENTS_UNAVAILABLE).
         anchor = self._anchor()
         on_anchor = anchor.uses_anchor(user_id)
+        if not on_anchor:
+            self._guard_not_frozen()
         if on_anchor:
             owner = self._db.get(User, user_id)
             if owner is None:

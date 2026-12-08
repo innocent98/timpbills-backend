@@ -14,6 +14,16 @@ PAYMENTS_UNAVAILABLE_MESSAGE = (
 )
 
 
+BVN_REQUIRED_MESSAGE = "Verify your BVN to use your balance. Your money is safe."
+CARD_FUNDING_RETIRED_MESSAGE = "Card top up is no longer available. Add money by bank transfer."
+
+
+class WalletFrozenUntilBvn(Exception):
+    """L12: public switch is on and this wallet is still on Paystack. It keeps
+    receiving credits but cannot spend until the user opens an Anchor account.
+    Mapped to 403 ``BVN_REQUIRED``. Raised before any tx row or money exists."""
+
+
 class PaymentsUnavailable(Exception):
     """The Anchor rail is off (ANCHOR_ENABLED, kill switch) or unreachable
     before anything was sent. No money moved."""

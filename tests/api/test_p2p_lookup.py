@@ -290,13 +290,13 @@ async def test_lookup_requires_full_auth_gates(client, db_session):
 
 
 @pytest.mark.asyncio
-async def test_caller_not_ready_is_409(client, db_session):
+async def test_paystack_caller_in_public_mode_is_403_bvn_required(client, db_session):
     _, headers = await _caller(client, db_session, provider=WalletProvider.paystack, ready=False)
     target = make_user(db_session)
     r = await _lookup(client, headers, "phone", target.phone)
-    assert r.status_code == 409
-    assert r.json()["error"]["code"] == "ACCOUNT_NOT_READY"
-    assert r.json()["error"]["message"] == "Sending is not available on your account yet."
+    assert r.status_code == 403
+    assert r.json()["error"]["code"] == "BVN_REQUIRED"
+    assert r.json()["error"]["message"] == "Verify your BVN to use your balance. Your money is safe."
 
 
 @pytest.mark.asyncio
