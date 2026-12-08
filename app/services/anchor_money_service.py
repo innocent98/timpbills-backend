@@ -1081,10 +1081,82 @@ class AnchorMoneyService:
             return False
 
     def _dispatch_p2p_notifications(self, sender_tx_id: UUID, recipient_tx_id: UUID) -> None:
-        """PLACEHOLDER (Task 6): the one place that sends the sender push and
-        the recipient push and email (copy table; the over-cap variant when the
-        recipient wallet is spend-locked)."""
-        return None
+        """The one place that sends the sender push and email and the
+        recipient push and email (L13), after the L7 commit. When the transfer
+        paid a request the requester (the recipient) gets money_request_paid
+        instead of the p2p_received push; the email still goes. Reads the
+        recipient wallet's spend_locked AFTER the commit (N8). Never raises
+        and never logs names, amounts or narration."""
+        try:
+            from app.services.notification_service import (  # noqa: PLC0415
+                NotificationEvent,
+                _dispatch_safely,
+                build_money_request_paid_context,
+                build_p2p_received_context,
+                build_p2p_sent_context,
+            )
+
+            self._db.expire_all()
+            sent = self._db.get(Transaction, sender_tx_id)
+            got = self._db.get(Transaction, recipient_tx_id)
+            if sent is None or got is None:
+                return
+            sent_meta: dict[str, Any] = dict(sent.meta or {})
+            got_meta: dict[str, Any] = dict(got.meta or {})
+            amount = Decimal(sent.amount)
+            narration = sent_meta.get("narration")
+            sender_wallet = self._db.query(Wallet).filter(Wallet.user_id == sent.user_id).first()
+            recipient_wallet = self._db.query(Wallet).filter(Wallet.user_id == got.user_id).first()
+            sender_user = self._db.get(User, sent.user_id)
+            recipient_user = self._db.get(User, got.user_id)
+            over_cap = bool(recipient_wallet is not None and recipient_wallet.spend_locked)
+            paid_request = bool(got_meta.get("request_id") or sent_meta.get("request_id"))
+
+            _dispatch_safely(
+                sent.user_id,
+                sender_user.email if sender_user is not None else None,
+                NotificationEvent.p2p_sent,
+                build_p2p_sent_context(
+                    amount=amount,
+                    balance=Decimal(sender_wallet.balance) if sender_wallet else Decimal("0"),
+                    reference=sent.reference,
+                    recipient_name=sent_meta.get("recipient_name") or "Timpbills user",
+                    narration=narration,
+                ),
+            )
+            recipient_balance = (
+                Decimal(recipient_wallet.balance) if recipient_wallet else Decimal("0")
+            )
+            sender_name = got_meta.get("sender_name") or "Timpbills user"
+            _dispatch_safely(
+                got.user_id,
+                recipient_user.email if recipient_user is not None else None,
+                NotificationEvent.p2p_received,
+                build_p2p_received_context(
+                    amount=amount,
+                    balance=recipient_balance,
+                    reference=got.reference,
+                    sender_name=sender_name,
+                    narration=narration,
+                    over_cap=over_cap,
+                    suppress_push=paid_request,
+                ),
+            )
+            if paid_request:
+                _dispatch_safely(
+                    got.user_id,
+                    None,
+                    NotificationEvent.money_request_paid,
+                    build_money_request_paid_context(
+                        amount=amount,
+                        balance=recipient_balance,
+                        payee_name=sender_name,
+                        reference=got.reference,
+                        over_cap=over_cap,
+                    ),
+                )
+        except Exception as exc:  # noqa: BLE001
+            log.warning("anchor_p2p dispatch failed err=%s", type(exc).__name__)
 
     async def _settle_transfer_claimed(self, claim: _Claim, start: int) -> SettleOutcome:
         """L11d: lookup only, never create."""

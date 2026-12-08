@@ -110,6 +110,13 @@ class NotificationEvent(str, Enum):
     anchor_account_opened           = "anchor_account_opened"
     # Money landed in the user's Anchor account (inbound bank transfer).
     anchor_money_received           = "anchor_money_received"
+    # User to user transfers (phase 5): push + email for both sides.
+    p2p_sent                        = "p2p_sent"
+    p2p_received                    = "p2p_received"
+    # Money requests (phase 5): push only, no email.
+    money_request_received          = "money_request_received"
+    money_request_paid              = "money_request_paid"
+    money_request_declined          = "money_request_declined"
 
 
 # ─── Notification categories (Sprint 5c · Task 5.2) ─────────────────────────
@@ -164,6 +171,11 @@ EVENT_CATEGORY: dict[NotificationEvent, NotificationCategory] = {
     NotificationEvent.BIOMETRIC_SIGN_IN:           NotificationCategory.security,
     NotificationEvent.anchor_account_opened:       NotificationCategory.transaction_alerts,
     NotificationEvent.anchor_money_received:       NotificationCategory.transaction_alerts,
+    NotificationEvent.p2p_sent:                    NotificationCategory.transaction_alerts,
+    NotificationEvent.p2p_received:                NotificationCategory.transaction_alerts,
+    NotificationEvent.money_request_received:      NotificationCategory.transaction_alerts,
+    NotificationEvent.money_request_paid:          NotificationCategory.transaction_alerts,
+    NotificationEvent.money_request_declined:      NotificationCategory.transaction_alerts,
 }
 
 
@@ -268,7 +280,25 @@ _EMAIL_TEMPLATES: dict[NotificationEvent, str | None] = {
     NotificationEvent.BIOMETRIC_SIGN_IN:           "biometric_sign_in",
     NotificationEvent.anchor_account_opened:       "anchor_account_opened",
     NotificationEvent.anchor_money_received:       "anchor_money_received",
+    NotificationEvent.p2p_sent:                    "p2p_sent",
+    NotificationEvent.p2p_received:                "p2p_received",
+    NotificationEvent.money_request_received:      None,
+    NotificationEvent.money_request_paid:          None,
+    NotificationEvent.money_request_declined:      None,
 }
+
+
+def _balance_or_upgrade(ctx: dict[str, Any]) -> str:
+    """N8: a spend-locked recipient gets the upgrade sentence, never the
+    balance sentence."""
+    if ctx.get("over_cap"):
+        return "Upgrade your account to spend it."
+    return f"New balance ₦{ctx['balance']}."
+
+
+def _note_sentence(ctx: dict[str, Any]) -> str:
+    note = (ctx.get("narration") or "").strip()
+    return f" Note: {note}" if note else ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -405,6 +435,38 @@ def _push_copy(event: NotificationEvent, ctx: dict[str, Any]) -> _PushCopy | Non
         else:
             body = f"₦{ctx['amount']} received. New balance ₦{ctx['balance']}."
         return _PushCopy(title="Money received", body=body)
+    if event is NotificationEvent.p2p_sent:
+        return _PushCopy(
+            title="Money sent",
+            body=f"₦{ctx['amount']} sent to {ctx['recipient_name']}. "
+                 f"New balance ₦{ctx['balance']}.",
+        )
+    if event is NotificationEvent.p2p_received:
+        if ctx.get("suppress_push"):
+            # The requester gets money_request_paid instead (L13); the
+            # email for this event still goes.
+            return None
+        return _PushCopy(
+            title="Money received",
+            body=f"₦{ctx['amount']} from {ctx['sender_name']}. "
+                 f"{_balance_or_upgrade(ctx)}{_note_sentence(ctx)}",
+        )
+    if event is NotificationEvent.money_request_received:
+        return _PushCopy(
+            title="Money request",
+            body=f"{ctx['requester_name']} is requesting ₦{ctx['amount']}.",
+        )
+    if event is NotificationEvent.money_request_paid:
+        return _PushCopy(
+            title="Request paid",
+            body=f"{ctx['payee_name']} paid your request of ₦{ctx['amount']}. "
+                 f"{_balance_or_upgrade(ctx)}",
+        )
+    if event is NotificationEvent.money_request_declined:
+        return _PushCopy(
+            title="Request declined",
+            body=f"{ctx['payee_name']} declined your request of ₦{ctx['amount']}.",
+        )
     if event is NotificationEvent.BIOMETRIC_ENABLED:
         return _PushCopy(
             title="Biometric sign in turned on",
@@ -727,6 +789,10 @@ def _email_subject(event: NotificationEvent, ctx: dict[str, Any]) -> str:
         return "Your Timpbills account is ready"
     if event is NotificationEvent.anchor_money_received:
         return f"Money received: ₦{ctx.get('amount')}"
+    if event is NotificationEvent.p2p_sent:
+        return f"Money sent: ₦{ctx.get('amount')}"
+    if event is NotificationEvent.p2p_received:
+        return f"Money received: ₦{ctx.get('amount')}"
     if event is NotificationEvent.BIOMETRIC_ENABLED:
         return "Biometric sign in was turned on"
     if event is NotificationEvent.BIOMETRIC_SIGN_IN:
@@ -796,6 +862,166 @@ def build_money_received_context(
         "reference":   reference,
         "sender_name": (sender_name or "").strip() or None,
     }
+
+
+def _naira(amount: Decimal) -> str:
+    return f"{amount:,.2f}"
+
+
+def build_p2p_sent_context(
+    *,
+    amount: Decimal,
+    balance: Decimal,
+    reference: str,
+    recipient_name: str,
+    narration: str | None = None,
+) -> dict[str, Any]:
+    """Context for p2p_sent (sender push + email). Names are the full
+    verified names from the transaction meta."""
+    return {
+        "amount": _naira(amount),
+        "balance": _naira(balance),
+        "reference": reference,
+        "recipient_name": recipient_name,
+        "narration": (narration or "").strip() or None,
+    }
+
+
+def build_p2p_received_context(
+    *,
+    amount: Decimal,
+    balance: Decimal,
+    reference: str,
+    sender_name: str,
+    narration: str | None = None,
+    over_cap: bool = False,
+    suppress_push: bool = False,
+) -> dict[str, Any]:
+    """Context for p2p_received. ``over_cap`` (wallet spend-locked after the
+    credit, N8) swaps the balance sentence for the upgrade copy;
+    ``suppress_push`` is set when the transfer paid a request and the
+    requester gets money_request_paid instead (the email still goes)."""
+    return {
+        "amount": _naira(amount),
+        "balance": _naira(balance),
+        "reference": reference,
+        "sender_name": sender_name,
+        "narration": (narration or "").strip() or None,
+        "over_cap": bool(over_cap),
+        "suppress_push": bool(suppress_push),
+    }
+
+
+def build_money_request_received_context(
+    *, amount: Decimal, requester_name: str, request_id: str
+) -> dict[str, Any]:
+    """Push only. Never carries the narration (it is on the Requests screen)."""
+    return {
+        "amount": _naira(amount),
+        "requester_name": requester_name,
+        "reference": request_id,
+    }
+
+
+def build_money_request_paid_context(
+    *,
+    amount: Decimal,
+    balance: Decimal,
+    payee_name: str,
+    reference: str,
+    over_cap: bool = False,
+) -> dict[str, Any]:
+    return {
+        "amount": _naira(amount),
+        "balance": _naira(balance),
+        "payee_name": payee_name,
+        "reference": reference,
+        "over_cap": bool(over_cap),
+    }
+
+
+def build_money_request_declined_context(
+    *, amount: Decimal, payee_name: str, request_id: str
+) -> dict[str, Any]:
+    return {
+        "amount": _naira(amount),
+        "payee_name": payee_name,
+        "reference": request_id,
+    }
+
+
+def _dispatch_safely(user_id: UUID, user_email: str | None, event: NotificationEvent,
+                     context: dict[str, Any]) -> None:
+    """Queue one notification. Never raises."""
+    try:
+        from app.workers.tasks.notification_tasks import dispatch_delay  # noqa: PLC0415
+
+        dispatch_delay(
+            user_id=str(user_id), user_email=user_email or "", event=event, context=context
+        )
+    except Exception as exc:  # noqa: BLE001
+        log.warning("notify queue failed event=%s err=%s", event.value, type(exc).__name__)
+
+
+def notify_money_request_received(db: Any, request_id: UUID) -> bool:
+    """Task 7 calls this after it commits a new request. Push to the payee
+    only. Never raises; returns whether a push was queued."""
+    try:
+        from app.db.models.money_request import MoneyRequest  # noqa: PLC0415
+        from app.db.models.user import User  # noqa: PLC0415
+        from app.services.p2p_recipient_service import display_name  # noqa: PLC0415
+
+        req = db.get(MoneyRequest, request_id)
+        if req is None:
+            return False
+        requester = db.get(User, req.requester_id)
+        payee = db.get(User, req.payee_id)
+        if requester is None or payee is None:
+            return False
+        _dispatch_safely(
+            payee.id,
+            None,
+            NotificationEvent.money_request_received,
+            build_money_request_received_context(
+                amount=Decimal(req.amount),
+                requester_name=display_name(requester),
+                request_id=str(req.id),
+            ),
+        )
+        return True
+    except Exception as exc:  # noqa: BLE001
+        log.warning("notify money_request_received failed err=%s", type(exc).__name__)
+        return False
+
+
+def notify_money_request_declined(db: Any, request_id: UUID) -> bool:
+    """Task 7 calls this after it commits a decline. Push to the requester."""
+    try:
+        from app.db.models.money_request import MoneyRequest  # noqa: PLC0415
+        from app.db.models.user import User  # noqa: PLC0415
+        from app.services.p2p_recipient_service import display_name  # noqa: PLC0415
+
+        req = db.get(MoneyRequest, request_id)
+        if req is None:
+            return False
+        requester = db.get(User, req.requester_id)
+        payee = db.get(User, req.payee_id)
+        if requester is None or payee is None:
+            return False
+        _dispatch_safely(
+            requester.id,
+            None,
+            NotificationEvent.money_request_declined,
+            build_money_request_declined_context(
+                amount=Decimal(req.amount),
+                payee_name=display_name(payee),
+                request_id=str(req.id),
+            ),
+        )
+        return True
+    except Exception as exc:  # noqa: BLE001
+        log.warning("notify money_request_declined failed err=%s", type(exc).__name__)
+        return False
 
 
 def build_electricity_token_context(
