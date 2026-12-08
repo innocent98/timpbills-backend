@@ -1,7 +1,9 @@
 import re
+from datetime import datetime
+from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.utils.phone import InvalidPhoneFormat, normalize_to_e164
 
@@ -31,3 +33,27 @@ class P2PLookupResponse(BaseModel):
     recipient_ref: str
     name: str
     expires_in: int
+
+
+class P2PSendRequest(BaseModel):
+    recipient_ref: str = Field(min_length=1, max_length=2000)
+    # Naira, at most 2 decimals, greater than zero. Never a float.
+    amount: Decimal = Field(gt=0, max_digits=15, decimal_places=2)
+    # Raw input is bounded here; the 100 character rule applies after cleaning.
+    narration: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("amount", mode="before")
+    @classmethod
+    def _no_floats(cls, v):
+        if isinstance(v, float):
+            raise ValueError("amount must be a string")
+        return v
+
+
+class P2PSendResponse(BaseModel):
+    reference: str
+    status: str
+    amount: Decimal
+    recipient_name: str
+    narration: str | None
+    created_at: datetime

@@ -1,21 +1,54 @@
-"""/transfers: user to user transfers. Lookup here; send (Task 4) and money
-requests (Task 7) add routes."""
+"""/transfers: user to user transfers. Lookup and send here; money requests
+(Task 7) add routes."""
 
-from fastapi import APIRouter, Depends, Request
+from decimal import Decimal
 
-from app.api.deps import get_p2p_recipient_service, require_full_auth_gates
+from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy.orm import Session
+
+from app.api.deps import (
+    get_anchor_money_service,
+    get_db,
+    get_idempotency_service,
+    get_p2p_recipient_service,
+    require_full_auth_gates,
+    require_idempotency_key,
+    require_pin_token,
+)
+from app.api.v1.endpoints.bills import _tx_in_flight
 from app.core.config import settings
 from app.core.limiter import limiter, per_user_or_ip
+from app.db.models.transaction import Transaction
 from app.db.models.user import User
-from app.schemas.transfers import P2PLookupRequest, P2PLookupResponse
-from app.services.anchor_money_errors import PaymentsUnavailable
+from app.schemas.transfers import (
+    P2PLookupRequest,
+    P2PLookupResponse,
+    P2PSendRequest,
+    P2PSendResponse,
+)
+from app.services.anchor_money_errors import (
+    AccountFrozen,
+    AmountTooLow,
+    LimitExceeded,
+    PaymentsUnavailable,
+    PurchaseInFlight,
+    RequestNotOpen,
+    SelfTransfer,
+)
+from app.services.anchor_money_service import AnchorMoneyService, P2POutcome
+from app.services.idempotency_service import IdempotencyConflict, IdempotencyService
+from app.services.narration import NarrationTooLong, clean_narration
 from app.services.p2p_errors import (
     AccountNotReady,
     LookupLimit,
+    RecipientExpired,
     RecipientNotFound,
     http_error,
+    p2p_failed_error,
+    p2p_money_http_error,
 )
 from app.services.p2p_recipient_service import P2PRecipientService
+from app.services.wallet_service import InsufficientBalance, WalletSpendLocked
 from app.utils.responses import success
 
 router = APIRouter(prefix="/transfers", tags=["transfers"])
@@ -41,3 +74,126 @@ async def lookup_recipient(
         raise http_error(exc) from None
     data = P2PLookupResponse(**result).model_dump(mode="json")
     return success(data, request_id=getattr(request.state, "request_id", None))
+
+
+P2P_SEND_ERRORS = (
+    PaymentsUnavailable,
+    NarrationTooLong,
+    SelfTransfer,
+    AccountNotReady,
+    AccountFrozen,
+    RecipientNotFound,
+    RecipientExpired,
+    PurchaseInFlight,
+    WalletSpendLocked,
+    AmountTooLow,
+    LimitExceeded,
+    InsufficientBalance,
+    RequestNotOpen,
+)
+
+
+def _send_body(tx: Transaction) -> dict:
+    meta = tx.meta or {}
+    return P2PSendResponse(
+        reference=tx.reference,
+        status=tx.status.value,
+        amount=tx.amount,
+        recipient_name=str(meta.get("recipient_name", "")),
+        narration=meta.get("narration"),
+        created_at=tx.created_at,
+    ).model_dump(mode="json")
+
+
+@router.post("/p2p", response_model=None, status_code=200)
+@limiter.limit("30/minute", key_func=per_user_or_ip)
+async def send_p2p(
+    request: Request,
+    body: P2PSendRequest,
+    idem_key: str = Depends(require_idempotency_key),
+    user: User = Depends(require_full_auth_gates),
+    _pin_token: str = Depends(require_pin_token),
+    svc: P2PRecipientService = Depends(get_p2p_recipient_service),
+    money: AnchorMoneyService = Depends(get_anchor_money_service),
+    idem: IdempotencyService = Depends(get_idempotency_service),
+    db: Session = Depends(get_db),
+):
+    """Send money to a Timpbills user. The recipient comes only from the signed
+    ``recipient_ref`` of a lookup. A replay of the same key returns the cached
+    response, except that a cached ``pending`` is refreshed from the current
+    sender transaction status."""
+    rid = getattr(request.state, "request_id", None)
+    try:
+        note = clean_narration(body.narration)
+    except NarrationTooLong as exc:
+        raise p2p_money_http_error(exc) from None
+    amount = body.amount.quantize(Decimal("0.01"))
+
+    req_hash = idem.hash_body(
+        user_id=str(user.id),
+        endpoint="/transfers/p2p",
+        body={"recipient_ref": body.recipient_ref, "amount": str(amount), "narration": note},
+    )
+    try:
+        state, cached = await idem.lookup_or_acquire(
+            user_id=str(user.id),
+            key=idem_key,
+            request_hash=req_hash,
+        )
+    except IdempotencyConflict:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "IDEMPOTENCY_CONFLICT",
+                "message": "Idempotency key reused with different request",
+            },
+        ) from None
+    if state == "hit":
+        assert cached is not None
+        return _refresh_pending(db, cached[1])
+    if state == "in_flight":
+        raise await _tx_in_flight(idem, user, idem_key)
+
+    try:
+        recipient_id = svc.read_ref(body.recipient_ref, user.id)
+        result = await money.send_p2p(
+            sender_id=user.id,
+            recipient_id=recipient_id,
+            amount=amount,
+            narration=note,
+            idem_key=idem_key,
+        )
+        if result.outcome is P2POutcome.failed:
+            raise p2p_failed_error(result.code)
+        tx = db.query(Transaction).filter(Transaction.reference == result.tx_reference).one()
+        body_out = success(_send_body(tx), request_id=rid)
+        await idem.store(
+            user_id=str(user.id),
+            key=idem_key,
+            request_hash=req_hash,
+            response_status=200,
+            response_body=body_out,
+        )
+        return body_out
+    except P2P_SEND_ERRORS as exc:
+        await idem.release_in_flight(user_id=str(user.id), key=idem_key)
+        raise p2p_money_http_error(exc) from None
+    except HTTPException:
+        await idem.release_in_flight(user_id=str(user.id), key=idem_key)
+        raise
+    except Exception:
+        # Unexpected: money may be held; keep the sentinel (same-key retry
+        # gets 409 TX_IN_FLIGHT, never a second send).
+        raise
+
+
+def _refresh_pending(db: Session, cached_body: dict) -> dict:
+    """A cached ``pending`` may have resolved since: return the sender
+    transaction's current status."""
+    data = cached_body.get("data") or {}
+    if data.get("status") != "pending":
+        return cached_body
+    tx = db.query(Transaction).filter(Transaction.reference == data.get("reference")).first()
+    if tx is None or tx.status.value == "pending":
+        return cached_body
+    return {**cached_body, "data": {**data, "status": tx.status.value}}
