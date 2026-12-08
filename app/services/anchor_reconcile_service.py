@@ -14,6 +14,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID
 
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.logger import log
@@ -79,7 +80,10 @@ class AnchorReconcileService:
         row = (
             self._db.query(AnchorBookTransfer.id)
             .filter(
-                AnchorBookTransfer.user_id == user_id,
+                or_(
+                    AnchorBookTransfer.user_id == user_id,
+                    AnchorBookTransfer.counterparty_user_id == user_id,
+                ),
                 AnchorBookTransfer.status == BookStatus.sending,
             )
             .first()

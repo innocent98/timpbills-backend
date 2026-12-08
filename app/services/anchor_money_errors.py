@@ -7,6 +7,12 @@
 * ``InsufficientBalance`` / ``WalletSpendLocked`` (wallet_service) are reused.
 """
 
+from decimal import Decimal
+
+PAYMENTS_UNAVAILABLE_MESSAGE = (
+    "Payments are paused for a moment. No money left your account. Please try again shortly."
+)
+
 
 class PaymentsUnavailable(Exception):
     """The Anchor rail is off (ANCHOR_ENABLED, kill switch) or unreachable
@@ -29,3 +35,41 @@ class BookRaceLost(Exception):
     """A concurrent writer won the credit-key race inside WalletService, which
     rolls back the WHOLE session. Nothing staged survives: retry from scratch
     (the fast path then finds the winner)."""
+
+
+# ── user to user transfers (phase 5) ────────────────────────────────────────
+# Mapped by the P2P endpoints (Task 4):
+#   LimitExceeded        -> 422 TRANSFER_LIMIT_EXCEEDED (details: kind, remaining)
+#   AmountTooLow         -> 422 AMOUNT_TOO_LOW
+#   SelfTransfer         -> 422 CANNOT_SEND_TO_SELF
+#   RecipientUnavailable -> 422 RECIPIENT_UNAVAILABLE (Anchor refused the destination)
+
+
+class LimitExceeded(Exception):
+    """N1 / L9: over the per-transfer or the shared daily outbound limit.
+    ``kind`` is ``per_transaction`` or ``daily``; ``limit`` is the cap that was
+    hit and ``remaining`` what is left today (daily kind only)."""
+
+    def __init__(self, kind: str, *, limit: Decimal, remaining: Decimal | None = None) -> None:
+        super().__init__(kind)
+        self.kind = kind
+        self.limit = limit
+        self.remaining = remaining
+
+
+class AmountTooLow(Exception):
+    """Below the minimum transfer (₦50)."""
+
+
+class SelfTransfer(Exception):
+    """Sender and recipient are the same user."""
+
+
+class RecipientUnavailable(Exception):
+    """Anchor refused the destination account (frozen). Nothing moved."""
+
+
+class RequestNotOpen(Exception):
+    """The money request being paid is missing, not for these parties and this
+    amount, not pending, expired, or already being paid (409 REQUEST_NOT_OPEN,
+    "This request is no longer open.")."""

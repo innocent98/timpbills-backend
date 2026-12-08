@@ -1,0 +1,14 @@
+Money received
+
+{% if over_cap %}₦{{ amount }} from {{ sender_name }}. Upgrade your account to spend it.
+
+Your balance is above your account limit. Upgrade your account in the app to use it.{% else %}You received ₦{{ amount }} from {{ sender_name }}.
+Your new balance is ₦{{ balance }}.{% endif %}
+{% if narration %}
+Note: {{ narration }}
+{% endif %}
+Reference: {{ reference }}
+
+Need help? Reply to this email.
+
+Timpbills

@@ -37,6 +37,11 @@ class AnchorBookTransfer(Base, TimestampMixin):
         UniqueConstraint("anchor_transfer_id", name="uq_anchor_book_transfers_anchor_transfer_id"),
         CheckConstraint("amount_kobo > 0", name="ck_book_transfer_amount_positive"),
         Index("ix_book_transfer_status_next", "status", "next_attempt_at"),
+        CheckConstraint(
+            "(direction <> 'transfer') OR "
+            "(counterparty_user_id IS NOT NULL AND counterparty_user_id <> user_id)",
+            name="ck_book_transfer_counterparty",
+        ),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -63,3 +68,14 @@ class AnchorBookTransfer(Base, TimestampMixin):
     next_attempt_at = Column(DateTime(timezone=True), nullable=True)
     alerted_at = Column(DateTime(timezone=True), nullable=True)
     completed_at = Column(DateTime(timezone=True), nullable=True)
+    counterparty_user_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
+    recipient_transaction_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("transactions.id", ondelete="RESTRICT"),
+        nullable=True,
+    )

@@ -20,6 +20,7 @@ from __future__ import annotations
 import enum
 import re
 from collections.abc import Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -37,15 +38,18 @@ from app.db.models._enums import (
     BookDirection,
     BookPurpose,
     BookStatus,
+    MoneyRequestStatus,
     TransactionStatus,
     TransactionType,
     WalletProvider,
 )
-from app.db.models.anchor_account import AnchorAccount
+from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
 from app.db.models.anchor_book_transfer import AnchorBookTransfer
+from app.db.models.money_request import MoneyRequest
 from app.db.models.payment import Payment, PaymentStatus
 from app.db.models.transaction import Transaction
 from app.db.models.transaction_event import TransactionEvent
+from app.db.models.user import User
 from app.db.models.wallet import Wallet
 from app.db.models.wallet_credit_key import WalletCreditKey
 from app.integrations.anchor.errors import AnchorError, AnchorSendUnknown, AnchorUnavailable
@@ -59,12 +63,19 @@ from app.services.anchor_inbound_service import (
 from app.services.anchor_master import get_master_account_id
 from app.services.anchor_money_errors import (
     AccountFrozen,
+    AmountTooLow,
     BookRaceLost,
     PaymentDeclined,
     PaymentsUnavailable,
     PurchaseInFlight,
+    RequestNotOpen,
+    SelfTransfer,
 )
 from app.services.app_setting_service import AppSettingService
+from app.services.narration import clean_narration
+from app.services.outbound_limit_service import MIN_TRANSFER, OutboundLimitService
+from app.services.p2p_errors import AccountNotReady, RecipientNotFound
+from app.services.p2p_recipient_service import display_name
 from app.services.transaction_service import InvalidStateTransition, TransactionService
 from app.services.wallet_service import (
     InsufficientBalance,
@@ -80,12 +91,15 @@ __all__ = [
     "BookRaceLost",
     "DebitOutcome",
     "DebitResult",
+    "P2POutcome",
+    "P2PResult",
     "PaymentDeclined",
     "PaymentsUnavailable",
     "PurchaseInFlight",
     "SettleOutcome",
     "book_reference",
     "credit_backoff",
+    "p2p_reason",
 ]
 
 # Worst case of one send (lookup + create + follow-up lookup) is ~104 s.
@@ -99,6 +113,8 @@ _STUCK_AT_FAILURES = 5
 _ALERT_EVERY = timedelta(hours=1)
 _OUTBOX_KEY = "anchor_outbox"
 _KILL_SWITCH = "anchor_money_out_enabled"
+_P2P_SWITCH = "anchor_p2p_enabled"
+_REASON_MAX_BYTES = 100  # Task 0: Anchor's `reason` limit
 
 CODE_INSUFFICIENT = "insufficient_balance"
 CODE_FROZEN = "account_frozen"
@@ -132,8 +148,34 @@ def split_reference(reference: str) -> tuple[str, int | None]:
 def book_reference(tx_reference: str, direction: BookDirection) -> str:
     """Base reference of a book transfer. Anchor rejects uppercase (R10), so
     it is lowercased; the attempt suffix ``-a<n>`` is added by the safe sender."""
-    suffix = "d" if direction is BookDirection.debit else "c"
+    suffix = {
+        BookDirection.debit: "d",
+        BookDirection.credit: "c",
+        BookDirection.transfer: "t",
+    }[direction]
     return f"{tx_reference.lower()}-{suffix}"
+
+
+def p2p_reason(tx_reference: str, narration: str | None) -> str:
+    """The `reason` sent to Anchor (R4): ``Timpbills transfer <ref>`` or
+    ``Timpbills transfer <ref>: <narration>``. Anchor caps `reason` at 100
+    bytes of what we send, so only the NARRATION is ever cut (on a character
+    boundary, trailing space stripped); the prefix and reference always
+    survive. Nothing of the narration left means the fixed text. No names."""
+    prefix = f"Timpbills transfer {tx_reference}"
+    if not narration:
+        return prefix
+    head = f"{prefix}: "
+    budget = _REASON_MAX_BYTES - len(head.encode("utf-8"))
+    if budget <= 0:
+        return prefix
+    cut = narration.encode("utf-8")[:budget].decode("utf-8", errors="ignore").rstrip()
+    if not cut:
+        return prefix
+    reason = head + cut
+    if len(reason.encode("utf-8")) > _REASON_MAX_BYTES:
+        raise ValueError("p2p reason exceeds Anchor's limit")
+    return reason
 
 
 def credit_backoff(failed_attempts: int) -> timedelta:
@@ -155,6 +197,24 @@ class DebitResult:
     outcome: DebitOutcome
     code: str | None = None  # set when failed
     transfer_id: str | None = None
+
+
+class P2POutcome(str, enum.Enum):
+    completed = "completed"
+    pending = "pending"
+    failed = "failed"
+
+
+@dataclass(frozen=True)
+class P2PResult:
+    outcome: P2POutcome
+    tx_reference: str | None = None
+    # failed only: insufficient_balance, account_frozen, payment_declined,
+    # payments_unavailable, recipient_unavailable
+    code: str | None = None
+
+
+CODE_RECIPIENT_UNAVAILABLE = "recipient_unavailable"
 
 
 class SettleOutcome(str, enum.Enum):
@@ -233,6 +293,14 @@ def notify_reward_credited(
         log.warning("anchor reward notify failed user=%s err=%s", user_id, type(exc).__name__)
 
 
+class _LockBusy(Exception):
+    """Another movement holds this user's money lock (internal)."""
+
+
+class _LockUnavailable(Exception):
+    """Redis could not give the money lock (internal)."""
+
+
 @dataclass
 class _Claim:
     row_id: UUID
@@ -275,6 +343,11 @@ class AnchorMoneyService:
         if not settings.ANCHOR_ENABLED or not self._settings.get_bool(_KILL_SWITCH, default=True):
             raise PaymentsUnavailable("anchor money out is disabled")
 
+    def guard_p2p_enabled(self) -> None:
+        self.guard_enabled()
+        if not self._settings.get_bool(_P2P_SWITCH, default=True):
+            raise PaymentsUnavailable("p2p is disabled")
+
     # ── debit (purchases): synchronous ──────────────────────────────────────
 
     def _fail_tx(self, tx: Transaction, reason: str) -> None:
@@ -301,28 +374,23 @@ class AnchorMoneyService:
             self._fail_tx(tx, "anchor_payments_unavailable")
             return DebitResult(DebitOutcome.failed, CODE_UNAVAILABLE)
 
-        lock_key = f"anchor:money:{tx.user_id}"
-        token = uuid4().hex
         try:
-            acquired = await self._redis.set(lock_key, token, nx=True, ex=LOCK_TTL_SECONDS)
-        except RedisError as exc:
-            log.error("anchor money lock unavailable err=%s", type(exc).__name__)
+            async with self._money_lock(tx.user_id):
+                return await self._debit_locked(tx)
+        except _LockUnavailable:
             self._fail_tx(tx, "anchor_lock_unavailable")
             return DebitResult(DebitOutcome.failed, CODE_UNAVAILABLE)
-        if not acquired:
+        except _LockBusy:
             self._fail_tx(tx, "anchor_lock_busy")
-            raise PurchaseInFlight()
-        try:
-            return await self._debit_locked(tx)
-        finally:
-            try:
-                await self._release_lock(lock_key, token)
-            except RedisError as exc:
-                log.warning("anchor money lock release failed err=%s", type(exc).__name__)
+            raise PurchaseInFlight() from None
 
     async def _debit_locked(self, tx: Transaction) -> DebitResult:
         user_id, tx_id, tx_ref = tx.user_id, tx.id, tx.reference
         amount = Decimal(tx.amount)
+        if self._p2p_in_flight(user_id, include_purchases=False):
+            # L8: an unresolved user to user send owns the account's money.
+            self._fail_tx(tx, "anchor_p2p_in_flight")
+            raise PurchaseInFlight()
         try:
             self._wallet.raise_if_spend_locked(user_id=user_id)
         except WalletSpendLocked:
@@ -454,6 +522,8 @@ class AnchorMoneyService:
         failure_reason: str,
         tx_reason: str,
         result: TransferResult | None = None,
+        *,
+        release_request: bool = False,
     ) -> None:
         row = self._db.get(AnchorBookTransfer, row_id)
         tx = self._db.get(Transaction, tx_id)
@@ -471,6 +541,8 @@ class AnchorMoneyService:
             self._tx.transition(
                 tx, to_status=TransactionStatus.failed, reason=tx_reason, commit=False
             )
+        if release_request:
+            self._release_request(tx_id)
         self._db.commit()
 
     def _deposit_account_id(self, user_id: UUID) -> str | None:
@@ -563,6 +635,610 @@ class AnchorMoneyService:
         refund staged once). The caller has already verified parties and amount."""
         return self._complete_purchase_debit(row_id, tx_id, result)
 
+    # ── user to user transfers (phase 5) ────────────────────────────────────
+
+    def _p2p_in_flight(self, user_id: UUID, *, include_purchases: bool = True) -> bool:
+        """L8: the user has an unresolved movement in ``sending``. A new send
+        or request payment is refused while ANY P2P row or purchase debit row is
+        open (``include_purchases``); a new purchase is refused only while a
+        P2P row is open (phase 4 purchase-vs-purchase behaviour is unchanged).
+        Credits (refunds, rewards) never count: they are the system's."""
+        open_kinds = AnchorBookTransfer.direction == BookDirection.transfer
+        if include_purchases:
+            open_kinds = open_kinds | (
+                (AnchorBookTransfer.direction == BookDirection.debit)
+                & (AnchorBookTransfer.purpose == BookPurpose.purchase)
+            )
+        return (
+            self._db.query(AnchorBookTransfer.id)
+            .filter(
+                AnchorBookTransfer.user_id == user_id,
+                AnchorBookTransfer.status == BookStatus.sending,
+                open_kinds,
+            )
+            .first()
+            is not None
+        )
+
+    @asynccontextmanager
+    async def _money_lock(self, user_id: UUID):
+        """The per-user money lock (``anchor:money:<user>``), shared by
+        purchases, clawbacks and P2P. Raises ``_LockBusy`` /
+        ``_LockUnavailable`` on entry only."""
+        lock_key = f"anchor:money:{user_id}"
+        token = uuid4().hex
+        try:
+            acquired = await self._redis.set(lock_key, token, nx=True, ex=LOCK_TTL_SECONDS)
+        except RedisError as exc:
+            log.error("anchor money lock unavailable err=%s", type(exc).__name__)
+            raise _LockUnavailable() from exc
+        if not acquired:
+            raise _LockBusy()
+        try:
+            yield
+        except BaseException:
+            # An unexpected error may leave FOR UPDATE row locks held: drop them
+            # BEFORE awaiting Redis, so no coroutine blocks the loop on them.
+            self._db.rollback()
+            raise
+        finally:
+            try:
+                await self._release_lock(lock_key, token)
+            except RedisError as exc:
+                log.warning("anchor money lock release failed err=%s", type(exc).__name__)
+
+    def _p2p_parties(self, sender_id: UUID, recipient_id: UUID) -> tuple[User, User]:
+        """Sender readiness and recipient re-validation (same predicate as the
+        lookup, Task 2). Every recipient failure is the one neutral error."""
+        from app.services.p2p_recipient_service import P2PRecipientService  # noqa: PLC0415
+
+        sender = self._db.get(User, sender_id)
+        if sender is None:
+            raise AccountNotReady()
+        acct = (
+            self._db.query(AnchorAccount.status).filter(AnchorAccount.user_id == sender_id).first()
+        )
+        if acct is not None and acct[0] == AnchorAccountStatus.frozen:
+            raise AccountFrozen()
+        lookup = P2PRecipientService(self._db, self._redis)
+        lookup.ensure_ready(sender)
+        recipient = lookup.resolve_by_id(recipient_id, sender_id)
+        return sender, recipient
+
+    async def send_p2p(
+        self,
+        *,
+        sender_id: UUID,
+        recipient_id: UUID,
+        amount: Decimal,
+        narration: str | None,
+        idem_key: str | None,
+        request_id: UUID | None = None,
+    ) -> P2PResult:
+        """L6 to L8, L10. Raises (nothing created, nothing moved):
+        PaymentsUnavailable, NarrationTooLong, SelfTransfer, AccountNotReady,
+        AccountFrozen, RecipientNotFound, PurchaseInFlight, WalletSpendLocked,
+        AmountTooLow, LimitExceeded, InsufficientBalance. Once the sender tx
+        exists it returns a ``P2PResult`` (completed, pending or failed+code)."""
+        self.guard_p2p_enabled()
+        note = clean_narration(narration)
+        amount = Decimal(amount)
+        if amount != amount.quantize(Decimal("0.01")):
+            raise ValueError("amount must be a whole number of kobo")
+        if sender_id == recipient_id:
+            raise SelfTransfer()
+        _sender, recipient = self._p2p_parties(sender_id, recipient_id)
+        recipient_name = display_name(recipient)
+        try:
+            async with self._money_lock(sender_id):
+                return await self._send_p2p_locked(
+                    sender_id=sender_id,
+                    recipient_id=recipient_id,
+                    amount=amount,
+                    note=note,
+                    idem_key=idem_key,
+                    request_id=request_id,
+                    recipient_name=recipient_name,
+                )
+        except _LockBusy:
+            raise PurchaseInFlight() from None
+        except _LockUnavailable:
+            raise PaymentsUnavailable("lock unavailable") from None
+
+    async def _send_p2p_locked(
+        self,
+        *,
+        sender_id: UUID,
+        recipient_id: UUID,
+        amount: Decimal,
+        note: str | None,
+        idem_key: str | None,
+        request_id: UUID | None,
+        recipient_name: str,
+    ) -> P2PResult:
+        if self._p2p_in_flight(sender_id):
+            raise PurchaseInFlight()
+        self._wallet.raise_if_spend_locked(user_id=sender_id)
+        if amount < MIN_TRANSFER:
+            raise AmountTooLow()
+        sender = self._db.get(User, sender_id)
+        OutboundLimitService(self._db, now=self._now).check(sender, amount)
+        wallet = self._db.query(Wallet).filter(Wallet.user_id == sender_id).first()
+        if wallet is None or wallet.balance < amount:
+            raise InsufficientBalance()
+        src_id = self._deposit_account_id(sender_id)
+        dst_id = self._deposit_account_id(recipient_id)
+        if src_id is None:
+            raise AccountNotReady()
+        if dst_id is None:
+            raise RecipientNotFound()
+
+        req = None
+        if request_id is not None:
+            # Defence in depth (Task 7 checks too): never trust the caller.
+            req = self._request_for_update(request_id)
+            self._require_payable_request(req, sender_id, recipient_id, amount)
+
+        meta: dict[str, Any] = {
+            "recipient_name": recipient_name,
+            "paid_from": "anchor",
+        }
+        if note:
+            meta["narration"] = note
+        if request_id is not None:
+            meta["request_id"] = str(request_id)
+        if idem_key:
+            meta["idempotency_key"] = idem_key
+        tx = self._tx.create(
+            user_id=sender_id,
+            type=TransactionType.p2p_sent,
+            amount=amount,
+            meta=meta,
+            commit=False,
+            reference_prefix="TMPT",
+        )
+        tx_id, tx_ref = tx.id, tx.reference
+        row = AnchorBookTransfer(
+            id=uuid4(),
+            user_id=sender_id,
+            counterparty_user_id=recipient_id,
+            transaction_id=tx_id,
+            direction=BookDirection.transfer,
+            purpose=BookPurpose.p2p,
+            status=BookStatus.sending,
+            amount_kobo=_kobo(amount),
+            base_reference=book_reference(tx_ref, BookDirection.transfer),
+            last_attempt=1,
+        )
+        self._db.add(row)
+        if req is not None:
+            req.pay_transaction_id = tx_id
+        self._db.commit()
+        row_id = row.id
+        base_ref = row.base_reference
+
+        try:
+            result = await send_book_transfer_safely(
+                self._client,
+                base_reference=base_ref,
+                source_account_id=src_id,
+                destination_account_id=dst_id,
+                amount_kobo=_kobo(amount),
+                reason=p2p_reason(tx_ref, note),
+                max_attempts=1,
+            )
+        except AnchorSendUnknown:
+            self._mark_row(row_id, last_error="send_unknown")
+            return P2PResult(P2POutcome.pending, tx_ref)
+        except (AnchorUnavailable, AnchorError) as exc:
+            log.error("anchor_p2p_not_sent tx=%s err=%s", tx_ref, type(exc).__name__)
+            self._fail_debit(
+                row_id, tx_id, "not_sent", "anchor_unavailable_before_send", release_request=True
+            )
+            return P2PResult(P2POutcome.failed, tx_ref, CODE_UNAVAILABLE)
+
+        if result.status == "COMPLETED":
+            try:
+                done = self._complete_p2p(row_id, tx_id, result)
+            except (BookRaceLost, IntegrityError):
+                self._db.rollback()
+                return self._p2p_state_result(tx_id, tx_ref)
+            except InsufficientBalance:
+                log.error("anchor_mirror_debit_short tx=%s transfer=%s", tx_ref, result.id)
+                self._mark_row(row_id, last_error="mirror_short", transfer_id=result.id)
+                return self._p2p_state_result(tx_id, tx_ref)
+            if done is SettleOutcome.completed:
+                self.notify_p2p_completed(tx_id)
+                return P2PResult(P2POutcome.completed, tx_ref)
+            if done is SettleOutcome.already_applied:
+                return P2PResult(P2POutcome.completed, tx_ref)
+            return self._p2p_state_result(tx_id, tx_ref)
+        if result.status == "PENDING":
+            self._mark_row(row_id, last_error="pending", transfer_id=result.id)
+            return P2PResult(P2POutcome.pending, tx_ref)
+
+        # FAILED (or REVERSED): nothing moved.
+        reason = result.failure_reason or result.status
+        code = CODE_DECLINED
+        if reason == "INSUFFICIENT_BALANCE":
+            code = CODE_INSUFFICIENT
+            log.error("anchor_mirror_above_available tx=%s", tx_ref)
+        elif reason == "ACCOUNT_FROZEN":
+            code = CODE_FROZEN
+        elif reason == "ACCOUNT_FROZEN_DESTINATION":
+            code = CODE_RECIPIENT_UNAVAILABLE
+        else:
+            log.warning("anchor_p2p_declined tx=%s reason=%s", tx_ref, str(reason)[:60])
+        self._fail_debit(
+            row_id, tx_id, str(reason)[:60], "anchor_p2p_failed", result, release_request=True
+        )
+        return P2PResult(P2POutcome.failed, tx_ref, code)
+
+    def _p2p_state_result(self, tx_id: UUID, tx_ref: str) -> P2PResult:
+        """The real state of a send whose completion did not finish here: a
+        tx the sweep already closed is ``failed`` (never report pending)."""
+        self._db.expire_all()
+        tx = self._db.get(Transaction, tx_id)
+        if tx is not None and tx.status == TransactionStatus.success:
+            return P2PResult(P2POutcome.completed, tx_ref)
+        if tx is not None and tx.status == TransactionStatus.failed:
+            return P2PResult(P2POutcome.failed, tx_ref, CODE_DECLINED)
+        return P2PResult(P2POutcome.pending, tx_ref)
+
+    def _require_payable_request(
+        self, req: MoneyRequest | None, sender_id: UUID, recipient_id: UUID, amount: Decimal
+    ) -> None:
+        if (
+            req is None
+            or req.payee_id != sender_id
+            or req.requester_id != recipient_id
+            or Decimal(req.amount) != amount
+            or req.status != MoneyRequestStatus.pending
+        ):
+            self._db.rollback()
+            raise RequestNotOpen()
+        expires = _aware(req.expires_at)
+        if expires is not None and expires <= self._now():
+            self._db.rollback()
+            raise RequestNotOpen()
+        if req.pay_transaction_id is not None:
+            prior = self._db.get(Transaction, req.pay_transaction_id)
+            if prior is None or prior.status != TransactionStatus.failed:
+                self._db.rollback()
+                raise RequestNotOpen()
+
+    def _request_for_update(self, request_id: UUID) -> MoneyRequest | None:
+        return self._db.execute(
+            select(MoneyRequest)
+            .where(MoneyRequest.id == request_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).scalar_one_or_none()
+
+    def _release_request(self, tx_id: UUID) -> None:
+        """Task 7 hook: a failed payment frees its request to be paid again."""
+        reqs = self._db.query(MoneyRequest).filter(MoneyRequest.pay_transaction_id == tx_id).all()
+        for req in reqs:
+            req.pay_transaction_id = None
+
+    def _complete_p2p(self, row_id: UUID, tx_id: UUID, result: TransferResult) -> SettleOutcome:
+        """L7: the ONE commit after Anchor says COMPLETED. Both wallet rows are
+        locked in ascending user id order; sender mirror debit, recipient
+        credit (``OverCapPolicy.LOCK``), recipient tx ``success``, two
+        Payments, sender tx ``success``, outbox ``completed`` and a paid
+        request all land together or not at all. Keys ``anchor_bk:<id>:out`` /
+        ``:in`` make a replay a no-op (``already_applied``). Never credits the
+        recipient without the sender debit: ``InsufficientBalance`` rolls back
+        and propagates."""
+        row, tx = self._lock_row_and_tx(row_id, tx_id)
+        if row.status in (BookStatus.completed, BookStatus.late_completed):
+            self._db.rollback()
+            return SettleOutcome.already_applied
+        if row.status not in (BookStatus.sending, BookStatus.failed) or tx.status not in (
+            TransactionStatus.pending,
+            TransactionStatus.failed,
+        ):
+            log.error("anchor_p2p_unexpected_state row=%s transfer=%s", row_id, result.id)
+            self._db.rollback()
+            return SettleOutcome.pending
+        closed = row.status == BookStatus.failed or tx.status == TransactionStatus.failed
+        if closed:
+            # Anchor landed this transfer after the sweep closed it as not sent:
+            # the money sits with the recipient, so the mirror must follow.
+            log.error("anchor_p2p_completed_after_close row=%s transfer=%s", row_id, result.id)
+        sender_id = tx.user_id
+        recipient_id = row.counterparty_user_id
+        amount = Decimal(tx.amount)
+        key_out = f"anchor_bk:{result.id}:out"
+        key_in = f"anchor_bk:{result.id}:in"
+        if self._key_applied(key_out) or self._key_applied(key_in):
+            raise BookRaceLost(key_out)
+        self._wallet.ensure_wallet(recipient_id)
+        self._wallet.lock_wallets((sender_id, recipient_id))
+        out_payment = self._add_payment(tx.id, key_out)
+        try:
+            self._wallet.debit(
+                user_id=sender_id, amount=amount, idempotency_key=key_out, commit=False
+            )
+        except InsufficientBalance:
+            self._db.rollback()
+            raise
+        except WalletKeyAlreadyApplied as exc:
+            raise BookRaceLost(key_out) from exc
+        if out_payment not in self._db:
+            raise BookRaceLost(key_out)
+        tx_meta = dict(tx.meta or {})
+        sender_user = self._db.get(User, sender_id)
+        sender_name = display_name(sender_user) if sender_user is not None else "Timpbills user"
+        recipient_meta: dict[str, Any] = {
+            "sender_name": sender_name,
+            "counterparty_reference": tx.reference,
+        }
+        if tx_meta.get("narration"):
+            recipient_meta["narration"] = tx_meta["narration"]
+        if tx_meta.get("request_id"):
+            recipient_meta["request_id"] = tx_meta["request_id"]
+        got = self._tx.create_p2p_received(user_id=recipient_id, amount=amount, meta=recipient_meta)
+        in_payment = self._add_payment(got.id, key_in)
+        self._wallet.credit(
+            user_id=recipient_id,
+            amount=amount,
+            over_cap=OverCapPolicy.LOCK,
+            idempotency_key=key_in,
+            commit=False,
+        )
+        if in_payment not in self._db:
+            raise BookRaceLost(key_in)
+        tx_meta["counterparty_reference"] = got.reference
+        tx_meta["paid_from"] = "anchor"
+        tx.meta = tx_meta
+        row.status = BookStatus.completed
+        row.anchor_transfer_id = result.id
+        row.last_attempt = result.attempt or row.last_attempt
+        row.completed_at = self._now()
+        row.failure_reason = None
+        row.last_error = None
+        row.next_attempt_at = None
+        row.recipient_transaction_id = got.id
+        if tx.status == TransactionStatus.failed:
+            # failed -> success is not a legal transition: record it explicitly.
+            self._db.add(
+                TransactionEvent(
+                    transaction_id=tx.id,
+                    from_status=TransactionStatus.failed,
+                    to_status=TransactionStatus.success,
+                    reason="anchor_p2p_late_completed",
+                    context={"anchor_transfer_id": result.id},
+                )
+            )
+            tx.status = TransactionStatus.success
+        else:
+            self._tx.transition(
+                tx, to_status=TransactionStatus.success, reason="anchor_p2p_completed", commit=False
+            )
+        request_id = tx_meta.get("request_id")
+        if request_id:
+            self._mark_request_paid(UUID(request_id), tx.id, tx.user_id, recipient_id, closed)
+        self._db.commit()
+        return SettleOutcome.completed
+
+    def _mark_request_paid(
+        self,
+        request_id: UUID,
+        sender_tx_id: UUID,
+        payee_id: UUID,
+        requester_id: UUID,
+        late: bool = False,
+    ) -> None:
+        req = self._request_for_update(request_id)
+        if req is None or req.payee_id != payee_id or req.requester_id != requester_id:
+            log.error("anchor_p2p_request_mismatch request=%s", request_id)
+            return
+        if late and (
+            req.status != MoneyRequestStatus.pending
+            or req.pay_transaction_id not in (None, sender_tx_id)
+        ):
+            # Paid by another tx, cancelled, expired, or a newer payment is in
+            # flight: leave it and let ops reconcile.
+            log.error("anchor_p2p_late_request_conflict request=%s", request_id)
+            return
+        if req.status != MoneyRequestStatus.pending:
+            log.error("anchor_p2p_request_not_open request=%s", request_id)
+            return
+        req.status = MoneyRequestStatus.paid
+        req.paid_transaction_id = sender_tx_id
+        req.resolved_at = self._now()
+
+    def notify_p2p_completed(self, sender_tx_id: UUID) -> bool:
+        """After the L7 commit, from send_p2p and the sweep. Safe to call any
+        number of times: ``meta.notified`` is claimed on the recipient tx in
+        its own small commit and only the call that set it dispatches. Never
+        raises (a notification fault never undoes money)."""
+        try:
+            row = (
+                self._db.query(AnchorBookTransfer)
+                .filter(
+                    AnchorBookTransfer.transaction_id == sender_tx_id,
+                    AnchorBookTransfer.direction == BookDirection.transfer,
+                    AnchorBookTransfer.status == BookStatus.completed,
+                )
+                .first()
+            )
+            if row is None or row.recipient_transaction_id is None:
+                return False
+            recipient_tx_id = row.recipient_transaction_id
+            got = self._db.execute(
+                select(Transaction)
+                .where(Transaction.id == recipient_tx_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            ).scalar_one()
+            if (got.meta or {}).get("notified"):
+                self._db.rollback()
+                return False
+            got.meta = {**(got.meta or {}), "notified": True}
+            self._db.commit()
+            self._dispatch_p2p_notifications(sender_tx_id, recipient_tx_id)
+            return True
+        except Exception as exc:  # noqa: BLE001
+            self._db.rollback()
+            log.warning("anchor_p2p notify failed err=%s", type(exc).__name__)
+            return False
+
+    def _dispatch_p2p_notifications(self, sender_tx_id: UUID, recipient_tx_id: UUID) -> None:
+        """The one place that sends the sender push and email and the
+        recipient push and email (L13), after the L7 commit. When the transfer
+        paid a request the requester (the recipient) gets money_request_paid
+        instead of the p2p_received push; the email still goes. Reads the
+        recipient wallet's spend_locked AFTER the commit (N8). Never raises
+        and never logs names, amounts or narration."""
+        try:
+            from app.services.notification_service import (  # noqa: PLC0415
+                NotificationEvent,
+                _dispatch_safely,
+                build_money_request_paid_context,
+                build_p2p_received_context,
+                build_p2p_sent_context,
+            )
+
+            self._db.expire_all()
+            sent = self._db.get(Transaction, sender_tx_id)
+            got = self._db.get(Transaction, recipient_tx_id)
+            if sent is None or got is None:
+                return
+            sent_meta: dict[str, Any] = dict(sent.meta or {})
+            got_meta: dict[str, Any] = dict(got.meta or {})
+            amount = Decimal(sent.amount)
+            narration = sent_meta.get("narration")
+            sender_wallet = self._db.query(Wallet).filter(Wallet.user_id == sent.user_id).first()
+            recipient_wallet = self._db.query(Wallet).filter(Wallet.user_id == got.user_id).first()
+            sender_user = self._db.get(User, sent.user_id)
+            recipient_user = self._db.get(User, got.user_id)
+            over_cap = bool(recipient_wallet is not None and recipient_wallet.spend_locked)
+            paid_request = bool(got_meta.get("request_id") or sent_meta.get("request_id"))
+
+            _dispatch_safely(
+                sent.user_id,
+                sender_user.email if sender_user is not None else None,
+                NotificationEvent.p2p_sent,
+                build_p2p_sent_context(
+                    amount=amount,
+                    balance=Decimal(sender_wallet.balance) if sender_wallet else Decimal("0"),
+                    reference=sent.reference,
+                    recipient_name=sent_meta.get("recipient_name") or "Timpbills user",
+                    narration=narration,
+                ),
+            )
+            recipient_balance = (
+                Decimal(recipient_wallet.balance) if recipient_wallet else Decimal("0")
+            )
+            sender_name = got_meta.get("sender_name") or "Timpbills user"
+            _dispatch_safely(
+                got.user_id,
+                recipient_user.email if recipient_user is not None else None,
+                NotificationEvent.p2p_received,
+                build_p2p_received_context(
+                    amount=amount,
+                    balance=recipient_balance,
+                    reference=got.reference,
+                    sender_name=sender_name,
+                    narration=narration,
+                    over_cap=over_cap,
+                    suppress_push=paid_request,
+                ),
+            )
+            if paid_request:
+                _dispatch_safely(
+                    got.user_id,
+                    None,
+                    NotificationEvent.money_request_paid,
+                    build_money_request_paid_context(
+                        amount=amount,
+                        balance=recipient_balance,
+                        payee_name=sender_name,
+                        reference=got.reference,
+                        over_cap=over_cap,
+                    ),
+                )
+        except Exception as exc:  # noqa: BLE001
+            log.warning("anchor_p2p dispatch failed err=%s", type(exc).__name__)
+
+    async def _settle_transfer_claimed(self, claim: _Claim, start: int) -> SettleOutcome:
+        """L11d: lookup only, never create."""
+        try:
+            self._db.rollback()  # no DB transaction open across the Anchor call
+            result = await self._client.get_transfer_by_reference(
+                f"{claim.base_reference}-a{start}"
+            )
+            if result is not None:
+                result = result.model_copy(update={"attempt": start})
+        except (AnchorSendUnknown, AnchorUnavailable, AnchorError) as exc:
+            log.warning("anchor_settle_deferred row=%s err=%s", claim.row_id, type(exc).__name__)
+            return self._defer(claim.row_id, type(exc).__name__[:40], _UNKNOWN_BACKOFF)
+        if result is not None and result.amount_kobo != claim.amount_kobo:
+            log.error("anchor_p2p_amount_mismatch row=%s", claim.row_id)
+            return self._defer(claim.row_id, "amount_mismatch", _UNKNOWN_BACKOFF)
+        for _ in range(2):
+            try:
+                return self._finish(claim, result, start)
+            except (BookRaceLost, IntegrityError):
+                self._db.rollback()
+            except InsufficientBalance:
+                log.error("anchor_mirror_debit_short row=%s", claim.row_id)
+                return self._defer(claim.row_id, "mirror_short", _UNKNOWN_BACKOFF)
+        return self._defer(claim.row_id, "race_lost", _UNKNOWN_BACKOFF)
+
+    async def revisit_failed_transfer(self, row_id: UUID, now: datetime) -> SettleOutcome | None:
+        """M4 for P2P: a transfer the sweep closed as not sent can still land at
+        Anchor. Look it up by its own reference (lookup only, at most every 10
+        minutes per row via ``next_attempt_at``); if COMPLETED between the two
+        deposit accounts for the right amount, finish it through the same L7
+        commit (sender tx failed -> success) and notify. None when nothing."""
+        row = self._db.get(AnchorBookTransfer, row_id)
+        if (
+            row is None
+            or row.status != BookStatus.failed
+            or row.direction != BookDirection.transfer
+        ):
+            return None
+        row.next_attempt_at = now + timedelta(minutes=10)
+        attempt = row.last_attempt or 1
+        reference = f"{row.base_reference}-a{attempt}"
+        tx_id, amount_kobo = row.transaction_id, row.amount_kobo
+        src = self._deposit_account_id(row.user_id)
+        dst = self._deposit_account_id(row.counterparty_user_id)
+        self._db.commit()
+        transfer = await self._client.get_transfer_by_reference(reference)
+        if transfer is None or transfer.status != "COMPLETED":
+            return None
+        if (
+            transfer.kind != "BOOK"
+            or transfer.amount_kobo != amount_kobo
+            or (transfer.source_account_id, transfer.destination_account_id) != (src, dst)
+        ):
+            log.error("anchor_p2p_revisit_mismatch row=%s", row_id)
+            return None
+        transfer = transfer.model_copy(update={"attempt": attempt})
+        try:
+            done = self._complete_p2p(row_id, tx_id, transfer)
+        except (BookRaceLost, IntegrityError):
+            self._db.rollback()
+            return None
+        except InsufficientBalance:
+            log.error("anchor_mirror_debit_short row=%s transfer=%s", row_id, transfer.id)
+            return None
+        if done is SettleOutcome.completed:
+            self.notify_p2p_completed(tx_id)
+        return done
+
+    def _finish_late_transfer(self, claim: _Claim, result: TransferResult) -> SettleOutcome:
+        """COMPLETED found by the sweep: the money already sits with the
+        recipient at Anchor, so the mirror follows (never a refund)."""
+        done = self._complete_p2p(claim.row_id, claim.tx_id, result)
+        if done is SettleOutcome.completed:
+            self.notify_p2p_completed(claim.tx_id)
+        return done
+
     # ── staging (credits, clawbacks): never commits ─────────────────────────
 
     def _stage(
@@ -636,8 +1312,10 @@ class AnchorMoneyService:
             return SettleOutcome.not_due
         created = _aware(row.created_at)
         if (
-            row.direction == BookDirection.debit
-            and row.purpose == BookPurpose.purchase
+            (
+                row.direction == BookDirection.transfer
+                or (row.direction == BookDirection.debit and row.purpose == BookPurpose.purchase)
+            )
             and created is not None
             and now - created < PURCHASE_GRACE
         ):
@@ -677,22 +1355,13 @@ class AnchorMoneyService:
         """M12: a clawback debit takes the same per-user lock a purchase debit
         takes, so the two never race on one deposit account. Busy -> try again
         on the next pass."""
-        lock_key = f"anchor:money:{claim.user_id}"
-        token = uuid4().hex
         try:
-            acquired = await self._redis.set(lock_key, token, nx=True, ex=LOCK_TTL_SECONDS)
-        except RedisError as exc:
-            log.error("anchor money lock unavailable err=%s", type(exc).__name__)
+            async with self._money_lock(claim.user_id):
+                return await self._settle_claimed(claim)
+        except _LockUnavailable:
             return self._defer(claim.row_id, "lock_unavailable", _UNKNOWN_BACKOFF)
-        if not acquired:
+        except _LockBusy:
             return self._defer_quiet(claim.row_id, _UNKNOWN_BACKOFF)
-        try:
-            return await self._settle_claimed(claim)
-        finally:
-            try:
-                await self._release_lock(lock_key, token)
-            except RedisError as exc:
-                log.warning("anchor money lock release failed err=%s", type(exc).__name__)
 
     async def _settle_claimed(self, claim: _Claim) -> SettleOutcome:
         # Which attempt number to look up or send. A definite failure recorded
@@ -705,6 +1374,8 @@ class AnchorMoneyService:
         is_purchase_debit = (
             claim.direction == BookDirection.debit and claim.purpose == BookPurpose.purchase
         )
+        if claim.direction == BookDirection.transfer:
+            return await self._settle_transfer_claimed(claim, start)
         try:
             deposit_id = self._deposit_account_id(claim.user_id)
             self._db.rollback()  # no DB transaction open across the Anchor calls
@@ -816,12 +1487,19 @@ class AnchorMoneyService:
         ).scalar_one()
         is_credit = claim.direction == BookDirection.credit
         is_purchase = claim.purpose == BookPurpose.purchase and not is_credit
+        is_transfer = claim.direction == BookDirection.transfer
 
         if result is None:
+            if is_transfer:
+                return self._finish_unconfirmed_purchase(
+                    claim, row, tx, None, tx_reason="anchor_p2p_not_sent", release_request=True
+                )
             # Only a purchase debit looks up without creating.
             return self._finish_unconfirmed_purchase(claim, row, tx, None)
         n = result.attempt or attempt
         if result.status == "COMPLETED":
+            if is_transfer:
+                return self._finish_late_transfer(claim, result)
             if is_credit:
                 return self._finish_credit(claim, row, tx, result, n)
             if is_purchase:
@@ -839,6 +1517,16 @@ class AnchorMoneyService:
 
         # FAILED or REVERSED: nothing moved at Anchor.
         reason = str(result.failure_reason or result.status)[:60]
+        if is_transfer:
+            return self._finish_unconfirmed_purchase(
+                claim,
+                row,
+                tx,
+                reason,
+                result,
+                tx_reason="anchor_p2p_not_sent",
+                release_request=True,
+            )
         if is_credit:
             return self._reschedule_credit(claim, row, n, reason)
         if is_purchase:
@@ -1105,8 +1793,13 @@ class AnchorMoneyService:
         tx: Transaction,
         reason: str | None,
         result: TransferResult | None = None,
+        *,
+        tx_reason: str = "anchor_debit_unconfirmed",
+        release_request: bool = False,
     ) -> SettleOutcome:
-        """Absent or FAILED more than the grace after creation: nothing moved."""
+        """Absent or FAILED more than the grace after creation: nothing moved.
+        Shared by purchase debits and P2P transfers (which also free a linked
+        money request)."""
         created = _aware(row.created_at)
         if created is not None and self._now() - created < PURCHASE_GRACE:
             self._db.rollback()
@@ -1120,9 +1813,11 @@ class AnchorMoneyService:
             self._tx.transition(
                 tx,
                 to_status=TransactionStatus.failed,
-                reason="anchor_debit_unconfirmed",
+                reason=tx_reason,
                 commit=False,
             )
+        if release_request:
+            self._release_request(tx.id)
         self._db.commit()
         return SettleOutcome.failed
 

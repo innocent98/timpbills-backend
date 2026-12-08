@@ -1,11 +1,12 @@
 """Read-side queries for the admin dashboard. Endpoints stay thin; all
 aggregation + listing logic lives here. Computes ONLY metrics backed by
 real data — no avg-processing-time (not persisted), no flight metrics."""
+
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 if TYPE_CHECKING:
@@ -15,7 +16,13 @@ if TYPE_CHECKING:
     from app.services.token_store import TokenStore
 
 from app.core.logger import log
-from app.db.models._enums import BookDirection, BookStatus, TransactionStatus, TransactionType
+from app.db.models._enums import (
+    BookDirection,
+    BookStatus,
+    TransactionStatus,
+    TransactionType,
+    TransferReportStatus,
+)
 from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
 from app.db.models.anchor_balance_drift import AnchorBalanceDrift, DriftStatus
 from app.db.models.anchor_book_transfer import AnchorBookTransfer
@@ -57,7 +64,8 @@ class AdminService:
         volume = (
             self._db.query(func.coalesce(func.sum(Transaction.amount), 0))
             .filter(
-                Transaction.created_at >= start, Transaction.created_at < end,
+                Transaction.created_at >= start,
+                Transaction.created_at < end,
                 Transaction.status == _SUCCESS,
             )
             .scalar()
@@ -67,7 +75,8 @@ class AdminService:
         refund_total = (
             self._db.query(func.coalesce(func.sum(Transaction.amount), 0))
             .filter(
-                Transaction.created_at >= start, Transaction.created_at < end,
+                Transaction.created_at >= start,
+                Transaction.created_at < end,
                 Transaction.type == TransactionType.refund,
             )
             .scalar()
@@ -107,9 +116,7 @@ class AdminService:
         )
         deltas = {
             "success_rate_pp": (
-                round((success_rate - prior_rate) * 100, 1)
-                if prior_rate is not None
-                else None
+                round((success_rate - prior_rate) * 100, 1) if prior_rate is not None else None
             ),
             "volume_pct": self._rel_delta(cur["volume"], prior["volume"]),
             "refund_total_pct": self._rel_delta(cur["refund_total"], prior["refund_total"]),
@@ -127,9 +134,7 @@ class AdminService:
             .all()
         )
         mix_total = sum(c for _, c in mix_rows) or 1
-        service_mix = [
-            {"type": t.value, "pct": round(c / mix_total, 4)} for t, c in mix_rows
-        ]
+        service_mix = [{"type": t.value, "pct": round(c / mix_total, 4)} for t, c in mix_rows]
 
         # daily success/failed transaction COUNTS for the dashboard chart
         # ("Transaction volume · Successful vs failed · daily").
@@ -150,9 +155,7 @@ class AdminService:
         ]
 
         refunds_awaiting = (
-            self._db.query(Transaction)
-            .filter(Transaction.status.in_(_AWAITING))
-            .count()
+            self._db.query(Transaction).filter(Transaction.status.in_(_AWAITING)).count()
         )
         pending_over_5min = (
             self._db.query(Transaction)
@@ -180,10 +183,16 @@ class AdminService:
         }
 
     def list_transactions(
-        self, *, limit: int, offset: int, type_: TransactionType | None = None,
+        self,
+        *,
+        limit: int,
+        offset: int,
+        type_: TransactionType | None = None,
         exclude_type: TransactionType | None = None,
-        status: TransactionStatus | None = None, date_from: datetime | None = None,
-        date_to: datetime | None = None, user_id: str | None = None,
+        status: TransactionStatus | None = None,
+        date_from: datetime | None = None,
+        date_to: datetime | None = None,
+        user_id: str | None = None,
         q: str | None = None,
     ) -> dict:
         """Filterable, paginated transaction list for the ops dashboard.
@@ -196,10 +205,7 @@ class AdminService:
         validates the raw query strings into 400s); ``date_from`` is
         inclusive, ``date_to`` exclusive.
         """
-        query = (
-            self._db.query(Transaction, User)
-            .join(User, User.id == Transaction.user_id)
-        )
+        query = self._db.query(Transaction, User).join(User, User.id == Transaction.user_id)
         if type_:
             query = query.filter(Transaction.type == type_)
         if exclude_type:
@@ -214,14 +220,9 @@ class AdminService:
             query = query.filter(Transaction.user_id == user_id)
         if q:
             like = f"%{q}%"
-            query = query.filter(
-                (Transaction.reference.ilike(like)) | (User.full_name.ilike(like))
-            )
+            query = query.filter((Transaction.reference.ilike(like)) | (User.full_name.ilike(like)))
         total = query.count()
-        rows = (
-            query.order_by(Transaction.created_at.desc())
-            .limit(limit).offset(offset).all()
-        )
+        rows = query.order_by(Transaction.created_at.desc()).limit(limit).offset(offset).all()
         items = [
             {
                 "reference": tx.reference,
@@ -260,7 +261,11 @@ class AdminService:
         return "pending"
 
     def list_refunds(
-        self, *, limit: int, offset: int, status: str | None = None,
+        self,
+        *,
+        limit: int,
+        offset: int,
+        status: str | None = None,
     ) -> dict:
         """Filterable, paginated refund list for the platform-admin refunds page.
 
@@ -285,14 +290,9 @@ class AdminService:
             .filter(Transaction.type == TransactionType.refund)
         )
         if status:
-            query = query.filter(
-                Transaction.status.in_(self._REFUND_STATUS_MAP[status])
-            )
+            query = query.filter(Transaction.status.in_(self._REFUND_STATUS_MAP[status]))
         total = query.count()
-        rows = (
-            query.order_by(Transaction.created_at.desc())
-            .limit(limit).offset(offset).all()
-        )
+        rows = query.order_by(Transaction.created_at.desc()).limit(limit).offset(offset).all()
 
         # Batch-load the earliest event per refund for reason + manual signal.
         refund_ids = [tx.id for tx, _ in rows]
@@ -313,24 +313,30 @@ class AdminService:
             manual = bool(reason and reason.startswith("admin_manual_refund"))
             original_ref = (tx.meta or {}).get("original_reference")
             original_type = (tx.meta or {}).get("original_type")
-            items.append({
-                "reference": tx.reference,
-                "original_reference": original_ref,
-                "type": original_type or tx.type.value,
-                "amount": f"{tx.amount:.2f}",
-                "customer_name": user.full_name,
-                "reason": reason,
-                "status": self._ui_refund_status(tx.status),
-                "created_at": tx.created_at.isoformat(),
-                "manual": manual,
-            })
+            items.append(
+                {
+                    "reference": tx.reference,
+                    "original_reference": original_ref,
+                    "type": original_type or tx.type.value,
+                    "amount": f"{tx.amount:.2f}",
+                    "customer_name": user.full_name,
+                    "reason": reason,
+                    "status": self._ui_refund_status(tx.status),
+                    "created_at": tx.created_at.isoformat(),
+                    "manual": manual,
+                }
+            )
         return {"items": items, "total": total, "limit": limit, "offset": offset}
 
     def list_notifications(
-        self, *, limit: int, offset: int,
+        self,
+        *,
+        limit: int,
+        offset: int,
         channel: NotificationChannel | None = None,
         status: NotificationLogStatus | None = None,
-        event: str | None = None, user_id: str | None = None,
+        event: str | None = None,
+        user_id: str | None = None,
     ) -> dict:
         """Filterable, paginated notification-log list for the admin dashboard.
 
@@ -351,10 +357,7 @@ class AdminService:
         if user_id:
             query = query.filter(NotificationLog.user_id == user_id)
         total = query.count()
-        rows = (
-            query.order_by(NotificationLog.created_at.desc())
-            .limit(limit).offset(offset).all()
-        )
+        rows = query.order_by(NotificationLog.created_at.desc()).limit(limit).offset(offset).all()
         items = [
             {
                 "id": str(r.id),
@@ -379,11 +382,7 @@ class AdminService:
         it to a 404. PII (email/phone) is returned in FULL — the admin
         surface is trusted and ops needs it to investigate.
         """
-        tx = (
-            self._db.query(Transaction)
-            .filter(Transaction.reference == reference)
-            .first()
-        )
+        tx = self._db.query(Transaction).filter(Transaction.reference == reference).first()
         if tx is None:
             return None
         user = self._db.query(User).filter(User.id == tx.user_id).first()
@@ -393,16 +392,8 @@ class AdminService:
             .order_by(TransactionEvent.created_at.asc())
             .all()
         )
-        payment = (
-            self._db.query(Payment)
-            .filter(Payment.transaction_id == tx.id)
-            .first()
-        )
-        wallet = (
-            self._db.query(Wallet)
-            .filter(Wallet.user_id == tx.user_id)
-            .first()
-        )
+        payment = self._db.query(Payment).filter(Payment.transaction_id == tx.id).first()
+        wallet = self._db.query(Wallet).filter(Wallet.user_id == tx.user_id).first()
         refund_row = None
         if tx.type != TransactionType.refund:
             refund_candidates = (
@@ -414,8 +405,11 @@ class AdminService:
                 .all()
             )
             refund_row = next(
-                (c for c in refund_candidates
-                 if c.meta and c.meta.get("original_reference") == tx.reference),
+                (
+                    c
+                    for c in refund_candidates
+                    if c.meta and c.meta.get("original_reference") == tx.reference
+                ),
                 None,
             )
         return {
@@ -426,14 +420,20 @@ class AdminService:
             "fee": f"{tx.fee:.2f}",
             "meta": mask_tx_meta(tx.meta),
             "created_at": tx.created_at.isoformat(),
-            "user": None if user is None else {
-                "id": str(user.id), "full_name": user.full_name,
-                "email": user.email, "phone": user.phone,
+            "user": None
+            if user is None
+            else {
+                "id": str(user.id),
+                "full_name": user.full_name,
+                "email": user.email,
+                "phone": user.phone,
                 "kyc_tier": user.kyc_level.numeric,
                 "wallet_balance": f"{(wallet.balance if wallet else 0):.2f}",
                 "created_at": user.created_at.isoformat(),
             },
-            "payment": None if payment is None else {
+            "payment": None
+            if payment is None
+            else {
                 "provider": payment.provider,
                 "provider_reference": payment.provider_reference,
                 "status": payment.status.value,
@@ -441,7 +441,9 @@ class AdminService:
                 "last4": payment.last4,
                 "bank_name": payment.bank_name,
             },
-            "refund": None if refund_row is None else {
+            "refund": None
+            if refund_row is None
+            else {
                 "reference": refund_row.reference,
                 "amount": f"{refund_row.amount:.2f}",
                 "status": refund_row.status.value,
@@ -460,8 +462,13 @@ class AdminService:
         }
 
     def list_users(
-        self, *, limit: int, offset: int, q: str | None = None,
-        tier: KycLevel | None = None, status: str | None = None,
+        self,
+        *,
+        limit: int,
+        offset: int,
+        q: str | None = None,
+        tier: KycLevel | None = None,
+        status: str | None = None,
     ) -> dict:
         """Filterable, paginated user list for the admin dashboard.
 
@@ -537,7 +544,10 @@ class AdminService:
             "in_flight_transfers": (
                 sess.query(AnchorBookTransfer)
                 .filter(
-                    AnchorBookTransfer.user_id == u.id,
+                    or_(
+                        AnchorBookTransfer.user_id == u.id,
+                        AnchorBookTransfer.counterparty_user_id == u.id,
+                    ),
                     AnchorBookTransfer.status.in_((BookStatus.queued, BookStatus.sending)),
                 )
                 .count()
@@ -587,9 +597,7 @@ class AdminService:
         )
         total = query.count()
         rows = (
-            query.order_by(
-                AnchorBalanceDrift.last_seen_at.desc(), AnchorBalanceDrift.id.desc()
-            )
+            query.order_by(AnchorBalanceDrift.last_seen_at.desc(), AnchorBalanceDrift.id.desc())
             .limit(limit)
             .offset(offset)
             .all()
@@ -645,6 +653,9 @@ class AdminService:
                 "id": str(b.id),
                 "user_id": str(b.user_id),
                 "user_email": email,
+                "counterparty_user_id": (
+                    str(b.counterparty_user_id) if b.counterparty_user_id else None
+                ),
                 "transaction_id": str(b.transaction_id),
                 "direction": b.direction.value,
                 "purpose": b.purpose.value,
@@ -727,21 +738,142 @@ class AdminService:
             "note": d.note,
         }
 
+    def list_transfer_reports(
+        self, *, limit: int, offset: int, status: TransferReportStatus | None = None
+    ) -> dict:
+        """P2P transfer and money request reports, newest first. Carries the
+        reporter and counterparty ids, never names; the note is admin only."""
+        from app.db.models.money_request import MoneyRequest
+        from app.db.models.transfer_report import TransferReport
+
+        query = self._db.query(TransferReport)
+        if status is not None:
+            query = query.filter(TransferReport.status == status)
+        total = query.count()
+        rows = (
+            query.order_by(TransferReport.created_at.desc(), TransferReport.id.desc())
+            .limit(limit)
+            .offset(offset)
+            .all()
+        )
+        tx_ids = [r.transaction_id for r in rows if r.transaction_id is not None]
+        req_ids = [r.money_request_id for r in rows if r.money_request_id is not None]
+        txs = (
+            {t.id: t for t in self._db.query(Transaction).filter(Transaction.id.in_(tx_ids))}
+            if tx_ids
+            else {}
+        )
+        other_refs = [
+            (t.meta or {}).get("counterparty_reference")
+            for t in txs.values()
+            if (t.meta or {}).get("counterparty_reference")
+        ]
+        owner_by_ref = (
+            dict(
+                self._db.query(Transaction.reference, Transaction.user_id).filter(
+                    Transaction.reference.in_(other_refs)
+                )
+            )
+            if other_refs
+            else {}
+        )
+        requesters = (
+            dict(
+                self._db.query(MoneyRequest.id, MoneyRequest.requester_id).filter(
+                    MoneyRequest.id.in_(req_ids)
+                )
+            )
+            if req_ids
+            else {}
+        )
+        items = []
+        for r in rows:
+            reference = None
+            counterparty_id = None
+            if r.transaction_id is not None:
+                tx = txs.get(r.transaction_id)
+                if tx is not None:
+                    reference = tx.reference
+                    other_ref = (tx.meta or {}).get("counterparty_reference")
+                    counterparty_id = owner_by_ref.get(other_ref) if other_ref else None
+            elif r.money_request_id is not None:
+                counterparty_id = requesters.get(r.money_request_id)
+            items.append(
+                {
+                    "id": str(r.id),
+                    "status": r.status.value,
+                    "reason": r.reason.value,
+                    "note": r.note,
+                    "reporter_user_id": str(r.reporter_user_id),
+                    "counterparty_user_id": str(counterparty_id) if counterparty_id else None,
+                    "transaction_reference": reference,
+                    "money_request_id": str(r.money_request_id) if r.money_request_id else None,
+                    "created_at": r.created_at.isoformat(),
+                    "resolved_at": r.resolved_at.isoformat() if r.resolved_at else None,
+                    "resolved_by": str(r.resolved_by) if r.resolved_by else None,
+                    "resolution_note": r.resolution_note,
+                }
+            )
+        return {"items": items, "total": total, "limit": limit, "offset": offset}
+
+    def resolve_transfer_report(
+        self, *, report_id: str, resolution_note: str, admin: "AdminUser"
+    ) -> dict:
+        """Close an open report with a note. Moves no money. Raises ValueError
+        ``REPORT_NOT_FOUND`` / ``REPORT_NOT_OPEN``."""
+        import uuid
+
+        from app.db.models.transfer_report import TransferReport
+
+        try:
+            rid = uuid.UUID(report_id)
+        except (TypeError, ValueError):
+            raise ValueError("REPORT_NOT_FOUND") from None
+        r = (
+            self._db.query(TransferReport)
+            .filter(TransferReport.id == rid)
+            .with_for_update()
+            .first()
+        )
+        if r is None:
+            raise ValueError("REPORT_NOT_FOUND")
+        if r.status is not TransferReportStatus.open:
+            raise ValueError("REPORT_NOT_OPEN")
+        r.status = TransferReportStatus.resolved
+        r.resolved_by = admin.id
+        r.resolved_at = datetime.now(UTC)
+        r.resolution_note = resolution_note
+        self._db.commit()
+        log.info("transfer_report_resolved report_id=%s admin_id=%s", r.id, admin.id)
+        return {
+            "id": str(r.id),
+            "status": r.status.value,
+            "resolved_by": str(r.resolved_by),
+            "resolved_at": r.resolved_at.isoformat(),
+            "resolution_note": r.resolution_note,
+        }
+
     def list_anchor_review(
         self, *, limit: int, offset: int, status: AnchorAccountStatus | None = None
     ) -> dict:
         """Anchor accounts needing attention (KYC rejected / error / phone
         re-verify), newest first. No decryption: rows carry no BVN data."""
-        statuses = [status] if status else [
-            AnchorAccountStatus.kyc_rejected,
-            AnchorAccountStatus.kyc_error,
-            AnchorAccountStatus.phone_reverify,
-        ]
+        statuses = (
+            [status]
+            if status
+            else [
+                AnchorAccountStatus.kyc_rejected,
+                AnchorAccountStatus.kyc_error,
+                AnchorAccountStatus.phone_reverify,
+            ]
+        )
         query = self._db.query(AnchorAccount).filter(AnchorAccount.status.in_(statuses))
         total = query.count()
         rows = (
             query.order_by(AnchorAccount.updated_at.desc(), AnchorAccount.id.desc())
-            .limit(limit).offset(offset).all()
+            .limit(limit)
+            .offset(offset)
+            .all()
         )
         items = [
             {
@@ -779,11 +911,10 @@ class AdminService:
             self._db.query(Transaction)
             .filter(Transaction.user_id == uid)
             .order_by(Transaction.created_at.desc())
-            .limit(10).all()
+            .limit(10)
+            .all()
         )
-        referred_count = (
-            self._db.query(User).filter(User.referred_by_user_id == uid).count()
-        )
+        referred_count = self._db.query(User).filter(User.referred_by_user_id == uid).count()
         return {
             "id": str(u.id),
             "full_name": u.full_name,
@@ -800,8 +931,10 @@ class AdminService:
             "referral": {"code": u.referral_code, "referred_count": referred_count},
             "recent_transactions": [
                 {
-                    "reference": t.reference, "type": t.type.value,
-                    "status": t.status.value, "amount": f"{t.amount:.2f}",
+                    "reference": t.reference,
+                    "type": t.type.value,
+                    "status": t.status.value,
+                    "amount": f"{t.amount:.2f}",
                     "created_at": t.created_at.isoformat(),
                 }
                 for t in recent
@@ -867,9 +1000,7 @@ class AdminService:
             new_email = normalize_email(patch["email"])
             if new_email != user.email:
                 collision = (
-                    self._db.query(User)
-                    .filter(User.email == new_email, User.id != user.id)
-                    .first()
+                    self._db.query(User).filter(User.email == new_email, User.id != user.id).first()
                 )
                 if collision is not None:
                     raise ValueError("EMAIL_ALREADY_IN_USE")
@@ -887,9 +1018,7 @@ class AdminService:
                 raise ValueError("INVALID_PHONE") from exc
             if new_phone != user.phone:
                 collision = (
-                    self._db.query(User)
-                    .filter(User.phone == new_phone, User.id != user.id)
-                    .first()
+                    self._db.query(User).filter(User.phone == new_phone, User.id != user.id).first()
                 )
                 if collision is not None:
                     raise ValueError("PHONE_ALREADY_IN_USE")
@@ -972,11 +1101,7 @@ class AdminService:
         from app.services.transaction_service import TransactionService
         from app.services.wallet_service import WalletService
 
-        tx = (
-            self._db.query(Transaction)
-            .filter(Transaction.reference == reference)
-            .first()
-        )
+        tx = self._db.query(Transaction).filter(Transaction.reference == reference).first()
         if tx is None:
             return None
 
@@ -985,9 +1110,15 @@ class AdminService:
         # Terminal states — nothing to re-poll. No-op (matches the
         # _TX_FINAL_STATES skip in both reconcile tasks). We still audit.
         if tx.status not in _PENDING:
-            self._write_audit(tx, reason="admin_requery", context={
-                **actor_ctx, "requeried": False, "status": tx.status.value,
-            })
+            self._write_audit(
+                tx,
+                reason="admin_requery",
+                context={
+                    **actor_ctx,
+                    "requeried": False,
+                    "status": tx.status.value,
+                },
+            )
             self._db.commit()
             return {
                 "reference": tx.reference,
@@ -1000,21 +1131,35 @@ class AdminService:
 
         if tx.type == _TxType.wallet_funding:
             new_status = await self._requery_funding(
-                tx=tx, payment_provider=payment_provider,
-                tx_svc=tx_svc, wallet_svc=wallet_svc, pay_status=_PayStatus,
+                tx=tx,
+                payment_provider=payment_provider,
+                tx_svc=tx_svc,
+                wallet_svc=wallet_svc,
+                pay_status=_PayStatus,
             )
         else:
             bill_svc = BillService(
-                db=self._db, tx_svc=tx_svc, wallet_svc=wallet_svc,
-                provider=bill_provider, redis=get_redis(),
+                db=self._db,
+                tx_svc=tx_svc,
+                wallet_svc=wallet_svc,
+                provider=bill_provider,
+                redis=get_redis(),
             )
             new_status = await self._requery_bill(
-                tx=tx, bill_provider=bill_provider, bill_svc=bill_svc,
+                tx=tx,
+                bill_provider=bill_provider,
+                bill_svc=bill_svc,
             )
 
-        self._write_audit(tx, reason="admin_requery", context={
-            **actor_ctx, "requeried": True, "status": new_status,
-        })
+        self._write_audit(
+            tx,
+            reason="admin_requery",
+            context={
+                **actor_ctx,
+                "requeried": True,
+                "status": new_status,
+            },
+        )
         self._db.commit()
         return {
             "reference": tx.reference,
@@ -1022,9 +1167,7 @@ class AdminService:
             "requeried": True,
         }
 
-    async def _requery_bill(
-        self, *, tx: Transaction, bill_provider, bill_svc
-    ) -> str:
+    async def _requery_bill(self, *, tx: Transaction, bill_provider, bill_svc) -> str:
         """Mirror of _reconcile_bills for a single tx: requery → re-lock →
         skip-if-terminal → apply_provider_result. Returns the resulting
         status string."""
@@ -1049,9 +1192,7 @@ class AdminService:
         if locked.status in _TX_FINAL_STATES:
             return locked.status.value
 
-        bill_svc.apply_provider_result(
-            tx=locked, amount=locked.amount, result=result
-        )
+        bill_svc.apply_provider_result(tx=locked, amount=locked.amount, result=result)
         return locked.status.value
 
     async def _requery_gift_card(self, *, tx: Transaction, bill_svc) -> str:
@@ -1095,22 +1236,16 @@ class AdminService:
         ).scalar_one()
         if locked.status in _TX_FINAL_STATES:
             return locked.status.value
-        fin = GiftCardFinaliser(
-            self._db, bill_svc._tx, bill_svc._wallet, bill_svc
-        )
+        fin = GiftCardFinaliser(self._db, bill_svc._tx, bill_svc._wallet, bill_svc)
         from app.services.wallet_service import InsufficientBalance, KycCapExceeded
 
         try:
-            fin.apply_sogo_status(
-                locked, stx.status, sogo_reference=stx.reference, source="admin"
-            )
+            fin.apply_sogo_status(locked, stx.status, sogo_reference=stx.reference, source="admin")
         except (KycCapExceeded, InsufficientBalance) as exc:
             # The refund credit raised before committing: nothing landed. Leave
             # the tx as it was; ops raises the cap and requeries again.
             self._db.rollback()
-            log.warning(
-                "admin requery gift card: refund deferred ref=%s err=%s", reference, exc
-            )
+            log.warning("admin requery gift card: refund deferred ref=%s err=%s", reference, exc)
             self._db.expire(tx)
             return tx.status.value
         if (
@@ -1132,11 +1267,7 @@ class AdminService:
         linked Payment, claim it pending→success/failed, credit + transition
         on success, transition-failed (no refund) on failure. Returns the
         resulting status string."""
-        payment = (
-            self._db.query(Payment)
-            .filter(Payment.transaction_id == tx.id)
-            .first()
-        )
+        payment = self._db.query(Payment).filter(Payment.transaction_id == tx.id).first()
         if payment is None:
             # No payment row to verify against — leave the tx untouched.
             return tx.status.value
@@ -1173,14 +1304,16 @@ class AdminService:
                 self._db.rollback()
                 return tx.status.value
             tx_svc.transition(
-                tx, to_status=TransactionStatus.success,
+                tx,
+                to_status=TransactionStatus.success,
                 reason="admin_requery.verify.success",
             )
         elif v.status == "failed":
             if not self._claim_payment(payment.id, pay_status.failed, pay_status):
                 return tx.status.value
             tx_svc.transition(
-                tx, to_status=TransactionStatus.failed,
+                tx,
+                to_status=TransactionStatus.failed,
                 reason="admin_requery.verify.failed",
             )
             # No refund: wallet_funding is intentionally OUT of
@@ -1194,12 +1327,7 @@ class AdminService:
         """Atomically flip Payment.status pending → target under a row-lock.
         Returns True if this call won the race (mirrors reconcile's
         _claim_payment); a no-op if a concurrent webhook already mutated it."""
-        locked = (
-            self._db.query(Payment)
-            .filter(Payment.id == payment_id)
-            .with_for_update()
-            .one()
-        )
+        locked = self._db.query(Payment).filter(Payment.id == payment_id).with_for_update().one()
         if locked.status != pay_status.pending:
             return False
         locked.status = target_status
@@ -1209,10 +1337,12 @@ class AdminService:
         """Audit row on the tx. from_status==to_status (placeholder): the
         real state transitions write their own events via TransactionService;
         this row records that an admin re-polled and the outcome."""
-        self._db.add(TransactionEvent(
-            transaction_id=tx.id,
-            from_status=tx.status,
-            to_status=tx.status,
-            reason=reason,
-            context=context,
-        ))
+        self._db.add(
+            TransactionEvent(
+                transaction_id=tx.id,
+                from_status=tx.status,
+                to_status=tx.status,
+                reason=reason,
+                context=context,
+            )
+        )

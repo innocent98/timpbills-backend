@@ -59,13 +59,14 @@ def _bt(user, tx, **kw):
 def test_enums_and_defaults(db_session):
     assert TransactionType.reward.value == "reward"
     assert TransactionType.reward_clawback.value == "reward_clawback"
-    assert {d.value for d in BookDirection} == {"debit", "credit"}
+    assert {d.value for d in BookDirection} == {"debit", "credit", "transfer"}
     assert {p.value for p in BookPurpose} == {
         "purchase",
         "refund",
         "reward",
         "clawback",
         "external",
+        "p2p",
     }
     assert {s.value for s in BookStatus} == {
         "queued",

@@ -55,10 +55,13 @@ class TransactionService:
         fee: Decimal = Decimal("0.00"),
         meta: dict | None = None,
         commit: bool = True,
+        reference_prefix: str = "TMP",
     ) -> Transaction:
         tx = Transaction(
             user_id=user_id if isinstance(user_id, UUID) else UUID(user_id),
-            reference=new_transaction_reference(user_id=str(user_id)),
+            reference=new_transaction_reference(
+                user_id=str(user_id), prefix=reference_prefix
+            ),
             type=type,
             status=TransactionStatus.pending,
             amount=amount,
@@ -71,6 +74,39 @@ class TransactionService:
             self._db.refresh(tx)
         else:
             self._db.flush()
+        return tx
+
+    def create_p2p_received(
+        self,
+        *,
+        user_id: UUID,
+        amount: Decimal,
+        meta: dict,
+    ) -> Transaction:
+        """The recipient's row of a user to user transfer: created only once
+        Anchor says COMPLETED, directly ``success`` (a recipient never sees a
+        half-done row). Flush only; the caller commits it with the mirror moves."""
+        tx = Transaction(
+            user_id=user_id,
+            reference=new_transaction_reference(user_id=str(user_id), prefix="TMPI"),
+            type=TransactionType.p2p_received,
+            status=TransactionStatus.success,
+            amount=amount,
+            fee=Decimal("0.00"),
+            meta=meta,
+        )
+        self._db.add(tx)
+        self._db.flush()
+        self._db.add(
+            TransactionEvent(
+                transaction_id=tx.id,
+                from_status=None,
+                to_status=TransactionStatus.success,
+                reason="p2p_received",
+                context={},
+            )
+        )
+        self._db.flush()
         return tx
 
     def transition(
