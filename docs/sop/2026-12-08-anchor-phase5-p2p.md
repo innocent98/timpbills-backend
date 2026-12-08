@@ -1,6 +1,6 @@
 # SOP: Anchor BaaS phase 5, Timpbills to Timpbills transfers (send, request money, report a problem) (2026-12-08)
 
-> Status: MERGED to `develop` (PR #73, merge `641e32f`, 2026-12-08, on Adebayo's "merge #73") and live on staging. Production stays off (`ANCHOR_ENABLED`) until the L15 gate. Staging captures and the FE guide: `docs/fe-integration-guide-anchor-p2p.md` (Task 15, PR on `docs/anchor-phase5-fe-guide`). The link script backfill is PR #74. Mobile Tasks 10 to 14 are on timpbills `main` (`31c3eda..4cbbdb3`). The device smoke (Task 16) is next.
+> Status: DONE on staging (2026-12-08). Backend PR #73 (merge `641e32f`), link script backfill PR #74, FE guide PR #75 and push channel fix PR #76 are merged to `develop`; staging runs `92efeaf`. Mobile Tasks 10 to 14 are on timpbills `main` (`31c3eda..4cbbdb3`, sim pass on `64c7e7e`). Task 16 simulator pass done (see Verification); the phase is closed. Production stays off (`ANCHOR_ENABLED`) until the L15 gate. FE guide: `docs/fe-integration-guide-anchor-p2p.md`.
 
 ## What shipped
 A user whose wallet provider is `anchor` can send naira to another Timpbills user, free and instant, as ONE Anchor book transfer (sender deposit account to recipient deposit account). `wallets.balance` of both users moves only after Anchor says `COMPLETED`, in ONE database transaction. Also: request money (create, list, pay, decline, cancel, 7 day expiry) and "report a problem" on a transfer or request (a queue for ops; a report never moves money).
@@ -110,6 +110,23 @@ Task 0 sandbox facts (live, 32 transfers, README above):
   - A read-only `webhook_events` look shows ZERO `book.transfer.*` events ever, so P2P settles by the sweep.
   - Not live: lookup throttle and the third user report (no third account), the daily limit, over cap, expiry, the stale `recipient_ref`, admin list/resolve and the pending path (see the guide's table).
 
+**Task 16 simulator pass (2026-12-08, 19:25 to 19:40 WAT)**, one iOS simulator against staging, signed in as test user 1. Notes (text only, no screenshots committed): `docs/fe-integration-captures/anchor-phase5-staging/sim-pass-2026-12-08.md`.
+
+| Step | Result |
+|------|--------|
+| Send pill on Home; lookup by phone (name shown; unknown and own number give the same neutral text) | PASS |
+| ₦100 with a note through the confirm sheet (To, Amount, Fee Free, Note) and the success page; history "Sent to" with the note; balance down ₦100 | PASS |
+| Send by account number (no PIN prompt inside the 5 minute window) | PASS |
+| Double tap on Send | PASS (one success page; DB: exactly one `p2p_sent` in that minute) |
+| Report a problem (sheet, note, "Report sent" copy) | PASS (DB: report row, reason `other`) |
+| Request created then cancelled from Outgoing | PASS (DB: `cancelled`) |
+| Tier page: Tier 2, "Per transfer ₦100,000" | PASS |
+| ₦10 and above balance | PARTIAL: above balance is blocked inline ("That is more than your balance."), so the 402 is not reachable from the app; ₦10 disables Continue with no message |
+| User 2 "Received from" with the note; request paid once; request declined | NOT on the sim: user 2 cannot sign in on the app (sign in applies the sign up password rules, see follow-ups). DB confirms user 2 got both transfers with their notes; pay and decline were captured live in Task 15 |
+| Push popup and sound | Needs a real device (optional check for Adebayo) |
+
+Backend after the pass (read only): zero `sending` outbox rows; user 1 only has the known phase 4 drift (50,000 kobo, unchanged); user 2 no drift.
+
 ## Operate
 **Three switches.**
 | Switch | Effect | How |
@@ -160,4 +177,10 @@ Takes effect within 60 s (per-instance cache). Absent row means on.
 - Split P2P out of the 1.9k line `anchor_money_service.py`.
 - Deferred minors per task (no unique on `recipient_transaction_id`, no NOT VALID check, no alembic round trip in CI, kill switch checked after idempotency acquire, 402 copy still says "purchase", `_tx_in_flight_error` duplicates the bills helper): see the ledger.
 - Plan follow-ups: phase 6 routes a typed bank account number that is ours as a free book transfer (L12), carries the narration and appends `bank_transfer` to `COUNTED_TYPES`; recent recipients, tags, request reminders and editing; admin console UI for the report queue (marketing repo); phase 7 removes the Paystack wallets.
-- Task 16 device smoke is next (push to the recipient, real fonts). Production gate L15 stays. Follow-up: a third staging account would let the throttle and third-party report be verified live.
+- Task 16 done as a simulator pass (2026-12-08). New follow-ups from it:
+  - **Sign in applies the sign up password rules** (`login_page.dart:174` uses `Validators.password`): a user whose password lacks a digit, an upper or a lower case letter is blocked client side and can never sign in from the app. Check "not empty" only on sign in.
+  - **Dead end after "Send request"**: `money_request_create_page.dart:103` uses `context.go`, so Requests has no back arrow and no edge swipe; push deep links into Requests do the same. Use `pushReplacement` or a Home fallback when the page cannot pop.
+  - **Two report buttons on P2P tx detail**: the in-card "Report a problem" opens the real report sheet; the footer "Report issue" (`showTxReportSheet`) only shows "Our support team will reach out within 24 hours" and sends nothing. Recommendation: on P2P rows make the footer button open the real report sheet and drop the in-card row (one entry point); on other rows keep the footer as is until bill reports exist.
+  - The 402 copy says "purchase" on transfers (already listed above); no message below the ₦50 minimum; no "Transfers" history filter chip; no foreground push banner; user 2 has no push token; cancel request has no confirm prompt; the Home tier pill shows "Tier —" while loading.
+  - Gate before prod: the Postgres two-session concurrency test (F10) and the ops email for reports (R10), both above.
+- A third staging account would let the lookup throttle and third-party report be verified live. Production gate L15 stays.
