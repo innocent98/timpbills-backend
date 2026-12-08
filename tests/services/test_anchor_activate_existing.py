@@ -42,6 +42,20 @@ def _pii(monkeypatch):
     monkeypatch.setattr(settings, "PII_BLIND_INDEX_KEY", "b" * 40)
 
 
+class _Errors:
+    text = ""
+
+
+@pytest.fixture
+def caplog_errors():
+    from loguru import logger
+
+    cap = _Errors()
+    hid = logger.add(lambda m: setattr(cap, "text", cap.text + str(m)), level="ERROR")
+    yield cap
+    logger.remove(hid)
+
+
 def _user(db, kyc=KycLevel.tier_2, dob=date(1990, 1, 1), gender="female") -> User:
     u = User(
         email=f"{uuid4().hex[:8]}@t.co",
@@ -248,3 +262,70 @@ def test_same_bvn_retry_after_phone_refusal_does_not_reset_row(db_session):
     db_session.commit()
     row = _svc(db_session).activate_existing(u, BVN, None, None)
     assert row.status == S.kyc_rejected and row.rejection_reason == "phone_update_refused"
+
+
+def _reject_cycle(db_session, svc, fake, u, bvn, outcome="rejected_other"):
+    import asyncio
+
+    fake.set_kyc_outcome(outcome)
+    svc.activate_existing(u, bvn, "female", ADDR)
+    row = asyncio.run(svc.advance(u.id))
+    assert row.status == S.kyc_rejected
+    return row
+
+
+def test_l5_reentries_are_capped_at_two_then_terminal(db_session, caplog_errors):
+    from app.integrations.anchor.fake import FakeAnchorClient
+
+    fake = FakeAnchorClient()
+    svc = AnchorAccountService(db_session, fake)
+    u = _user(db_session)
+    _passed(db_session, u)
+    wrong = "99999999911"
+    row = _reject_cycle(db_session, svc, fake, u, wrong)
+    assert row.l5_reentries == 1
+    db_session.refresh(u)
+    assert u.bvn_bidx is None
+    row = _reject_cycle(db_session, svc, fake, u, wrong)
+    assert row.l5_reentries == 2
+    db_session.refresh(u)
+    assert u.bvn_bidx is None
+    # third rejection: terminal, BVN kept, ops alerted, same row
+    row = _reject_cycle(db_session, svc, fake, u, wrong)
+    assert row.l5_reentries == 2 and row.status == S.kyc_rejected
+    db_session.refresh(u)
+    assert u.bvn_bidx is not None and u.bvn_ciphertext is not None
+    assert "anchor_l5_rejected_needs_ops" in caplog_errors.text
+    # retyping now changes nothing (same BVN returns the row, a different one is refused)
+    again = svc.activate_existing(u, wrong, None, None)
+    assert again.status == S.kyc_rejected
+    rows = db_session.execute(select(AnchorAccount).where(AnchorAccount.user_id == u.id)).all()
+    assert len(rows) == 1
+
+
+def test_l5_reentry_does_not_reset_attempts(db_session):
+    from app.integrations.anchor.fake import FakeAnchorClient
+
+    fake = FakeAnchorClient()
+    svc = AnchorAccountService(db_session, fake)
+    u = _user(db_session)
+    _passed(db_session, u)
+    row = _reject_cycle(db_session, svc, fake, u, "99999999911")
+    row.attempts = 3
+    db_session.commit()
+    row = svc.activate_existing(u, BVN, None, None)
+    assert row.status == S.awaiting_bvn and row.attempts == 3
+
+
+def test_l5_non_identity_rejection_stays_terminal(db_session, caplog_errors):
+    from app.integrations.anchor.fake import FakeAnchorClient
+
+    fake = FakeAnchorClient()
+    svc = AnchorAccountService(db_session, fake)
+    u = _user(db_session)
+    _passed(db_session, u)
+    row = _reject_cycle(db_session, svc, fake, u, "99999999911", outcome="rejected_policy")
+    assert row.l5_reentries == 0
+    db_session.refresh(u)
+    assert u.bvn_bidx is not None  # BVN kept
+    assert "anchor_l5_rejected_needs_ops" in caplog_errors.text

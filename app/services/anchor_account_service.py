@@ -77,6 +77,20 @@ _REJECT_STATUSES = {"rejected", "manualReview", "reenter_information"}
 
 _OTP_MAX_ATTEMPTS = 3
 
+# L5: how many times a row may release its retyped BVN after an Anchor rejection.
+MAX_L5_REENTRIES = 2
+# Words in Anchor's rejection detail that mean "the identity we sent does not
+# match the BVN record": the only rejections a retyped BVN can fix.
+_IDENTITY_MISMATCH_HINTS = (
+    "bvn",
+    "date of birth",
+    "dob",
+    "identity",
+    "mismatch",
+    "does not match",
+    "not match",
+)
+
 
 class AnchorAccountNotFound(LookupError):
     pass
@@ -324,7 +338,8 @@ class AnchorAccountService:
                 row.status = S.awaiting_bvn
                 row.rejection_reason = None
                 row.kyc_submitted_at = None
-                self._clear_error(row, reset_attempts=True)
+                # attempts is NOT reset: re-entry must not buy fresh paid retries.
+                self._clear_error(row, reset_attempts=False)
             self._db.commit()
             self._db.refresh(row)
             return row
@@ -597,8 +612,8 @@ class AnchorAccountService:
         if outcome == "bvn_in_use":
             acct.status = S.kyc_rejected
             acct.rejection_reason = "bvn_in_use"
-            self._release_l5_bvn(acct)
-            self._clear_error(acct, reset_attempts=True)
+            self._release_l5_bvn(acct, reason="bvn_in_use")
+            self._clear_error(acct, reset_attempts=acct.bvn_source != "l5")
             self._db.commit()
             return False
         if outcome is not None:
@@ -610,15 +625,31 @@ class AnchorAccountService:
         self._db.commit()
         return True
 
-    def _release_l5_bvn(self, acct: AnchorAccount) -> None:
+    def _release_l5_bvn(self, acct: AnchorAccount, *, reason: str) -> bool:
         """An Anchor rejection of a BVN the user retyped (L5) frees that BVN so
-        activation can be retried. Same commit as the status change (caller
-        commits). Never for phase 2 rows."""
+        activation can be retried. Only for ``bvn_in_use`` or a BVN / DOB /
+        identity mismatch, and at most ``MAX_L5_REENTRIES`` times per row. Any
+        other rejection (or the cap) stays terminal: the row is ``kyc_rejected``,
+        the BVN is kept and ops are alerted. Same commit as the status change
+        (caller commits). Never for phase 2 rows. Returns True when released."""
         if acct.bvn_source != "l5":
-            return
+            return False
+        fixable = reason == "bvn_in_use" or any(
+            hint in reason.lower() for hint in _IDENTITY_MISMATCH_HINTS
+        )
+        if not fixable or (acct.l5_reentries or 0) >= MAX_L5_REENTRIES:
+            log.error(
+                "anchor_l5_rejected_needs_ops user_id=%s reentries=%s fixable=%s",
+                acct.user_id,
+                acct.l5_reentries or 0,
+                fixable,
+            )
+            return False
+        acct.l5_reentries = (acct.l5_reentries or 0) + 1
         user = self._user(acct.user_id)
         user.bvn_ciphertext = None
         user.bvn_bidx = None
+        return True
 
     async def _kyc_pending(self, acct: AnchorAccount) -> bool:
         expected, customer_id, user_id = acct.status, acct.customer_id, acct.user_id
@@ -650,8 +681,8 @@ class AnchorAccountService:
         elif status in _REJECT_STATUSES:
             acct.status = S.kyc_rejected
             acct.rejection_reason = detail or status
-            self._release_l5_bvn(acct)
-            self._clear_error(acct, reset_attempts=True)
+            self._release_l5_bvn(acct, reason=detail)
+            self._clear_error(acct, reset_attempts=acct.bvn_source != "l5")
         elif status == "error":
             self._enter_error(acct, "kyc_status_error")
             return False
@@ -933,8 +964,8 @@ class AnchorAccountService:
                 }[outcome]
                 if outcome == "bvn_in_use":
                     acct.rejection_reason = "bvn_in_use"
-                    self._release_l5_bvn(acct)
-            self._clear_error(acct, reset_attempts=True)
+                    self._release_l5_bvn(acct, reason="bvn_in_use")
+            self._clear_error(acct, reset_attempts=acct.bvn_source != "l5")
         self._db.commit()
         self._db.refresh(acct)
         return acct
