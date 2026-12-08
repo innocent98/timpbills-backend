@@ -282,57 +282,36 @@ def _sweep_clawback_pending(
             report["clawback_deferred"] += 1
             continue
 
-        debited: list[tuple[UUID, Decimal]] = []
-        short = False
-        for _role, user_id, amount in legacy_sides:
-            try:
+        # Every legacy-side debit and the status change share ONE transaction
+        # (commit=False): any failure rolls all of it back, so a side is never
+        # debited on one pass and again on the next.
+        try:
+            for _role, user_id, amount in legacy_sides:
                 # The rail was read before this row lock: a migration may have
                 # flipped the wallet to Anchor since. Provider only (a clawback
                 # is not blocked by spend_locked).
                 wallet_svc.debit(
                     user_id=user_id,
                     amount=amount,
+                    commit=False,
                     expected_provider=WalletProvider.paystack,
                 )
-            except InsufficientBalance:
-                log.warning(
-                    "referral.sweep: clawback user %s short on funds — deferring %s",
-                    user_id, r.id,
-                )
-                short = True
-                break
-            except WalletProviderChanged:
-                # Nothing was debited for this side. The next pass routes it
-                # through the Anchor clawback (staged user -> Master transfer),
-                # so the row waits instead of debiting only the mirror.
-                db.rollback()
-                log.warning(
-                    "referral.sweep: clawback wallet moved to Anchor mid-pass, "
-                    "deferring referral=%s",
-                    r.id,
-                )
-                short = True
-                break
-            debited.append((user_id, amount))
-        if short:
-            # Anything already debited in this pass is re-credited so the row
-            # stays clean for the retry.
-            for user_id, amount in debited:
-                try:
-                    wallet_svc.credit(
-                        user_id=user_id,
-                        amount=amount,
-                        expected_provider=WalletProvider.paystack,
-                    )
-                except WalletProviderChanged:
-                    # The side we debited has since moved to Anchor: a mirror
-                    # credit would sit above Anchor. Loud, for ops.
-                    db.rollback()
-                    log.error(
-                        "referral_clawback_recredit_provider_changed referral=%s user=%s "
-                        "amount_kobo=%s",
-                        r.id, user_id, int(amount * 100),
-                    )
+        except InsufficientBalance:
+            db.rollback()
+            log.warning(
+                "referral.sweep: clawback short on funds, deferring %s", r.id,
+            )
+            report["clawback_deferred"] += 1
+            continue
+        except WalletProviderChanged:
+            # Nothing stays debited. The next pass routes the moved side through
+            # the Anchor clawback (staged user -> Master transfer).
+            db.rollback()
+            log.warning(
+                "referral.sweep: clawback wallet moved to Anchor mid-pass, "
+                "deferring referral=%s",
+                r.id,
+            )
             report["clawback_deferred"] += 1
             continue
 
@@ -343,6 +322,7 @@ def _sweep_clawback_pending(
             .first()
         )
         if locked is None or locked.status is not ReferralStatus.clawback_pending:
+            db.rollback()  # undo the debits: another run owns this row
             continue
         locked.status = ReferralStatus.clawed_back
         locked.clawed_back_at = datetime.now(UTC)

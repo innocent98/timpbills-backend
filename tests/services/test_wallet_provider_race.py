@@ -229,50 +229,44 @@ def _pending_clawback(db, referrer, referee) -> Referral:
     return r
 
 
-def test_clawback_flip_after_read_never_debits_the_mirror_alone(db_session, monkeypatch):
+def _stale_for(monkeypatch, user_id):
+    """uses_anchor reads False once for this user although the wallet is already
+    on Anchor: the flip landed after the sweep's read."""
+    real = AnchorMoneyService.uses_anchor
+    seen = {"n": 0}
+
+    def _uses(self, uid):
+        if uid == user_id and seen["n"] < 2:  # both side-routing comprehensions
+            seen["n"] += 1
+            return False
+        return real(self, uid)
+
+    monkeypatch.setattr(AnchorMoneyService, "uses_anchor", _uses)
+
+
+def test_clawback_flip_after_read_rolls_back_every_side_then_routes_anchor(
+    db_session, monkeypatch
+):
+    """Referrer (paystack) is debited in the pass, then the referee side loses
+    the race: everything rolls back, so no side can be debited twice."""
     from app.workers.tasks.referral_tasks import sweep_referrals_impl
 
-    referrer, referee = _user(db_session), _user(db_session, balance="50.00")
+    referrer = _user(db_session)
+    referee = _user(db_session, provider=WalletProvider.anchor, balance="50.00")
     referral = _pending_clawback(db_session, referrer, referee)
-    # The sweep read both wallets as paystack; the referee moves before its lock.
-    real_debit = WalletService.debit
+    _stale_for(monkeypatch, referee.id)
 
-    def _debit_after_flip(self, **kw):
-        if kw["user_id"] == referee.id:
-            _flip(db_session, referee)
-        return real_debit(self, **kw)
-
-    monkeypatch.setattr(WalletService, "debit", _debit_after_flip)
     report = sweep_referrals_impl(db=db_session)
     assert report["clawback_deferred"] == 1 and report["clawed_back"] == 0
     db_session.refresh(referral)
     assert referral.status is ReferralStatus.clawback_pending
-    # nothing silently lost: the referrer debited before it is put back, the
-    # flipped referee's mirror is untouched
+    assert _wallet(db_session, referrer).balance == Decimal("100.00")  # rolled back
     assert _wallet(db_session, referee).balance == Decimal("50.00")
-    assert _wallet(db_session, referrer).balance == Decimal("100.00")
 
-    # the next pass routes the Anchor side through the staged clawback
-    monkeypatch.setattr(WalletService, "debit", real_debit)
+    # next pass: the referee side goes through the staged Anchor clawback and the
+    # Paystack side is not debited until it is done (never twice across passes)
     report = sweep_referrals_impl(db=db_session)
-    assert report["clawback_staged"] == 1
+    assert report["clawback_staged"] == 1 and report["clawed_back"] == 0
     rows = _books(db_session, referee, BookDirection.debit)
     assert len(rows) == 1 and rows[0].purpose is BookPurpose.clawback
-
-
-def test_clawback_recredit_after_flip_is_loud_not_silent(db_session, monkeypatch, error_lines):
-    from app.workers.tasks.referral_tasks import sweep_referrals_impl
-
-    referrer, referee = _user(db_session), _user(db_session, balance="50.00")
-    _pending_clawback(db_session, referrer, referee)
-    real_debit = WalletService.debit
-
-    def _debit(self, **kw):
-        if kw["user_id"] == referee.id:
-            _flip(db_session, referee)
-            _flip(db_session, referrer)  # the debited side moves too
-        return real_debit(self, **kw)
-
-    monkeypatch.setattr(WalletService, "debit", _debit)
-    sweep_referrals_impl(db=db_session)
-    assert any("referral_clawback_recredit_provider_changed" in ln for ln in error_lines)
+    assert _wallet(db_session, referrer).balance == Decimal("100.00")
