@@ -75,6 +75,12 @@ class AppSettingService:
         # the credit pipeline.
         return False
 
+    def get_str(self, key: str, *, default: Any = _UNSET) -> str:
+        raw = self._get_raw(key, default=default)
+        if raw is default and default is not _UNSET:
+            return default
+        return str(raw).strip()
+
     def get_decimal(self, key: str, *, default: Any = _UNSET) -> Decimal:
         raw = self._get_raw(key, default=default)
         if raw is default and default is not _UNSET:

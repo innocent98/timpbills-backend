@@ -47,8 +47,28 @@ def _svc(db, now=NOW):
     return OutboundLimitService(db, now=lambda: now)
 
 
-def test_counted_types_is_p2p_only_in_phase_5():
-    assert COUNTED_TYPES == (TransactionType.p2p_sent,)
+def test_counted_types_are_p2p_and_bank_transfer():
+    assert COUNTED_TYPES == (TransactionType.p2p_sent, TransactionType.bank_transfer)
+
+
+def test_bank_transfer_shares_the_daily_total_with_p2p(db_session):
+    u = _user(db_session, KycLevel.tier_2)
+    _tx(db_session, u, "150000.00", type_=TransactionType.p2p_sent)
+    s = _svc(db_session)
+    assert s.spent_today(u.id) == Decimal("150000.00")
+    s.check(u, Decimal("50000.00"))
+    _tx(db_session, u, "50000.00", type_=TransactionType.bank_transfer)
+    assert s.spent_today(u.id) == Decimal("200000.00")
+    with pytest.raises(LimitExceeded) as e:
+        s.check(u, Decimal("50.00"))
+    assert e.value.kind == "daily"
+
+
+def test_fee_and_levy_rows_never_count(db_session):
+    u = _user(db_session, KycLevel.tier_2)
+    _tx(db_session, u, "10.00", type_=TransactionType.transfer_fee)
+    _tx(db_session, u, "50.00", type_=TransactionType.levy)
+    assert _svc(db_session).spent_today(u.id) == Decimal("0")
 
 
 @pytest.mark.parametrize("tier", [KycLevel.tier_0, KycLevel.tier_1, KycLevel.tier_2])

@@ -401,10 +401,10 @@ async def _revisit_failed_purchase_debits(
     """M4: purchase debits that ended ``failed`` as absent (never confirmed at
     Anchor) are looked up again for 24 h, at most every 10 minutes per row; one
     that turns out COMPLETED is booked late with its refund staged."""
-    from app.db.models._enums import BookDirection, BookPurpose, BookStatus
+    from app.db.models._enums import BookDirection, BookStatus
     from app.db.models.anchor_book_transfer import AnchorBookTransfer
     from app.services.anchor_book_events import REVISIT_WINDOW, revisit_failed_purchase_debit
-    from app.services.anchor_money_service import AnchorMoneyService
+    from app.services.anchor_money_service import PURCHASE_LIKE, AnchorMoneyService
 
     current = now()
     with session_scope() as db:
@@ -416,7 +416,7 @@ async def _revisit_failed_purchase_debits(
                 or_(
                     and_(
                         AnchorBookTransfer.direction == BookDirection.debit,
-                        AnchorBookTransfer.purpose == BookPurpose.purchase,
+                        AnchorBookTransfer.purpose.in_(PURCHASE_LIKE),
                     ),
                     AnchorBookTransfer.direction == BookDirection.transfer,
                 ),
