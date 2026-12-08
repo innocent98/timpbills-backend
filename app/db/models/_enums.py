@@ -25,6 +25,8 @@ class TransactionType(str, enum.Enum):
     gift_card      = "gift_card"
     reward         = "reward"
     reward_clawback = "reward_clawback"
+    p2p_sent       = "p2p_sent"
+    p2p_received   = "p2p_received"
 
 
 class VirtualAccountStatus(str, enum.Enum):
@@ -64,6 +66,7 @@ class DriftStatus(str, enum.Enum):
 class BookDirection(str, enum.Enum):
     debit  = "debit"    # user -> Master
     credit = "credit"   # Master -> user
+    transfer = "transfer"  # user -> user (P2P)
 
 
 class BookPurpose(str, enum.Enum):
@@ -72,6 +75,7 @@ class BookPurpose(str, enum.Enum):
     reward   = "reward"
     clawback = "clawback"
     external = "external"
+    p2p      = "p2p"
 
 
 class BookStatus(str, enum.Enum):
@@ -80,3 +84,23 @@ class BookStatus(str, enum.Enum):
     completed      = "completed"
     failed         = "failed"
     late_completed = "late_completed"
+
+
+class MoneyRequestStatus(str, enum.Enum):
+    pending   = "pending"
+    paid      = "paid"
+    declined  = "declined"
+    cancelled = "cancelled"
+    expired   = "expired"
+
+
+class TransferReportReason(str, enum.Enum):
+    wrong_person = "wrong_person"
+    wrong_amount = "wrong_amount"
+    suspicious   = "suspicious"
+    other        = "other"
+
+
+class TransferReportStatus(str, enum.Enum):
+    open     = "open"
+    resolved = "resolved"
