@@ -15,7 +15,13 @@ if TYPE_CHECKING:
     from app.services.token_store import TokenStore
 
 from app.core.logger import log
-from app.db.models._enums import BookDirection, BookStatus, TransactionStatus, TransactionType
+from app.db.models._enums import (
+    BookDirection,
+    BookStatus,
+    TransactionStatus,
+    TransactionType,
+    TransferReportStatus,
+)
 from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
 from app.db.models.anchor_balance_drift import AnchorBalanceDrift, DriftStatus
 from app.db.models.anchor_book_transfer import AnchorBookTransfer
@@ -725,6 +731,99 @@ class AdminService:
             "acknowledged_by": str(d.acknowledged_by),
             "acknowledged_at": d.acknowledged_at.isoformat(),
             "note": d.note,
+        }
+
+    def list_transfer_reports(
+        self, *, limit: int, offset: int, status: TransferReportStatus | None = None
+    ) -> dict:
+        """P2P transfer and money request reports, newest first. Carries the
+        reporter and counterparty ids, never names; the note is admin only."""
+        from app.db.models.money_request import MoneyRequest
+        from app.db.models.transfer_report import TransferReport
+
+        query = self._db.query(TransferReport)
+        if status is not None:
+            query = query.filter(TransferReport.status == status)
+        total = query.count()
+        rows = (
+            query.order_by(TransferReport.created_at.desc(), TransferReport.id.desc())
+            .limit(limit)
+            .offset(offset)
+            .all()
+        )
+        items = []
+        for r in rows:
+            reference = None
+            counterparty_id = None
+            if r.transaction_id is not None:
+                tx = self._db.get(Transaction, r.transaction_id)
+                if tx is not None:
+                    reference = tx.reference
+                    other_ref = (tx.meta or {}).get("counterparty_reference")
+                    if other_ref:
+                        other = (
+                            self._db.query(Transaction.user_id)
+                            .filter(Transaction.reference == other_ref)
+                            .first()
+                        )
+                        counterparty_id = other[0] if other else None
+            elif r.money_request_id is not None:
+                req = self._db.get(MoneyRequest, r.money_request_id)
+                if req is not None:
+                    counterparty_id = req.requester_id
+            items.append(
+                {
+                    "id": str(r.id),
+                    "status": r.status.value,
+                    "reason": r.reason.value,
+                    "note": r.note,
+                    "reporter_user_id": str(r.reporter_user_id),
+                    "counterparty_user_id": str(counterparty_id) if counterparty_id else None,
+                    "transaction_reference": reference,
+                    "money_request_id": str(r.money_request_id) if r.money_request_id else None,
+                    "created_at": r.created_at.isoformat(),
+                    "resolved_at": r.resolved_at.isoformat() if r.resolved_at else None,
+                    "resolved_by": str(r.resolved_by) if r.resolved_by else None,
+                    "resolution_note": r.resolution_note,
+                }
+            )
+        return {"items": items, "total": total, "limit": limit, "offset": offset}
+
+    def resolve_transfer_report(
+        self, *, report_id: str, resolution_note: str, admin: "AdminUser"
+    ) -> dict:
+        """Close an open report with a note. Moves no money. Raises ValueError
+        ``REPORT_NOT_FOUND`` / ``REPORT_NOT_OPEN``."""
+        import uuid
+
+        from app.db.models.transfer_report import TransferReport
+
+        try:
+            rid = uuid.UUID(report_id)
+        except (TypeError, ValueError):
+            raise ValueError("REPORT_NOT_FOUND") from None
+        r = (
+            self._db.query(TransferReport)
+            .filter(TransferReport.id == rid)
+            .with_for_update()
+            .first()
+        )
+        if r is None:
+            raise ValueError("REPORT_NOT_FOUND")
+        if r.status is not TransferReportStatus.open:
+            raise ValueError("REPORT_NOT_OPEN")
+        r.status = TransferReportStatus.resolved
+        r.resolved_by = admin.id
+        r.resolved_at = datetime.now(UTC)
+        r.resolution_note = resolution_note
+        self._db.commit()
+        log.info("transfer_report_resolved report_id=%s admin_id=%s", r.id, admin.id)
+        return {
+            "id": str(r.id),
+            "status": r.status.value,
+            "resolved_by": str(r.resolved_by),
+            "resolved_at": r.resolved_at.isoformat(),
+            "resolution_note": r.resolution_note,
         }
 
     def list_anchor_review(

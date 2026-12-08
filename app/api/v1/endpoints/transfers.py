@@ -20,6 +20,7 @@ from app.core.config import settings
 from app.core.limiter import limiter, per_user_or_ip
 from app.db.models.transaction import Transaction
 from app.db.models.user import User
+from app.schemas.transfer_reports import ReportRequest, ReportResponse
 from app.schemas.transfers import (
     P2PLookupRequest,
     P2PLookupResponse,
@@ -37,7 +38,7 @@ from app.services.anchor_money_errors import (
 )
 from app.services.anchor_money_service import AnchorMoneyService, P2POutcome
 from app.services.idempotency_service import IdempotencyConflict, IdempotencyService
-from app.services.narration import NarrationTooLong, clean_narration
+from app.services.narration import NarrationTooLong, NoteTooLong, clean_narration
 from app.services.p2p_errors import (
     AccountNotReady,
     LookupLimit,
@@ -48,6 +49,14 @@ from app.services.p2p_errors import (
     p2p_money_http_error,
 )
 from app.services.p2p_recipient_service import P2PRecipientService
+from app.services.transfer_report_service import (
+    ReportAlreadyOpen,
+    ReportTargetNotFound,
+    TransferReportService,
+    already_open_error,
+    note_too_long_error,
+    request_not_found_error,
+)
 from app.services.wallet_service import InsufficientBalance, WalletSpendLocked
 from app.utils.responses import success
 
@@ -213,3 +222,26 @@ def _refresh_pending(db: Session, cached_body: dict) -> dict:
     if tx is None or tx.status.value == "pending":
         return cached_body
     return {**cached_body, "data": {**data, "status": tx.status.value}}
+
+
+@router.post("/requests/{request_id}/report", response_model=None, status_code=201)
+@limiter.limit("5/hour", key_func=per_user_or_ip)
+async def report_money_request(
+    request_id: str,
+    request: Request,
+    body: ReportRequest,
+    user: User = Depends(require_full_auth_gates),
+    db: Session = Depends(get_db),
+):
+    """Report a money request. Only the payee (the person asked to pay) may;
+    the requester gets the same 404 as a stranger. Moves nothing."""
+    try:
+        report = TransferReportService(db).report_request(user, request_id, body.reason, body.note)
+    except ReportTargetNotFound:
+        raise request_not_found_error() from None
+    except ReportAlreadyOpen:
+        raise already_open_error() from None
+    except NoteTooLong:
+        raise note_too_long_error() from None
+    data = ReportResponse(id=str(report.id), status=report.status.value).model_dump(mode="json")
+    return success(data, request_id=getattr(request.state, "request_id", None))

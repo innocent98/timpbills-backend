@@ -8,6 +8,7 @@ import re
 import unicodedata
 
 MAX_NARRATION_CHARS = 100
+MAX_NOTE_CHARS = 500
 
 _SPACES = re.compile(r" {2,}")
 
@@ -16,13 +17,14 @@ class NarrationTooLong(Exception):
     """More than 100 characters after cleaning (422 NARRATION_TOO_LONG)."""
 
 
-def clean_narration(text: str | None) -> str | None:
+class NoteTooLong(Exception):
+    """More than 500 characters after cleaning (422 NOTE_TOO_LONG)."""
+
+
+def _clean(text: str | None) -> str | None:
     """Trim, turn every whitespace character (newline, tab, no-break space...)
     into a plain space, drop control and other ``C*`` category characters,
-    collapse runs of spaces, and return ``None`` when nothing is left.
-
-    Raises ``NarrationTooLong`` when the cleaned text is over 100 characters
-    (counted as Unicode characters); a longer input is rejected, never cut."""
+    collapse runs of spaces, and return ``None`` when nothing is left."""
     if text is None:
         return None
     out: list[str] = []
@@ -34,8 +36,22 @@ def clean_narration(text: str | None) -> str | None:
         else:
             out.append(ch)
     cleaned = _SPACES.sub(" ", "".join(out)).strip()
-    if not cleaned:
-        return None
-    if len(cleaned) > MAX_NARRATION_CHARS:
+    return cleaned or None
+
+
+def clean_narration(text: str | None) -> str | None:
+    """Clean per ``_clean``; raises ``NarrationTooLong`` when over 100
+    characters (counted as Unicode characters); never cut silently."""
+    cleaned = _clean(text)
+    if cleaned is not None and len(cleaned) > MAX_NARRATION_CHARS:
         raise NarrationTooLong()
+    return cleaned
+
+
+def clean_note(text: str | None) -> str | None:
+    """Same cleaning for a report note, with a 500 character limit
+    (``NoteTooLong``)."""
+    cleaned = _clean(text)
+    if cleaned is not None and len(cleaned) > MAX_NOTE_CHARS:
+        raise NoteTooLong()
     return cleaned

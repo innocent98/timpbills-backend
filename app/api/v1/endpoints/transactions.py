@@ -14,7 +14,17 @@ from app.schemas.transaction import (
     TransactionListResponse,
     TransactionView,
 )
+from app.schemas.transfer_reports import ReportRequest, ReportResponse
+from app.services.narration import NoteTooLong
 from app.services.transaction_service import TransactionService
+from app.services.transfer_report_service import (
+    ReportAlreadyOpen,
+    ReportTargetNotFound,
+    TransferReportService,
+    already_open_error,
+    note_too_long_error,
+    transaction_not_found_error,
+)
 from app.utils.masking import without_delivered_items
 from app.utils.responses import success
 
@@ -163,3 +173,28 @@ async def get_transaction_events(
         body.model_dump(mode="json"),
         request_id=getattr(request.state, "request_id", None),
     )
+
+
+@router.post("/{reference}/report", response_model=None, status_code=201)
+@limiter.limit("5/hour", key_func=per_user_or_ip)
+async def report_transaction(
+    reference: str,
+    request: Request,
+    body: ReportRequest,
+    user: User = Depends(require_full_auth_gates),
+    db: Session = Depends(get_db),
+):
+    """Report a problem on one of the caller's own P2P transactions (sender or
+    recipient side). Moves nothing and holds nothing."""
+    try:
+        report = TransferReportService(db).report_transaction(
+            user, reference, body.reason, body.note
+        )
+    except ReportTargetNotFound:
+        raise transaction_not_found_error() from None
+    except ReportAlreadyOpen:
+        raise already_open_error() from None
+    except NoteTooLong:
+        raise note_too_long_error() from None
+    data = ReportResponse(id=str(report.id), status=report.status.value).model_dump(mode="json")
+    return success(data, request_id=getattr(request.state, "request_id", None))

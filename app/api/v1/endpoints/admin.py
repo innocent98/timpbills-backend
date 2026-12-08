@@ -32,7 +32,12 @@ from app.api.deps import (
     require_admin,
     require_admin_csrf,
 )
-from app.db.models._enums import BookStatus, TransactionStatus, TransactionType
+from app.db.models._enums import (
+    BookStatus,
+    TransactionStatus,
+    TransactionType,
+    TransferReportStatus,
+)
 from app.db.models.admin_user import AdminUser
 from app.db.models.anchor_account import AnchorAccountStatus
 from app.db.models.anchor_balance_drift import DriftStatus
@@ -660,6 +665,61 @@ async def admin_anchor_drift_acknowledge(
             raise HTTPException(
                 status_code=409,
                 detail={"code": code, "message": "Only an open drift can be acknowledged."},
+            ) from exc
+        raise
+    return success(data, request_id=getattr(request.state, "request_id", None))
+
+
+class ResolveTransferReportRequest(BaseModel):
+    resolution_note: str = Field(min_length=3, max_length=500)
+
+
+@router.get("/transfer-reports", response_model=None)
+async def admin_transfer_report_list(
+    request: Request,
+    admin: Annotated[AdminUser, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    status: str | None = Query(default=None),
+):
+    """Transfer reports. ``status`` is open or resolved (default all); other
+    values are 400 ``INVALID_FILTER``."""
+    status_enum = parse_enum_or_400(TransferReportStatus, status, field="status")
+    data = AdminService(db=db).list_transfer_reports(
+        limit=limit, offset=offset, status=status_enum
+    )
+    return success(data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.post(
+    "/transfer-reports/{report_id}/resolve",
+    response_model=None,
+    dependencies=[Depends(require_admin), Depends(require_admin_csrf)],
+)
+async def admin_transfer_report_resolve(
+    report_id: str,
+    body: ResolveTransferReportRequest,
+    request: Request,
+    admin: Annotated[AdminUser, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    """Resolve an open report with a note. Moves no money."""
+    try:
+        data = AdminService(db=db).resolve_transfer_report(
+            report_id=report_id, resolution_note=body.resolution_note.strip(), admin=admin
+        )
+    except ValueError as exc:
+        code = str(exc)
+        if code == "REPORT_NOT_FOUND":
+            raise HTTPException(
+                status_code=404,
+                detail={"code": code, "message": "Report not found"},
+            ) from exc
+        if code == "REPORT_NOT_OPEN":
+            raise HTTPException(
+                status_code=409,
+                detail={"code": code, "message": "Only an open report can be resolved."},
             ) from exc
         raise
     return success(data, request_id=getattr(request.state, "request_id", None))
