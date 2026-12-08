@@ -6,14 +6,18 @@ AnchorAccount active, and not the caller. Everything else is one
 never consulted (N8). Logs carry outcome and sender id only.
 """
 
+import base64
+import hashlib
 import time
 from datetime import timedelta
 from uuid import UUID, uuid4
 
+from cryptography.fernet import Fernet, InvalidToken
 from jose import JWTError
 from redis.exceptions import RedisError
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.logger import log
 from app.core.security import create_access_token, decode_token
 from app.db.models._enums import WalletProvider
@@ -38,6 +42,13 @@ LOCK_SECONDS = 3600
 FALLBACK_NAME = "Timpbills user"
 
 
+def _ref_cipher() -> Fernet:
+    """Fernet keyed from SECRET_KEY with a fixed domain label, so the recipient
+    id inside recipient_ref is not readable by the client."""
+    digest = hashlib.sha256(b"p2p-recipient-ref:" + settings.SECRET_KEY.encode()).digest()
+    return Fernet(base64.urlsafe_b64encode(digest))
+
+
 def display_name(user: User) -> str:
     """The full BVN-verified name (first, middle, last as stored from the BVN
     record on the AnchorAccount), whitespace collapsed and title-cased per
@@ -50,7 +61,9 @@ def display_name(user: User) -> str:
     else:
         raw = ""
     collapsed = " ".join(raw.split())
-    return collapsed.title() if collapsed else FALLBACK_NAME
+    if not collapsed:
+        return FALLBACK_NAME
+    return " ".join(t[:1].upper() + t[1:].lower() for t in collapsed.split())
 
 
 class P2PRecipientService:
@@ -111,7 +124,10 @@ class P2PRecipientService:
     def issue_ref(self, sender_id: UUID, recipient_id: UUID) -> str:
         return create_access_token(
             subject=str(sender_id),
-            extra={"scope": REF_SCOPE, "rid": str(recipient_id)},
+            extra={
+                "scope": REF_SCOPE,
+                "rcp": _ref_cipher().encrypt(str(recipient_id).encode()).decode(),
+            },
             expires_in=timedelta(seconds=REF_TTL_SECONDS),
         )
 
@@ -121,8 +137,8 @@ class P2PRecipientService:
             claims = decode_token(token)
             if claims.get("scope") != REF_SCOPE or claims.get("sub") != str(sender_id):
                 raise RecipientExpired()
-            return UUID(claims["rid"])
-        except (JWTError, KeyError, ValueError, TypeError):
+            return UUID(_ref_cipher().decrypt(claims["rcp"].encode()).decode())
+        except (JWTError, InvalidToken, KeyError, ValueError, TypeError, AttributeError):
             raise RecipientExpired() from None
 
     # throttles --------------------------------------------------------
@@ -132,10 +148,11 @@ class P2PRecipientService:
         return f"p2p:lookup:{kind}:{sender_id}"
 
     async def _bump(self, key: str, ttl: int) -> int:
-        n = await self._redis.incr(key)
-        if n == 1:
-            await self._redis.expire(key, ttl)
-        return n
+        async with self._redis.pipeline(transaction=True) as pipe:
+            pipe.incr(key)
+            pipe.expire(key, ttl, nx=True)
+            n, _ = await pipe.execute()
+        return int(n)
 
     async def check_throttles(self, sender_id: UUID) -> None:
         """Raise LookupLimit if locked or over the minute or day counters."""

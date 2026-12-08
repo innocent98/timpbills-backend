@@ -132,6 +132,8 @@ def test_display_name_variants(db_session):
     assert display_name(spaced) == "Ada Obi"
     uni = make_user(db_session, first="Ọlá", last="ÀDÉYẸMỌ")
     assert display_name(uni) == "Ọlá Àdéyẹmọ"
+    apos = make_user(db_session, first="o'neil", last="ada-obi")
+    assert display_name(apos) == "O'neil Ada-obi"
     fallback = make_user(db_session, first=None, last=None, account_name="ADA  OBI")
     assert display_name(fallback) == "Ada Obi"
     nothing = make_user(db_session, first=None, last=None, account_name=None)
@@ -152,7 +154,7 @@ def test_ref_is_bound_to_sender_and_expires(db_session, svc):
         {
             "sub": str(sender.id),
             "scope": "p2p-recipient",
-            "rid": str(target.id),
+            "rcp": "x",
             "exp": datetime.now(UTC) - timedelta(seconds=5),
         },
         settings.SECRET_KEY,
@@ -164,7 +166,7 @@ def test_ref_is_bound_to_sender_and_expires(db_session, svc):
         {
             "sub": str(sender.id),
             "scope": "money-ops",
-            "rid": str(target.id),
+            "rcp": "x",
             "exp": datetime.now(UTC) + timedelta(minutes=5),
         },
         settings.SECRET_KEY,
@@ -240,3 +242,24 @@ async def test_redis_down_fails_closed(db_session):
 def test_unknown_uuid_is_not_found(db_session, svc):
     with pytest.raises(RecipientNotFound):
         svc.resolve_by_phone("+2348099999999", uuid4())
+
+
+def test_ref_payload_does_not_expose_recipient_id(db_session, svc):
+    import base64
+    import json
+
+    sender, target = make_user(db_session), make_user(db_session)
+    token = svc.issue_ref(sender.id, target.id)
+    seg = token.split(".")[1]
+    payload = json.dumps(json.loads(base64.urlsafe_b64decode(seg + "=" * (-len(seg) % 4))))
+    assert str(target.id) not in payload
+    assert target.id.hex not in payload
+    assert svc.read_ref(token, sender.id) == target.id
+
+
+@pytest.mark.asyncio
+async def test_counter_key_always_has_ttl(db_session, svc, redis):
+    sender = make_user(db_session)
+    await svc.check_throttles(sender.id)
+    assert await redis.ttl(f"p2p:lookup:min:{sender.id}") > 0
+    assert await redis.ttl(f"p2p:lookup:day:{sender.id}") > 0

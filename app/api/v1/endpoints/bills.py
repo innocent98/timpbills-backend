@@ -69,6 +69,7 @@ from app.schemas.bills import (
     SmartcardValidationResponse,
 )
 from app.services.anchor_money_errors import (
+    PAYMENTS_UNAVAILABLE_MESSAGE,
     AccountFrozen,
     PaymentDeclined,
     PaymentsUnavailable,
@@ -122,10 +123,6 @@ async def _tx_in_flight(
     return HTTPException(status_code=409, detail=detail)
 
 
-PAYMENTS_UNAVAILABLE_MESSAGE = (
-    "Payments are paused for a moment. No money left your account. "
-    "Please try again shortly."
-)
 ACCOUNT_FROZEN_MESSAGE = "Your account is on hold. Please contact support."
 PAYMENT_DECLINED_MESSAGE = "This payment could not go through. No money left your account."
 

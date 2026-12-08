@@ -191,6 +191,14 @@ async def test_invalid_input_is_validation_error(client, db_session):
     assert (await _lookup(client, headers, "phone", "12345")).status_code == 422
     assert (await _lookup(client, headers, "account_number", "12345")).status_code == 422
     assert (await _lookup(client, headers, "account_number", "12345abcde")).status_code == 422
+    assert (
+        await _lookup(
+            client,
+            headers,
+            "account_number",
+            "\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669\u0660",
+        )
+    ).status_code == 422
     assert (await _lookup(client, headers, "tag", "x")).status_code == 422
 
 

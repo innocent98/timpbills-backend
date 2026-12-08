@@ -22,7 +22,8 @@ router = APIRouter(prefix="/transfers", tags=["transfers"])
 
 
 @router.post("/p2p/lookup", response_model=None, status_code=200)
-@limiter.limit("20/minute", key_func=per_user_or_ip)
+# Backstop only: the coded LOOKUP_LIMIT at 20 per minute comes from Redis.
+@limiter.limit("30/minute", key_func=per_user_or_ip)
 async def lookup_recipient(
     request: Request,
     body: P2PLookupRequest,

@@ -8,7 +8,7 @@ for who has an account.
 
 from fastapi import HTTPException
 
-from app.services.anchor_money_errors import PaymentsUnavailable
+from app.services.anchor_money_errors import PAYMENTS_UNAVAILABLE_MESSAGE, PaymentsUnavailable
 
 RECIPIENT_NOT_FOUND_MESSAGE = (
     "We could not find a Timpbills account that can receive money with these details."
@@ -41,8 +41,6 @@ def _coded(status: int, code: str, message: str) -> HTTPException:
 
 def http_error(exc: Exception) -> HTTPException:
     """Map a p2p domain error to its HTTPException (the single mapping)."""
-    from app.api.v1.endpoints.bills import PAYMENTS_UNAVAILABLE_MESSAGE  # noqa: PLC0415
-
     if isinstance(exc, RecipientNotFound):
         return _coded(404, "RECIPIENT_NOT_FOUND", RECIPIENT_NOT_FOUND_MESSAGE)
     if isinstance(exc, RecipientExpired):

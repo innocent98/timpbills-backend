@@ -5,7 +5,7 @@ from pydantic import BaseModel, model_validator
 
 from app.utils.phone import InvalidPhoneFormat, normalize_to_e164
 
-_ACCOUNT_NUMBER = re.compile(r"^\d{10}$")
+_ACCOUNT_NUMBER = re.compile(r"[0-9]{10}")
 
 
 class P2PLookupRequest(BaseModel):
@@ -21,7 +21,7 @@ class P2PLookupRequest(BaseModel):
             except InvalidPhoneFormat:
                 raise ValueError("invalid phone number") from None
         else:
-            if not _ACCOUNT_NUMBER.match(raw):
+            if not _ACCOUNT_NUMBER.fullmatch(raw):
                 raise ValueError("account number must be 10 digits")
             self.value = raw
         return self
