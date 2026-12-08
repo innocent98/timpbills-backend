@@ -1,5 +1,7 @@
 # Anchor BaaS Phase 7: migration off Paystack and production cut-over (Implementation Plan)
 
+> **APPROVED 2026-12-08 22:39 WAT** by Adebayo ("Approve with defaults"): N1-N12 = the recommended defaults, L1-L22 and lead review R1-R3 accepted.
+
 > **STATUS: DRAFT, to approve.** L1 to L22 are the lead's calls. N1 to N12 need Adebayo. None of N1 to N12 blocks the build Tasks 1 to 10; they gate the production stages (Tasks 14 to 17).
 
 ## Open questions for Adebayo (short list; full wording in the N table)
