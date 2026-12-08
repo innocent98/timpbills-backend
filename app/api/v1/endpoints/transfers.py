@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import (
     get_anchor_money_service,
+    get_bank_transfer_lookup_service,
     get_db,
     get_idempotency_service,
     get_money_request_service,
@@ -22,6 +23,12 @@ from app.core.config import settings
 from app.core.limiter import limiter, per_user_or_ip
 from app.db.models.transaction import Transaction
 from app.db.models.user import User
+from app.schemas.bank_transfers import (
+    BankOut,
+    BankResolveRequest,
+    BankRouteResponse,
+    TimpbillsRouteResponse,
+)
 from app.schemas.money_requests import MoneyRequestCreate, MoneyRequestOut
 from app.schemas.transfer_reports import ReportRequest, ReportResponse
 from app.schemas.transfers import (
@@ -40,6 +47,8 @@ from app.services.anchor_money_errors import (
     SelfTransfer,
 )
 from app.services.anchor_money_service import AnchorMoneyService, P2POutcome
+from app.services.bank_out_gate import guard_bank_out
+from app.services.bank_transfer_lookup_service import BankTransferLookupService
 from app.services.idempotency_service import IdempotencyConflict, IdempotencyService
 from app.services.money_request_service import (
     CannotRequestSelf,
@@ -55,6 +64,8 @@ from app.services.notification_service import (
 )
 from app.services.p2p_errors import (
     AccountNotReady,
+    BankAccountNotFound,
+    BankNotSupported,
     LookupLimit,
     RecipientExpired,
     RecipientNotFound,
@@ -96,6 +107,65 @@ async def lookup_recipient(
     except (AccountNotReady, RecipientNotFound, LookupLimit, PaymentsUnavailable) as exc:
         raise http_error(exc) from None
     data = P2PLookupResponse(**result).model_dump(mode="json")
+    return success(data, request_id=getattr(request.state, "request_id", None))
+
+
+BANK_LOOKUP_ERRORS = (
+    AccountNotReady,
+    BankAccountNotFound,
+    BankNotSupported,
+    LookupLimit,
+    PaymentsUnavailable,
+)
+
+
+def _bank_lookup_gate(db: Session, p2p: P2PRecipientService, user: User) -> None:
+    """Gate of the bank list and resolve: the phase 5 lookup gate plus the
+    bank-out setting (default off). Raises a domain error."""
+    guard_bank_out(db, include_money_out=False)
+    p2p.ensure_ready(user)
+
+
+@router.get("/banks", response_model=None, status_code=200)
+@limiter.limit("30/minute", key_func=per_user_or_ip)
+async def list_banks(
+    request: Request,
+    user: User = Depends(require_full_auth_gates),
+    svc: BankTransferLookupService = Depends(get_bank_transfer_lookup_service),
+    p2p: P2PRecipientService = Depends(get_p2p_recipient_service),
+    db: Session = Depends(get_db),
+):
+    try:
+        _bank_lookup_gate(db, p2p, user)
+        banks = await svc.banks()
+    except BANK_LOOKUP_ERRORS as exc:
+        raise http_error(exc) from None
+    data = [BankOut(**b).model_dump(mode="json") for b in banks]
+    return success(data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.post("/bank/resolve", response_model=None, status_code=200)
+# Backstop only: the coded LOOKUP_LIMIT at 20 per minute comes from Redis.
+@limiter.limit("30/minute", key_func=per_user_or_ip)
+async def resolve_bank_account(
+    request: Request,
+    body: BankResolveRequest,
+    user: User = Depends(require_full_auth_gates),
+    svc: BankTransferLookupService = Depends(get_bank_transfer_lookup_service),
+    p2p: P2PRecipientService = Depends(get_p2p_recipient_service),
+    db: Session = Depends(get_db),
+):
+    """Name enquiry for a bank account, no PIN. A Timpbills account number
+    answers with the free P2P route; anything else with a beneficiary_ref."""
+    try:
+        _bank_lookup_gate(db, p2p, user)
+        result = await svc.resolve(user, body.bank_code, body.account_number)
+    except SelfTransfer as exc:
+        raise p2p_money_http_error(exc) from None
+    except BANK_LOOKUP_ERRORS as exc:
+        raise http_error(exc) from None
+    model = TimpbillsRouteResponse if result["route"] == "timpbills" else BankRouteResponse
+    data = model(**result).model_dump(mode="json")
     return success(data, request_id=getattr(request.state, "request_id", None))
 
 

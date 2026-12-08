@@ -14,10 +14,13 @@ from app.integrations.anchor.errors import (
     AnchorUnavailable,
 )
 from app.integrations.anchor.schemas import (
+    AccountDetail,
     AccountNumber,
     AnchorPayment,
     AnchorTransaction,
     Balance,
+    Bank,
+    Counterparty,
     Customer,
     CustomerInput,
     DepositAccount,
@@ -25,6 +28,17 @@ from app.integrations.anchor.schemas import (
     OrgAccount,
     PaymentSettlement,
     TransferResult,
+)
+
+NipOutcome = Literal["PENDING", "COMPLETED", "FAILED", "REVERSED"]
+
+# A small slice of the sandbox list (292 banks), enough for routing tests.
+_DEFAULT_BANKS = (
+    ("000014", "ACCESS BANK"),
+    ("000023", "PROVIDUS BANK"),
+    ("000013", "GTBANK PLC"),
+    ("000004", "UNITED BANK FOR AFRICA"),
+    ("090365", "CORESTEP MICROFINANCE BANK"),
 )
 
 KycOutcome = Literal["approved", "rejected_phone", "rejected_other", "error", "pending"]
@@ -67,6 +81,14 @@ class FakeAnchorClient:
         self.frozen: dict[str, str] = {}  # deposit account id -> reason
         self.frozen_destination: set[str] = set()  # transfers INTO these FAIL
         self.reasons: dict[str, str] = {}  # reference -> reason sent on create
+        self.banks: list[Bank] = [Bank(code=c, name=n) for c, n in _DEFAULT_BANKS]
+        self._account_names: dict[tuple[str, str], str] = {}
+        self._account_misses: set[tuple[str, str]] = set()
+        self._counterparties: dict[tuple[str, str], Counterparty] = {}
+        self._nip_outcome: NipOutcome = "PENDING"
+        self._nip_failure: str | None = None
+        self._nip_fail_next: int | None = None
+        self._nip_fail_after_record = False
 
     # ── test hooks ───────────────────────────────────────────────────────
     def fail_next(self, status: int, after_record: bool = False) -> None:
@@ -87,6 +109,48 @@ class FakeAnchorClient:
         """Transfers INTO this account become FAILED ACCOUNT_FROZEN_DESTINATION
         (no balance moves), as the sandbox does (Task 0, probe 36)."""
         self.frozen_destination.add(account_id)
+
+    # NIP test hooks -------------------------------------------------------
+    def set_account_name(self, bank_code: str, account_number: str, name: str) -> None:
+        """Name enquiry answer for this bank and number (default: a fixed name)."""
+        self._account_names[(bank_code, account_number)] = name
+
+    def miss_account(self, bank_code: str, account_number: str) -> None:
+        """Name enquiry for this bank and number finds no account (None)."""
+        self._account_misses.add((bank_code, account_number))
+
+    def set_nip_outcome(
+        self, status: NipOutcome, failure_reason: str | None = "SYSTEM_UNAVAILABLE"
+    ) -> None:
+        """Outcome of NIP creates from now on (default PENDING). FAILED carries
+        `failure_reason`; frozen and insufficient balance still fail naturally."""
+        self._nip_outcome = status
+        self._nip_failure = failure_reason
+
+    def fail_next_nip_create(self, status: int, after_record: bool = False) -> None:
+        """Fail the next create_nip_transfer only (lookups are untouched). With
+        after_record=True the transfer is recorded and debited first."""
+        self._nip_fail_next = status
+        self._nip_fail_after_record = after_record
+
+    def settle_nip(
+        self, reference_or_id: str, status: NipOutcome, failure_reason: str | None = None
+    ) -> TransferResult:
+        """Move a NIP transfer to its next state, as Anchor would later. FAILED
+        and REVERSED release the amount back to the source account."""
+        current = self._transfers.get(reference_or_id) or self._transfers_by_id[reference_or_id]
+        was_debited = current.status in ("PENDING", "COMPLETED")
+        update: dict = {"status": status, "failure_reason": failure_reason}
+        if status == "COMPLETED":
+            update["session_id"] = "1232323232323232323"
+        done = current.model_copy(update=update)
+        if status in ("FAILED", "REVERSED") and was_debited and current.source_account_id:
+            self._balances[current.source_account_id] = (
+                self._balances.get(current.source_account_id, 0) + current.amount_kobo
+            )
+        self._transfers[done.reference] = done
+        self._transfers_by_id[done.id] = done
+        return done
 
     def set_kyc_outcome(self, outcome: KycOutcome) -> None:
         """Outcome applied to the status of customers verified from now on."""
@@ -189,6 +253,101 @@ class FakeAnchorClient:
         if deferred_status is not None:
             self._raise_for(deferred_status)
         return result
+
+    async def create_nip_transfer(
+        self,
+        *,
+        source_account_id: str,
+        counterparty_id: str,
+        amount_kobo: int,
+        reference: str,
+        reason: str,
+    ) -> TransferResult:
+        if len(reason) > 100:
+            raise ValueError("reason must be 100 characters or fewer")
+        deferred_status: int | None = None
+        if self._nip_fail_next is not None:
+            hooked, self._nip_fail_next = self._nip_fail_next, None
+            after_record, self._nip_fail_after_record = self._nip_fail_after_record, False
+            if after_record:
+                deferred_status = hooked
+            else:
+                self._raise_for(hooked)
+        self._maybe_fail()
+        if reference in self._transfers:
+            raise AnchorDuplicateReference(
+                400, f"Transfer with reference {reference} already exists"
+            )
+        if reference != reference.lower():
+            raise AnchorError(400, "Invalid input supplied for field reference")
+        self._seq += 1
+        self.reasons[reference] = reason
+        if source_account_id in self.frozen:
+            status, failure = "FAILED", "ACCOUNT_FROZEN"
+        elif self._balances.get(source_account_id, 0) < amount_kobo:
+            status, failure = "FAILED", "INSUFFICIENT_BALANCE"
+        elif self._nip_outcome == "FAILED":
+            status, failure = "FAILED", self._nip_failure
+        else:
+            status, failure = self._nip_outcome, None
+        result = TransferResult(
+            id=f"fake-{self._seq}-anc_trsf",
+            reference=reference,
+            status=status,  # type: ignore[arg-type]
+            amount_kobo=amount_kobo,
+            failure_reason=failure,
+            kind="NIP",
+            source_account_id=source_account_id,
+            counterparty_id=counterparty_id,
+            session_id="1232323232323232323" if status == "COMPLETED" else None,
+            created_at="2026-12-09T10:00:00",
+        )
+        if status in ("PENDING", "COMPLETED"):
+            # The sandbox debits available and ledger at create (Task 0, probe 41).
+            self._balances[source_account_id] = (
+                self._balances.get(source_account_id, 0) - amount_kobo
+            )
+        self._transfers[reference] = result
+        self._transfers_by_id[result.id] = result
+        if deferred_status is not None:
+            self._raise_for(deferred_status)
+        return result
+
+    async def verify_transfer(self, transfer_id: str) -> TransferResult | None:
+        return await self.get_transfer(transfer_id)
+
+    async def list_banks(self) -> list[Bank]:
+        self._maybe_fail()
+        return list(self.banks)
+
+    async def verify_account(self, bank_code: str, account_number: str) -> AccountDetail | None:
+        self._maybe_fail()
+        if (bank_code, account_number) in self._account_misses:
+            return None
+        bank = next((b for b in self.banks if b.code == bank_code), None)
+        return AccountDetail(
+            bank_code=bank_code,
+            bank_name=bank.name if bank else "NIP VIRTUAL BANK",
+            account_name=self._account_names.get((bank_code, account_number), "TEST ACCOUNT NAME"),
+            account_number=account_number,
+        )
+
+    async def create_counterparty(
+        self, bank_code: str, account_number: str, account_name: str
+    ) -> Counterparty:
+        """Idempotent like Anchor: a re-create returns the same id and the
+        first name."""
+        self._maybe_fail()
+        key = (bank_code, account_number)
+        existing = self._counterparties.get(key)
+        if existing is not None:
+            return existing
+        self._seq += 1
+        cp = Counterparty(
+            id=f"fake-{self._seq}-anc_cp", account_name=account_name, bank_code=bank_code
+        )
+        self._counterparties[key] = cp
+        return cp
 
     async def get_transfer_by_reference(self, reference: str) -> TransferResult | None:
         try:

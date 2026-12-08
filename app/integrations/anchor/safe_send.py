@@ -6,6 +6,7 @@ never blindly re-send: every attempt n uses a deterministic reference
 attempt is only created when the previous one is provably FAILED and retryable.
 """
 
+from collections.abc import Awaitable, Callable
 from typing import Protocol
 
 from app.integrations.anchor.errors import (
@@ -26,6 +27,16 @@ class _TransferClient(Protocol):
         *,
         source_account_id: str,
         destination_account_id: str,
+        amount_kobo: int,
+        reference: str,
+        reason: str,
+    ) -> TransferResult: ...
+
+    async def create_nip_transfer(
+        self,
+        *,
+        source_account_id: str,
+        counterparty_id: str,
         amount_kobo: int,
         reference: str,
         reason: str,
@@ -66,6 +77,71 @@ async def send_book_transfer_safely(
     the follow-up lookup answered. A plain AnchorUnavailable means nothing was
     sent (the pre-create lookup failed). `start_attempt` lets a long-lived retry
     row skip looking up every old attempt."""
+
+    def create(reference: str) -> Awaitable[TransferResult]:
+        return client.create_book_transfer(
+            reference=reference,
+            source_account_id=source_account_id,
+            destination_account_id=destination_account_id,
+            amount_kobo=amount_kobo,
+            reason=reason,
+        )
+
+    return await _send_safely(
+        client,
+        create,
+        base_reference=base_reference,
+        amount_kobo=amount_kobo,
+        max_attempts=max_attempts,
+        start_attempt=start_attempt,
+    )
+
+
+async def send_nip_transfer_safely(
+    client: _TransferClient,
+    *,
+    base_reference: str,
+    source_account_id: str,
+    counterparty_id: str,
+    amount_kobo: int,
+    reason: str,
+    max_attempts: int = 1,
+    start_attempt: int = 1,
+) -> TransferResult:
+    """The NIP twin of send_book_transfer_safely, with the same guarantees.
+    `max_attempts` defaults to 1: a NIP transfer is never re-created on its own
+    (a FAILED one is final; an unknown one is left to the sweep)."""
+
+    def create(reference: str) -> Awaitable[TransferResult]:
+        return client.create_nip_transfer(
+            reference=reference,
+            source_account_id=source_account_id,
+            counterparty_id=counterparty_id,
+            amount_kobo=amount_kobo,
+            reason=reason,
+        )
+
+    return await _send_safely(
+        client,
+        create,
+        base_reference=base_reference,
+        amount_kobo=amount_kobo,
+        max_attempts=max_attempts,
+        start_attempt=start_attempt,
+    )
+
+
+async def _send_safely(
+    client: _TransferClient,
+    create: Callable[[str], Awaitable[TransferResult]],
+    *,
+    base_reference: str,
+    amount_kobo: int,
+    max_attempts: int,
+    start_attempt: int,
+) -> TransferResult:
+    """The shared lookup-before-create loop. `create(reference)` performs the
+    kind-specific create call."""
     if max_attempts < 1:
         raise ValueError("max_attempts must be >= 1")
     if start_attempt < 1:
@@ -78,12 +154,7 @@ async def send_book_transfer_safely(
             existing = _owned(existing, reference, amount_kobo)
         else:
             existing = await _create_or_resolve(
-                client,
-                reference=reference,
-                source_account_id=source_account_id,
-                destination_account_id=destination_account_id,
-                amount_kobo=amount_kobo,
-                reason=reason,
+                client, create, reference=reference, amount_kobo=amount_kobo
             )
         existing = existing.model_copy(update={"attempt": n})
         # PENDING / COMPLETED / REVERSED: never send attempt n+1 while n is live.
@@ -98,21 +169,13 @@ async def send_book_transfer_safely(
 
 async def _create_or_resolve(
     client: _TransferClient,
+    create: Callable[[str], Awaitable[TransferResult]],
     *,
     reference: str,
-    source_account_id: str,
-    destination_account_id: str,
     amount_kobo: int,
-    reason: str,
 ) -> TransferResult:
     try:
-        return await client.create_book_transfer(
-            reference=reference,
-            source_account_id=source_account_id,
-            destination_account_id=destination_account_id,
-            amount_kobo=amount_kobo,
-            reason=reason,
-        )
+        return await create(reference)
     except AnchorDuplicateReference as exc:
         # A transfer with this reference exists; if we cannot see it the outcome
         # is unknown, not a definite failure.

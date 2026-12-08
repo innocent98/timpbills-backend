@@ -26,9 +26,36 @@ class TransferResult(BaseModel):
     source_account_id: str | None = None
     destination_account_id: str | None = None
     created_at: str | None = None
+    # NIP only: relationships.counterParty, and the NIBSS session id (present
+    # only once COMPLETED).
+    counterparty_id: str | None = None
+    session_id: str | None = None
     # Set only by send_book_transfer_safely: the attempt number whose reference
     # (`{base}-a{n}`) produced this result.
     attempt: int | None = None
+
+
+class Bank(BaseModel):
+    """One entry of GET /banks. ``code`` is the NIP code (attributes.nipCode);
+    cbnCode is optional and unused."""
+
+    code: str
+    name: str
+
+
+class AccountDetail(BaseModel):
+    """Name enquiry answer. Held in memory only; never logged."""
+
+    bank_code: str
+    bank_name: str
+    account_name: str
+    account_number: str
+
+
+class Counterparty(BaseModel):
+    id: str
+    account_name: str
+    bank_code: str | None = None
 
 
 class Balance(BaseModel):

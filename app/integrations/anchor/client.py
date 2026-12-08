@@ -27,10 +27,13 @@ from app.integrations.anchor.errors import (
     AnchorUnavailable,
 )
 from app.integrations.anchor.schemas import (
+    AccountDetail,
     AccountNumber,
     AnchorPayment,
     AnchorTransaction,
     Balance,
+    Bank,
+    Counterparty,
     Customer,
     CustomerInput,
     DepositAccount,
@@ -46,6 +49,9 @@ _RETRY_BACKOFFS = (0.5, 1.0, 2.0)
 _UNAVAILABLE_STATUSES = (502, 503, 504)
 _STATUSES = {"PENDING", "COMPLETED", "FAILED", "REVERSED"}
 _KINDS = {"BOOK_TRANSFER": "BOOK", "NIP_TRANSFER": "NIP"}
+_REASON_MAX_CHARS = 100  # Task 0: Anchor's `reason` limit
+# Sandbox: a bad bank id is 400, unknown records are 404 / 412 "not found".
+_ENQUIRY_MISS_STATUSES = (400, 404, 412)
 
 _HTTP_LIMITS = httpx.Limits(max_keepalive_connections=10, max_connections=20)
 _shared_client: httpx.AsyncClient | None = None
@@ -113,6 +119,13 @@ def _parse_transfer(body: Any) -> TransferResult:
         source_account_id=_rel_id(data.get("relationships"), "account"),
         destination_account_id=_rel_id(data.get("relationships"), "destinationAccount"),
         created_at=_opt_str(attrs, "createdAt"),
+        counterparty_id=(
+            _rel_id(data.get("relationships"), "counterParty")
+            or _rel_id(data.get("relationships"), "counterparty")
+            if kind == "NIP"
+            else None
+        ),
+        session_id=_opt_str(attrs, "sessionId"),
     )
 
 
@@ -374,6 +387,121 @@ class AnchorClient:
                 return None
             raise
         return _parse_transfer(body)
+
+    async def create_nip_transfer(
+        self,
+        *,
+        source_account_id: str,
+        counterparty_id: str,
+        amount_kobo: int,
+        reference: str,
+        reason: str,
+    ) -> TransferResult:
+        """POST /transfers (NIPTransfer). 201 for PENDING and for FAILED alike:
+        the outcome is attributes.status, never the HTTP code. Never retried."""
+        if len(reason) > _REASON_MAX_CHARS:
+            raise ValueError("reason must be 100 characters or fewer")
+        payload = {
+            "data": {
+                "type": "NIPTransfer",
+                "attributes": {
+                    "currency": "NGN",
+                    "amount": amount_kobo,
+                    "reason": reason,
+                    "reference": reference,
+                },
+                "relationships": {
+                    "account": {"data": {"type": "DepositAccount", "id": source_account_id}},
+                    "counterParty": {"data": {"type": "CounterParty", "id": counterparty_id}},
+                },
+            }
+        }
+        return _parse_transfer(await self._request("POST", "/api/v1/transfers", json=payload))
+
+    async def verify_transfer(self, transfer_id: str) -> TransferResult | None:
+        """GET /transfers/verify/{id}: queries the provider; same body as GET by
+        id and by reference. An unknown id gives None."""
+        try:
+            body = await self._request(
+                "GET", f"/api/v1/transfers/verify/{quote(transfer_id, safe='')}"
+            )
+        except AnchorError as exc:
+            if _is_not_found(exc):
+                return None
+            raise
+        return _parse_transfer(body)
+
+    # ── banks, name enquiry, counterparties ──────────────────────────────
+    async def list_banks(self) -> list[Bank]:
+        body = await self._request("GET", "/api/v1/banks")
+        items = body.get("data")
+        if not isinstance(items, list):
+            raise AnchorUnavailable(200, "unreadable_response")
+        out: list[Bank] = []
+        for item in items:
+            attrs = item.get("attributes") if isinstance(item, dict) else None
+            code = _opt_str(attrs, "nipCode")
+            name = _opt_str(attrs, "name")
+            if code and name:
+                out.append(Bank(code=code, name=name))
+        if not out:
+            raise AnchorUnavailable(200, "unreadable_response")
+        return out
+
+    async def verify_account(self, bank_code: str, account_number: str) -> AccountDetail | None:
+        """Name enquiry. None when Anchor says the account/bank does not exist;
+        the sandbox never does (it returns a random name for any input)."""
+        try:
+            body = await self._request(
+                "GET",
+                f"/api/v1/payments/verify-account/{quote(bank_code, safe='')}"
+                f"/{quote(account_number, safe='')}",
+            )
+        except AnchorError as exc:
+            if not isinstance(exc, AnchorUnavailable) and exc.status in _ENQUIRY_MISS_STATUSES:
+                return None
+            raise
+        data = body.get("data")
+        attrs = data.get("attributes") if isinstance(data, dict) else None
+        bank = attrs.get("bank") if isinstance(attrs, dict) else None
+        name = _opt_str(attrs, "accountName")
+        bank_name = _opt_str(bank, "name")
+        if not name or not bank_name:
+            raise AnchorUnavailable(200, "unreadable_response")
+        return AccountDetail(
+            bank_code=_opt_str(bank, "nipCode") or _opt_str(bank, "id") or bank_code,
+            bank_name=bank_name,
+            account_name=name,
+            account_number=_opt_str(attrs, "accountNumber") or account_number,
+        )
+
+    async def create_counterparty(
+        self, bank_code: str, account_number: str, account_name: str
+    ) -> Counterparty:
+        """Idempotent at Anchor: a re-create returns the same id and keeps the
+        first name. verifyName is false: we already did the enquiry."""
+        payload = {
+            "data": {
+                "type": "CounterParty",
+                "attributes": {
+                    "bankCode": bank_code,
+                    "accountName": account_name,
+                    "accountNumber": account_number,
+                    "verifyName": False,
+                },
+            }
+        }
+        body = await self._request("POST", "/api/v1/counterparties", json=payload)
+        data = body.get("data")
+        attrs = data.get("attributes") if isinstance(data, dict) else None
+        if not isinstance(data, dict) or not data.get("id") or not isinstance(attrs, dict):
+            raise AnchorUnavailable(200, "unreadable_response")
+        bank = attrs.get("bank")
+        return Counterparty(
+            id=str(data["id"]),
+            account_name=_opt_str(attrs, "accountName") or account_name,
+            bank_code=_opt_str(bank, "nipCode"),
+        )
 
     async def get_transfer(self, transfer_id: str) -> TransferResult | None:
         """GET /transfers/{id}; an unknown id is 404 "Transfer was not found." -> None."""
