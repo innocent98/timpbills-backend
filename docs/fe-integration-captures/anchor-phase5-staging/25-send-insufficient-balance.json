@@ -1,0 +1,32 @@
+{
+  "user": "u1",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transfers/p2p",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN",
+      "X-Pin-Token": "PLACEHOLDER_TOKEN",
+      "Idempotency-Key": "PLACEHOLDER_UUID_V4_A"
+    },
+    "body": {
+      "recipient_ref": "PLACEHOLDER_RECIPIENT_REF",
+      "amount": "1000.00"
+    }
+  },
+  "response": {
+    "status": 402,
+    "elapsed_ms": 747,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "INSUFFICIENT_BALANCE",
+        "message": "Wallet balance is not enough for this purchase",
+        "details": null
+      },
+      "request_id": "b32c72c643c14e60a3af395888e458f7"
+    }
+  }
+}

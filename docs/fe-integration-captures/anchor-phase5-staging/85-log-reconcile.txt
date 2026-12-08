@@ -1,0 +1,19 @@
+-- staging worker log, filtered /anchor_reconcile|reconcile_anchor/, 2026-12-08T14:39:35Z
+[2026-12-08 14:10:00,134: INFO/MainProcess] Task app.workers.tasks.anchor_tasks.reconcile_anchor_balances[<task-id>] received
+2026-12-08 14:11:19.516 | WARNING  | app.workers.tasks.anchor_tasks:reconcile_anchor_balances_impl:261 - reconcile_anchor_balances: master float check failed err=AnchorUnavailable
+2026-12-08 14:11:23.222 | WARNING  | app.workers.tasks.anchor_tasks:reconcile_anchor_balances_impl:286 - reconcile_anchor_balances: anchor error account_id=eacfb893-fe6d-469b-9844-606366a3aa63 status=502
+[2026-12-08 14:11:23,247: INFO/ForkPoolWorker-1] Task app.workers.tasks.anchor_tasks.reconcile_anchor_balances[<task-id>] succeeded in 83.06279909890145s: {'failed': 1}
+[2026-12-08 14:15:00,010: INFO/MainProcess] Task app.workers.tasks.anchor_tasks.reconcile_anchor_balances[<task-id>] received
+2026-12-08 14:16:24.134 | WARNING  | app.workers.tasks.anchor_tasks:reconcile_anchor_balances_impl:261 - reconcile_anchor_balances: master float check failed err=AnchorUnavailable
+2026-12-08 14:17:48.194 | WARNING  | app.workers.tasks.anchor_tasks:reconcile_anchor_balances_impl:286 - reconcile_anchor_balances: anchor error account_id=eacfb893-fe6d-469b-9844-606366a3aa63 status=0
+[2026-12-08 14:17:48,225: INFO/ForkPoolWorker-1] Task app.workers.tasks.anchor_tasks.reconcile_anchor_balances[<task-id>] succeeded in 168.1608203900978s: {'failed': 1}
+[2026-12-08 14:20:00,055: INFO/MainProcess] Task app.workers.tasks.anchor_tasks.reconcile_anchor_balances[<task-id>] received
+2026-12-08 14:21:25.294 | WARNING  | app.workers.tasks.anchor_tasks:reconcile_anchor_balances_impl:261 - reconcile_anchor_balances: master float check failed err=AnchorUnavailable
+2026-12-08 14:21:54.850 | WARNING  | app.workers.tasks.anchor_tasks:reconcile_anchor_balances_impl:286 - reconcile_anchor_balances: anchor error account_id=eacfb893-fe6d-469b-9844-606366a3aa63 status=502
+[2026-12-08 14:21:54,882: INFO/ForkPoolWorker-1] Task app.workers.tasks.anchor_tasks.reconcile_anchor_balances[<task-id>] succeeded in 113.93434630706906s: {'failed': 1}
+[2026-12-08 14:25:00,122: INFO/MainProcess] Task app.workers.tasks.anchor_tasks.reconcile_anchor_balances[<task-id>] received
+[2026-12-08 14:25:11,240: INFO/ForkPoolWorker-1] Task app.workers.tasks.anchor_tasks.reconcile_anchor_balances[<task-id>] succeeded in 11.063396014273167s: {'failed': 0, 'drift_open': 1}
+[2026-12-08 14:30:00,060: INFO/MainProcess] Task app.workers.tasks.anchor_tasks.reconcile_anchor_balances[<task-id>] received
+[2026-12-08 14:30:08,445: INFO/ForkPoolWorker-1] Task app.workers.tasks.anchor_tasks.reconcile_anchor_balances[<task-id>] succeeded in 8.147804263047874s: {'failed': 0, 'matched': 1, 'drift_open': 1}
+[2026-12-08 14:35:00,005: INFO/MainProcess] Task app.workers.tasks.anchor_tasks.reconcile_anchor_balances[<task-id>] received
+[2026-12-08 14:35:04,595: INFO/ForkPoolWorker-1] Task app.workers.tasks.anchor_tasks.reconcile_anchor_balances[<task-id>] succeeded in 4.58598246332258s: {'failed': 0, 'matched': 1, 'drift_open': 1}

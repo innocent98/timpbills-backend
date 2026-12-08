@@ -1,0 +1,33 @@
+{
+  "user": "u1",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transfers/p2p",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN",
+      "X-Pin-Token": "PLACEHOLDER_TOKEN",
+      "Idempotency-Key": "PLACEHOLDER_UUID_V4_A"
+    },
+    "body": {
+      "recipient_ref": "PLACEHOLDER_RECIPIENT_REF",
+      "amount": "100.00",
+      "narration": "other note"
+    }
+  },
+  "response": {
+    "status": 409,
+    "elapsed_ms": 620,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "IDEMPOTENCY_CONFLICT",
+        "message": "Idempotency key reused with different request",
+        "details": null
+      },
+      "request_id": "bb57162c2d1d4e2f8f2166940961323c"
+    }
+  }
+}

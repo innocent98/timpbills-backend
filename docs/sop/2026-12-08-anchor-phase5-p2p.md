@@ -1,6 +1,6 @@
 # SOP: Anchor BaaS phase 5, Timpbills to Timpbills transfers (send, request money, report a problem) (2026-12-08)
 
-> Status: branch `feature/anchor-phase5-p2p` (range `a25c626..HEAD`), PR to `develop` not yet merged. Production stays off (`ANCHOR_ENABLED`) until the L15 gate. Live staging captures and the FE guide (Task 15), mobile (Tasks 10 to 14) and the device smoke come after the merge.
+> Status: MERGED to `develop` (PR #73, merge `641e32f`, 2026-12-08, on Adebayo's "merge #73") and live on staging. Production stays off (`ANCHOR_ENABLED`) until the L15 gate. Staging captures and the FE guide: `docs/fe-integration-guide-anchor-p2p.md` (Task 15, PR on `docs/anchor-phase5-fe-guide`). The link script backfill is PR #74. Mobile Tasks 10 to 14 are on timpbills `main` (`31c3eda..4cbbdb3`). The device smoke (Task 16) is next.
 
 ## What shipped
 A user whose wallet provider is `anchor` can send naira to another Timpbills user, free and instant, as ONE Anchor book transfer (sender deposit account to recipient deposit account). `wallets.balance` of both users moves only after Anchor says `COMPLETED`, in ONE database transaction. Also: request money (create, list, pay, decline, cancel, 7 day expiry) and "report a problem" on a transfer or request (a queue for ops; a report never moves money).
@@ -99,6 +99,16 @@ Task 0 sandbox facts (live, 32 transfers, README above):
 - Sandbox account limits are all 0; `TRANSFER_LIMIT_EXCEEDED` is NOT probeable. Unknown failure reasons map to 422 `PAYMENT_DECLINED`.
 - `GET /transfers?accountId=` filters on the SOURCE account only (a correction to phase 4).
 - NOT verified live: a late `COMPLETED` after an unknown outcome (fake client only), request expiry by waiting, Anchor's real per-account book limits, staging book webhooks.
+- **Live on staging (2026-12-08, image `641e32f`), captures [P5-01] to [P5-86] in `docs/fe-integration-captures/anchor-phase5-staging/`:**
+  - Lookup by phone and by account number returns 200. An unknown number and the caller's own number return the same 404.
+  - Two ₦100 sends between test users 1 and 2 succeeded, each outbox row completed in under a second, and a replay moved nothing.
+  - The idempotency conflict (409) and the note, minimum, per transfer limit and balance errors (422, 402) returned as designed.
+  - Requests: create, the 4th open request (429), lists (incoming defaults to open only, outgoing to all), pay (200, `meta.request_id` on both rows), second pay (409), decline and cancel.
+  - Reports by sender and recipient (201), a second report (409), balances unchanged, and the ERROR `transfer_report_opened` alert.
+  - Notifications: sender and requester push and email sent; user 2 has no push token.
+  - The reconciler says `matched`, and user 1's known phase 4 drift did not change (diff 50,000 kobo).
+  - A read-only `webhook_events` look shows ZERO `book.transfer.*` events ever, so P2P settles by the sweep.
+  - Not live: lookup throttle and the third user report (no third account), the daily limit, over cap, expiry, the stale `recipient_ref`, admin list/resolve and the pending path (see the guide's table).
 
 ## Operate
 **Three switches.**
@@ -132,7 +142,9 @@ Takes effect within 60 s (per-instance cache). Absent row means on.
 **Alert log keys (all ERROR unless noted).** `transfer_report_opened`; `anchor_p2p_completed_after_close`; `anchor_p2p_late_request_conflict` (late completion could not mark its request paid because another transaction claimed it, ops decide); `anchor_mirror_debit_short` (the sender mirror was lower than the amount at booking); `anchor_book_unmatched` (a book event whose parties or amount do not match, no money moved); `anchor_mirror_above_available` (Anchor said insufficient while the mirror said enough). Plus the phase 4 keys.
 
 **N11 staging link script.** Run inside the staging api container:
-`docker compose exec -T api python scripts/anchor_link_staging_user.py --user-id <uuid> --customer-id <anchor customer id> --deposit-account-id <anchor deposit account id> --verify` is the dry run (read only GET at Anchor). Add `--apply` ONLY after Adebayo's own yes; `--apply` requires `--verify`. It refuses unless ENVIRONMENT is staging, development or test AND `ANCHOR_BASE_URL` is the sandbox host (F2), the user is active, the wallet holds zero, no live Paystack DVA, no conflicting Anchor row, and neither Anchor id is linked to another user. Exit codes: 0 dry run, applied or already linked; 2 refused; 3 Anchor check failed. Open point: probe B's deposit account already holds an Anchor balance while the new user's mirror is zero, so the reconciler will show drift for that user until it is handled (fund-matched mirror, or accept it as staging-only drift).
+`docker compose exec -T api python scripts/anchor_link_staging_user.py --user-id <uuid> --customer-id <anchor customer id> --deposit-account-id <anchor deposit account id> --verify` is the dry run (read only GET at Anchor). Add `--apply` ONLY after Adebayo's own yes; `--apply` requires `--verify`. It refuses unless ENVIRONMENT is staging, development or test AND `ANCHOR_BASE_URL` is the sandbox host (F2), the user is active, the wallet holds zero, no live Paystack DVA, no conflicting Anchor row, and neither Anchor id is linked to another user. Exit codes: 0 dry run, applied or already linked; 2 refused; 3 Anchor check failed. Mirror backfill (PR #74): `--apply` links the row with the wallet still on paystack, runs the inbound backstop once (it would otherwise credit the account's old payments by itself), then locks the wallet and books the remainder (Anchor available minus mirror) as ONE `wallet_funding` row with `credit_source = staging_link_backfill`, and switches the provider. It stops on paystack if any completed inflow is not yet booked, if a transfer is `sending`, or if the mirror ends above Anchor; a rerun resumes. A user with no wallet gets one.
+
+**Run on staging 2026-12-08 15:25 WAT** (Adebayo's yes, dry run first): test user 2 (`...edcd`) was linked to probe B. The backstop booked 3 payments of 10,000 kobo, and the backfill booked 1,083,400 kobo. The mirror is 1,113,400 kobo, equal to Anchor, with no drift, and the 14:30 reconcile pass says `matched`. User 2 is tier 1 on an Anchor account: staging only.
 
 ## Roll back
 - **Stop P2P without a deploy:** `anchor_p2p_enabled = false` (SQL above). Bills, refunds and rewards are untouched.
@@ -148,4 +160,4 @@ Takes effect within 60 s (per-instance cache). Absent row means on.
 - Split P2P out of the 1.9k line `anchor_money_service.py`.
 - Deferred minors per task (no unique on `recipient_transaction_id`, no NOT VALID check, no alembic round trip in CI, kill switch checked after idempotency acquire, 402 copy still says "purchase", `_tx_in_flight_error` duplicates the bills helper): see the ledger.
 - Plan follow-ups: phase 6 routes a typed bank account number that is ours as a free book transfer (L12), carries the narration and appends `bank_transfer` to `COUNTED_TYPES`; recent recipients, tags, request reminders and editing; admin console UI for the report queue (marketing repo); phase 7 removes the Paystack wallets.
-- The FE integration guide with live captures (Task 15) and the tier page copy (Task 14) are still to come. Production gate L15 stays.
+- Task 16 device smoke is next (push to the recipient, real fonts). Production gate L15 stays. Follow-up: a third staging account would let the throttle and third-party report be verified live.

@@ -1,0 +1,33 @@
+{
+  "user": "u1",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transfers/p2p",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN",
+      "X-Pin-Token": "PLACEHOLDER_TOKEN",
+      "Idempotency-Key": "PLACEHOLDER_UUID_V4_C"
+    },
+    "body": {
+      "recipient_ref": "PLACEHOLDER_RECIPIENT_REF",
+      "amount": "100.00",
+      "narration": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+  },
+  "response": {
+    "status": 422,
+    "elapsed_ms": 575,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "NARRATION_TOO_LONG",
+        "message": "Keep your note to 100 characters or fewer.",
+        "details": null
+      },
+      "request_id": "3b7a78cffb2d47a4a58cdbf95f72db8d"
+    }
+  }
+}

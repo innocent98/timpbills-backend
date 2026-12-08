@@ -1,0 +1,34 @@
+{
+  "user": "u2",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/account/bank",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "elapsed_ms": 756,
+    "body": {
+      "success": true,
+      "data": {
+        "enabled": true,
+        "status": "active",
+        "account_number": "PLACEHOLDER_NUBAN_USER_2",
+        "account_name": "PLACEHOLDER_NAME_USER_2",
+        "bank_name": "PROVIDUS BANK",
+        "bvn_phone_masked": null,
+        "needs_phone_input": false,
+        "message": null,
+        "bvn_step_available": true,
+        "receiving_enabled": true
+      },
+      "error": null,
+      "request_id": "a6e41a605766471bba61399c21834c0c"
+    }
+  }
+}

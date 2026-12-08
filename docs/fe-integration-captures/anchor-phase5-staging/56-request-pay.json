@@ -1,0 +1,32 @@
+{
+  "user": "u2",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transfers/requests/2b95889f-898e-459d-a56a-48875d401c1e/pay",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN",
+      "X-Pin-Token": "PLACEHOLDER_TOKEN",
+      "Idempotency-Key": "PLACEHOLDER_UUID_V4_E"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "elapsed_ms": 1450,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "202612081538TMPT27d241NX8J74DX8E",
+        "status": "success",
+        "amount": "200.00",
+        "recipient_name": "PLACEHOLDER_NAME",
+        "narration": "request 1",
+        "created_at": "2026-12-08T14:38:29.770963Z"
+      },
+      "error": null,
+      "request_id": "96f87558d46f4b89a6ba90c8de5ab338"
+    }
+  }
+}

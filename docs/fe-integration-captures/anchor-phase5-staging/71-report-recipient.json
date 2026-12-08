@@ -1,0 +1,29 @@
+{
+  "user": "u2",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transactions/202612081537TMPI27d241YR13VN8JQS/report",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN"
+    },
+    "body": {
+      "reason": "suspicious",
+      "note": "I do not know this person"
+    }
+  },
+  "response": {
+    "status": 201,
+    "elapsed_ms": 1810,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "ce191c0e-0a32-4b28-b1e0-53dbb740c5db",
+        "status": "open"
+      },
+      "error": null,
+      "request_id": "a6f95fc372144bc5a4bd631f48f54e16"
+    }
+  }
+}

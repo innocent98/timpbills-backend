@@ -1,0 +1,23 @@
+{
+  "user": "u2",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/transfers/requests?direction=incoming",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "elapsed_ms": 619,
+    "body": {
+      "success": true,
+      "data": [],
+      "error": null,
+      "request_id": "b9fa9fcc6c0b4296a7222b73ba742bd9"
+    }
+  }
+}

@@ -1,0 +1,15 @@
+-- staging DB, read-only, 2026-12-08T14:39:27Z
+         event          | channel | status |          created_at           
+------------------------+---------+--------+-------------------------------
+ p2p_sent               | email   | sent   | 2026-12-08 14:37:20.814886+00
+ p2p_sent               | push    | sent   | 2026-12-08 14:37:21.033994+00
+ p2p_received           | email   | sent   | 2026-12-08 14:37:21.590933+00
+ p2p_sent               | email   | sent   | 2026-12-08 14:37:31.078781+00
+ p2p_sent               | push    | sent   | 2026-12-08 14:37:31.296511+00
+ p2p_received           | email   | sent   | 2026-12-08 14:37:31.63792+00
+ p2p_sent               | email   | sent   | 2026-12-08 14:38:30.65875+00
+ p2p_received           | email   | sent   | 2026-12-08 14:38:30.900231+00
+ money_request_paid     | push    | sent   | 2026-12-08 14:38:31.116373+00
+ money_request_declined | push    | sent   | 2026-12-08 14:38:38.046249+00
+(10 rows)
+
