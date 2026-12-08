@@ -147,6 +147,10 @@ class AnchorTransaction(BaseModel):
     amount_kobo: int | None = None
     account_id: str | None = None
     payment_id: str | None = None
+    # Best effort (the return shape is unverified): used only to recognise a
+    # credit that belongs to one of our own NIP transfers.
+    reference: str | None = None
+    transfer_id: str | None = None
     created_at: str | None = None
 
 

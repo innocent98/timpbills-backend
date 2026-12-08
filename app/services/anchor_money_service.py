@@ -1291,13 +1291,33 @@ class AnchorMoneyService:
         )
 
     def _after_nip_accepted(self, row_id: UUID, result: TransferResult) -> None:
-        """Hook for Task 4. Called once, after the PENDING commit of a NIP
-        create that Anchor accepted (``result.status`` is PENDING, or COMPLETED
-        when Anchor answered that straight away), still inside the sender's
-        money lock. Task 4 fills it to run ``settle_nip`` when the create
-        already answered COMPLETED. A no-op leaves the row ``pending`` for the
-        webhook or the sweep. Exceptions are logged and swallowed by the caller."""
-        return None
+        """Called once, after the PENDING commit of a NIP create that Anchor
+        accepted, still inside the sender's money lock. A create answered
+        COMPLETED settles now; PENDING is left to the webhook and the sweep.
+        Exceptions are logged and swallowed by the caller."""
+        if result.status == "COMPLETED":
+            self.settle_nip(row_id, result)
+
+    def _nip(self):
+        from app.services.anchor_bank_transfer_service import (  # noqa: PLC0415
+            AnchorBankTransferService,
+        )
+
+        return AnchorBankTransferService(self)
+
+    def settle_nip(self, row_id: UUID, result: TransferResult):
+        """The one idempotent settle path for a NIP transfer (L16). Sync; commits
+        its own work and notifies after the commit. Returns a ``NipSettleOutcome``."""
+        return self._nip().settle_nip(row_id, result)
+
+    def notify_bank_transfer(self, tx_id: UUID, state: str) -> bool:
+        return self._nip().notify_bank_transfer(tx_id, state)
+
+    async def sweep_nip_row(self, row_id: UUID):
+        return await self._nip().sweep_row(row_id)
+
+    async def sweep_nip_orphans(self) -> int:
+        return await self._nip().sweep_orphans()
 
     # ── staging (credits, clawbacks): never commits ─────────────────────────
 

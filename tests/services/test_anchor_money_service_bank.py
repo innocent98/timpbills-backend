@@ -384,6 +384,29 @@ async def test_free_count_resets_at_lagos_midnight(env):
     assert res.outcome is BankOutcome.processing and res.quote.fee == Decimal("0.00")
 
 
+async def test_free_count_at_the_real_lagos_midnight_boundary(env):
+    # Lagos is UTC+1: 23:30 UTC on the 7th is 00:30 on the 8th, a new Lagos day.
+    env.clock["now"] = datetime(2026, 12, 8, 10, 0, tzinfo=UTC)
+    _prior_bank_transfers(env, 3, at=datetime(2026, 12, 7, 22, 59, tzinfo=UTC))
+    res = await _send(env, "100.00")  # 23:59 Lagos on the 7th: yesterday, free
+    assert res.outcome is BankOutcome.processing and res.quote.fee == Decimal("0.00")
+
+
+async def test_free_count_counts_23_30_utc_as_the_new_lagos_day(env):
+    env.clock["now"] = datetime(2026, 12, 8, 10, 0, tzinfo=UTC)
+    _prior_bank_transfers(env, 3, at=datetime(2026, 12, 7, 23, 30, tzinfo=UTC))
+    with pytest.raises(FeeChanged) as e:
+        await _send(env, "100.00", fee="0.00")
+    assert e.value.preview["fee"] == "10.00"
+
+
+async def test_anchor_4xx_rejection_on_create_is_payment_declined(env):
+    env.fake.fail_next_nip_create(400)
+    res = await _send(env, "100.00")
+    assert (res.outcome, res.code) == (BankOutcome.failed, "payment_declined")
+    assert _bal(env) == Decimal("50000.00")
+
+
 async def test_fee_changed_409_nothing_moves(env):
     _prior_bank_transfers(env, 3)
     with pytest.raises(FeeChanged) as e:

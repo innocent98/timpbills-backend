@@ -100,6 +100,12 @@ celery_app.conf.beat_schedule = {
         "task": "app.workers.tasks.anchor_tasks.settle_anchor_book_transfers",
         "schedule": crontab(minute="*"),
     },
+    # Anchor bank transfers out (phase 6): look up unknown sends by reference,
+    # verify pending ones on a backoff, alert once when stuck (never auto-fail).
+    "settle-anchor-nip-transfers-every-2min": {
+        "task": "app.workers.tasks.anchor_tasks.settle_anchor_nip_transfers",
+        "schedule": crontab(minute="*/2"),
+    },
     "sweep-referrals-nightly": {
         "task": "app.workers.tasks.referral_tasks.sweep_referrals",
         "schedule": crontab(hour=2, minute=15),  # 02:15 UTC

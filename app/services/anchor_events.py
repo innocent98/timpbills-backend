@@ -38,13 +38,20 @@ TRANSACTION_CREATED_EVENT_TYPE = "transaction.created"
 # deliberately absent: it is stored, never credited.
 BOOK_TRANSFER_SUCCESSFUL_EVENT_TYPE = "book.transfer.successful"
 BOOK_TRANSFER_FAILED_EVENT_TYPE = "book.transfer.failed"
-# "book.transfer.initiated" is stored and never handled: it carries no money.
+# "book.transfer.initiated" and "nip.transfer.initiated" are stored and never
+# handled: they carry no money.
+NIP_TRANSFER_SUCCESSFUL_EVENT_TYPE = "nip.transfer.successful"
+NIP_TRANSFER_FAILED_EVENT_TYPE = "nip.transfer.failed"
+NIP_TRANSFER_REVERSED_EVENT_TYPE = "nip.transfer.reversed"
 ANCHOR_MONEY_EVENT_TYPES: frozenset[str] = frozenset(
     {
         INBOUND_COMPLETED_EVENT_TYPE,
         TRANSACTION_CREATED_EVENT_TYPE,
         BOOK_TRANSFER_SUCCESSFUL_EVENT_TYPE,
         BOOK_TRANSFER_FAILED_EVENT_TYPE,
+        NIP_TRANSFER_SUCCESSFUL_EVENT_TYPE,
+        NIP_TRANSFER_FAILED_EVENT_TYPE,
+        NIP_TRANSFER_REVERSED_EVENT_TYPE,
     }
 )
 
@@ -211,6 +218,62 @@ async def handle_book_transfer(db: Session, payload: dict) -> None:
     return None
 
 
+async def handle_nip_transfer(db: Session, payload: dict) -> None:
+    """Act on an outbound NIP transfer event after confirming it with Anchor
+    (L17). The payload is only a pointer (``relationships.transfer``, with
+    ``nipTransfer`` tolerated): its status is ignored and the fetched one wins.
+    Our row is found by Anchor transfer id, else by reference. An unknown
+    transfer from one of our accounts raises ERROR ``anchor_nip_unmatched`` and
+    moves no money; one from an account that is not ours (staging probe
+    accounts) is ignored. PENDING stays replayable. ``settle_nip`` commits its
+    own work; every money move is keyed, so a replay is a no-op."""
+    from app.db.models.anchor_nip_transfer import AnchorNipTransfer
+    from app.services.anchor_bank_transfer_service import NipSettleOutcome
+    from app.services.anchor_money_service import AnchorMoneyService, split_reference
+
+    transfer_id = _relationship_id(payload, "transfer", "nipTransfer")
+    if transfer_id is None:
+        log.info("anchor event: nip transfer without transfer id")
+        return None
+    client = select_anchor_client()
+    result = await client.verify_transfer(transfer_id)
+    if result is None:
+        raise InboundNotReady(InboundOutcome.not_found)
+    row = (
+        db.query(AnchorNipTransfer)
+        .filter(AnchorNipTransfer.anchor_transfer_id == result.id)
+        .first()
+    )
+    if row is None:
+        base, _attempt = split_reference(result.reference)
+        row = db.query(AnchorNipTransfer).filter(AnchorNipTransfer.base_reference == base).first()
+    if row is None:
+        ours = (
+            result.source_account_id is not None
+            and db.query(AnchorAccount.id)
+            .filter(AnchorAccount.deposit_account_id == result.source_account_id)
+            .first()
+            is not None
+        )
+        if ours:
+            log.error("anchor_nip_unmatched transfer=%s status=%s", result.id, result.status)
+        else:
+            log.info("anchor event: nip transfer from a non user account id=%s", result.id)
+        return None
+    if result.status == "PENDING":
+        raise InboundNotReady(InboundOutcome.not_completed)
+    redis = _new_redis()
+    try:
+        outcome = AnchorMoneyService(db, client, redis).settle_nip(row.id, result)
+    finally:
+        await redis.aclose()
+    if outcome in (NipSettleOutcome.too_young, NipSettleOutcome.unbooked):
+        # The request path owns a young sending row; a short mirror retries.
+        raise InboundNotReady(InboundOutcome.not_completed)
+    log.info("anchor event: nip transfer id=%s outcome=%s", result.id, outcome.value)
+    return None
+
+
 EVENT_HANDLERS = {
     **dict.fromkeys(KYC_EVENT_TYPES, handle_kyc_event),
     ACCOUNT_NUMBER_EVENT_TYPE: handle_account_number_created,
@@ -218,4 +281,7 @@ EVENT_HANDLERS = {
     TRANSACTION_CREATED_EVENT_TYPE: handle_transaction_created,
     BOOK_TRANSFER_SUCCESSFUL_EVENT_TYPE: handle_book_transfer,
     BOOK_TRANSFER_FAILED_EVENT_TYPE: handle_book_transfer,
+    NIP_TRANSFER_SUCCESSFUL_EVENT_TYPE: handle_nip_transfer,
+    NIP_TRANSFER_FAILED_EVENT_TYPE: handle_nip_transfer,
+    NIP_TRANSFER_REVERSED_EVENT_TYPE: handle_nip_transfer,
 }

@@ -507,3 +507,82 @@ def settle_anchor_book_transfers() -> int:
         asyncio.run(_alert_outbox_paused_then_close())
         return 0
     return asyncio.run(_book_sweep_then_close(select_anchor_client()))
+
+
+_NIP_SWEEP_LIMIT = 100
+
+
+async def settle_anchor_nip_transfers_impl(
+    session_scope: Callable[[], AbstractContextManager[Session]],
+    client: Any,
+    redis: Any,
+    now: Callable[[], datetime] = lambda: datetime.now(UTC),
+) -> int:
+    """L18, R6-p6: the NIP backstop. ``sending`` rows older than 2 minutes get a
+    lookup by reference (never a create); ``pending`` rows that are due get
+    ``verify_transfer``; orphan bank transfers without a NIP row are failed.
+    Each row runs in its own session. Returns the number of rows touched."""
+    from app.db.models._enums import NipStatus
+    from app.db.models.anchor_nip_transfer import AnchorNipTransfer
+    from app.services.anchor_money_service import PURCHASE_GRACE, AnchorMoneyService
+
+    current = now()
+    with session_scope() as db:
+        ids = [
+            r[0]
+            for r in db.query(AnchorNipTransfer.id)
+            .filter(
+                or_(
+                    and_(
+                        AnchorNipTransfer.status == NipStatus.sending,
+                        AnchorNipTransfer.created_at < current - PURCHASE_GRACE,
+                    ),
+                    and_(
+                        AnchorNipTransfer.status == NipStatus.pending,
+                        or_(
+                            AnchorNipTransfer.next_check_at.is_(None),
+                            AnchorNipTransfer.next_check_at <= current,
+                        ),
+                    ),
+                )
+            )
+            .order_by(AnchorNipTransfer.created_at.asc())
+            .limit(_NIP_SWEEP_LIMIT)
+            .all()
+        ]
+    ran = 0
+    for row_id in ids:
+        try:
+            with session_scope() as db:
+                await AnchorMoneyService(db, client, redis, now=now).sweep_nip_row(row_id)
+            ran += 1
+        except Exception as exc:  # noqa: BLE001
+            log.warning(
+                "settle_anchor_nip_transfers: failed row=%s err=%s", row_id, type(exc).__name__
+            )
+    try:
+        with session_scope() as db:
+            ran += await AnchorMoneyService(db, client, redis, now=now).sweep_nip_orphans()
+    except Exception as exc:  # noqa: BLE001
+        log.warning("settle_anchor_nip_transfers: orphan sweep failed err=%s", type(exc).__name__)
+    return ran
+
+
+async def _nip_sweep_then_close(client: Any) -> int:
+    from redis.asyncio import Redis
+
+    redis = Redis.from_url(settings.REDIS_URL, decode_responses=True)
+    try:
+        return await settle_anchor_nip_transfers_impl(_session_scope, client, redis)
+    finally:
+        await redis.aclose()
+        await shutdown_http()
+
+
+@celery_app.task(name="app.workers.tasks.anchor_tasks.settle_anchor_nip_transfers")
+def settle_anchor_nip_transfers() -> int:
+    from app.integrations.anchor.factory import select_anchor_client
+
+    if not settings.ANCHOR_ENABLED:
+        return 0
+    return asyncio.run(_nip_sweep_then_close(select_anchor_client()))

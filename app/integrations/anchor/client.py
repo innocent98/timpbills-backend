@@ -207,6 +207,8 @@ def _parse_transaction(item: Any) -> AnchorTransaction:
         amount_kobo=_int_or_none(attrs.get("amount")),
         account_id=_rel_id(rels, "account"),
         payment_id=_rel_id(rels, "payment"),
+        reference=_opt_str(attrs, "reference"),
+        transfer_id=_rel_id(rels, "transfer") or _rel_id(rels, "nipTransfer"),
         created_at=_opt_str(attrs, "createdAt"),
     )
 

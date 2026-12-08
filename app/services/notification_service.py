@@ -117,6 +117,10 @@ class NotificationEvent(str, Enum):
     money_request_received          = "money_request_received"
     money_request_paid              = "money_request_paid"
     money_request_declined          = "money_request_declined"
+    # Bank transfers out (phase 6): push + email, sent after the settle commit.
+    bank_transfer_successful        = "bank_transfer_successful"
+    bank_transfer_failed            = "bank_transfer_failed"
+    bank_transfer_reversed          = "bank_transfer_reversed"
 
 
 # ─── Notification categories (Sprint 5c · Task 5.2) ─────────────────────────
@@ -176,6 +180,9 @@ EVENT_CATEGORY: dict[NotificationEvent, NotificationCategory] = {
     NotificationEvent.money_request_received:      NotificationCategory.transaction_alerts,
     NotificationEvent.money_request_paid:          NotificationCategory.transaction_alerts,
     NotificationEvent.money_request_declined:      NotificationCategory.transaction_alerts,
+    NotificationEvent.bank_transfer_successful:    NotificationCategory.transaction_alerts,
+    NotificationEvent.bank_transfer_failed:        NotificationCategory.transaction_alerts,
+    NotificationEvent.bank_transfer_reversed:      NotificationCategory.transaction_alerts,
 }
 
 
@@ -285,6 +292,9 @@ _EMAIL_TEMPLATES: dict[NotificationEvent, str | None] = {
     NotificationEvent.money_request_received:      None,
     NotificationEvent.money_request_paid:          None,
     NotificationEvent.money_request_declined:      None,
+    NotificationEvent.bank_transfer_successful:    "bank_transfer_successful",
+    NotificationEvent.bank_transfer_failed:        "bank_transfer_failed",
+    NotificationEvent.bank_transfer_reversed:      "bank_transfer_reversed",
 }
 
 
@@ -435,6 +445,23 @@ def _push_copy(event: NotificationEvent, ctx: dict[str, Any]) -> _PushCopy | Non
         else:
             body = f"₦{ctx['amount']} received. New balance ₦{ctx['balance']}."
         return _PushCopy(title="Money received", body=body)
+    if event is NotificationEvent.bank_transfer_successful:
+        return _PushCopy(
+            title="Transfer successful",
+            body=f"₦{ctx['amount']} sent to {ctx['account_name']}, {ctx['bank_name']}.",
+        )
+    if event is NotificationEvent.bank_transfer_failed:
+        return _PushCopy(
+            title="Transfer failed",
+            body=f"Your transfer of ₦{ctx['amount']} to {ctx['account_name']} did not go "
+                 f"through. ₦{ctx['refund']} is back in your balance.",
+        )
+    if event is NotificationEvent.bank_transfer_reversed:
+        return _PushCopy(
+            title="Transfer returned",
+            body=f"Your transfer of ₦{ctx['amount']} to {ctx['account_name']} was returned "
+                 f"by the bank. ₦{ctx['refund']} is back in your balance.",
+        )
     if event is NotificationEvent.p2p_sent:
         return _PushCopy(
             title="Money sent",
@@ -789,6 +816,12 @@ def _email_subject(event: NotificationEvent, ctx: dict[str, Any]) -> str:
         return "Your Timpbills account is ready"
     if event is NotificationEvent.anchor_money_received:
         return f"Money received: ₦{ctx.get('amount')}"
+    if event is NotificationEvent.bank_transfer_successful:
+        return "Transfer successful"
+    if event is NotificationEvent.bank_transfer_failed:
+        return "Transfer failed"
+    if event is NotificationEvent.bank_transfer_reversed:
+        return "Transfer returned"
     if event is NotificationEvent.p2p_sent:
         return f"Money sent: ₦{ctx.get('amount')}"
     if event is NotificationEvent.p2p_received:
@@ -866,6 +899,26 @@ def build_money_received_context(
 
 def _naira(amount: Decimal) -> str:
     return f"{amount:,.2f}"
+
+
+def build_bank_transfer_context(
+    *,
+    amount: Decimal,
+    reference: str,
+    account_name: str,
+    bank_name: str,
+    refund: Decimal | None = None,
+) -> dict[str, Any]:
+    """Context for bank_transfer_successful / _failed / _reversed. Never carries
+    the account number or the narration. ``refund`` is the total that came back
+    (amount, fee and stamp duty) on a failed or reversed transfer."""
+    return {
+        "amount": _naira(amount),
+        "reference": reference,
+        "account_name": account_name,
+        "bank_name": bank_name,
+        "refund": _naira(refund) if refund is not None else None,
+    }
 
 
 def build_p2p_sent_context(
