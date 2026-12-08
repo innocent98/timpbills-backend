@@ -65,6 +65,8 @@ class FakeAnchorClient:
         self._master_unfunded = False
         self.bvn_registry: dict[str, str] = {}  # bvn -> customer id
         self.frozen: dict[str, str] = {}  # deposit account id -> reason
+        self.frozen_destination: set[str] = set()  # transfers INTO these FAIL
+        self.reasons: dict[str, str] = {}  # reference -> reason sent on create
 
     # ── test hooks ───────────────────────────────────────────────────────
     def fail_next(self, status: int, after_record: bool = False) -> None:
@@ -80,6 +82,11 @@ class FakeAnchorClient:
 
     def unfreeze(self, account_id: str) -> None:
         self.frozen.pop(account_id, None)
+
+    def freeze_destination(self, account_id: str) -> None:
+        """Transfers INTO this account become FAILED ACCOUNT_FROZEN_DESTINATION
+        (no balance moves), as the sandbox does (Task 0, probe 36)."""
+        self.frozen_destination.add(account_id)
 
     def set_kyc_outcome(self, outcome: KycOutcome) -> None:
         """Outcome applied to the status of customers verified from now on."""
@@ -143,16 +150,27 @@ class FakeAnchorClient:
             # The real API answers 400 "Invalid input ... for field reference".
             raise AnchorError(400, "Invalid input supplied for field reference")
         self._seq += 1
+        if len(reason.encode("utf-8")) > 100 and len(reason) > 100:
+            # The real API answers 400 "Invalid input ... supplied for field reason".
+            raise AnchorError(400, "Invalid input supplied for field reason")
+        self.reasons[reference] = reason
         frozen = source_account_id in self.frozen
+        frozen_dest = destination_account_id in self.frozen_destination
         insufficient = self._balances.get(source_account_id, 0) < amount_kobo
-        failed = frozen or insufficient
+        failed = frozen or frozen_dest or insufficient
         result = TransferResult(
             id=f"fake-{self._seq}-anc_trsf",
             reference=reference,
             status="FAILED" if failed else "COMPLETED",
             amount_kobo=amount_kobo,
             failure_reason=(
-                "ACCOUNT_FROZEN" if frozen else "INSUFFICIENT_BALANCE" if insufficient else None
+                "ACCOUNT_FROZEN"
+                if frozen
+                else "ACCOUNT_FROZEN_DESTINATION"
+                if frozen_dest
+                else "INSUFFICIENT_BALANCE"
+                if insufficient
+                else None
             ),
             kind="BOOK",
             source_account_id=source_account_id,

@@ -7,6 +7,8 @@
 * ``InsufficientBalance`` / ``WalletSpendLocked`` (wallet_service) are reused.
 """
 
+from decimal import Decimal
+
 PAYMENTS_UNAVAILABLE_MESSAGE = (
     "Payments are paused for a moment. No money left your account. Please try again shortly."
 )
@@ -48,7 +50,7 @@ class LimitExceeded(Exception):
     ``kind`` is ``per_transaction`` or ``daily``; ``limit`` is the cap that was
     hit and ``remaining`` what is left today (daily kind only)."""
 
-    def __init__(self, kind: str, *, limit, remaining=None) -> None:
+    def __init__(self, kind: str, *, limit: Decimal, remaining: Decimal | None = None) -> None:
         super().__init__(kind)
         self.kind = kind
         self.limit = limit

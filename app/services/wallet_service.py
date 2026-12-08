@@ -237,6 +237,21 @@ class WalletService:
             self._db.flush()
         return w.balance
 
+    def _lock_wallet(self, user_id: UUID) -> Wallet | None:
+        return (
+            self._db.query(Wallet)
+            .filter(Wallet.user_id == user_id)
+            .with_for_update()
+            .populate_existing()
+            .first()
+        )
+
+    def lock_wallets(self, user_ids) -> None:
+        """Take the row locks of several wallets in ascending ``user_id`` order,
+        so two people paying each other at once cannot deadlock."""
+        for uid in sorted(set(user_ids)):
+            self._lock_wallet(uid)
+
     def ensure_wallet(self, user_id: UUID) -> None:
         """Create the wallet row if missing, flush-only (never commits).
         ``get_or_create`` commits, which must never happen in the middle of a

@@ -1,0 +1,90 @@
+"""Shared outbound money limits (N1, N2, L9).
+
+One per-transfer cap and one daily total per user, enforced server side from
+the ledger: the daily total is the sum of the user's transactions of the
+``COUNTED_TYPES`` in an open or successful status since local midnight
+(Africa/Lagos). Phase 6 appends ``bank_transfer`` to ``COUNTED_TYPES``;
+bills and gift cards never count. Callers invoke ``check`` INSIDE the sender's
+money lock so two simultaneous sends cannot both pass.
+"""
+
+from collections.abc import Callable
+from datetime import UTC, datetime
+from decimal import Decimal
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from app.db.models._enums import TransactionStatus, TransactionType
+from app.db.models.transaction import Transaction
+from app.db.models.user import KycLevel, User
+from app.services.anchor_money_errors import LimitExceeded
+
+_LAGOS = ZoneInfo("Africa/Lagos")
+
+MIN_TRANSFER = Decimal("50.00")
+
+# (per transfer, per day), N1.
+_LOW_TIER = (Decimal("100000.00"), Decimal("200000.00"))
+_TIER_3 = (Decimal("5000000.00"), Decimal("5000000.00"))
+TIER_LIMITS: dict[KycLevel, tuple[Decimal, Decimal]] = {
+    KycLevel.tier_0: _LOW_TIER,
+    KycLevel.tier_1: _LOW_TIER,
+    KycLevel.tier_2: _LOW_TIER,
+    KycLevel.tier_3: _TIER_3,
+}
+
+COUNTED_TYPES: tuple[TransactionType, ...] = (TransactionType.p2p_sent,)
+COUNTED_STATUSES = (
+    TransactionStatus.pending,
+    TransactionStatus.processing,
+    TransactionStatus.success,
+)
+
+
+class OutboundLimitService:
+    def __init__(self, db: Session, *, now: Callable[[], datetime] | None = None) -> None:
+        self._db = db
+        self._now = now or (lambda: datetime.now(UTC))
+
+    @staticmethod
+    def limits_for(user: User) -> tuple[Decimal, Decimal]:
+        return TIER_LIMITS.get(user.kyc_level, _LOW_TIER)
+
+    def day_start(self) -> datetime:
+        """Local midnight (Africa/Lagos) of today, as an aware UTC datetime."""
+        now = self._now()
+        if now.tzinfo is None:
+            now = now.replace(tzinfo=UTC)
+        local = now.astimezone(_LAGOS)
+        midnight = local.replace(hour=0, minute=0, second=0, microsecond=0)
+        return midnight.astimezone(UTC)
+
+    def spent_today(self, user_id) -> Decimal:
+        total = (
+            self._db.query(func.coalesce(func.sum(Transaction.amount), 0))
+            .filter(
+                Transaction.user_id == user_id,
+                Transaction.type.in_(COUNTED_TYPES),
+                Transaction.status.in_(COUNTED_STATUSES),
+                Transaction.created_at >= self.day_start(),
+            )
+            .scalar()
+        )
+        return Decimal(total or 0)
+
+    def remaining_today(self, user: User) -> Decimal:
+        _per_tx, daily = self.limits_for(user)
+        return max(daily - self.spent_today(user.id), Decimal("0.00"))
+
+    def check(self, user: User, amount: Decimal) -> None:
+        """Raise ``LimitExceeded`` when ``amount`` is over the per-transfer cap
+        or would take today's total over the daily cap."""
+        amount = Decimal(amount)
+        per_tx, daily = self.limits_for(user)
+        if amount > per_tx:
+            raise LimitExceeded("per_transaction", limit=per_tx)
+        spent = self.spent_today(user.id)
+        if spent + amount > daily:
+            raise LimitExceeded("daily", limit=daily, remaining=max(daily - spent, Decimal("0.00")))
