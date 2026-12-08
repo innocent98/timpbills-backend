@@ -24,7 +24,7 @@ from app.services.app_setting_service import AppSettingService
 
 log = logging.getLogger(__name__)
 
-type RolloutMode = Literal["off", "staff", "public"]
+RolloutMode = Literal["off", "staff", "public"]
 
 ROLLOUT_KEY = "anchor_rollout"
 STAFF_IDS_KEY = "anchor_staff_user_ids"
