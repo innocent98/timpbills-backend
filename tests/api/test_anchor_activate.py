@@ -339,3 +339,17 @@ async def test_activation_available_false_without_passed_record(client, db_sessi
     monkeypatch.setattr(anchor_rollout, "_DEFAULT_MODE", "public")
     _, h = await _setup(client, db_session, passed=False)
     assert (await client.get(URL, headers=h)).json()["data"]["activation_available"] is False
+
+
+async def test_already_activated_wrong_bvn_counts_toward_cap(client, db_session):
+    """Security review of 8d54f77: 409 ALREADY_ACTIVATED for a different BVN
+    keeps its slot, so it cannot confirm the stored BVN by unlimited guesses."""
+    user, h = await _setup(client, db_session)
+    user.bvn_bidx = blind_index(BVN)
+    user.bvn_ciphertext = encrypt_pii(BVN)
+    db_session.commit()
+    for _ in range(5):
+        r = await _post(client, h, WRONG, address=ADDR)
+        assert r.status_code == 409
+    r = await _post(client, h, WRONG, address=ADDR)
+    assert r.status_code == 429

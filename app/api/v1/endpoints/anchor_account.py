@@ -260,7 +260,9 @@ async def activate_existing_user(
     keep_slot = False
     try:
         row = svc.activate_existing(user, body.bvn, body.gender, body.address)
-    except (ActivationBvnMismatch, ActivationBvnInUse) as exc:
+    except (ActivationBvnMismatch, ActivationBvnInUse, ActivationAlreadyDone) as exc:
+        # A different BVN on an activated account is a wrong guess too: without
+        # this it would be an unthrottled oracle for the stored BVN.
         keep_slot = True
         _raise(exc)
     except ActivationProfileIncomplete as exc:
