@@ -80,3 +80,14 @@ def test_overview_deltas_null_when_prior_window_empty(db_session):
     assert ov["deltas"]["success_rate_pp"] is None
     assert ov["deltas"]["volume_pct"] is None
     assert ov["deltas"]["refund_total_pct"] is None
+
+
+def test_migration_transactions_excluded_from_volume_count_and_mix(db_session):
+    uid = uuid.uuid4()
+    _tx(db_session, uid, type_=TransactionType.airtime, status=TransactionStatus.success, amount="1000")
+    _tx(db_session, uid, type_=TransactionType.migration, status=TransactionStatus.success, amount="5000")
+    ov = AdminService(db=db_session).overview(days=7)
+    assert ov["transaction_count"] == 1
+    assert ov["volume_ngn"] == "1000.00"
+    assert {m["type"] for m in ov["service_mix"]} == {"airtime"}
+    assert sum(d["success"] for d in ov["daily_volume"]) == 1

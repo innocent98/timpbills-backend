@@ -36,7 +36,11 @@ from app.schemas.anchor_account import AddressIn
 from app.services.anchor_account_service import AnchorAccountService
 from app.services.anchor_money_service import AnchorMoneyService, SettleOutcome
 from app.services.transaction_service import TransactionService
-from app.services.wallet_migration_service import MigrationOutcome, WalletMigrationService
+from app.services.wallet_migration_service import (
+    RETRYABLE,
+    MigrationOutcome,
+    WalletMigrationService,
+)
 from app.services.wallet_service import OverCapPolicy, WalletService
 
 DEP = "dep-acct-0001"
@@ -242,6 +246,113 @@ async def test_wallet_created_on_anchor_when_none_exists(db_session, fake_redis)
     assert await env.mig.migrate(env.user.id) is MigrationOutcome.completed_zero
     w = _wallet(env)
     assert w.provider is WalletProvider.anchor and w.balance == 0
+
+
+# ── Anchor already holds money (review fix) ─────────────────────────────────
+
+
+async def test_stages_only_the_difference_when_anchor_already_holds_money(env, _enabled):
+    env.fake.set_balance(DEP, 100_000)  # 1,000 naira arrived by inbound NIP
+    env.db.query(Wallet).update({"balance": Decimal("6000.00")})  # the mirror holds it too
+    env.db.commit()
+    assert await env.mig.migrate(env.user.id) is MigrationOutcome.staged
+    (book,) = _book_rows(env)
+    assert book.amount_kobo == 500_000  # P, not P + X
+    assert _migration_row(env).amount_kobo == 500_000
+    assert env.db.get(Transaction, book.transaction_id).amount == Decimal("5000.00")
+    assert _wallet(env).balance == Decimal("6000.00")
+
+
+async def test_anchor_holds_everything_flips_and_completes_no_outbox(env, _enabled):
+    env.fake.set_balance(DEP, 500_000)  # equals the mirror
+    assert await env.mig.migrate(env.user.id) is MigrationOutcome.completed_zero
+    w = _wallet(env)
+    assert w.provider is WalletProvider.anchor and not w.spend_locked
+    assert _migration_row(env).amount_kobo == 0 and _book_rows(env) == []
+    assert _enabled.sent == []
+
+
+async def test_negative_delta_not_migrated_and_logged(env, caplog, _enabled):
+    env.fake.set_balance(DEP, 600_000)  # Anchor above the mirror
+    assert await env.mig.migrate(env.user.id) is MigrationOutcome.negative_delta
+    assert "anchor_migration_negative_delta" in caplog.text
+    assert _wallet(env).provider is WalletProvider.paystack
+    assert env.db.query(AnchorWalletMigration).count() == 0 and _enabled.sent == []
+
+
+async def test_open_anchor_book_row_skips_retryable(env, _enabled):
+    tx = TransactionService(db=env.db).create(
+        user_id=env.user.id, type=TransactionType.airtime, amount=Decimal("100.00")
+    )
+    env.db.add(
+        AnchorBookTransfer(
+            user_id=env.user.id,
+            transaction_id=tx.id,
+            direction=BookDirection.debit,
+            purpose=BookPurpose.purchase,
+            status=BookStatus.queued,
+            amount_kobo=10_000,
+            base_reference="ref-open-1",
+        )
+    )
+    TransactionService(db=env.db).transition(tx, to_status=TransactionStatus.failed, reason="t")
+    env.db.commit()
+    out = await env.mig.migrate(env.user.id)
+    assert out is MigrationOutcome.anchor_rows_open and out in RETRYABLE
+    assert _wallet(env).provider is WalletProvider.paystack
+    env.db.query(AnchorBookTransfer).update({"status": BookStatus.completed})
+    env.db.commit()
+    assert await env.mig.migrate(env.user.id) is MigrationOutcome.staged
+
+
+async def test_mirror_moving_during_the_anchor_fetch_is_retried(env, _enabled):
+    real = env.fake.get_balance
+
+    async def moving(account_id):
+        out = await real(account_id)
+        env.db.query(Wallet).update({"balance": Decimal("5100.00")})
+        env.db.commit()
+        return out
+
+    env.fake.get_balance = moving
+    out = await env.mig.migrate(env.user.id)
+    assert out is MigrationOutcome.busy and out in RETRYABLE
+    assert _wallet(env).provider is WalletProvider.paystack
+    assert env.db.query(AnchorWalletMigration).count() == 0
+
+
+async def test_anchor_balance_fetch_failure_is_retryable(env, _enabled):
+    async def boom(account_id):
+        raise RuntimeError("down")
+
+    env.fake.get_balance = boom
+    out = await env.mig.migrate(env.user.id)
+    assert out is MigrationOutcome.anchor_unavailable and out in RETRYABLE
+    assert _wallet(env).provider is WalletProvider.paystack
+
+
+def _funding(env, *, channel, age_hours):
+    tx = TransactionService(db=env.db).create(
+        user_id=env.user.id,
+        type=TransactionType.wallet_funding,
+        amount=Decimal("100.00"),
+        meta={"funding_channel": channel} if channel else {},
+    )
+    env.db.query(Transaction).filter_by(id=tx.id).update(
+        {"created_at": datetime.now(UTC) - timedelta(hours=age_hours)}
+    )
+    env.db.commit()
+
+
+async def test_abandoned_card_checkout_older_than_a_day_does_not_block(env, _enabled):
+    _funding(env, channel=None, age_hours=25)
+    assert await env.mig.migrate(env.user.id) is MigrationOutcome.staged
+
+
+@pytest.mark.parametrize(("channel", "age"), [(None, 2), ("dedicated_nuban", 48)])
+async def test_fresh_card_or_old_dva_funding_still_blocks(env, _enabled, channel, age):
+    _funding(env, channel=channel, age_hours=age)
+    assert await env.mig.migrate(env.user.id) is MigrationOutcome.in_flight
 
 
 # ── settle ──────────────────────────────────────────────────────────────────

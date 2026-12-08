@@ -11,7 +11,7 @@ from uuid import UUID
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db.models._enums import SpendLockReason
+from app.db.models._enums import SpendLockReason, WalletProvider
 from app.db.models.user import KycLevel, User
 from app.db.models.wallet import Wallet
 from app.db.models.wallet_credit_key import WalletCreditKey
@@ -196,8 +196,16 @@ class WalletService:
         amount: Decimal,
         idempotency_key: str | None = None,
         commit: bool = True,
+        paystack_rail_only: bool = False,
     ) -> Decimal:
         """Debit atomically. Raises InsufficientBalance.
+
+        ``paystack_rail_only`` is for the Paystack-path purchase, which chose its
+        rail BEFORE taking this row lock. If a balance migration flipped the
+        wallet to Anchor (or locked it) in between, the debit is refused with
+        ``WalletSpendLocked`` and nothing moves: debiting the mirror alone
+        would leave it below Anchor. Anchor-path callers (the mirror follows
+        Anchor) leave it False.
 
         ``idempotency_key`` reserves a ``wallet_credit_keys`` marker in the same
         DB transaction, exactly like ``credit``: a repeat with the same key is a
@@ -214,8 +222,16 @@ class WalletService:
             self._db.query(Wallet)
             .filter(Wallet.user_id == user_id)
             .with_for_update()
+            .execution_options(populate_existing=True)
             .first()
         )
+        if (
+            paystack_rail_only
+            and w is not None
+            and (w.provider != WalletProvider.paystack or w.spend_locked)
+        ):
+            self._db.rollback()
+            raise WalletSpendLocked("wallet moved rails before the debit")
         if idempotency_key is not None and (
             self._db.query(WalletCreditKey.id)
             .filter(WalletCreditKey.key == idempotency_key)

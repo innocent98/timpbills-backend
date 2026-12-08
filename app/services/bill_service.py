@@ -1481,7 +1481,14 @@ class BillService:
 
             # 2. Debit wallet. Atomic + row-locked. Raises InsufficientBalance.
             try:
-                self._wallet.debit(user_id=user_id, amount=amount)
+                self._wallet.debit(user_id=user_id, amount=amount, paystack_rail_only=True)
+            except WalletSpendLocked:
+                # Lost a race with the balance migration after the gate above.
+                self._tx.transition(
+                    tx, to_status=TransactionStatus.failed,
+                    reason="wallet_spend_locked_before_provider",
+                )
+                raise
             except InsufficientBalance:
                 # Mark the tx failed with an audit reason so ops can see why
                 # we never called the provider.

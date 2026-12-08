@@ -58,8 +58,11 @@ class AdminService:
 
     def _window_metrics(self, start: datetime, end: datetime) -> dict:
         """Aggregate count/volume/refund metrics for a half-open [start, end) window."""
+        # A balance migration is a bookkeeping move, not money in or a purchase.
         base = self._db.query(Transaction).filter(
-            Transaction.created_at >= start, Transaction.created_at < end
+            Transaction.created_at >= start,
+            Transaction.created_at < end,
+            Transaction.type != TransactionType.migration,
         )
         total = base.count()
         success_count = base.filter(Transaction.status == _SUCCESS).count()
@@ -69,6 +72,7 @@ class AdminService:
                 Transaction.created_at >= start,
                 Transaction.created_at < end,
                 Transaction.status == _SUCCESS,
+                Transaction.type != TransactionType.migration,
             )
             .scalar()
         )
@@ -125,13 +129,19 @@ class AdminService:
         }
 
         # service mix + daily_volume still scan the current window directly.
-        q = self._db.query(Transaction).filter(Transaction.created_at >= since)
+        q = self._db.query(Transaction).filter(
+            Transaction.created_at >= since, Transaction.type != TransactionType.migration
+        )
 
         # service mix — share of successful transaction COUNT by type
         # (not naira volume; the dashboard renders this as a count-share bar).
         mix_rows = (
             self._db.query(Transaction.type, func.count(Transaction.id))
-            .filter(Transaction.created_at >= since, Transaction.status == _SUCCESS)
+            .filter(
+                Transaction.created_at >= since,
+                Transaction.status == _SUCCESS,
+                Transaction.type != TransactionType.migration,
+            )
             .group_by(Transaction.type)
             .all()
         )

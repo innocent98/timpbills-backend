@@ -17,25 +17,29 @@ from __future__ import annotations
 
 import enum
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.logger import log
 from app.db.models._enums import (
     BookPurpose,
+    BookStatus,
     MigrationStatus,
+    NipStatus,
     SpendLockReason,
     TransactionStatus,
     TransactionType,
     WalletProvider,
 )
 from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
+from app.db.models.anchor_book_transfer import AnchorBookTransfer
+from app.db.models.anchor_nip_transfer import AnchorNipTransfer
 from app.db.models.anchor_wallet_migration import AnchorWalletMigration
 from app.db.models.transaction import Transaction
 from app.db.models.wallet import Wallet
@@ -62,6 +66,9 @@ _PAYSTACK_FLIGHT_TYPES = (
     TransactionType.wallet_funding,
 )
 _FLIGHT_STATUSES = (TransactionStatus.pending, TransactionStatus.processing)
+_CARD_FUNDING_STALE_AFTER = timedelta(hours=24)
+_OPEN_BOOK_STATUSES = (BookStatus.queued, BookStatus.sending, BookStatus.failed)
+_OPEN_NIP_STATUSES = (NipStatus.sending, NipStatus.pending)
 
 
 class MigrationOutcome(str, enum.Enum):
@@ -73,11 +80,21 @@ class MigrationOutcome(str, enum.Enum):
     in_flight = "in_flight"  # Paystack work still open: try later
     busy = "busy"  # the money lock is held: try later
     lock_unavailable = "lock_unavailable"  # Redis down: nothing done
+    anchor_rows_open = "anchor_rows_open"  # an unsettled Anchor outbox or NIP row
+    anchor_unavailable = "anchor_unavailable"  # the Anchor balance fetch failed
+    negative_delta = "negative_delta"  # Anchor holds more than the mirror: not moved
+    negative_mirror = "negative_mirror"  # mirror below zero: not moved
 
 
 # Outcomes that mean "nothing was done, a later pass may succeed".
 RETRYABLE = frozenset(
-    {MigrationOutcome.in_flight, MigrationOutcome.busy, MigrationOutcome.lock_unavailable}
+    {
+        MigrationOutcome.in_flight,
+        MigrationOutcome.busy,
+        MigrationOutcome.lock_unavailable,
+        MigrationOutcome.anchor_rows_open,
+        MigrationOutcome.anchor_unavailable,
+    }
 )
 
 
@@ -89,13 +106,53 @@ def notify_account_moved(db: Session, user_id: UUID) -> None:
     return None
 
 
-def has_paystack_work_in_flight(db: Session, user_id: UUID) -> bool:
-    return (
-        db.query(Transaction.id)
+def has_paystack_work_in_flight(db: Session, user_id: UUID, *, now: datetime | None = None) -> bool:
+    """Open Paystack-rail work. An abandoned card checkout stays ``pending``
+    forever, so card funding older than 24 h no longer blocks; a dedicated
+    account (DVA) credit always does."""
+    stale_before = (now or datetime.now(UTC)) - _CARD_FUNDING_STALE_AFTER
+    rows = (
+        db.query(Transaction.type, Transaction.meta, Transaction.created_at)
         .filter(
             Transaction.user_id == user_id,
             Transaction.type.in_(_PAYSTACK_FLIGHT_TYPES),
             Transaction.status.in_(_FLIGHT_STATUSES),
+        )
+        .all()
+    )
+    for tx_type, meta, created_at in rows:
+        if tx_type != TransactionType.wallet_funding:
+            return True
+        channel = (meta or {}).get("funding_channel")
+        if channel == "dedicated_nuban":
+            return True
+        created = created_at if created_at.tzinfo else created_at.replace(tzinfo=UTC)
+        if created >= stale_before:
+            return True
+    return False
+
+
+def has_open_anchor_rows(db: Session, user_id: UUID) -> bool:
+    """Any unsettled Anchor outbox book row or NIP transfer for the user: the
+    mirror and Anchor legitimately differ until it settles."""
+    book = (
+        db.query(AnchorBookTransfer.id)
+        .filter(
+            or_(
+                AnchorBookTransfer.user_id == user_id,
+                AnchorBookTransfer.counterparty_user_id == user_id,
+            ),
+            AnchorBookTransfer.status.in_(_OPEN_BOOK_STATUSES),
+        )
+        .first()
+    )
+    if book is not None:
+        return True
+    return (
+        db.query(AnchorNipTransfer.id)
+        .filter(
+            AnchorNipTransfer.user_id == user_id,
+            AnchorNipTransfer.status.in_(_OPEN_NIP_STATUSES),
         )
         .first()
         is not None
@@ -112,6 +169,7 @@ class WalletMigrationService:
         now: Callable[[], datetime] | None = None,
     ) -> None:
         self._db = db
+        self._client = client
         self._now = now or (lambda: datetime.now(UTC))
         self._money = AnchorMoneyService(db, client, redis, now=self._now)
         self._wallet = WalletService(db=db)
@@ -120,13 +178,13 @@ class WalletMigrationService:
     async def migrate(self, user_id: UUID) -> MigrationOutcome:
         try:
             async with self._money.money_lock(user_id):
-                return self._migrate_locked(user_id)
+                return await self._migrate_locked(user_id)
         except _LockBusy:
             return MigrationOutcome.busy
         except _LockUnavailable:
             return MigrationOutcome.lock_unavailable
 
-    def _migrate_locked(self, user_id: UUID) -> MigrationOutcome:
+    async def _migrate_locked(self, user_id: UUID) -> MigrationOutcome:
         # A start-of-call read must not be served from a stale identity map.
         self._db.rollback()
         if (
@@ -136,32 +194,70 @@ class WalletMigrationService:
             is not None
         ):
             return MigrationOutcome.already_migrated
-        status = (
-            self._db.query(AnchorAccount.status).filter(AnchorAccount.user_id == user_id).first()
+        acct = (
+            self._db.query(AnchorAccount.status, AnchorAccount.deposit_account_id)
+            .filter(AnchorAccount.user_id == user_id)
+            .first()
         )
-        if status is None or status[0] != AnchorAccountStatus.active:
+        if acct is None or acct[0] != AnchorAccountStatus.active or not acct[1]:
             return MigrationOutcome.not_active
+        deposit_id = acct[1]
 
         # Wallets are created lazily: an unborn wallet is a zero wallet.
         self._wallet.ensure_wallet(user_id)
+        self._db.commit()  # the Anchor fetch below runs with no open transaction
+        early = self._skip_reason(user_id, self._read_wallet(user_id))
+        if early is not None:
+            self._db.rollback()
+            return early
+        mirror_before = _kobo(self._read_wallet(user_id).balance)
+
+        # The deposit account may already hold money (inbound transfers credit
+        # the mirror and Anchor for every active account, whatever the wallet
+        # provider). Master must send only the difference. Fetch it without a
+        # wallet row lock held across the network call.
+        self._db.rollback()
+        try:
+            balance = await self._client.get_balance(deposit_id)
+        except Exception as exc:  # noqa: BLE001 - logged by type; a later pass retries
+            log.warning("anchor_migration: balance fetch failed err=%s", type(exc).__name__)
+            return MigrationOutcome.anchor_unavailable
+        anchor_kobo = int(balance.available_kobo)
+
         wallet = self._db.execute(
             select(Wallet)
             .where(Wallet.user_id == user_id)
             .with_for_update()
             .execution_options(populate_existing=True)
         ).scalar_one()
-        if wallet.provider != WalletProvider.paystack:
+        skip = self._skip_reason(user_id, wallet)
+        if skip is not None:
             self._db.rollback()
-            return MigrationOutcome.not_paystack
-        if has_paystack_work_in_flight(self._db, user_id):
+            return skip
+        mirror_kobo = _kobo(wallet.balance)
+        if mirror_kobo != mirror_before:
+            # The mirror moved while the Anchor balance was in flight: the
+            # delta would be stale. Nothing done; a later pass recomputes.
             self._db.rollback()
-            return MigrationOutcome.in_flight
-
-        amount = Decimal(wallet.balance)
-        kobo = _kobo(amount)
+            return MigrationOutcome.busy
+        if mirror_kobo < 0:
+            self._db.rollback()
+            log.error("anchor_migration_negative_mirror user_id=%s", user_id)
+            return MigrationOutcome.negative_mirror
+        kobo = mirror_kobo - anchor_kobo
+        if kobo < 0:
+            self._db.rollback()
+            log.error(
+                "anchor_migration_negative_delta user_id=%s mirror_kobo=%s anchor_kobo=%s",
+                user_id,
+                mirror_kobo,
+                anchor_kobo,
+            )
+            return MigrationOutcome.negative_delta
+        amount = Decimal(kobo) / 100
         now = self._now()
         try:
-            if kobo <= 0:
+            if kobo == 0:
                 wallet.provider = WalletProvider.anchor
                 self._db.add(
                     AnchorWalletMigration(
@@ -208,11 +304,27 @@ class WalletMigrationService:
             # Another writer (a run without the Redis lock) got there first.
             self._db.rollback()
             return MigrationOutcome.already_migrated
-        if kobo <= 0:
+        if kobo == 0:
             self._notify_zero(user_id)
             return MigrationOutcome.completed_zero
         log.info("anchor_migration_staged kobo=%s", kobo)
         return MigrationOutcome.staged
+
+    def _read_wallet(self, user_id: UUID) -> Wallet:
+        return self._db.execute(
+            select(Wallet)
+            .where(Wallet.user_id == user_id)
+            .execution_options(populate_existing=True)
+        ).scalar_one()
+
+    def _skip_reason(self, user_id: UUID, wallet: Wallet) -> MigrationOutcome | None:
+        if wallet.provider != WalletProvider.paystack:
+            return MigrationOutcome.not_paystack
+        if has_paystack_work_in_flight(self._db, user_id, now=self._now()):
+            return MigrationOutcome.in_flight
+        if has_open_anchor_rows(self._db, user_id):
+            return MigrationOutcome.anchor_rows_open
+        return None
 
     def _notify_zero(self, user_id: UUID) -> None:
         try:

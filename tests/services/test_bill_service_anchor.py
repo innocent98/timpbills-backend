@@ -382,3 +382,34 @@ def test_no_dashes_in_new_copy():
         bills.PAYMENT_DECLINED_MESSAGE,
     ):
         assert "—" not in text and "–" not in text and " - " not in text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flip", ["provider", "lock"])
+async def test_paystack_path_refuses_debit_when_migration_flips_between_read_and_debit(
+    db_session, monkeypatch, flip
+):
+    """The purchase read ``uses_anchor=False`` and passed the spend-lock gate;
+    the migration then commits before the debit takes the row lock. The debit
+    must refuse: no mirror-only debit, no provider call, tx failed."""
+    e = _env(db_session, provider=WalletProvider.paystack)
+    real_gate = e.svc._wallet.raise_if_spend_locked
+
+    def gate_then_flip(*, user_id):
+        real_gate(user_id=user_id)  # passes: the wallet is still a Paystack wallet
+        w = db_session.query(Wallet).filter_by(user_id=user_id).one()
+        if flip == "provider":
+            w.provider = WalletProvider.anchor
+        else:
+            w.spend_locked = True
+        db_session.commit()
+
+    monkeypatch.setattr(e.svc._wallet, "raise_if_spend_locked", gate_then_flip)
+    monkeypatch.setattr(AnchorMoneyService, "uses_anchor", lambda self, uid: False)
+    with pytest.raises(WalletSpendLocked):
+        await _airtime(e, "500.00")
+    assert _mirror(e) == Decimal("5000.00")
+    assert e.vt.airtime_calls == 0
+    tx = db_session.query(Transaction).filter_by(user_id=e.user.id).one()
+    assert tx.status == TransactionStatus.failed
+    assert db_session.query(Payment).filter_by(transaction_id=tx.id).count() == 0

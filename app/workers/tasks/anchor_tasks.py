@@ -91,16 +91,32 @@ async def _migrate_then_close(user_id: UUID, client: Any) -> str:
         await shutdown_http()
 
 
-@celery_app.task(name="app.workers.tasks.anchor_tasks.migrate_wallet_to_anchor")
-def migrate_wallet_to_anchor(user_id: str) -> str | None:
+MIGRATE_MAX_RETRIES = 12
+MIGRATE_RETRY_COUNTDOWN = 300
+
+
+@celery_app.task(
+    bind=True,
+    name="app.workers.tasks.anchor_tasks.migrate_wallet_to_anchor",
+    max_retries=MIGRATE_MAX_RETRIES,
+)
+def migrate_wallet_to_anchor(self, user_id: str) -> str | None:
     """Queued when an Anchor account turns active. Safe to repeat (one
-    migration row per user); a skipped user waits for the next batch run."""
+    migration row per user). A retryable outcome (work in flight, lock busy,
+    open Anchor rows, Anchor unreachable) retries every 5 minutes up to 12
+    times; the batch script is the backstop after that."""
     from app.integrations.anchor.factory import select_anchor_client
+    from app.services.wallet_migration_service import RETRYABLE, MigrationOutcome
 
     if not settings.ANCHOR_ENABLED:
         log.info("migrate_wallet_to_anchor: ANCHOR_ENABLED is off, skipping")
         return None
-    return asyncio.run(_migrate_then_close(UUID(user_id), select_anchor_client()))
+    outcome = asyncio.run(_migrate_then_close(UUID(user_id), select_anchor_client()))
+    if MigrationOutcome(outcome) in RETRYABLE:
+        log.info("migrate_wallet_to_anchor: outcome=%s, retrying", outcome)
+        raise self.retry(countdown=MIGRATE_RETRY_COUNTDOWN)
+    log.info("migrate_wallet_to_anchor: outcome=%s", outcome)
+    return outcome
 
 
 _SWEEP_STATUSES = (

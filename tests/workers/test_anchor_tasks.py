@@ -110,3 +110,46 @@ def test_send_book_transfer_task_skipped_when_anchor_disabled(monkeypatch):
 
     monkeypatch.setattr(settings, "ANCHOR_ENABLED", False)
     assert anchor_tasks.send_anchor_book_transfer("00000000-0000-0000-0000-000000000000") is None
+
+
+def _run_migrate_task(monkeypatch, outcome):
+    """Call the migrate task body with the retry and the run mocked."""
+    from celery.exceptions import Retry
+
+    from app.integrations.anchor import factory
+    from app.workers.tasks import anchor_tasks
+
+    monkeypatch.setattr(settings, "ANCHOR_ENABLED", True)
+    monkeypatch.setattr(factory, "select_anchor_client", lambda: object())
+
+    async def fake_run(user_id, client):
+        return outcome
+
+    monkeypatch.setattr(anchor_tasks, "_migrate_then_close", fake_run)
+    retries: list[dict] = []
+
+    def fake_retry(*, countdown, **kw):
+        retries.append({"countdown": countdown, **kw})
+        return Retry()
+
+    monkeypatch.setattr(anchor_tasks.migrate_wallet_to_anchor, "retry", fake_retry)
+    return anchor_tasks, retries
+
+
+def test_migrate_task_retries_on_retryable_outcomes(monkeypatch):
+    import pytest
+    from celery.exceptions import Retry
+
+    for outcome in ("in_flight", "busy", "lock_unavailable", "anchor_rows_open"):
+        tasks, retries = _run_migrate_task(monkeypatch, outcome)
+        with pytest.raises(Retry):
+            tasks.migrate_wallet_to_anchor.run(str(uuid4()))
+        assert retries == [{"countdown": 300}]
+    assert tasks.migrate_wallet_to_anchor.max_retries == 12
+
+
+def test_migrate_task_stops_on_other_outcomes(monkeypatch):
+    for outcome in ("staged", "completed_zero", "already_migrated", "negative_delta", "not_active"):
+        tasks, retries = _run_migrate_task(monkeypatch, outcome)
+        assert tasks.migrate_wallet_to_anchor.run(str(uuid4())) == outcome
+        assert retries == []
