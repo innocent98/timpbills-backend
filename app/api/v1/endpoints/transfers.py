@@ -88,6 +88,8 @@ async def _tx_in_flight_error(idem: IdempotencyService, user: User, idem_key: st
     return http
 
 
+MAX_RAW_NARRATION_CHARS = 2000
+
 P2P_SEND_ERRORS = (
     PaymentsUnavailable,
     NarrationTooLong,
@@ -136,6 +138,8 @@ async def send_p2p(
     sender transaction status."""
     rid = getattr(request.state, "request_id", None)
     try:
+        if body.narration is not None and len(body.narration) > MAX_RAW_NARRATION_CHARS:
+            raise NarrationTooLong()  # reject before cleaning: bounds the work
         note = clean_narration(body.narration)
     except NarrationTooLong as exc:
         raise p2p_money_http_error(exc) from None

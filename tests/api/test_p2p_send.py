@@ -257,6 +257,25 @@ async def test_narration_over_100_any_raw_length_is_coded_and_not_echoed(
 
 
 @pytest.mark.asyncio
+async def test_huge_raw_narration_rejected_before_cleaning(client, db_session, monkeypatch):
+    from app.api.v1.endpoints import transfers
+
+    def boom(_text):
+        raise AssertionError("clean_narration must not run on an oversized raw note")
+
+    monkeypatch.setattr(transfers, "clean_narration", boom)
+    sender, rcpt, headers, pin = await _setup(client, db_session)
+    ref = _ref(db_session, client, sender, rcpt)
+    r = await client.post(
+        URL, json=_body(ref, narration="zq" * 50_000), headers=_hdrs(headers, pin)
+    )
+    assert r.status_code == 422
+    assert _err(r)["code"] == "NARRATION_TOO_LONG"
+    assert _err(r)["message"] == "Keep your note to 100 characters or fewer."
+    assert "zqzq" not in r.text
+
+
+@pytest.mark.asyncio
 async def test_validation_errors_never_echo_pii_fields(client, db_session):
     sender, rcpt, headers, pin = await _setup(client, db_session)
     r = await client.post(
