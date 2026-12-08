@@ -317,3 +317,48 @@ async def test_failed_debit_revisit_ignores_wrong_parties(env, errors):
     assert _mirror(env) == Decimal("5000.00")
     assert env.db.query(AnchorBookTransfer).filter_by(direction=BookDirection.credit).count() == 0
     assert any("anchor_book_unmatched" in e for e in errors)
+
+
+async def test_sweep_handles_transfer_rows_lookup_only(env):
+    """P2P rows are looked up, never created, by the sweep (L11d)."""
+    from app.db.models._enums import TransactionType
+
+    other = User(
+        email=f"{uuid4().hex[:8]}@t.co",
+        phone=f"+23480{uuid4().int % 10**8:08d}",
+        full_name="Bola Ade",
+        password_hash="x",
+        kyc_level=KycLevel.tier_2,
+    )
+    env.db.add(other)
+    env.db.commit()
+    tx = TransactionService(db=env.db).create(
+        user_id=env.user.id, type=TransactionType.p2p_sent, amount=Decimal("100.00")
+    )
+    row = AnchorBookTransfer(
+        user_id=env.user.id,
+        counterparty_user_id=other.id,
+        transaction_id=tx.id,
+        direction=BookDirection.transfer,
+        purpose=BookPurpose.p2p,
+        status=BookStatus.sending,
+        amount_kobo=10_000,
+        base_reference=book_reference(tx.reference, BookDirection.transfer),
+        last_attempt=1,
+    )
+    env.db.add(row)
+    env.db.commit()
+    row.created_at = datetime.now(UTC) - timedelta(seconds=300)
+    env.db.commit()
+    creates: list[dict] = []
+    orig = env.fake.create_book_transfer
+
+    async def spy(**k):
+        creates.append(k)
+        return await orig(**k)
+
+    env.fake.create_book_transfer = spy
+    assert await _sweep(env) >= 1
+    assert creates == []
+    # absent at Anchor after the grace window: the sender tx failed, nothing sent
+    assert _status(env, row.id) == BookStatus.failed

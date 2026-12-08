@@ -97,7 +97,17 @@ def _matches_row(
         .filter(AnchorAccount.user_id == row.user_id)
         .scalar()
     )
-    if row.direction == BookDirection.debit:
+    if row.direction == BookDirection.transfer:
+        # L11b: exactly (sender deposit, recipient deposit), nothing else.
+        recipient_dep = (
+            db.query(AnchorAccount.deposit_account_id)
+            .filter(AnchorAccount.user_id == row.counterparty_user_id)
+            .scalar()
+        )
+        if recipient_dep is None or recipient_dep == user_dep:
+            return False
+        parties = (user_dep, recipient_dep)
+    elif row.direction == BookDirection.debit:
         parties = (user_dep, master_id)
     else:
         parties = (master_id, user_dep)

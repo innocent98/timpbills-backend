@@ -40,6 +40,8 @@ def _row(
     attempts=0,
     kobo=150_000,
     age_s=0,
+    counterparty=None,
+    purpose=BookPurpose.refund,
 ):
     tx = Transaction(
         user_id=user.id,
@@ -55,7 +57,8 @@ def _row(
         user_id=user.id,
         transaction_id=tx.id,
         direction=direction,
-        purpose=BookPurpose.refund,
+        purpose=purpose,
+        counterparty_user_id=counterparty.id if counterparty else None,
         status=status,
         amount_kobo=kobo,
         base_reference=f"bk-{uuid4().hex[:12]}",
@@ -207,3 +210,63 @@ async def test_user_detail_in_flight_transfers_count(admin_ctx, login_admin):
     _row(db, other, BookStatus.queued)
     block = (await client.get(f"/api/v1/admin/users/{u.id}")).json()["data"]["anchor"]
     assert block["in_flight_transfers"] == 2
+
+
+def _p2p_row(db, sender, recipient, status=BookStatus.sending):
+    return _row(
+        db,
+        sender,
+        status,
+        direction=BookDirection.transfer,
+        purpose=BookPurpose.p2p,
+        counterparty=recipient,
+    )
+
+
+@pytest.mark.asyncio
+async def test_admin_list_shows_transfer_rows_without_pii(admin_ctx, login_admin):
+    client, db, _ = admin_ctx
+    await login_admin()
+    sender, recipient = _user(db), _user(db, 2)
+    recipient.full_name = "Bola Recipient Secret"
+    recipient.phone = "+2348099999999"
+    db.commit()
+    row = _p2p_row(db, sender, recipient)
+    r = await client.get(LIST)
+    assert r.status_code == 200, r.text
+    (item,) = r.json()["data"]["items"]
+    assert item["direction"] == "transfer" and item["purpose"] == "p2p"
+    assert item["id"] == str(row.id)
+    assert item["user_id"] == str(sender.id)
+    assert item["counterparty_user_id"] == str(recipient.id)
+    assert "Secret" not in r.text and "+2348099999999" not in r.text
+    assert "b2@x.com" not in r.text and "narration" not in item
+
+
+@pytest.mark.asyncio
+async def test_admin_retry_transfer_row_409(admin_ctx, login_admin):
+    client, db, _ = admin_ctx
+    csrf = await login_admin()
+    row = _p2p_row(db, _user(db), _user(db, 2))
+    stamp = row.next_attempt_at
+    r = await client.post(f"{LIST}/{row.id}/retry", headers={"X-CSRF-Token": csrf})
+    assert r.status_code == 409
+    assert r.json()["error"]["code"] == "BOOK_TRANSFER_NOT_RETRYABLE"
+    db.expire_all()
+    assert db.get(AnchorBookTransfer, row.id).next_attempt_at == stamp
+
+
+@pytest.mark.asyncio
+async def test_user_detail_in_flight_counts_both_p2p_roles(admin_ctx, login_admin):
+    client, db, _ = admin_ctx
+    await login_admin()
+    a, b = _user(db), _user(db, 2)
+    for u in (a, b):
+        db.add(AnchorAccount(user_id=u.id, status=AnchorAccountStatus.active))
+        db.add(Wallet(user_id=u.id, provider=WalletProvider.anchor))
+    db.commit()
+    _p2p_row(db, a, b)
+    _p2p_row(db, a, b, status=BookStatus.completed)
+    for u in (a, b):
+        block = (await client.get(f"/api/v1/admin/users/{u.id}")).json()["data"]["anchor"]
+        assert block["in_flight_transfers"] == 1
