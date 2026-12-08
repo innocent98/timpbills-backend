@@ -2,7 +2,7 @@
 {% block body %}
   <h2 style="color: #0F172A; font-size: 24px; font-weight: 700; margin: 0 0 12px;">Money received</h2>
   <p style="color: #475569; font-size: 15px; line-height: 1.6; margin: 0 0 24px;">
-    You received <strong>₦{{ amount }}</strong> from {{ sender_name }}. {% if over_cap %}Your balance is above your account limit. Upgrade your account in the app to use it.{% else %}Your new balance is <strong>₦{{ balance }}</strong>.{% endif %}
+    {% if over_cap %}<strong>₦{{ amount }}</strong> from {{ sender_name }}. Upgrade your account to spend it. Your balance is above your account limit. Upgrade your account in the app to use it.{% else %}You received <strong>₦{{ amount }}</strong> from {{ sender_name }}. Your new balance is <strong>₦{{ balance }}</strong>.{% endif %}
   </p>
   <table role="presentation" cellpadding="0" cellspacing="0" style="width: 100%; background: #F0F1FB; border-radius: 12px; padding: 20px; margin-bottom: 24px;">
     {% if narration %}<tr>

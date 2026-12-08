@@ -343,3 +343,39 @@ async def test_notification_never_logs_narration(env, queued, db_session, logs):
     for r in db_session.query(NotificationLog).all():
         assert secret not in (r.error or "")
     assert "Bola" not in logs.text and "Ada" not in logs.text
+
+
+def test_over_cap_email_matches_push_copy_and_adds_paragraph():
+    ctx = build_p2p_received_context(
+        amount=Decimal("5000"),
+        balance=Decimal("612000"),
+        reference="R",
+        sender_name="Ada Obi",
+        over_cap=True,
+    )
+    html, text = render_email("p2p_received", ctx)
+    for body in (html, text):
+        assert "from Ada Obi. Upgrade your account to spend it." in body
+        assert UPGRADE_EMAIL in body
+        assert "New balance" not in body and "new balance" not in body
+
+
+def test_html_emails_escape_name_and_narration():
+    sent = build_p2p_sent_context(
+        amount=Decimal("1"),
+        balance=Decimal("2"),
+        reference="R",
+        recipient_name="<script>alert(1)</script>",
+        narration="<b>hi</b>",
+    )
+    rec = build_p2p_received_context(
+        amount=Decimal("1"),
+        balance=Decimal("2"),
+        reference="R",
+        sender_name="<script>alert(1)</script>",
+        narration="<b>hi</b>",
+    )
+    for tpl, ctx in (("p2p_sent", sent), ("p2p_received", rec)):
+        html, _ = render_email(tpl, ctx)
+        assert "<script>" not in html and "<b>hi</b>" not in html
+        assert "&lt;script&gt;" in html and "&lt;b&gt;hi&lt;/b&gt;" in html
