@@ -231,3 +231,23 @@ async def test_dry_run_totals_subtract_applied_inbound(env, _enabled):
     env.db.commit()
     _code, out = await _run(env)
     assert out["eligible_total_kobo"] == "100000"  # 1,500 mirror minus 500 already in Anchor
+
+
+async def test_needs_ops_user_is_skipped_and_counted(env, _enabled):
+    parked = _user(env.db, balance="900.00")
+    _user(env.db, balance="0.00")
+    env.db.add(
+        AnchorWalletMigration(
+            user_id=parked.id,
+            amount_kobo=0,
+            status=MigrationStatus.needs_ops,
+            attempts=12,
+        )
+    )
+    env.db.commit()
+    code, out = await _run(env, apply=True)
+    assert code == 0 and out["needs_ops"] == "1" and out["eligible"] == "1"
+    env.db.expire_all()
+    w = env.db.query(Wallet).filter_by(user_id=parked.id).one()
+    assert w.provider == WalletProvider.paystack
+    assert env.db.query(AnchorBookTransfer).count() == 0 and _enabled == []

@@ -89,6 +89,10 @@ class BookPurpose(str, enum.Enum):
 class MigrationStatus(str, enum.Enum):
     staged    = "staged"
     completed = "completed"
+    # Counting failed checks (balance mismatch, negative delta); no money staged.
+    retrying  = "retrying"
+    # Past the attempt cap: ops must look. Skipped by the task and the script.
+    needs_ops = "needs_ops"
 
 
 class BookStatus(str, enum.Enum):

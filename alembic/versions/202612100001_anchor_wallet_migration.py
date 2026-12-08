@@ -16,7 +16,7 @@ down_revision = "202612090001"
 branch_labels = None
 depends_on = None
 
-_STATUS = ("staged", "completed")
+_STATUS = ("staged", "completed", "retrying", "needs_ops")
 
 
 def upgrade() -> None:
@@ -57,6 +57,7 @@ def upgrade() -> None:
             nullable=True,
         ),
         sa.Column("status", status_t, nullable=False, server_default="staged"),
+        sa.Column("attempts", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("notified_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("completed_at", sa.DateTime(timezone=True), nullable=True),
@@ -68,10 +69,15 @@ def upgrade() -> None:
         ["status", "created_at"],
     )
     op.add_column("anchor_accounts", sa.Column("bvn_source", sa.String(), nullable=True))
+    op.add_column(
+        "anchor_accounts",
+        sa.Column("l5_reentries", sa.Integer(), nullable=False, server_default="0"),
+    )
 
 
 def downgrade() -> None:
     bind = op.get_bind()
+    op.drop_column("anchor_accounts", "l5_reentries")
     op.drop_column("anchor_accounts", "bvn_source")
     op.drop_index("ix_wallet_migration_status_created", table_name="anchor_wallet_migrations")
     op.drop_table("anchor_wallet_migrations")

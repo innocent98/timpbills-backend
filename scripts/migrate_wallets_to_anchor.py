@@ -59,7 +59,7 @@ from app.services.anchor_money_service import PaymentsUnavailable, _kobo  # noqa
 from app.services.app_setting_service import AppSettingService  # noqa: E402
 from app.services.wallet_migration_service import (  # noqa: E402
     WalletMigrationService,
-    applied_inbound_kobo,
+    expected_anchor_kobo,
     has_paystack_work_in_flight,
     migration_delta_kobo,
 )
@@ -81,10 +81,26 @@ def _classify(
         "skipped_in_flight": 0,
         "skipped_not_active": 0,
         "already_done": 0,
+        "needs_ops": 0,
         "eligible_total_kobo": 0,
     }
-    counts["already_done"] = db.query(func.count(AnchorWalletMigration.id)).scalar() or 0
-    done_ids = {r[0] for r in db.query(AnchorWalletMigration.user_id).all()}
+    # A ``retrying`` row is a user still being counted, not a finished one;
+    # ``needs_ops`` users are skipped until ops reset the row.
+    done_ids = {
+        r[0]
+        for r in db.query(AnchorWalletMigration.user_id).filter(
+            AnchorWalletMigration.status.in_((MigrationStatus.staged, MigrationStatus.completed))
+        )
+    }
+    ops_ids = {
+        r[0]
+        for r in db.query(AnchorWalletMigration.user_id).filter(
+            AnchorWalletMigration.status == MigrationStatus.needs_ops
+        )
+    }
+    counts["already_done"] = len(done_ids)
+    counts["needs_ops"] = len(ops_ids)
+    done_ids |= ops_ids
     active_ids = {
         r[0]
         for r in db.query(AnchorAccount.user_id).filter(
@@ -104,7 +120,7 @@ def _classify(
             return
         # The amount Master will send: mirror minus inbound credits Anchor
         # already holds (same pure function and query the migration uses).
-        kobo = max(migration_delta_kobo(kobo, applied_inbound_kobo(db, uid)), 0)
+        kobo = max(migration_delta_kobo(kobo, expected_anchor_kobo(db, uid)), 0)
         counts["eligible"] += 1
         counts["eligible_total_kobo"] += kobo
         if kobo <= 0:

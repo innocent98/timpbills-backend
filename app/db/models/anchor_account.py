@@ -73,6 +73,7 @@ class AnchorAccount(Base, TimestampMixin):
     # selfie), null = the phase 2 KYC path. Only "l5" BVNs are released on an
     # Anchor rejection so the user can retry with the right one.
     bvn_source = Column(String, nullable=True)
+    l5_reentries = Column(Integer, nullable=False, default=0, server_default="0")
 
     rejection_reason = Column(Text, nullable=True)
     attempts = Column(Integer, nullable=False, default=0, server_default="0")

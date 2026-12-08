@@ -70,6 +70,10 @@ _FLIGHT_STATUSES = (TransactionStatus.pending, TransactionStatus.processing)
 _CARD_FUNDING_STALE_AFTER = timedelta(hours=24)
 _OPEN_BOOK_STATUSES = (BookStatus.queued, BookStatus.sending, BookStatus.failed)
 _OPEN_NIP_STATUSES = (NipStatus.sending, NipStatus.pending)
+# Consecutive failed balance checks (mismatch / negative delta) before a user
+# is parked as needs_ops. Equals the migrate task's bounded retries, so the task
+# and the batch script share one counter (the migration row's ``attempts``).
+MAX_FAILED_ATTEMPTS = 12
 
 
 class MigrationOutcome(str, enum.Enum):
@@ -86,6 +90,7 @@ class MigrationOutcome(str, enum.Enum):
     negative_delta = "negative_delta"  # inbound credits exceed the mirror: not moved
     balance_mismatch = "balance_mismatch"  # Anchor holds less than applied inbound
     negative_mirror = "negative_mirror"  # mirror below zero: not moved
+    needs_ops = "needs_ops"  # failed checks hit the cap: ops must reset the row
 
 
 # Outcomes that mean "nothing was done, a later pass may succeed".
@@ -136,31 +141,60 @@ def has_paystack_work_in_flight(db: Session, user_id: UUID, *, now: datetime | N
 
 
 def applied_inbound_kobo(db: Session, user_id: UUID) -> int:
-    """Sum of Anchor inbound credits (NIP and bank transfer) already applied to
-    this user's mirror: successful funding transactions that carry an Anchor
-    payment row. A Paystack-rail wallet cannot move money out of Anchor, so
-    this is the money Anchor holds that the mirror already counts."""
-    total = (
-        db.query(func.coalesce(func.sum(Transaction.amount), 0))
+    """Sum of money Anchor holds that the mirror already counts: every
+    successful funding transaction linked to an Anchor payment row, whatever
+    the reference prefix. That covers NIP and bank-transfer inbound
+    (``anchor:`` / ``anchor_py:``) and external Master credits (``anchor_bk:``,
+    L12), which credit a Paystack-rail wallet's mirror too. Excluded: a
+    forwarded DVA credit (``forwarded_to_anchor``) and migration rows (their
+    own type), which are never a pre-existing Anchor hold."""
+    rows = (
+        db.query(Transaction.amount, Transaction.meta)
         .join(Payment, Payment.transaction_id == Transaction.id)
         .filter(
             Transaction.user_id == user_id,
             Transaction.type == TransactionType.wallet_funding,
             Transaction.status == TransactionStatus.success,
             Payment.provider == "anchor",
-            or_(
-                Payment.provider_reference.like("anchor:%"),
-                Payment.provider_reference.like("anchor\\_py:%", escape="\\"),
-            ),
+        )
+        .all()
+    )
+    total = sum(
+        (
+            Decimal(amount)
+            for amount, meta in rows
+            if not (meta or {}).get("forwarded_to_anchor")
+        ),
+        Decimal(0),
+    )
+    return _kobo(total)
+
+
+def anchor_levy_kobo(db: Session, user_id: UUID) -> int:
+    """Anchor-side deductions phase 6 already models: a ``levy`` row is a mirror
+    debit that mirrors what Anchor itself took (stamp duty), with no Master
+    movement. The reconciler never writes one."""
+    total = (
+        db.query(func.coalesce(func.sum(Transaction.amount), 0))
+        .filter(
+            Transaction.user_id == user_id,
+            Transaction.type == TransactionType.levy,
+            Transaction.status == TransactionStatus.success,
         )
         .scalar()
     )
     return _kobo(Decimal(total))
 
 
-def migration_delta_kobo(mirror_kobo: int, applied_inbound_kobo: int) -> int:
-    """What Master must send: the mirror minus what Anchor already counted."""
-    return mirror_kobo - applied_inbound_kobo
+def expected_anchor_kobo(db: Session, user_id: UUID) -> int:
+    """What the deposit account must hold before the move: applied inbound money
+    minus the deductions Anchor took and the mirror recorded."""
+    return applied_inbound_kobo(db, user_id) - anchor_levy_kobo(db, user_id)
+
+
+def migration_delta_kobo(mirror_kobo: int, expected_anchor_kobo: int) -> int:
+    """What Master must send: the mirror minus what Anchor already holds."""
+    return mirror_kobo - expected_anchor_kobo
 
 
 def has_open_anchor_rows(db: Session, user_id: UUID) -> bool:
@@ -218,13 +252,16 @@ class WalletMigrationService:
     async def _migrate_locked(self, user_id: UUID) -> MigrationOutcome:
         # A start-of-call read must not be served from a stale identity map.
         self._db.rollback()
-        if (
-            self._db.query(AnchorWalletMigration.id)
+        existing = (
+            self._db.query(AnchorWalletMigration.status)
             .filter(AnchorWalletMigration.user_id == user_id)
             .first()
-            is not None
-        ):
-            return MigrationOutcome.already_migrated
+        )
+        if existing is not None:
+            if existing[0] == MigrationStatus.needs_ops:
+                return MigrationOutcome.needs_ops
+            if existing[0] != MigrationStatus.retrying:
+                return MigrationOutcome.already_migrated
         acct = (
             self._db.query(AnchorAccount.status, AnchorAccount.deposit_account_id)
             .filter(AnchorAccount.user_id == user_id)
@@ -278,41 +315,41 @@ class WalletMigrationService:
             self._db.rollback()
             log.error("anchor_migration_negative_mirror user_id=%s", user_id)
             return MigrationOutcome.negative_mirror
-        applied_kobo = applied_inbound_kobo(self._db, user_id)
-        if anchor_kobo < applied_kobo:
-            # Anchor holds less than the inbound credits already in the mirror:
-            # something moved money out of the deposit account. Not ours to guess.
+        expected_kobo = expected_anchor_kobo(self._db, user_id)
+        if anchor_kobo != expected_kobo:
+            # The deposit account must hold exactly the applied inbound money
+            # less the deductions already modelled. Anything else (money moved
+            # out, or money in we have not applied or explained) is not ours to
+            # guess: retry, then park for ops.
             self._db.rollback()
             log.error(
-                "anchor_migration_balance_mismatch user_id=%s anchor_kobo=%s applied_kobo=%s",
+                "anchor_migration_balance_mismatch user_id=%s anchor_kobo=%s expected_kobo=%s",
                 user_id,
                 anchor_kobo,
-                applied_kobo,
+                expected_kobo,
             )
-            return MigrationOutcome.balance_mismatch
-        kobo = migration_delta_kobo(mirror_kobo, applied_kobo)
+            return self._failed_attempt(user_id, MigrationOutcome.balance_mismatch)
+        kobo = migration_delta_kobo(mirror_kobo, expected_kobo)
         if kobo < 0:
             self._db.rollback()
             log.error(
-                "anchor_migration_negative_delta user_id=%s mirror_kobo=%s applied_kobo=%s",
+                "anchor_migration_negative_delta user_id=%s mirror_kobo=%s expected_kobo=%s",
                 user_id,
                 mirror_kobo,
-                applied_kobo,
+                expected_kobo,
             )
-            return MigrationOutcome.negative_delta
+            return self._failed_attempt(user_id, MigrationOutcome.negative_delta)
         amount = Decimal(kobo) / 100
         now = self._now()
         try:
             if kobo == 0:
                 wallet.provider = WalletProvider.anchor
-                self._db.add(
-                    AnchorWalletMigration(
-                        user_id=user_id,
-                        amount_kobo=0,
-                        status=MigrationStatus.completed,
-                        created_at=now,
-                        completed_at=now,
-                    )
+                self._write_row(
+                    user_id,
+                    amount_kobo=0,
+                    status=MigrationStatus.completed,
+                    now=now,
+                    completed_at=now,
                 )
                 self._db.commit()
             else:
@@ -336,14 +373,12 @@ class WalletMigrationService:
                 book = self._money.stage_credit(
                     user_id=user_id, tx=tx, purpose=BookPurpose.migration, amount=amount
                 )
-                self._db.add(
-                    AnchorWalletMigration(
-                        user_id=user_id,
-                        amount_kobo=kobo,
-                        book_transfer_id=book.id,
-                        status=MigrationStatus.staged,
-                        created_at=now,
-                    )
+                self._write_row(
+                    user_id,
+                    amount_kobo=kobo,
+                    book_transfer_id=book.id,
+                    status=MigrationStatus.staged,
+                    now=now,
                 )
                 self._db.commit()  # the after_commit hook enqueues the send
         except IntegrityError:
@@ -355,6 +390,57 @@ class WalletMigrationService:
             return MigrationOutcome.completed_zero
         log.info("anchor_migration_staged kobo=%s", kobo)
         return MigrationOutcome.staged
+
+    def _write_row(self, user_id: UUID, *, now: datetime, **fields: Any) -> None:
+        """Insert the user's migration row, or finish the ``retrying`` one in
+        place (the unique user_id allows one row, whose attempts are kept)."""
+        row = self._db.execute(
+            select(AnchorWalletMigration)
+            .where(AnchorWalletMigration.user_id == user_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).scalar_one_or_none()
+        if row is None:
+            self._db.add(AnchorWalletMigration(user_id=user_id, created_at=now, **fields))
+            return
+        for key, value in fields.items():
+            setattr(row, key, value)
+
+    def _failed_attempt(self, user_id: UUID, outcome: MigrationOutcome) -> MigrationOutcome:
+        """Count a failed balance check on the user's migration row (one commit,
+        nothing staged, wallet untouched). At the cap the row becomes
+        ``needs_ops`` and stays that way until ops reset it."""
+        try:
+            row = self._db.execute(
+                select(AnchorWalletMigration)
+                .where(AnchorWalletMigration.user_id == user_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            ).scalar_one_or_none()
+            if row is None:
+                row = AnchorWalletMigration(
+                    user_id=user_id,
+                    amount_kobo=0,
+                    status=MigrationStatus.retrying,
+                    attempts=0,
+                    created_at=self._now(),
+                )
+                self._db.add(row)
+            row.attempts = int(row.attempts or 0) + 1
+            if row.attempts >= MAX_FAILED_ATTEMPTS:
+                row.status = MigrationStatus.needs_ops
+                self._db.commit()
+                log.error(
+                    "anchor_migration_needs_ops user_id=%s attempts=%s last=%s",
+                    user_id,
+                    row.attempts,
+                    outcome.value,
+                )
+                return MigrationOutcome.needs_ops
+            self._db.commit()
+        except IntegrityError:
+            self._db.rollback()
+        return outcome
 
     def _read_wallet(self, user_id: UUID) -> Wallet:
         return self._db.execute(

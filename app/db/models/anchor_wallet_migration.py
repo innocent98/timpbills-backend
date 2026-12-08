@@ -16,6 +16,7 @@ from sqlalchemy import (
     Enum,
     ForeignKey,
     Index,
+    Integer,
 )
 from sqlalchemy.dialects.postgresql import UUID
 
@@ -51,6 +52,9 @@ class AnchorWalletMigration(Base):
         default=MigrationStatus.staged,
         server_default=MigrationStatus.staged.value,
     )
+    # Failed balance checks so far (mismatch / negative). At the cap the status
+    # becomes needs_ops.
+    attempts = Column(Integer, nullable=False, default=0, server_default="0")
     notified_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(
         DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC)
