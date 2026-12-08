@@ -25,12 +25,13 @@ from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
 from app.db.models.user import User
 from app.db.models.wallet import Wallet
 from app.services.anchor_money_errors import PaymentsUnavailable
-from app.services.anchor_rollout import anchor_enabled_for, public_switch_on
+from app.services.anchor_rollout import anchor_enabled_for, balance_moving, public_switch_on
 from app.services.p2p_errors import (
     AccountNotReady,
     LookupLimit,
     RecipientExpired,
     RecipientNotFound,
+    SendingBalanceMoving,
     SendingFrozenUntilBvn,
 )
 
@@ -87,6 +88,8 @@ class P2PRecipientService:
         )
         if row is None or row[0] != WalletProvider.anchor or row[1] != AnchorAccountStatus.active:
             if (row is None or row[0] == WalletProvider.paystack) and public_switch_on(self._db):
+                if balance_moving(self._db, user.id):
+                    raise SendingBalanceMoving()
                 raise SendingFrozenUntilBvn()
             raise AccountNotReady()
 

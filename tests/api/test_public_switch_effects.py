@@ -216,3 +216,86 @@ def test_no_dashes_in_new_copy():
         assert "—" not in text and "–" not in text
     assert anchor_money_errors.BVN_REQUIRED_MESSAGE == BVN_REQUIRED
     assert anchor_money_errors.CARD_FUNDING_RETIRED_MESSAGE == RETIRED
+
+
+# ── a user whose Anchor account is on its way gets "moving", not "verify BVN" ──
+
+MOVING = "We are moving your balance to your new account. This usually takes a few minutes."
+
+
+def _anchor_row(db, user, status, *, bvn=False):
+    from app.db.models.anchor_account import AnchorAccount
+
+    db.add(
+        AnchorAccount(
+            user_id=user.id,
+            status=status,
+            deposit_account_id="dep-1" if status.value == "active" else None,
+        )
+    )
+    if bvn:
+        user.bvn_bidx = "x" * 64
+    db.commit()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "status_name,bvn,expected_code",
+    [
+        ("active", False, "BALANCE_MOVING"),
+        ("account_pending", True, "BALANCE_MOVING"),
+        ("awaiting_bvn", True, "BVN_REQUIRED"),
+        ("account_pending", False, "BVN_REQUIRED"),
+        ("kyc_rejected", True, "BVN_REQUIRED"),
+    ],
+)
+async def test_paystack_wallet_with_opening_account_gets_balance_moving(
+    client, db_session, status_name, bvn, expected_code
+):
+    from app.db.models.anchor_account import AnchorAccountStatus
+
+    _, headers = await _seed_logged_in_user(client)
+    user = _paystack_wallet(db_session)
+    _anchor_row(db_session, user, AnchorAccountStatus(status_name), bvn=bvn)
+    _mode(db_session, "public")
+    pin = await _pin_token(client, headers)
+    r = await client.post(
+        "/api/v1/bills/airtime",
+        json={"network": "MTN", "phone": "08012345678", "amount": "500.00"},
+        headers=_hdrs(headers, pin),
+    )
+    err = r.json()["error"]
+    assert err["code"] == expected_code
+    assert r.status_code == (409 if expected_code == "BALANCE_MOVING" else 403)
+    if expected_code == "BALANCE_MOVING":
+        assert err["message"] == MOVING
+    assert db_session.query(Transaction).count() == 0
+    flags = (await client.get("/api/v1/wallet", headers=headers)).json()["data"]
+    assert flags["frozen_until_bvn"] is (expected_code == "BVN_REQUIRED")
+
+
+@pytest.mark.asyncio
+async def test_balance_moving_on_transfer_and_gift_card(client, db_session):
+    from app.db.models.anchor_account import AnchorAccountStatus
+
+    _, headers = await _seed_logged_in_user(client)
+    user = _paystack_wallet(db_session, "100000.00")
+    _anchor_row(db_session, user, AnchorAccountStatus.active)
+    _mode(db_session, "public")
+    pin = await _pin_token(client, headers)
+    r = await client.post(
+        "/api/v1/transfers/p2p/lookup",
+        json={"type": "phone", "value": "+2348012345678"},
+        headers=headers,
+    )
+    assert r.status_code == 409 and r.json()["error"]["code"] == "BALANCE_MOVING"
+    r = await client.post(
+        "/api/v1/bills/gift-cards", json=_gc_body(), headers=_hdrs(headers, pin)
+    )
+    assert r.status_code == 409 and r.json()["error"]["code"] == "BALANCE_MOVING"
+    assert get_fake_sogo().buy_calls == []
+
+
+def test_balance_moving_copy_has_no_dashes():
+    text = anchor_money_errors.BALANCE_MOVING_MESSAGE
+    assert text == MOVING and "—" not in text and "–" not in text

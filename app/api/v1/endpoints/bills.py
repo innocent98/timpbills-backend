@@ -70,9 +70,11 @@ from app.schemas.bills import (
     SmartcardValidationResponse,
 )
 from app.services.anchor_money_errors import (
+    BALANCE_MOVING_MESSAGE,
     BVN_REQUIRED_MESSAGE,
     PAYMENTS_UNAVAILABLE_MESSAGE,
     AccountFrozen,
+    BalanceMoving,
     PaymentDeclined,
     PaymentsUnavailable,
     PurchaseInFlight,
@@ -148,6 +150,11 @@ async def anchor_purchase_http_error(
     idempotency sentinel (after reading the reference it carries)."""
     if isinstance(exc, PurchaseInFlight):
         http = await _tx_in_flight(idem, user, idem_key, with_reference=False)
+    elif isinstance(exc, BalanceMoving):
+        http = HTTPException(
+            status_code=409,
+            detail={"code": "BALANCE_MOVING", "message": BALANCE_MOVING_MESSAGE},
+        )
     elif isinstance(exc, WalletFrozenUntilBvn):
         http = HTTPException(
             status_code=403,

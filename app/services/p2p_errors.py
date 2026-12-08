@@ -11,10 +11,12 @@ from decimal import Decimal
 from fastapi import HTTPException
 
 from app.services.anchor_money_errors import (
+    BALANCE_MOVING_MESSAGE,
     BVN_REQUIRED_MESSAGE,
     PAYMENTS_UNAVAILABLE_MESSAGE,
     AccountFrozen,
     AmountTooLow,
+    BalanceMoving,
     LimitExceeded,
     PaymentDeclined,
     PaymentsUnavailable,
@@ -67,6 +69,11 @@ class SendingFrozenUntilBvn(WalletFrozenUntilBvn, AccountNotReady):
     An AccountNotReady too, so every existing handler keeps catching it."""
 
 
+class SendingBalanceMoving(BalanceMoving, AccountNotReady):
+    """The caller's wallet is still on Paystack but its balance is on the way to
+    Anchor. An AccountNotReady too, like SendingFrozenUntilBvn."""
+
+
 class BankAccountNotFound(Exception):
     """Name enquiry found no account for this bank and number (also: a number
     that is not 10 ASCII digits)."""
@@ -105,6 +112,8 @@ def http_error(exc: Exception) -> HTTPException:
         return _coded(400, "RECIPIENT_EXPIRED", RECIPIENT_EXPIRED_MESSAGE)
     if isinstance(exc, LookupLimit):
         return _coded(429, "LOOKUP_LIMIT", LOOKUP_LIMIT_MESSAGE)
+    if isinstance(exc, BalanceMoving):
+        return _coded(409, "BALANCE_MOVING", BALANCE_MOVING_MESSAGE)
     if isinstance(exc, WalletFrozenUntilBvn):
         return _coded(403, "BVN_REQUIRED", BVN_REQUIRED_MESSAGE)
     if isinstance(exc, AccountNotReady):

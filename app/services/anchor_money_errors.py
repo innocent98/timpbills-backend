@@ -15,6 +15,9 @@ PAYMENTS_UNAVAILABLE_MESSAGE = (
 
 
 BVN_REQUIRED_MESSAGE = "Verify your BVN to use your balance. Your money is safe."
+BALANCE_MOVING_MESSAGE = (
+    "We are moving your balance to your new account. This usually takes a few minutes."
+)
 CARD_FUNDING_RETIRED_MESSAGE = "Card top up is no longer available. Add money by bank transfer."
 
 
@@ -22,6 +25,12 @@ class WalletFrozenUntilBvn(Exception):
     """L12: public switch is on and this wallet is still on Paystack. It keeps
     receiving credits but cannot spend until the user opens an Anchor account.
     Mapped to 403 ``BVN_REQUIRED``. Raised before any tx row or money exists."""
+
+
+class BalanceMoving(WalletFrozenUntilBvn):
+    """The wallet is still on Paystack but the user already has (or is getting)
+    an Anchor account, so the balance move is on its way. Mapped to 409
+    ``BALANCE_MOVING``; a subclass so existing catches still see a frozen wallet."""
 
 
 class PaymentsUnavailable(Exception):

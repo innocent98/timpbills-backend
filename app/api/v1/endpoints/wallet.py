@@ -33,7 +33,7 @@ from app.services.anchor_money_errors import (
     CARD_FUNDING_RETIRED_MESSAGE,
     PaymentsUnavailable,
 )
-from app.services.anchor_rollout import public_switch_on
+from app.services.anchor_rollout import balance_moving, public_switch_on
 from app.services.bank_out_gate import guard_bank_out
 from app.services.idempotency_service import IdempotencyConflict, IdempotencyService
 from app.services.transaction_service import TransactionService
@@ -78,7 +78,11 @@ async def get_wallet(
         balance_cap=w.balance_cap,
         provider=provider,
         card_funding_enabled=w.provider is not WalletProvider.anchor and not public,
-        frozen_until_bvn=public and w.provider is WalletProvider.paystack,
+        frozen_until_bvn=(
+            public
+            and w.provider is WalletProvider.paystack
+            and not balance_moving(db, user.id)
+        ),
         bank_transfers_enabled=_bank_transfers_enabled(db, user, w.provider),
     )
     return success(
