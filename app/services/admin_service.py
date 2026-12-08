@@ -751,26 +751,48 @@ class AdminService:
             .offset(offset)
             .all()
         )
+        tx_ids = [r.transaction_id for r in rows if r.transaction_id is not None]
+        req_ids = [r.money_request_id for r in rows if r.money_request_id is not None]
+        txs = (
+            {t.id: t for t in self._db.query(Transaction).filter(Transaction.id.in_(tx_ids))}
+            if tx_ids
+            else {}
+        )
+        other_refs = [
+            (t.meta or {}).get("counterparty_reference")
+            for t in txs.values()
+            if (t.meta or {}).get("counterparty_reference")
+        ]
+        owner_by_ref = (
+            dict(
+                self._db.query(Transaction.reference, Transaction.user_id).filter(
+                    Transaction.reference.in_(other_refs)
+                )
+            )
+            if other_refs
+            else {}
+        )
+        requesters = (
+            dict(
+                self._db.query(MoneyRequest.id, MoneyRequest.requester_id).filter(
+                    MoneyRequest.id.in_(req_ids)
+                )
+            )
+            if req_ids
+            else {}
+        )
         items = []
         for r in rows:
             reference = None
             counterparty_id = None
             if r.transaction_id is not None:
-                tx = self._db.get(Transaction, r.transaction_id)
+                tx = txs.get(r.transaction_id)
                 if tx is not None:
                     reference = tx.reference
                     other_ref = (tx.meta or {}).get("counterparty_reference")
-                    if other_ref:
-                        other = (
-                            self._db.query(Transaction.user_id)
-                            .filter(Transaction.reference == other_ref)
-                            .first()
-                        )
-                        counterparty_id = other[0] if other else None
+                    counterparty_id = owner_by_ref.get(other_ref) if other_ref else None
             elif r.money_request_id is not None:
-                req = self._db.get(MoneyRequest, r.money_request_id)
-                if req is not None:
-                    counterparty_id = req.requester_id
+                counterparty_id = requesters.get(r.money_request_id)
             items.append(
                 {
                     "id": str(r.id),

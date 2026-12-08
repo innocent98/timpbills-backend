@@ -51,6 +51,7 @@ from app.db.models.user import KycLevel, User
 from app.integrations.paystack.base import PaymentProvider
 from app.integrations.vtpass.base import BillProvider
 from app.schemas.admin_user_update import AdminUserUpdateRequest
+from app.schemas.transfer_reports import ResolveReportRequest
 from app.services.admin_service import AdminService
 from app.services.auth_service import AuthService
 from app.services.bill_service import BillService
@@ -670,10 +671,6 @@ async def admin_anchor_drift_acknowledge(
     return success(data, request_id=getattr(request.state, "request_id", None))
 
 
-class ResolveTransferReportRequest(BaseModel):
-    resolution_note: str = Field(min_length=3, max_length=500)
-
-
 @router.get("/transfer-reports", response_model=None)
 async def admin_transfer_report_list(
     request: Request,
@@ -699,7 +696,7 @@ async def admin_transfer_report_list(
 )
 async def admin_transfer_report_resolve(
     report_id: str,
-    body: ResolveTransferReportRequest,
+    body: ResolveReportRequest,
     request: Request,
     admin: Annotated[AdminUser, Depends(require_admin)],
     db: Annotated[Session, Depends(get_db)],

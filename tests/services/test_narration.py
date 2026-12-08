@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.services.narration import NarrationTooLong, clean_narration
+from app.services.narration import NarrationTooLong, NoteTooLong, clean_narration, clean_note
 
 
 def test_none_and_empty_become_none():
@@ -45,3 +45,11 @@ def test_unicode_counted_by_characters_not_bytes():
 def test_length_is_measured_after_cleaning():
     assert clean_narration("a" * 100 + "   \n  ") == "a" * 100
     assert clean_narration(" " * 50 + "a" * 100 + " " * 50) == "a" * 100
+
+
+@pytest.mark.parametrize("n", [2001, 100_000])
+def test_raw_length_guard_rejects_before_cleaning(n):
+    with pytest.raises(NarrationTooLong):
+        clean_narration(" " * n)
+    with pytest.raises(NoteTooLong):
+        clean_note(" " * n)

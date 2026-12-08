@@ -324,3 +324,12 @@ def test_no_dashes_in_new_copy():
         s.REQUEST_NOT_FOUND_MESSAGE,
     ):
         assert "—" not in text and "–" not in text and " - " not in text
+
+
+@pytest.mark.asyncio
+async def test_huge_note_rejected_without_echo(client, db_session):
+    _, _, h = await _setup(client, db_session)
+    r = await client.post(_url(), json={"reason": "other", "note": "z" * 100_000}, headers=h)
+    assert r.status_code == 422
+    assert r.json()["error"]["code"] == "NOTE_TOO_LONG"
+    assert "zzzzzzzzzz" not in r.text

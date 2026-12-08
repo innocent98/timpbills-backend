@@ -1,6 +1,6 @@
 """Transfer report request and response bodies (L20)."""
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.db.models._enums import TransferReportReason
 
@@ -18,4 +18,4 @@ class ReportResponse(BaseModel):
 
 
 class ResolveReportRequest(BaseModel):
-    resolution_note: str
+    resolution_note: str = Field(min_length=3, max_length=500)
