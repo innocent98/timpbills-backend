@@ -104,17 +104,29 @@ Plan: `docs/superpowers/plans/2026-12-09-anchor-phase6-bank-out.md` (approved 20
 - [ ] Task 11 iOS simulator pass on staging
 - [ ] Moved to phase 7 live proof (R2): ₦100 + ₦10,000 live NIP (N7), Anchor's ₦50 fee source, stamp duty mode (N4, R3), recipient statement text (N6), and one failed-after-pending or reversed live transfer to confirm the return credit shape (R5-p6)
 
-## 🟨 Anchor BaaS phase 5, Timpbills to Timpbills transfers, request money, reports (merged to `develop` 2026-12-08, #73 `641e32f`, live on staging), production flag off (L15)
+## ✅ Anchor BaaS phase 5, Timpbills to Timpbills transfers, request money, reports (DONE on staging 2026-12-08: #73 `641e32f`, #74, #75, #76; staging `92efeaf`), production flag off (L15)
 
 Plan: `docs/superpowers/plans/2026-12-08-anchor-phase5-p2p.md`. SOP: `docs/sop/2026-12-08-anchor-phase5-p2p.md`. Ledger: `timp/docs/ledgers/2026-12-08-anchor-phase5-p2p/`. FE guide: `docs/fe-integration-guide-anchor-p2p.md`.
 
 - [x] Backend Tasks 1 to 9 (lookup, free send, requests, reports, limits, admin list) merged in #73 (`641e32f`, 2026-12-08)
 - [x] Mobile Tasks 10 to 14 on timpbills `main` (`31c3eda..4cbbdb3`)
-- [x] N11 staging link script with mirror backfill (PR #74, open); test user 2 linked to probe B on staging 2026-12-08, mirror equal to Anchor, no drift
-- [x] Task 15 staging captures [P5-01] to [P5-86] + FE guide (live only, gaps labelled; 2026-12-08)
+- [x] N11 staging link script with mirror backfill (PR #74, merged); test user 2 linked to probe B on staging 2026-12-08, mirror equal to Anchor, no drift
+- [x] Task 15 staging captures [P5-01] to [P5-86] + FE guide (live only, gaps labelled; PR #75 merged 2026-12-08)
 - [ ] Not verified live: lookup throttle and third-party report (no third account), daily limit, over cap, request expiry, stale `recipient_ref`, admin list/resolve, `TX_IN_FLIGHT`, `PAYMENT_DECLINED`, `PAYMENTS_UNAVAILABLE`, late completion
-- [ ] Task 16 device smoke on staging (recipient push, request flow on the app)
+- [x] Task 16 simulator pass on staging (2026-12-08): send by phone and account, confirm sheet, history, double tap, report, cancel request, tier page PASS; notes in `docs/fe-integration-captures/anchor-phase5-staging/sim-pass-2026-12-08.md`
+  - [ ] Not on the sim: user 2 "Received from", request paid, request declined (user 2 cannot sign in on the app; covered by DB check and Task 15 API captures)
+  - [ ] Push popup and sound: needs a real device (optional, Adebayo)
 - [ ] L15 production gate
+- Follow-ups from phase 5 (not blocking staging; the first two gate prod):
+  - [ ] Postgres two-session concurrency test (opposite-direction lock order, two-session request pay) (F10)
+  - [ ] Ops email for new transfer reports (R10)
+  - [ ] App: sign in applies the sign up password rules (`login_page.dart:174`); check "not empty" only
+  - [ ] App: dead end after "Send request" (`context.go` at `money_request_create_page.dart:103`, also push deep links); use `pushReplacement` or a Home fallback
+  - [ ] App: two report buttons on P2P tx detail; make the footer open the real report sheet and drop the in-card row
+  - [ ] 402 copy says "purchase" on transfers
+  - [ ] App: no message below the ₦50 minimum; no "Transfers" history filter chip
+  - [ ] App: no foreground push banner; test user 2 has no push token
+  - [ ] Minor: no confirm prompt on cancel request; Home tier pill shows "Tier —" while loading
 
 ## 🟨 Anchor BaaS phase 4, money out (merged to `develop` 2026-12-03, #71 `4bf8d4f`, live on staging), production flag off (L16)
 
