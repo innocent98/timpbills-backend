@@ -73,3 +73,15 @@ def test_malformed_id_in_list_ignored_and_logged_once(db_session, caplog):
     assert len(warnings) == 1
     assert "not-a-uuid" not in warnings[0].getMessage()
     assert str(listed.id) not in warnings[0].getMessage()
+
+
+def test_source_default_is_staff_not_the_test_override():
+    """conftest patches ``_DEFAULT_MODE`` to public for legacy tests. Reloading the
+    module re-runs its source, so this pins the production fail-closed default
+    itself: changing the source to "public" fails here even though every other
+    test would still pass."""
+    import importlib
+
+    from app.services import anchor_rollout as mod
+
+    assert importlib.reload(mod)._DEFAULT_MODE == "staff"

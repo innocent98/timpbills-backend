@@ -418,11 +418,15 @@ class KycService:
 
         With Anchor on, a BVN record with no app ID fails closed.
         """
-        if not anchor_enabled_for(self._db, user) and app_id is None:
-            return None
         vt = record.verification_type
         if app_id is None:
-            return "id_missing" if vt == "bvn" else self._in_use(result, vt, user, None)
+            # The rollout gate is decided once, at start, and the record carries
+            # it: a BVN start inside the gate always keeps the typed BVN
+            # (_require_profile), so a BVN record with no app ID started outside
+            # it and takes today's path even if the gate changed since.
+            if vt == "bvn" or not anchor_enabled_for(self._db, user):
+                return None
+            return self._in_use(result, vt, user, None)
         dojah_id = result.id_number.get_secret_value() if result.id_number else None
         if dojah_id is not None:
             matches = hmac.compare_digest(app_id.encode(), dojah_id.encode())
@@ -488,8 +492,9 @@ class KycService:
             return False
         user.bvn_ciphertext = token
         user.bvn_bidx = id_bidx
-        if not anchor_enabled_for(self._db, user):
-            return False
+        # Only a start inside the rollout gate keeps an app ID, so reaching here
+        # means the user was in the gate at start: that decision stands (the
+        # AnchorAccount row was created then), even if the gate changed since.
         row = self._db.execute(
             select(AnchorAccount).where(AnchorAccount.user_id == user.id)
         ).scalar_one_or_none()

@@ -354,16 +354,35 @@ async def test_enqueue_happens_before_spend_lock_work(db_session, flag_on, enque
     assert enqueued == [((str(user.id),), {})]
 
 
-async def test_bvn_without_app_id_fails_closed_id_missing(db_session, enqueued, monkeypatch):
+async def test_bvn_started_outside_gate_passes_on_todays_path(db_session, enqueued, monkeypatch):
+    """Phase 7: the gate is decided at start. A BVN check started outside it
+    (before the flag, or before the public switch) passes on today's path when
+    the gate opens mid-flight: no BVN kept, no account queued. The user is then
+    tier 2 without a stored BVN and opens an account by L5 activation."""
     user = _user(db_session)
     ref = _start(db_session, user, id_number=None)  # started before the flag
     monkeypatch.setattr(settings, "ANCHOR_ENABLED", True)
     _provider(monkeypatch, _result(id_number=BVN))
     rec = await KycService(db=db_session).confirm_verification(reference_id=ref)
-    assert (rec.status, rec.failure_reason) == ("failed", "id_missing")
+    assert rec.status == "success"
     db_session.refresh(user)
-    assert user.bvn_ciphertext is None and user.kyc_level == KycLevel.tier_1
+    assert user.bvn_ciphertext is None and user.bvn_bidx is None
+    assert user.kyc_level == KycLevel.tier_2
     assert enqueued == []
+
+
+async def test_bvn_started_inside_gate_still_opens_after_gate_closes(
+    db_session, flag_on, enqueued, monkeypatch
+):
+    """The start decision stands: the AnchorAccount row was created at start, so
+    the account still opens even if the user leaves the staff list meanwhile."""
+    user = _user(db_session)
+    ref = _start(db_session, user, address=ADDR)
+    monkeypatch.setattr("app.services.anchor_rollout._DEFAULT_MODE", "off")
+    _provider(monkeypatch, _result(id_number=BVN))
+    rec = await KycService(db=db_session).confirm_verification(reference_id=ref)
+    assert rec.status == "success"
+    assert enqueued == [((str(user.id),), {})]
 
 
 async def test_nin_in_use_checked_on_dojah_id_without_app_id(db_session, enqueued, monkeypatch):
