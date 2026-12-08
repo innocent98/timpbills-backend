@@ -31,6 +31,16 @@ RECIPIENT_NOT_FOUND_MESSAGE = (
 RECIPIENT_EXPIRED_MESSAGE = "Search for the person again."
 LOOKUP_LIMIT_MESSAGE = "Too many searches. Please try again later."
 ACCOUNT_NOT_READY_MESSAGE = "Sending is not available on your account yet."
+# Bank transfers out (phase 6). No dashes in user-facing copy.
+BANK_ACCOUNT_NOT_FOUND_MESSAGE = (
+    "We could not verify this account. Check the account number and bank."
+)
+BANK_NOT_SUPPORTED_MESSAGE = "This bank is not supported."
+BENEFICIARY_EXPIRED_MESSAGE = "Check the account again."
+BANK_UNAVAILABLE_MESSAGE = (
+    "The recipient's bank is not available right now. Please try again later."
+)
+FEE_CHANGED_MESSAGE = "The fee for this transfer has changed. Check the new total and try again."
 
 
 class RecipientNotFound(Exception):
@@ -50,6 +60,32 @@ class AccountNotReady(Exception):
     """The caller is not on Anchor with an active account."""
 
 
+class BankAccountNotFound(Exception):
+    """Name enquiry found no account for this bank and number (also: a number
+    that is not 10 ASCII digits)."""
+
+
+class BankNotSupported(Exception):
+    """The bank code is not in the bank list."""
+
+
+class BeneficiaryExpired(Exception):
+    """beneficiary_ref is invalid, expired, or bound to a different sender."""
+
+
+class BankUnavailable(Exception):
+    """The recipient's bank is not reachable right now. Nothing moved."""
+
+
+class FeeChanged(Exception):
+    """The in-lock fee differs from the fee the user approved. ``preview``
+    carries the new figures for the 409 body. Nothing moved."""
+
+    def __init__(self, preview: dict | None = None) -> None:
+        self.preview = preview
+        super().__init__("fee changed")
+
+
 def _coded(status: int, code: str, message: str) -> HTTPException:
     return HTTPException(status_code=status, detail={"code": code, "message": message})
 
@@ -66,6 +102,19 @@ def http_error(exc: Exception) -> HTTPException:
         return _coded(409, "ACCOUNT_NOT_READY", ACCOUNT_NOT_READY_MESSAGE)
     if isinstance(exc, PaymentsUnavailable):
         return _coded(503, "PAYMENTS_UNAVAILABLE", PAYMENTS_UNAVAILABLE_MESSAGE)
+    if isinstance(exc, BankAccountNotFound):
+        return _coded(404, "BANK_ACCOUNT_NOT_FOUND", BANK_ACCOUNT_NOT_FOUND_MESSAGE)
+    if isinstance(exc, BankNotSupported):
+        return _coded(422, "BANK_NOT_SUPPORTED", BANK_NOT_SUPPORTED_MESSAGE)
+    if isinstance(exc, BeneficiaryExpired):
+        return _coded(400, "BENEFICIARY_EXPIRED", BENEFICIARY_EXPIRED_MESSAGE)
+    if isinstance(exc, BankUnavailable):
+        return _coded(422, "BANK_UNAVAILABLE", BANK_UNAVAILABLE_MESSAGE)
+    if isinstance(exc, FeeChanged):
+        err = _coded(409, "FEE_CHANGED", FEE_CHANGED_MESSAGE)
+        if exc.preview is not None:
+            err.detail["details"] = exc.preview  # type: ignore[index]
+        return err
     raise exc
 
 

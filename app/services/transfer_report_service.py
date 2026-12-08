@@ -24,11 +24,15 @@ REPORT_ALREADY_OPEN_MESSAGE = "You have already reported this. We are looking in
 NOTE_TOO_LONG_MESSAGE = "Keep your note to 500 characters or fewer."
 REQUEST_NOT_FOUND_MESSAGE = "We could not find that request."
 
-_REPORTABLE = (TransactionType.p2p_sent, TransactionType.p2p_received)
+_REPORTABLE = (
+    TransactionType.p2p_sent,
+    TransactionType.p2p_received,
+    TransactionType.bank_transfer,
+)
 
 
 class ReportTargetNotFound(Exception):
-    """Unknown, not owned, not a P2P transaction (or not the payee of the request)."""
+    """Unknown, not owned, not a P2P or bank transfer (or not the payee of the request)."""
 
 
 class ReportAlreadyOpen(Exception):

@@ -17,6 +17,7 @@ from typing import Literal
 from urllib.parse import urlparse
 from uuid import UUID
 
+from sqlalchemy import literal
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -24,6 +25,7 @@ from app.core.config import settings
 from app.core.logger import log
 from app.db.models._enums import TransactionStatus, TransactionType
 from app.db.models.anchor_account import AnchorAccount
+from app.db.models.anchor_nip_transfer import AnchorNipTransfer
 from app.db.models.payment import Payment, PaymentStatus
 from app.db.models.wallet_credit_key import WalletCreditKey
 from app.integrations.anchor.schemas import redact_digits
@@ -49,6 +51,7 @@ class InboundOutcome(str, enum.Enum):
     rejected_type = "rejected_type"
     not_payment_settlement = "not_payment_settlement"
     amount_mismatch = "amount_mismatch"
+    nip_return_ignored = "nip_return_ignored"
 
 
 # Outcomes the webhook dispatcher marks processed with an "ignored:<outcome>"
@@ -59,6 +62,7 @@ IGNORED_OUTCOMES = frozenset(
         InboundOutcome.not_found,
         InboundOutcome.not_payment_settlement,
         InboundOutcome.amount_mismatch,
+        InboundOutcome.nip_return_ignored,
     }
 )
 
@@ -112,10 +116,51 @@ class AnchorInboundService:
     def _ensure_wallet(self, user_id: UUID) -> None:
         WalletService(db=self._db).ensure_wallet(user_id)
 
+    def _is_nip_return(
+        self,
+        account_id: str | None,
+        ids: list[str | None],
+        references: list[str | None],
+        sessions: list[str | None] | None = None,
+    ) -> bool:
+        """R5-p6: a credit that points at one of OUR outbound NIP transfers (by
+        Anchor transfer id, NIBSS session id, or a reference that starts with a
+        base reference of ours) AND lands on that transfer's own sender deposit
+        account is the money Anchor returned for a failed or reversed transfer.
+        ``settle_nip`` owns that credit, so it must never also be credited as
+        inbound money. A credit to ANY other account is never suppressed: a
+        Timpbills user can NIP-pay another Timpbills user's NUBAN (L9 falls
+        through to NIP for a non-active account), and that recipient's credit
+        carries the same session id and must still be credited. NOTE: the shape
+        of a return is UNVERIFIED (the sandbox cannot produce one), so this
+        matches on every id and reference we can see."""
+        if not account_id:
+            return False  # cannot tie it to a sender; the payment-level check runs with its account
+        own = (
+            self._db.query(AnchorNipTransfer.id)
+            .join(AnchorAccount, AnchorAccount.user_id == AnchorNipTransfer.user_id)
+            .filter(AnchorAccount.deposit_account_id == account_id)
+        )
+        found = [i for i in ids if i]
+        if found and own.filter(AnchorNipTransfer.anchor_transfer_id.in_(found)).first():
+            return True
+        sess = [x for x in (sessions or []) if x]
+        if sess and own.filter(AnchorNipTransfer.session_id.in_(sess)).first():
+            return True
+        for ref in references:
+            if ref and own.filter(
+                literal(ref.lower()).like(AnchorNipTransfer.base_reference + "%")
+            ).first():
+                return True
+        return False
+
     async def apply(self, inbound_id: str, *, source: Source) -> InboundResult:
         t = await self._client.get_inbound_transfer(inbound_id)
         if t is None:
             return InboundResult(InboundOutcome.not_found)
+        if self._is_nip_return(t.account_id, [t.id], [t.reference], [t.session_id]):
+            log.info("anchor_nip_return_ignored inbound=%s", t.id)
+            return InboundResult(InboundOutcome.nip_return_ignored)
         if not _type_allowed(t.type) or t.amount_kobo <= 0:
             log.warning(
                 "anchor inbound: rejected id=%s type=%r amount_ok=%s",
@@ -246,6 +291,11 @@ class AnchorInboundService:
         if txn is None:
             log.warning("anchor_payment_not_found transaction=%s", transaction_id)
             return InboundResult(InboundOutcome.not_found)
+        if self._is_nip_return(
+            txn.account_id, [txn.id, txn.transfer_id], [txn.reference], [txn.session_id]
+        ):
+            log.info("anchor_nip_return_ignored transaction=%s", txn.id)
+            return InboundResult(InboundOutcome.nip_return_ignored)
         if not (
             txn.type == _NIP_TXN_TYPE
             and txn.transaction_type == _SETTLEMENT
@@ -271,6 +321,9 @@ class AnchorInboundService:
         if p is None:
             log.warning("anchor_payment_not_found payment=%s", payment_id)
             return InboundResult(InboundOutcome.not_found)
+        if self._is_nip_return(p.account_id, [p.id], [p.reference], [p.session_id]):
+            log.info("anchor_nip_return_ignored payment=%s", p.id)
+            return InboundResult(InboundOutcome.nip_return_ignored)
 
         acct = (
             self._db.query(AnchorAccount)

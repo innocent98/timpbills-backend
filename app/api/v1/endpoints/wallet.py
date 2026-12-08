@@ -2,8 +2,10 @@ import logging
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy.orm import Session
 
 from app.api.deps import (
+    get_db,
     get_idempotency_service,
     get_paystack_provider,
     get_transaction_service,
@@ -26,6 +28,8 @@ from app.schemas.virtual_account import (
     VirtualAccountResponse,
 )
 from app.schemas.wallet import FundWalletRequest, FundWalletResponse, WalletResponse
+from app.services.anchor_money_errors import PaymentsUnavailable
+from app.services.bank_out_gate import guard_bank_out
 from app.services.idempotency_service import IdempotencyConflict, IdempotencyService
 from app.services.transaction_service import TransactionService
 from app.services.virtual_account_service import (
@@ -41,12 +45,25 @@ log = logging.getLogger(__name__)
 router = APIRouter(prefix="/wallet", tags=["wallet"])
 
 
+def _bank_transfers_enabled(db: Session, provider: WalletProvider) -> bool:
+    """L2: the app shows "To bank" only when this is true. An Anchor wallet and
+    every bank-out switch on; absent settings read as off."""
+    if provider is not WalletProvider.anchor:
+        return False
+    try:
+        guard_bank_out(db)
+    except PaymentsUnavailable:
+        return False
+    return True
+
+
 @router.get("", response_model=None)
 @limiter.limit("30/minute", key_func=per_user_or_ip)
 async def get_wallet(
     request: Request,
     user: User = Depends(require_full_auth_gates),
     svc: WalletService = Depends(get_wallet_service),
+    db: Session = Depends(get_db),
 ):
     w = svc.get_or_create(user_id=user.id)
     provider = w.provider.value
@@ -55,6 +72,7 @@ async def get_wallet(
         balance_cap=w.balance_cap,
         provider=provider,
         card_funding_enabled=w.provider is not WalletProvider.anchor,
+        bank_transfers_enabled=_bank_transfers_enabled(db, w.provider),
     )
     return success(
         body.model_dump(mode="json"),

@@ -24,7 +24,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
 from redis.exceptions import RedisError, WatchError
@@ -39,12 +39,14 @@ from app.db.models._enums import (
     BookPurpose,
     BookStatus,
     MoneyRequestStatus,
+    NipStatus,
     TransactionStatus,
     TransactionType,
     WalletProvider,
 )
 from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
 from app.db.models.anchor_book_transfer import AnchorBookTransfer
+from app.db.models.anchor_nip_transfer import AnchorNipTransfer
 from app.db.models.money_request import MoneyRequest
 from app.db.models.payment import Payment, PaymentStatus
 from app.db.models.transaction import Transaction
@@ -85,6 +87,10 @@ from app.services.wallet_service import (
     WalletSpendLocked,
 )
 
+if TYPE_CHECKING:
+    from app.services.anchor_bank_transfer_service import BankResult
+    from app.services.bank_transfer_lookup_service import BeneficiaryRef
+
 __all__ = [
     "AccountFrozen",
     "AnchorMoneyService",
@@ -115,6 +121,10 @@ _OUTBOX_KEY = "anchor_outbox"
 _KILL_SWITCH = "anchor_money_out_enabled"
 _P2P_SWITCH = "anchor_p2p_enabled"
 _REASON_MAX_BYTES = 100  # Task 0: Anchor's `reason` limit
+
+# A fee debit (phase 6) is a purchase debit in every sweep branch (L5): the same
+# lookup-only settle, the same late-completion refund.
+PURCHASE_LIKE: tuple[BookPurpose, ...] = (BookPurpose.purchase, BookPurpose.fee)
 
 CODE_INSUFFICIENT = "insufficient_balance"
 CODE_FROZEN = "account_frozen"
@@ -384,7 +394,9 @@ class AnchorMoneyService:
             self._fail_tx(tx, "anchor_lock_busy")
             raise PurchaseInFlight() from None
 
-    async def _debit_locked(self, tx: Transaction) -> DebitResult:
+    async def _debit_locked(
+        self, tx: Transaction, purpose: BookPurpose = BookPurpose.purchase
+    ) -> DebitResult:
         user_id, tx_id, tx_ref = tx.user_id, tx.id, tx.reference
         amount = Decimal(tx.amount)
         if self._p2p_in_flight(user_id, include_purchases=False):
@@ -431,7 +443,7 @@ class AnchorMoneyService:
             user_id=user_id,
             transaction_id=tx_id,
             direction=BookDirection.debit,
-            purpose=BookPurpose.purchase,
+            purpose=purpose,
             status=BookStatus.sending,
             amount_kobo=_kobo(amount),
             base_reference=book_reference(tx_ref, BookDirection.debit),
@@ -448,7 +460,7 @@ class AnchorMoneyService:
                 source_account_id=deposit_id,
                 destination_account_id=master_id,
                 amount_kobo=_kobo(amount),
-                reason=f"Timpbills purchase {tx_ref}",
+                reason=f"Timpbills {purpose.value} {tx_ref}",
                 max_attempts=1,
             )
         except AnchorSendUnknown:
@@ -647,14 +659,26 @@ class AnchorMoneyService:
         if include_purchases:
             open_kinds = open_kinds | (
                 (AnchorBookTransfer.direction == BookDirection.debit)
-                & (AnchorBookTransfer.purpose == BookPurpose.purchase)
+                & AnchorBookTransfer.purpose.in_(PURCHASE_LIKE)
             )
-        return (
+        if (
             self._db.query(AnchorBookTransfer.id)
             .filter(
                 AnchorBookTransfer.user_id == user_id,
                 AnchorBookTransfer.status == BookStatus.sending,
                 open_kinds,
+            )
+            .first()
+            is not None
+        ):
+            return True
+        # L14: a NIP transfer whose create outcome is unknown owns the money.
+        # An accepted (pending) one is not ambiguous and blocks nothing.
+        return (
+            self._db.query(AnchorNipTransfer.id)
+            .filter(
+                AnchorNipTransfer.user_id == user_id,
+                AnchorNipTransfer.status == NipStatus.sending,
             )
             .first()
             is not None
@@ -1239,6 +1263,64 @@ class AnchorMoneyService:
             self.notify_p2p_completed(claim.tx_id)
         return done
 
+    # ── bank transfers out (phase 6): the logic lives in its own module ─────
+
+    async def send_bank_transfer(
+        self,
+        *,
+        user_id: UUID,
+        beneficiary: BeneficiaryRef,
+        amount: Decimal,
+        narration: str | None,
+        expected_fee: Decimal,
+        idem_key: str | None,
+    ) -> BankResult:
+        """Wallet to bank account by NIP. See ``anchor_bank_transfer_service``."""
+        from app.services.anchor_bank_transfer_service import (  # noqa: PLC0415
+            AnchorBankTransferService,
+        )
+
+        return await AnchorBankTransferService(self).send(
+            user_id=user_id,
+            beneficiary=beneficiary,
+            amount=amount,
+            narration=narration,
+            expected_fee=expected_fee,
+            idem_key=idem_key,
+        )
+
+    def _after_nip_accepted(self, row_id: UUID, result: TransferResult) -> None:
+        """Called once, after the PENDING commit of a NIP create that Anchor
+        accepted, still inside the sender's money lock. A create answered
+        COMPLETED settles now; PENDING is left to the webhook and the sweep.
+        Exceptions are logged and swallowed by the caller."""
+        if result.status == "COMPLETED":
+            self.settle_nip(row_id, result)
+
+    def _nip(self):
+        from app.services.anchor_bank_transfer_service import (  # noqa: PLC0415
+            AnchorBankTransferService,
+        )
+
+        return AnchorBankTransferService(self)
+
+    def settle_nip(self, row_id: UUID, result: TransferResult):
+        """The one idempotent settle path for a NIP transfer (L16). Sync; commits
+        its own work and notifies after the commit. Returns a ``NipSettleOutcome``."""
+        return self._nip().settle_nip(row_id, result)
+
+    def notify_bank_transfer(self, tx_id: UUID, state: str, refund: Decimal | None = None) -> bool:
+        return self._nip().notify_bank_transfer(tx_id, state, refund)
+
+    async def revisit_nip_absent(self, row_id: UUID):
+        return await self._nip().revisit_absent(row_id)
+
+    async def sweep_nip_row(self, row_id: UUID):
+        return await self._nip().sweep_row(row_id)
+
+    async def sweep_nip_orphans(self) -> int:
+        return await self._nip().sweep_orphans()
+
     # ── staging (credits, clawbacks): never commits ─────────────────────────
 
     def _stage(
@@ -1314,7 +1396,7 @@ class AnchorMoneyService:
         if (
             (
                 row.direction == BookDirection.transfer
-                or (row.direction == BookDirection.debit and row.purpose == BookPurpose.purchase)
+                or (row.direction == BookDirection.debit and row.purpose in PURCHASE_LIKE)
             )
             and created is not None
             and now - created < PURCHASE_GRACE
@@ -1372,7 +1454,7 @@ class AnchorMoneyService:
             start = max(claim.last_attempt, 1)
 
         is_purchase_debit = (
-            claim.direction == BookDirection.debit and claim.purpose == BookPurpose.purchase
+            claim.direction == BookDirection.debit and claim.purpose in PURCHASE_LIKE
         )
         if claim.direction == BookDirection.transfer:
             return await self._settle_transfer_claimed(claim, start)
@@ -1486,7 +1568,7 @@ class AnchorMoneyService:
             .execution_options(populate_existing=True)
         ).scalar_one()
         is_credit = claim.direction == BookDirection.credit
-        is_purchase = claim.purpose == BookPurpose.purchase and not is_credit
+        is_purchase = claim.purpose in PURCHASE_LIKE and not is_credit
         is_transfer = claim.direction == BookDirection.transfer
 
         if result is None:

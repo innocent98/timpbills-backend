@@ -401,10 +401,10 @@ async def _revisit_failed_purchase_debits(
     """M4: purchase debits that ended ``failed`` as absent (never confirmed at
     Anchor) are looked up again for 24 h, at most every 10 minutes per row; one
     that turns out COMPLETED is booked late with its refund staged."""
-    from app.db.models._enums import BookDirection, BookPurpose, BookStatus
+    from app.db.models._enums import BookDirection, BookStatus
     from app.db.models.anchor_book_transfer import AnchorBookTransfer
     from app.services.anchor_book_events import REVISIT_WINDOW, revisit_failed_purchase_debit
-    from app.services.anchor_money_service import AnchorMoneyService
+    from app.services.anchor_money_service import PURCHASE_LIKE, AnchorMoneyService
 
     current = now()
     with session_scope() as db:
@@ -416,7 +416,7 @@ async def _revisit_failed_purchase_debits(
                 or_(
                     and_(
                         AnchorBookTransfer.direction == BookDirection.debit,
-                        AnchorBookTransfer.purpose == BookPurpose.purchase,
+                        AnchorBookTransfer.purpose.in_(PURCHASE_LIKE),
                     ),
                     AnchorBookTransfer.direction == BookDirection.transfer,
                 ),
@@ -507,3 +507,98 @@ def settle_anchor_book_transfers() -> int:
         asyncio.run(_alert_outbox_paused_then_close())
         return 0
     return asyncio.run(_book_sweep_then_close(select_anchor_client()))
+
+
+_NIP_SWEEP_LIMIT = 100
+
+
+async def settle_anchor_nip_transfers_impl(
+    session_scope: Callable[[], AbstractContextManager[Session]],
+    client: Any,
+    redis: Any,
+    now: Callable[[], datetime] = lambda: datetime.now(UTC),
+) -> int:
+    """L18, R6-p6: the NIP backstop. ``sending`` rows older than 2 minutes get a
+    lookup by reference (never a create); ``pending`` rows that are due get
+    ``verify_transfer``; orphan bank transfers without a NIP row are failed.
+    Each row runs in its own session. Returns the number of rows touched."""
+    from app.db.models._enums import NipStatus
+    from app.db.models.anchor_nip_transfer import AnchorNipTransfer
+    from app.services.anchor_money_service import PURCHASE_GRACE, AnchorMoneyService
+
+    current = now()
+    with session_scope() as db:
+        ids = [
+            r[0]
+            for r in db.query(AnchorNipTransfer.id)
+            .filter(
+                or_(
+                    and_(
+                        AnchorNipTransfer.status == NipStatus.sending,
+                        AnchorNipTransfer.created_at < current - PURCHASE_GRACE,
+                    ),
+                    and_(
+                        AnchorNipTransfer.status == NipStatus.pending,
+                        or_(
+                            AnchorNipTransfer.next_check_at.is_(None),
+                            AnchorNipTransfer.next_check_at <= current,
+                        ),
+                    ),
+                    # S1: rows failed as absent are looked up for 24 hours
+                    and_(
+                        AnchorNipTransfer.status == NipStatus.failed,
+                        AnchorNipTransfer.failure_reason == "absent",
+                        AnchorNipTransfer.anchor_transfer_id.is_(None),
+                        AnchorNipTransfer.created_at > current - timedelta(hours=24),
+                        or_(
+                            AnchorNipTransfer.next_check_at.is_(None),
+                            AnchorNipTransfer.next_check_at <= current,
+                        ),
+                    ),
+                )
+            )
+            .order_by(AnchorNipTransfer.created_at.asc())
+            .limit(_NIP_SWEEP_LIMIT)
+            .all()
+        ]
+    ran = 0
+    for row_id in ids:
+        try:
+            with session_scope() as db:
+                svc = AnchorMoneyService(db, client, redis, now=now)
+                row = db.get(AnchorNipTransfer, row_id)
+                if row is not None and row.status == NipStatus.failed:
+                    await svc.revisit_nip_absent(row_id)
+                else:
+                    await svc.sweep_nip_row(row_id)
+            ran += 1
+        except Exception as exc:  # noqa: BLE001
+            log.warning(
+                "settle_anchor_nip_transfers: failed row=%s err=%s", row_id, type(exc).__name__
+            )
+    try:
+        with session_scope() as db:
+            ran += await AnchorMoneyService(db, client, redis, now=now).sweep_nip_orphans()
+    except Exception as exc:  # noqa: BLE001
+        log.warning("settle_anchor_nip_transfers: orphan sweep failed err=%s", type(exc).__name__)
+    return ran
+
+
+async def _nip_sweep_then_close(client: Any) -> int:
+    from redis.asyncio import Redis
+
+    redis = Redis.from_url(settings.REDIS_URL, decode_responses=True)
+    try:
+        return await settle_anchor_nip_transfers_impl(_session_scope, client, redis)
+    finally:
+        await redis.aclose()
+        await shutdown_http()
+
+
+@celery_app.task(name="app.workers.tasks.anchor_tasks.settle_anchor_nip_transfers")
+def settle_anchor_nip_transfers() -> int:
+    from app.integrations.anchor.factory import select_anchor_client
+
+    if not settings.ANCHOR_ENABLED:
+        return 0
+    return asyncio.run(_nip_sweep_then_close(select_anchor_client()))

@@ -34,6 +34,7 @@ from app.api.deps import (
 )
 from app.db.models._enums import (
     BookStatus,
+    NipStatus,
     TransactionStatus,
     TransactionType,
     TransferReportStatus,
@@ -161,6 +162,26 @@ async def admin_trigger_refund(
             detail={
                 "code": "UNREFUNDABLE_TX_TYPE",
                 "message": f"Cannot manually refund tx of type {tx.type.value}",
+            },
+        )
+
+    # Bank transfers settle only through Anchor (settle_nip, the NIP sweep and
+    # the orphan-fee sweep own every refund of the amount, the fee and the
+    # stamp duty). A manual refund would stack on Anchor's own outcome: a
+    # payout plus a refund, or a second refund of a failed transfer.
+    if tx.type in (
+        TransactionType.bank_transfer,
+        TransactionType.transfer_fee,
+        TransactionType.levy,
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "SETTLED_BY_ANCHOR",
+                "message": (
+                    "Bank transfers, their fees and stamp duty are refunded only from "
+                    "Anchor's outcome. Check the NIP transfer list instead."
+                ),
             },
         )
 
@@ -597,6 +618,25 @@ async def admin_anchor_book_transfer_list(
     status_enum = parse_enum_or_400(BookStatus, status, field="status")
     data = AdminService(db=db).list_anchor_book_transfers(
         limit=limit, offset=offset, status=status_enum, min_attempts=min_attempts
+    )
+    return success(data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.get("/anchor/nip-transfers", response_model=None)
+async def admin_anchor_nip_transfer_list(
+    request: Request,
+    admin: Annotated[AdminUser, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    status: str | None = Query(default=None),
+):
+    """Bank transfer (NIP) outbox. ``status`` is sending, pending, successful,
+    failed or reversed (default all); other values are 400 ``INVALID_FILTER``.
+    Ids, kobo amounts, age and outcome code only."""
+    status_enum = parse_enum_or_400(NipStatus, status, field="status")
+    data = AdminService(db=db).list_anchor_nip_transfers(
+        limit=limit, offset=offset, status=status_enum
     )
     return success(data, request_id=getattr(request.state, "request_id", None))
 

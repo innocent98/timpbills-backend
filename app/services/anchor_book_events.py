@@ -24,13 +24,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.logger import log
-from app.db.models._enums import BookDirection, BookPurpose, BookStatus
+from app.db.models._enums import BookDirection, BookStatus
 from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
 from app.db.models.anchor_book_transfer import AnchorBookTransfer
 from app.db.models.wallet_credit_key import WalletCreditKey
 from app.integrations.anchor.schemas import TransferResult
 from app.services.anchor_master import get_master_account_id
 from app.services.anchor_money_service import (
+    PURCHASE_LIKE,
     AnchorMoneyService,
     BookRaceLost,
     SettleOutcome,
@@ -152,7 +153,7 @@ async def plan_book_transfer(
         if (
             row.status == BookStatus.failed
             and row.direction == BookDirection.debit
-            and row.purpose == BookPurpose.purchase
+            and row.purpose in PURCHASE_LIKE
             and transfer.status == "COMPLETED"
         ):
             return plan(BookAction.late_purchase_debit, row)
@@ -254,7 +255,7 @@ async def revisit_failed_purchase_debit(
         row is None
         or row.status != BookStatus.failed
         or row.direction != BookDirection.debit
-        or row.purpose != BookPurpose.purchase
+        or row.purpose not in PURCHASE_LIKE
     ):
         return None
     row.next_attempt_at = now + REVISIT_EVERY

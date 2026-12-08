@@ -9,6 +9,7 @@ class WalletResponse(BaseModel):
     currency: str = "NGN"
     provider: str = "paystack"
     card_funding_enabled: bool = True
+    bank_transfers_enabled: bool = False
 
 
 class FundWalletRequest(BaseModel):

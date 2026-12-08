@@ -1,0 +1,8 @@
+Transfer returned
+
+Your transfer of ₦{{ amount }} to {{ account_name }} was returned by the bank. ₦{{ refund }} is back in your balance.
+Reference: {{ reference }}
+
+Need help? Reply to this email.
+
+Timpbills

@@ -19,6 +19,7 @@ from app.core.logger import log
 from app.db.models._enums import (
     BookDirection,
     BookStatus,
+    NipStatus,
     TransactionStatus,
     TransactionType,
     TransferReportStatus,
@@ -26,6 +27,7 @@ from app.db.models._enums import (
 from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
 from app.db.models.anchor_balance_drift import AnchorBalanceDrift, DriftStatus
 from app.db.models.anchor_book_transfer import AnchorBookTransfer
+from app.db.models.anchor_nip_transfer import AnchorNipTransfer
 from app.db.models.notification_log import (
     NotificationChannel,
     NotificationLog,
@@ -670,6 +672,56 @@ class AdminService:
                 "created_at": _iso(b.created_at),
             }
             for b, email in rows
+        ]
+        return {"items": items, "total": total, "limit": limit, "offset": offset}
+
+    def list_anchor_nip_transfers(
+        self, *, limit: int, offset: int, status: NipStatus | None = None
+    ) -> dict:
+        """NIP (bank transfer) outbox rows, newest first. Ids, kobo amounts,
+        status, age and the outcome code only: never names, account numbers,
+        narrations, Anchor ids or response bodies."""
+        query = self._db.query(AnchorNipTransfer)
+        if status is not None:
+            query = query.filter(AnchorNipTransfer.status == status)
+        total = query.count()
+        rows = (
+            query.order_by(AnchorNipTransfer.created_at.desc(), AnchorNipTransfer.id.desc())
+            .limit(limit)
+            .offset(offset)
+            .all()
+        )
+        now = datetime.now(UTC)
+
+        def _aware(v: datetime | None) -> datetime | None:
+            if v is not None and v.tzinfo is None:
+                return v.replace(tzinfo=UTC)
+            return v
+
+        def _iso(v: datetime | None) -> str | None:
+            v = _aware(v)
+            return v.isoformat() if v is not None else None
+
+        items = [
+            {
+                "id": str(r.id),
+                "user_id": str(r.user_id),
+                "transaction_id": str(r.transaction_id),
+                "status": r.status.value,
+                "amount_kobo": int(r.amount_kobo),
+                "fee_kobo": int(r.fee_kobo),
+                "levy_kobo": int(r.levy_kobo),
+                "age_seconds": max(int((now - _aware(r.created_at)).total_seconds()), 0)
+                if r.created_at is not None
+                else None,
+                "checks": r.checks,
+                "failure_reason": r.failure_reason,
+                "next_check_at": _iso(r.next_check_at),
+                "stuck_alerted_at": _iso(r.stuck_alerted_at),
+                "settled_at": _iso(r.settled_at),
+                "created_at": _iso(r.created_at),
+            }
+            for r in rows
         ]
         return {"items": items, "total": total, "limit": limit, "offset": offset}
 

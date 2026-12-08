@@ -25,7 +25,9 @@ def _retry_after_seconds(request: Request) -> int | None:
 
 
 # Fields whose submitted value must never come back in a 422 body.
-_PII_FIELDS = frozenset({"narration", "note", "value", "recipient_ref"})
+_PII_FIELDS = frozenset(
+    {"narration", "note", "value", "recipient_ref", "account_number", "beneficiary_ref"}
+)
 
 
 def _scrub_pii_inputs(errors: list[dict]) -> list[dict]:
@@ -38,7 +40,8 @@ def _scrub_pii_inputs(errors: list[dict]) -> list[dict]:
         if raw or tuple(err.get("loc", ())) == ("body",) or "id_number" in err.get("loc", ()) or (
             _PII_FIELDS.intersection(err.get("loc", ()))
         ) or (
-            isinstance(value, dict) and "id_number" in value
+            isinstance(value, dict)
+            and ("id_number" in value or _PII_FIELDS.intersection(value))
         ):
             err = {k: v for k, v in err.items() if k != "input"}
         scrubbed.append(err)

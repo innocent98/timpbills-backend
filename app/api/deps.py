@@ -23,6 +23,7 @@ from app.integrations.email.base import EmailProvider
 from app.integrations.termii import factory as _termii_factory
 from app.services.admin_session_store import AdminSessionStore
 from app.services.auth_service import AuthService
+from app.services.bank_transfer_lookup_service import BankTransferLookupService
 from app.services.gift_card_service import GiftCardService
 from app.services.money_request_service import MoneyRequestService
 from app.services.p2p_recipient_service import P2PRecipientService
@@ -600,6 +601,13 @@ def get_p2p_recipient_service(
     redis: Redis = Depends(get_redis),
 ) -> P2PRecipientService:
     return P2PRecipientService(db=db, redis=redis)
+
+
+def get_bank_transfer_lookup_service(
+    db: Session = Depends(get_db),
+    redis: Redis = Depends(get_redis),
+) -> BankTransferLookupService:
+    return BankTransferLookupService(db, select_anchor_client(), redis)
 
 
 def get_money_request_service(

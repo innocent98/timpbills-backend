@@ -155,6 +155,20 @@ async def test_non_p2p_transaction_not_reportable_404(client, db_session):
 
 
 @pytest.mark.asyncio
+async def test_bank_transfer_reportable(client, db_session):
+    me, _, h = await _setup(client, db_session)
+    _tx(db_session, me, TransactionType.bank_transfer, "TX-BANK", "TX-NONE")
+    r = await client.post(_url("TX-BANK"), json={"reason": "wrong_person"}, headers=h)
+    assert r.status_code == 201, r.text
+    row = db_session.query(TransferReport).one()
+    assert db_session.get(Transaction, row.transaction_id).reference == "TX-BANK"
+    # Fee and stamp duty rows stay unreportable: only the transfer itself is.
+    _tx(db_session, me, TransactionType.transfer_fee, "TX-FEE", "TX-BANK")
+    r = await client.post(_url("TX-FEE"), json={"reason": "other"}, headers=h)
+    assert r.status_code == 404
+
+
+@pytest.mark.asyncio
 async def test_second_open_report_409_exact_copy(client, db_session):
     _, _, h = await _setup(client, db_session)
     assert (await client.post(_url(), json={"reason": "other"}, headers=h)).status_code == 201

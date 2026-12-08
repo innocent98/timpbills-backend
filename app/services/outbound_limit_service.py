@@ -35,7 +35,10 @@ TIER_LIMITS: dict[KycLevel, tuple[Decimal, Decimal]] = {
     KycLevel.tier_3: _TIER_3,
 }
 
-COUNTED_TYPES: tuple[TransactionType, ...] = (TransactionType.p2p_sent,)
+COUNTED_TYPES: tuple[TransactionType, ...] = (
+    TransactionType.p2p_sent,
+    TransactionType.bank_transfer,
+)
 COUNTED_STATUSES = (
     TransactionStatus.pending,
     TransactionStatus.processing,
