@@ -150,7 +150,7 @@ class FakeAnchorClient:
             # The real API answers 400 "Invalid input ... for field reference".
             raise AnchorError(400, "Invalid input supplied for field reference")
         self._seq += 1
-        if len(reason.encode("utf-8")) > 100 and len(reason) > 100:
+        if len(reason.encode("utf-8")) > 100:
             # The real API answers 400 "Invalid input ... supplied for field reason".
             raise AnchorError(400, "Invalid input supplied for field reason")
         self.reasons[reference] = reason

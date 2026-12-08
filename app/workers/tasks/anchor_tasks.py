@@ -413,8 +413,13 @@ async def _revisit_failed_purchase_debits(
             for r in db.query(AnchorBookTransfer.id)
             .filter(
                 AnchorBookTransfer.status == BookStatus.failed,
-                AnchorBookTransfer.direction == BookDirection.debit,
-                AnchorBookTransfer.purpose == BookPurpose.purchase,
+                or_(
+                    and_(
+                        AnchorBookTransfer.direction == BookDirection.debit,
+                        AnchorBookTransfer.purpose == BookPurpose.purchase,
+                    ),
+                    AnchorBookTransfer.direction == BookDirection.transfer,
+                ),
                 AnchorBookTransfer.anchor_transfer_id.is_(None),
                 AnchorBookTransfer.created_at > current - REVISIT_WINDOW,
                 or_(
@@ -431,7 +436,11 @@ async def _revisit_failed_purchase_debits(
         try:
             with session_scope() as db:
                 svc = AnchorMoneyService(db, client, redis, now=now)
-                await revisit_failed_purchase_debit(db, svc, client, redis, row_id, current)
+                row = db.get(AnchorBookTransfer, row_id)
+                if row is not None and row.direction == BookDirection.transfer:
+                    await svc.revisit_failed_transfer(row_id, current)
+                else:
+                    await revisit_failed_purchase_debit(db, svc, client, redis, row_id, current)
             ran += 1
         except Exception as exc:  # noqa: BLE001
             log.warning(

@@ -33,6 +33,7 @@ from app.integrations.anchor.schemas import TransferResult
 from app.services.anchor_money_errors import (
     AccountFrozen,
     AmountTooLow,
+    BookRaceLost,
     LimitExceeded,
     PaymentsUnavailable,
     PurchaseInFlight,
@@ -936,6 +937,254 @@ async def test_request_with_failed_prior_payment_is_payable_again(env):
     env.fake.freeze_destination(DEP_B)
     assert (await _send(env, "100.00", request_id=rid)).outcome is P2POutcome.failed
     env.fake.frozen_destination.clear()
-    env.db.query(AnchorBookTransfer).delete()
-    env.db.commit()
     assert (await _send(env, "100.00", request_id=rid)).outcome is P2POutcome.completed
+
+
+# ── fix round 1 ─────────────────────────────────────────────────────────────
+
+
+async def test_purchase_blocked_by_p2p_row_reason_label(env):
+    await _unknown(env)
+    env.fake.get_transfer_by_reference = FakeAnchorClient.get_transfer_by_reference.__get__(
+        env.fake
+    )
+    tx = TransactionService(db=env.db).create(
+        user_id=env.a, type=TransactionType.airtime, amount=Decimal("100.00")
+    )
+    with pytest.raises(PurchaseInFlight):
+        await env.svc.debit_for_purchase(tx)
+    env.db.refresh(tx)
+    assert TransactionService(db=env.db).events_for(tx)[-1].reason == "anchor_p2p_in_flight"
+
+
+async def test_purchase_not_blocked_by_a_sending_purchase_row(env):
+    old = TransactionService(db=env.db).create(
+        user_id=env.a, type=TransactionType.airtime, amount=Decimal("100.00")
+    )
+    env.db.add(
+        AnchorBookTransfer(
+            id=uuid4(),
+            user_id=env.a,
+            transaction_id=old.id,
+            direction=BookDirection.debit,
+            purpose=BookPurpose.purchase,
+            status=BookStatus.sending,
+            amount_kobo=10_000,
+            base_reference="old-d",
+            last_attempt=1,
+        )
+    )
+    env.db.commit()
+    tx = TransactionService(db=env.db).create(
+        user_id=env.a, type=TransactionType.airtime, amount=Decimal("100.00")
+    )
+    res = await env.svc.debit_for_purchase(tx)  # phase 4 behaviour unchanged
+    assert res.outcome.value == "completed"
+
+
+async def _close_by_sweep_then_land(env):
+    """Sweep failed the send as absent, then the transfer lands at Anchor."""
+    await _unknown(env)
+    env.fake.get_transfer_by_reference = FakeAnchorClient.get_transfer_by_reference.__get__(
+        env.fake
+    )
+    env.fake.create_book_transfer = FakeAnchorClient.create_book_transfer.__get__(env.fake)
+    env.clock["now"] = datetime.now(UTC) + timedelta(minutes=3)
+    assert await env.svc.settle(_row(env).id) is SettleOutcome.failed
+    row = _row(env)
+    await env.fake.create_book_transfer(
+        source_account_id=DEP_A,
+        destination_account_id=DEP_B,
+        amount_kobo=10_000,
+        reference=f"{row.base_reference}-a1",
+        reason="late",
+    )
+    return row
+
+
+async def test_revisit_books_a_transfer_that_landed_after_close(env, notified, logs):
+    row = await _close_by_sweep_then_land(env)
+    out = await env.svc.revisit_failed_transfer(row.id, env.clock["now"])
+    assert out is SettleOutcome.completed
+    assert _bal(env, env.a) == Decimal("4900.00") and _bal(env, env.b) == Decimal("200.00")
+    sent = _txs(env, TransactionType.p2p_sent)[0]
+    assert sent.status == TransactionStatus.success
+    assert _row(env).status == BookStatus.completed
+    assert "anchor_p2p_completed_after_close" in logs.text
+    assert notified == [str(sent.id)]
+    assert len(_txs(env, TransactionType.p2p_received)) == 1
+    # a replay books nothing more
+    assert await env.svc.revisit_failed_transfer(row.id, env.clock["now"]) is None
+    assert _bal(env, env.a) == Decimal("4900.00")
+
+
+async def test_revisit_finds_nothing_when_absent_and_schedules_next(env):
+    await _unknown(env)
+    env.fake.get_transfer_by_reference = FakeAnchorClient.get_transfer_by_reference.__get__(
+        env.fake
+    )
+    env.clock["now"] = datetime.now(UTC) + timedelta(minutes=3)
+    await env.svc.settle(_row(env).id)
+    row = _row(env)
+    assert await env.svc.revisit_failed_transfer(row.id, env.clock["now"]) is None
+    assert _row(env).next_attempt_at is not None
+    assert _bal(env, env.a) == Decimal("5000.00")
+
+
+async def test_revisit_late_completion_marks_pending_request_paid(env):
+    rid = _request(env)
+    calls = {"n": 0}
+    orig = env.fake.get_transfer_by_reference
+
+    async def flaky(ref):
+        calls["n"] += 1
+        if calls["n"] >= 2:
+            raise AnchorUnavailable(503, "x")
+        return await orig(ref)
+
+    async def boom(**k):
+        raise AnchorUnavailable(503, "x")
+
+    real_create = env.fake.create_book_transfer
+    env.fake.get_transfer_by_reference = flaky
+    env.fake.create_book_transfer = boom
+    await _send(env, "100.00", request_id=rid)
+    env.fake.get_transfer_by_reference = orig
+    env.fake.create_book_transfer = real_create
+    env.clock["now"] = datetime.now(UTC) + timedelta(minutes=3)
+    await env.svc.settle(_row(env).id)
+    env.db.expire_all()
+    assert env.db.get(MoneyRequest, rid).pay_transaction_id is None
+    row = _row(env)
+    await real_create(
+        source_account_id=DEP_A,
+        destination_account_id=DEP_B,
+        amount_kobo=10_000,
+        reference=f"{row.base_reference}-a1",
+        reason="late",
+    )
+    assert (
+        await env.svc.revisit_failed_transfer(row.id, env.clock["now"]) is SettleOutcome.completed
+    )
+    env.db.expire_all()
+    req = env.db.get(MoneyRequest, rid)
+    assert req.status == MoneyRequestStatus.paid
+    assert req.paid_transaction_id == _txs(env, TransactionType.p2p_sent)[0].id
+
+
+async def test_revisit_late_completion_leaves_a_closed_request_alone(env, logs):
+    rid = _request(env)
+    calls = {"n": 0}
+    orig = env.fake.get_transfer_by_reference
+
+    async def flaky(ref):
+        calls["n"] += 1
+        if calls["n"] >= 2:
+            raise AnchorUnavailable(503, "x")
+        return await orig(ref)
+
+    async def boom(**k):
+        raise AnchorUnavailable(503, "x")
+
+    real_create = env.fake.create_book_transfer
+    env.fake.get_transfer_by_reference = flaky
+    env.fake.create_book_transfer = boom
+    await _send(env, "100.00", request_id=rid)
+    env.fake.get_transfer_by_reference = orig
+    env.clock["now"] = datetime.now(UTC) + timedelta(minutes=3)
+    await env.svc.settle(_row(env).id)
+    env.db.query(MoneyRequest).filter_by(id=rid).update({"status": MoneyRequestStatus.cancelled})
+    env.db.commit()
+    row = _row(env)
+    await real_create(
+        source_account_id=DEP_A,
+        destination_account_id=DEP_B,
+        amount_kobo=10_000,
+        reference=f"{row.base_reference}-a1",
+        reason="late",
+    )
+    assert (
+        await env.svc.revisit_failed_transfer(row.id, env.clock["now"]) is SettleOutcome.completed
+    )
+    env.db.expire_all()
+    req = env.db.get(MoneyRequest, rid)
+    assert req.status == MoneyRequestStatus.cancelled and req.paid_transaction_id is None
+    assert "anchor_p2p_late_request_conflict" in logs.text
+
+
+async def test_sweep_revisit_picks_up_failed_transfer_rows(env, notified):
+    from contextlib import contextmanager
+
+    from app.workers.tasks import anchor_tasks
+
+    row = await _close_by_sweep_then_land(env)
+
+    @contextmanager
+    def scope():
+        yield env.db
+
+    ran = await anchor_tasks._revisit_failed_purchase_debits(
+        scope, env.fake, env.redis, lambda: env.clock["now"]
+    )
+    assert ran == 1
+    assert _row(env).status == BookStatus.completed
+    assert _txs(env, TransactionType.p2p_sent)[0].status == TransactionStatus.success
+    assert row.id == _row(env).id
+
+
+async def test_send_completing_after_sweep_closed_it_books_and_reports_completed(env, logs):
+    real = env.fake.create_book_transfer
+
+    async def slow(**k):
+        out = await real(**k)
+        # the sweep gave up on this send while the request was still in flight
+        env.db.query(AnchorBookTransfer).update({"status": BookStatus.failed})
+        env.db.query(Transaction).update({"status": TransactionStatus.failed})
+        env.db.commit()
+        return out
+
+    env.fake.create_book_transfer = slow
+    res = await _send(env, "100.00")
+    assert res.outcome is P2POutcome.completed
+    assert "anchor_p2p_completed_after_close" in logs.text
+    assert _bal(env, env.a) == Decimal("4900.00") and _bal(env, env.b) == Decimal("200.00")
+    assert _txs(env, TransactionType.p2p_sent)[0].status == TransactionStatus.success
+
+
+async def test_send_reports_real_state_failed_not_pending(env):
+    real = env.fake.create_book_transfer
+
+    async def slow(**k):
+        out = await real(**k)
+        env.db.query(AnchorBookTransfer).update({"status": BookStatus.failed})
+        env.db.query(Transaction).update({"status": TransactionStatus.failed})
+        env.db.commit()
+        return out
+
+    env.fake.create_book_transfer = slow
+
+    def race(*a, **k):
+        raise BookRaceLost("k")
+
+    env.svc._complete_p2p = race
+    res = await _send(env, "100.00")
+    assert res.outcome is P2POutcome.failed
+
+
+def test_reason_check_is_not_an_assert():
+    import inspect
+
+    assert "assert " not in inspect.getsource(p2p_reason)
+
+
+async def test_fake_enforces_100_utf8_bytes(env):
+    from app.integrations.anchor.errors import AnchorError
+
+    with pytest.raises(AnchorError):
+        await env.fake.create_book_transfer(
+            source_account_id=DEP_A,
+            destination_account_id=DEP_B,
+            amount_kobo=100,
+            reference="r-a1",
+            reason="\u20a6" * 40,
+        )

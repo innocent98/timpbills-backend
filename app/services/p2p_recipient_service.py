@@ -103,6 +103,13 @@ class P2PRecipientService:
             )
         )
 
+    def resolve_by_id(self, user_id: UUID, caller_id: UUID) -> User:
+        """Re-validation at send time: the same reachability rule as lookup."""
+        user = self._reachable(caller_id).filter(User.id == user_id).first()
+        if user is None:
+            raise RecipientNotFound()
+        return user
+
     def resolve_by_phone(self, e164: str, caller_id: UUID) -> User:
         user = self._reachable(caller_id).filter(User.phone == e164).first()
         if user is None:
