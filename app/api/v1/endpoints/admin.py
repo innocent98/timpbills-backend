@@ -34,6 +34,7 @@ from app.api.deps import (
 )
 from app.db.models._enums import (
     BookStatus,
+    NipStatus,
     TransactionStatus,
     TransactionType,
     TransferReportStatus,
@@ -597,6 +598,25 @@ async def admin_anchor_book_transfer_list(
     status_enum = parse_enum_or_400(BookStatus, status, field="status")
     data = AdminService(db=db).list_anchor_book_transfers(
         limit=limit, offset=offset, status=status_enum, min_attempts=min_attempts
+    )
+    return success(data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.get("/anchor/nip-transfers", response_model=None)
+async def admin_anchor_nip_transfer_list(
+    request: Request,
+    admin: Annotated[AdminUser, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    status: str | None = Query(default=None),
+):
+    """Bank transfer (NIP) outbox. ``status`` is sending, pending, successful,
+    failed or reversed (default all); other values are 400 ``INVALID_FILTER``.
+    Ids, kobo amounts, age and outcome code only."""
+    status_enum = parse_enum_or_400(NipStatus, status, field="status")
+    data = AdminService(db=db).list_anchor_nip_transfers(
+        limit=limit, offset=offset, status=status_enum
     )
     return success(data, request_id=getattr(request.state, "request_id", None))
 

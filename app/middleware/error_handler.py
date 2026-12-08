@@ -40,7 +40,8 @@ def _scrub_pii_inputs(errors: list[dict]) -> list[dict]:
         if raw or tuple(err.get("loc", ())) == ("body",) or "id_number" in err.get("loc", ()) or (
             _PII_FIELDS.intersection(err.get("loc", ()))
         ) or (
-            isinstance(value, dict) and "id_number" in value
+            isinstance(value, dict)
+            and ("id_number" in value or _PII_FIELDS.intersection(value))
         ):
             err = {k: v for k, v in err.items() if k != "input"}
         scrubbed.append(err)

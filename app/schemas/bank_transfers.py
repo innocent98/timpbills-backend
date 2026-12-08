@@ -1,9 +1,11 @@
 """Schemas of the bank transfer lookup endpoints (phase 6)."""
 
 import re
+from datetime import datetime
+from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 _ACCOUNT_NUMBER = re.compile(r"[0-9]{10}")
 _BANK_CODE = re.compile(r"[A-Za-z0-9]{1,12}")
@@ -48,3 +50,53 @@ class TimpbillsRouteResponse(BaseModel):
     recipient_ref: str
     name: str
     expires_in: int
+
+
+def _no_floats(v):
+    if isinstance(v, float):
+        raise ValueError("amount must be a string")
+    return v
+
+
+class BankPreviewRequest(BaseModel):
+    beneficiary_ref: str = Field(min_length=1, max_length=2000)
+    # Naira, at most 2 decimals, greater than zero. Never a float.
+    amount: Decimal = Field(gt=0, max_digits=15, decimal_places=2)
+
+    _amount_not_float = field_validator("amount", mode="before")(_no_floats)
+
+
+class BankPreviewResponse(BaseModel):
+    amount: str
+    fee: str
+    stamp_duty: str
+    total: str
+    free_transfers_left_today: int
+    daily_remaining: str
+
+
+class BankSendRequest(BaseModel):
+    beneficiary_ref: str = Field(min_length=1, max_length=2000)
+    amount: Decimal = Field(gt=0, max_digits=15, decimal_places=2)
+    # The fee the user saw in the preview; a different fee is 409 FEE_CHANGED.
+    expected_fee: Decimal = Field(ge=0, max_digits=15, decimal_places=2)
+    # No raw cap here: a schema error would echo the text. The 100 character
+    # rule is enforced after cleaning, as NARRATION_TOO_LONG.
+    narration: str | None = None
+
+    _amount_not_float = field_validator("amount", "expected_fee", mode="before")(_no_floats)
+
+
+class BankSendResponse(BaseModel):
+    reference: str
+    # processing (accepted, settling), pending (outcome unknown), or the
+    # current state of a replayed key (success, refunded, ...).
+    status: str
+    amount: Decimal
+    fee: Decimal
+    stamp_duty: Decimal
+    total: Decimal
+    recipient_name: str
+    bank_name: str
+    narration: str | None
+    created_at: datetime

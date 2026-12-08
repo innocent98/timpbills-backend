@@ -15,18 +15,25 @@ from app.api.deps import (
     get_idempotency_service,
     get_money_request_service,
     get_p2p_recipient_service,
+    get_wallet_service,
     require_full_auth_gates,
     require_idempotency_key,
     require_pin_token,
 )
 from app.core.config import settings
 from app.core.limiter import limiter, per_user_or_ip
+from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
 from app.db.models.transaction import Transaction
 from app.db.models.user import User
+from app.db.models.wallet import Wallet
 from app.schemas.bank_transfers import (
     BankOut,
+    BankPreviewRequest,
+    BankPreviewResponse,
     BankResolveRequest,
     BankRouteResponse,
+    BankSendRequest,
+    BankSendResponse,
     TimpbillsRouteResponse,
 )
 from app.schemas.money_requests import MoneyRequestCreate, MoneyRequestOut
@@ -37,6 +44,7 @@ from app.schemas.transfers import (
     P2PSendRequest,
     P2PSendResponse,
 )
+from app.services.anchor_bank_transfer_service import BankOutcome, bank_failed_error
 from app.services.anchor_money_errors import (
     AccountFrozen,
     AmountTooLow,
@@ -48,6 +56,7 @@ from app.services.anchor_money_errors import (
 )
 from app.services.anchor_money_service import AnchorMoneyService, P2POutcome
 from app.services.bank_out_gate import guard_bank_out
+from app.services.bank_transfer_fee_service import BankTransferFeeService
 from app.services.bank_transfer_lookup_service import BankTransferLookupService
 from app.services.idempotency_service import IdempotencyConflict, IdempotencyService
 from app.services.money_request_service import (
@@ -62,10 +71,13 @@ from app.services.notification_service import (
     notify_money_request_declined,
     notify_money_request_received,
 )
+from app.services.outbound_limit_service import MIN_TRANSFER, OutboundLimitService
 from app.services.p2p_errors import (
     AccountNotReady,
     BankAccountNotFound,
     BankNotSupported,
+    BeneficiaryExpired,
+    FeeChanged,
     LookupLimit,
     RecipientExpired,
     RecipientNotFound,
@@ -82,7 +94,7 @@ from app.services.transfer_report_service import (
     note_too_long_error,
     request_not_found_error,
 )
-from app.services.wallet_service import InsufficientBalance, WalletSpendLocked
+from app.services.wallet_service import InsufficientBalance, WalletService, WalletSpendLocked
 from app.utils.responses import success
 
 router = APIRouter(prefix="/transfers", tags=["transfers"])
@@ -166,6 +178,53 @@ async def resolve_bank_account(
         raise http_error(exc) from None
     model = TimpbillsRouteResponse if result["route"] == "timpbills" else BankRouteResponse
     data = model(**result).model_dump(mode="json")
+    return success(data, request_id=getattr(request.state, "request_id", None))
+
+
+BANK_PREVIEW_ERRORS = (
+    PaymentsUnavailable,
+    AccountNotReady,
+    AccountFrozen,
+    BeneficiaryExpired,
+    WalletSpendLocked,
+    AmountTooLow,
+    LimitExceeded,
+    InsufficientBalance,
+)
+
+
+@router.post("/bank/preview", response_model=None, status_code=200)
+@limiter.limit("30/minute", key_func=per_user_or_ip)
+async def preview_bank_transfer(
+    request: Request,
+    body: BankPreviewRequest,
+    user: User = Depends(require_full_auth_gates),
+    lookup: BankTransferLookupService = Depends(get_bank_transfer_lookup_service),
+    p2p: P2PRecipientService = Depends(get_p2p_recipient_service),
+    wallets: WalletService = Depends(get_wallet_service),
+    db: Session = Depends(get_db),
+):
+    """What a bank transfer would cost, with the send's own limit and balance
+    checks so the app can show an error before the PIN. Moves nothing."""
+    amount = body.amount.quantize(Decimal("0.01"))
+    try:
+        guard_bank_out(db)
+        acct = db.query(AnchorAccount.status).filter(AnchorAccount.user_id == user.id).first()
+        if acct is not None and acct[0] == AnchorAccountStatus.frozen:
+            raise AccountFrozen()
+        p2p.ensure_ready(user)
+        lookup.read_beneficiary_ref(body.beneficiary_ref, user.id)
+        wallets.raise_if_spend_locked(user_id=user.id)
+        if amount < MIN_TRANSFER:
+            raise AmountTooLow()
+        OutboundLimitService(db).check(user, amount)
+        quote = BankTransferFeeService(db).quote(user, amount)
+        wallet = db.query(Wallet).filter(Wallet.user_id == user.id).first()
+        if wallet is None or wallet.balance < quote.total:
+            raise InsufficientBalance()
+    except BANK_PREVIEW_ERRORS as exc:
+        raise p2p_money_http_error(exc) from None
+    data = BankPreviewResponse(**quote.as_preview()).model_dump(mode="json")
     return success(data, request_id=getattr(request.state, "request_id", None))
 
 
@@ -306,6 +365,135 @@ def _refresh_pending(db: Session, cached_body: dict) -> dict:
     if tx is None or tx.status.value == "pending":
         return cached_body
     return {**cached_body, "data": {**data, "status": tx.status.value}}
+
+
+BANK_SEND_ERRORS = (
+    *P2P_SEND_ERRORS,
+    BeneficiaryExpired,
+    FeeChanged,
+)
+
+
+def _bank_send_body(tx: Transaction) -> dict:
+    meta = tx.meta or {}
+    fee = Decimal(str(meta.get("fee", "0.00")))
+    duty = Decimal(str(meta.get("stamp_duty", "0.00")))
+    return BankSendResponse(
+        reference=tx.reference,
+        status=tx.status.value,
+        amount=tx.amount,
+        fee=fee,
+        stamp_duty=duty,
+        total=tx.amount + fee + duty,
+        recipient_name=str(meta.get("account_name", "")),
+        bank_name=str(meta.get("bank_name", "")),
+        narration=meta.get("narration"),
+        created_at=tx.created_at,
+    ).model_dump(mode="json")
+
+
+def _refresh_bank(db: Session, cached_body: dict) -> dict:
+    """A cached ``processing`` or ``pending`` may have settled since: return the
+    transaction's current status (L22)."""
+    data = cached_body.get("data") or {}
+    if data.get("status") not in ("pending", "processing"):
+        return cached_body
+    tx = db.query(Transaction).filter(Transaction.reference == data.get("reference")).first()
+    if tx is None or tx.status.value == data.get("status"):
+        return cached_body
+    return {**cached_body, "data": {**data, "status": tx.status.value}}
+
+
+@router.post("/bank", response_model=None, status_code=200)
+@limiter.limit("30/minute", key_func=per_user_or_ip)
+async def send_bank_transfer(
+    request: Request,
+    body: BankSendRequest,
+    idem_key: str = Depends(require_idempotency_key),
+    user: User = Depends(require_full_auth_gates),
+    _pin_token: str = Depends(require_pin_token),
+    lookup: BankTransferLookupService = Depends(get_bank_transfer_lookup_service),
+    money: AnchorMoneyService = Depends(get_anchor_money_service),
+    idem: IdempotencyService = Depends(get_idempotency_service),
+    db: Session = Depends(get_db),
+):
+    """Send naira to a bank account by NIP. The account comes only from the
+    signed ``beneficiary_ref`` of a resolve. 200 ``processing`` means Anchor
+    accepted it and the final state arrives by push; 200 ``pending`` means the
+    outcome is not known yet. A replay of the same key returns the current
+    status of that transfer."""
+    rid = getattr(request.state, "request_id", None)
+    try:
+        if body.narration is not None and len(body.narration) > MAX_RAW_NARRATION_CHARS:
+            raise NarrationTooLong()  # reject before cleaning: bounds the work
+        note = clean_narration(body.narration)
+    except NarrationTooLong as exc:
+        raise p2p_money_http_error(exc) from None
+    amount = body.amount.quantize(Decimal("0.01"))
+    expected_fee = body.expected_fee.quantize(Decimal("0.01"))
+
+    req_hash = idem.hash_body(
+        user_id=str(user.id),
+        endpoint="/transfers/bank",
+        body={
+            "beneficiary_ref": body.beneficiary_ref,
+            "amount": str(amount),
+            "narration": note,
+            "expected_fee": str(expected_fee),
+        },
+    )
+    try:
+        state, cached = await idem.lookup_or_acquire(
+            user_id=str(user.id),
+            key=idem_key,
+            request_hash=req_hash,
+        )
+    except IdempotencyConflict:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "IDEMPOTENCY_CONFLICT",
+                "message": "Idempotency key reused with different request",
+            },
+        ) from None
+    if state == "hit":
+        assert cached is not None
+        return _refresh_bank(db, cached[1])
+    if state == "in_flight":
+        raise await _tx_in_flight_error(idem, user, idem_key)
+
+    try:
+        beneficiary = lookup.read_beneficiary_ref(body.beneficiary_ref, user.id)
+        result = await money.send_bank_transfer(
+            user_id=user.id,
+            beneficiary=beneficiary,
+            amount=amount,
+            narration=note,
+            expected_fee=expected_fee,
+            idem_key=idem_key,
+        )
+        if result.outcome is BankOutcome.failed:
+            raise bank_failed_error(result.code)
+        tx = db.query(Transaction).filter(Transaction.reference == result.tx_reference).one()
+        body_out = success(_bank_send_body(tx), request_id=rid)
+        await idem.store(
+            user_id=str(user.id),
+            key=idem_key,
+            request_hash=req_hash,
+            response_status=200,
+            response_body=body_out,
+        )
+        return body_out
+    except BANK_SEND_ERRORS as exc:
+        await idem.release_in_flight(user_id=str(user.id), key=idem_key)
+        raise p2p_money_http_error(exc) from None
+    except HTTPException:
+        await idem.release_in_flight(user_id=str(user.id), key=idem_key)
+        raise
+    except Exception:
+        # Unexpected: money may be held; keep the sentinel (same-key retry
+        # gets 409 TX_IN_FLIGHT, never a second send).
+        raise
 
 
 # ── money requests (L17 to L19) ────────────────────────────────────────────
