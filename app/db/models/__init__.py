@@ -1,3 +1,4 @@
+from app.db.models.admin_approval import AdminApproval  # noqa: F401
 from app.db.models.admin_audit_log import AdminAuditLog  # noqa: F401
 from app.db.models.admin_totp import AdminRecoveryCode, AdminTotp  # noqa: F401
 from app.db.models.admin_user import AdminUser  # noqa: F401
