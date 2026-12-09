@@ -35,3 +35,6 @@ Deploy runs the migration (nullable column, instant). No flag. Roll back by reve
 ## Follow-ups
 - The frequent-spend "details" screen may want per-category counts; add `count` per bucket when asked.
 - Category is not editable after the send; a `PATCH /transactions/{ref}/category` would be small if the receipt screen needs it.
+
+## Migration chain
+`202612180002` revises `202612180001` (#109; this branch carries #109's commits). Chain agreed with the lead (2026-12-09): `202612170001 -> 202612200001 (#122) -> 202612200002 (#128) -> 202612180003 (#118) -> 202612180004 (#124) -> 202612180001 (#109) -> 202612180002 (#110) -> 202612180005 (#130)`, merged in that order.
