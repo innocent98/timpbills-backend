@@ -252,6 +252,7 @@ def get_admin_session_store(redis: Redis = Depends(get_redis)) -> AdminSessionSt
 
 
 async def require_admin(
+    request: Request = None,  # type: ignore[assignment]  # None only in direct unit calls
     admin_session: str | None = Cookie(default=None, alias=settings.ADMIN_SESSION_COOKIE_NAME),
     store: AdminSessionStore = Depends(get_admin_session_store),
     db: Session = Depends(get_db),
@@ -291,6 +292,10 @@ async def require_admin(
             detail={"code": "ADMIN_DISABLED", "message": "Admin account disabled"},
         )
     await store.refresh(admin_session)
+    if request is not None:
+        # AdminContactMaskMiddleware reads this to decide whether the response
+        # may carry customer emails and phones.
+        request.state.admin_role = admin.role
     return admin
 
 

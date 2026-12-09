@@ -140,7 +140,17 @@ Not signed in is still 401 `ADMIN_AUTH_REQUIRED` and a disabled admin 403 `ADMIN
 The rows are the permissions enforced by routes in this PR; `/me` lists more (AML, approvals, settings) that later PRs enforce. Hide a button when the permission is missing, but still handle 403.
 
 ### Contact details hidden for roles without `users.view`
-Finance can open a transaction but not the user pages, so `GET /transactions/{reference}` returns `user.email` and `user.phone` as **`null`** for them (capture `15-finance-tx-detail-contact-hidden.json`; support sees the real values in `16-support-tx-detail-contact-shown.json`). Same for `user_email` on `/anchor/drifts` and `/anchor/book-transfers`. Keys are always present; render "Hidden" for `null`, never "no email on file". `full_name` is still returned.
+Finance can open transactions and Anchor screens but not the user pages, so **every admin response** returns customer emails and phones as **`null`** for any role without `users.view` (today: finance). This is applied centrally to all `/admin` JSON responses, so it holds for screens added later too. Rule: any key whose name contains `email` or `phone` (`email`, `phone`, `user_email`, `user_phone`, nested, in lists) is `null`; booleans such as `email_verified` and `phone_verified` are kept. Keys are always present; render "Hidden" for `null`, never "no email on file". `full_name` is still returned.
+
+Finance, `GET /transactions/{reference}` (`contact-masking/01-finance-tx-detail-contact-hidden.json`, `data.user`, verbatim):
+```json
+{"id": "384bec62-04d0-41be-9b6e-c484ce5d7e6a", "full_name": "Demo Customer", "email": null, "phone": null, "kyc_tier": 0, "wallet_balance": "0.00", "created_at": "2026-12-09T21:02:35.368713+00:00"}
+```
+Support sees the same object with the real values (`04-support-tx-detail-contact-shown.json`). Finance on `/anchor/drifts` gets `"user_email": null` (`02`).
+
+**Admins are not masked.** Objects that describe an admin keep their email: the signed-in admin under `admin` (`GET /me`, `03-finance-me-own-email-shown.json`, and the login response), an audit `actor`, and an approval's `requested_by` / `decided_by`.
+
+**CSV exports are not covered** by this rule (it applies to JSON only). There is no export endpoint yet; when one ships it must mask the same columns itself.
 
 ### `GET /admin/audit-log` now depends on the role
 Without `audit.view` (support, finance) the server returns only that admin's own rows and **ignores the `actor` filter** (capture `17-support-sees-only-own-audit-rows.json`: three rows, all the caller's). `/audit-log/verify` is 403 for them.
@@ -235,6 +245,7 @@ Five wrong passwords on one account lock it for 15 minutes; during the lock even
 | 429 on `/audit-log/verify` | **not exercised live**; limit declared in code (6 per minute) |
 | Anything on staging | **not run** (needs Adebayo's typed permission and a staging test admin) |
 | `/me` for all four roles, 403 `ADMIN_FORBIDDEN` (support, finance), admin create (201), duplicate email, short password, bad role, superadmin refused, list, role change, unknown admin, self change, missing reason, deactivate, support sees only own audit rows, compliance verify, finance contact details hidden, support sees them | **verified live** (local app, scratch Postgres, 2026-12-09; `rbac/` captures) |
+| Central masking: finance gets `null` customer email and phone on transaction detail and drifts, keeps own email on `/me`; support sees the values | **verified live** (local app, scratch Postgres and Redis, 2026-12-09; `contact-masking/` captures; script `capture_contact_masking.py`). Every admin GET route walked as every role in `tests/api/test_admin_contact_masking.py` |
 | `NO_FIELDS`, `LAST_SUPERADMIN`, promote or reactivate to super admin refused, denial audit throttling, case-insensitive email clash, `ADMIN_DISABLED` after deactivation | **not captured live**; verified by `tests/api/test_admin_permissions.py` and `tests/pg/test_admin_management_race.py` only |
 | Which routes need which permission | verified by the pinned route table in `tests/api/test_admin_permissions.py` (every route in the app is walked) |
 | Enrol required, enrol start, wrong code, enrol confirm, enrol token spent, `/me` `mfa_enrolled: true`, CSRF refused, `mfa_required`, wrong code, sign-in ok, step-up ok and wrong, spent challenge, replayed code refused, recovery code ok and reused, unknown challenge, lock at fifth wrong code and during lock, deactivation ends sessions | **verified live** (local app, scratch Postgres, 2026-12-09; `2fa/` captures) |
