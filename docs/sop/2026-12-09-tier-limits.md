@@ -47,10 +47,15 @@ Per transfer for tiers 0 and 1 equals their daily limit, because one transfer ca
   - an incoming bank or P2P credit, a refund, or a reconcile sweep credit (all LOCK);
   - **their balance move from Paystack to Anchor completing:** `anchor_money_service._lift_migrating_lock` re-applies the over-cap lock when the balance is above the live cap, with no new money.
 
-  Then **every outbound move is blocked**. The only thing that clears it today is a KYC pass (`kyc_service` calls `clear_spend_lock_if_within_cap`); a locked user cannot spend down, so the whole balance stays frozen until they reach tier 2. No money is lost. This existed before, but the cut from 300k to 200k makes it reachable for tier 1 users holding 200k to 300k. **Decision for the lead** (not built; the brief says keep the behaviour safe and change nothing without the word):
-  - (a) keep as is, and have the app and support explain "upgrade to tier 2 to unlock";
-  - (b) let an over-cap lock allow debits until the balance is back within the cap, then clear it;
-  - (c) grandfather the cohort: keep the old 300k cap for tier 1 users who already hold more than 200k, until they spend under it.
+  Then **every outbound move is blocked**. The only thing that clears it is a KYC pass (`kyc_service` calls `clear_spend_lock_if_within_cap`); a locked user cannot spend down, so the whole balance stays frozen until they reach tier 2. No money is lost.
+
+  **DECIDED (Adebayo, 2026-12-09, his word: "a"): keep this behaviour.** A tier 0 or 1 wallet over the 200k maximum stays spend-locked until a KYC upgrade to tier 2. No spend-down, no grandfathering. Options (b) (debits allowed until back within the cap) and (c) (old 300k cap for existing holders) were rejected.
+
+  What the app receives (captured live, `docs/captures/ui-account-limits/08` to `10`):
+  - `GET /wallet`: `"spend_locked": true, "spend_locked_reason": "over_cap"` (`"migrating"` is the separate move-in-progress state: 409 `BALANCE_MOVING`, clears by itself);
+  - any money out (bills, P2P, bank transfer, betting): **423** `{"code": "WALLET_SPEND_LOCKED", "message": "Your wallet is on hold because a recent transfer put your balance above your KYC limit. Upgrade your KYC to spend from your wallet.", "details": null}`.
+
+  **Required UX (FE guide, section "Over the wallet maximum"):** the app and support must tell the user **"upgrade to tier 2 to unlock"**, with an **Upgrade** action into the BVN step. It is never shown as a generic error. The lock appears from `GET /wallet` on load, so sends are disabled up front. The **Paystack-to-Anchor move trigger locks with no new money**, and the server message ("a recent transfer put your balance above") is wrong for that case, so the app uses its own copy keyed on the code.
 
   The counts below size the cohort.
 - **Checkouts open at deploy time:** a tier 1 card checkout started on the old 300k cap whose `charge.success` arrives after deploy, with balance plus amount above 200k, is refused (422) on every Paystack retry, and the paid money waits at Paystack. The window is small. After deploy, check the reconcile report for funding stuck on the KYC cap (`reconcile_tasks` defers these). An older gap, unchanged: two checkouts opened at once each pass the pre-check on their own.
@@ -89,7 +94,7 @@ No names, ids or balances. It has not been run on staging or production: this ma
 - Independent fresh-context Opus review of the money paths. No bug in the diff. It found the balance-move lock and the upgrade-only unlock (above), the deploy-time checkout window, and the old-key approval and low-value cases. All are documented here and counted by the report.
 - 43 named test files that test caps, limits or over-cap credits (733 tests) pass. Never the full suite: CI runs it.
 - Migration on a scratch Postgres 16: one head; with seeded `*_tier0_2` rows, upgrade moved them to `*_tier2`; downgrade moved them back and dropped a `*_tier0_1` row; re-upgrade gave the same state.
-- Live captures (local uvicorn, scratch DB): the four tiers' numbers, a setting change shown without re-login, and `GET /wallet` showing 200000.00 for a wallet storing 300000.00.
+- Live captures (local uvicorn, scratch DB): the four tiers' numbers, a setting change shown without re-login, `GET /wallet` showing 200000.00 for a wallet storing 300000.00, and the over-cap lock (`GET /wallet` flag, a 423 on an airtime purchase, the tier 2 numbers). The lock captures ran on a throwaway local Postgres 17 (schema from the models) because Docker's disk was full.
 
 ## Operate / roll back
 - Deploy runs the migration. No new env var.
@@ -97,6 +102,6 @@ No names, ids or balances. It has not been run on staging or production: this ma
 
 ## Follow-ups
 - Run `scripts/report_tier_cap_exposure.py` on staging and production before the prod release; the lead decides on any notice to tier 1 users above 200k.
-- The lead's choice of (a), (b) or (c) for over-cap tier 1 users (section above). Today only a KYC pass clears an `over_cap` lock.
+- Over-cap tier 1 users: decided (a), see above. Optional: reword `WALLET_SPEND_LOCKED_MESSAGE` so it fits the account-move trigger too (it says "a recent transfer"); the app does not show it, so this is support-facing only.
 - After deploy: check for card funding stuck on the KYC cap (checkouts opened before deploy).
 - The mobile app must not hard-code the old figures (FE guide updated).

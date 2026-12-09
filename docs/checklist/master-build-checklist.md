@@ -592,6 +592,7 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
   - [x] Balance caps t0 = t1 = 200k; card funding pre-check, `GET /wallet` and admin detail read the live tier cap
   - [x] `/account/limits` follows approved setting changes
   - [x] Over-cap bank credits: existing LOCK behaviour pinned by tests
+  - [x] Decision (a), Adebayo 2026-12-09: over the cap stays spend-locked until tier 2; lock state, 423 and the required Upgrade UX captured live and written into the FE guide and SOP
   - [x] Counts-only report `scripts/report_tier_cap_exposure.py`
   - [x] Tests, captures re-run, FE guide, SOP
   - [ ] CI green, merged

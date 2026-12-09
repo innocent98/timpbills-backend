@@ -25,6 +25,7 @@ import signal
 import subprocess
 import sys
 import time
+import uuid
 from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -56,6 +57,10 @@ def _redact(obj, key: str = ""):
             return _REF_KEYS[key]
         if key == "Authorization":
             return "Bearer PLACEHOLDER-ACCESS-TOKEN"
+        if key == "X-Pin-Token":
+            return "PLACEHOLDER-PIN-TOKEN"
+        if key == "Idempotency-Key":
+            return "PLACEHOLDER-IDEMPOTENCY-KEY"
         s = _JWT.sub("PLACEHOLDER-JWT", obj)
         for real, fake in ((PHONE, "+2340000000000"), (EMAIL, "user@example.com"), (NAME, "Test User")):
             s = s.replace(real, fake)
@@ -174,6 +179,35 @@ def set_setting(key: str, value: str | None) -> None:
         db.close()
 
 
+def set_balance(value: str) -> None:
+    from app.db.models.user import User
+    from app.db.models.wallet import Wallet
+    from app.db.session import SessionLocal
+
+    db = SessionLocal()
+    try:
+        u = db.query(User).filter(User.phone == PHONE).one()
+        w = db.query(Wallet).filter(Wallet.user_id == u.id).one()
+        w.balance, w.spend_locked, w.spend_locked_reason = Decimal(value), False, None
+        db.commit()
+    finally:
+        db.close()
+
+
+def land_over_cap_credit(amount: str) -> None:
+    """The credit a bank transfer in makes: never refused, locks when over the cap."""
+    from app.db.models.user import User
+    from app.db.session import SessionLocal
+    from app.services.wallet_service import OverCapPolicy, WalletService
+
+    db = SessionLocal()
+    try:
+        u = db.query(User).filter(User.phone == PHONE).one()
+        WalletService(db=db).credit(user_id=u.id, amount=Decimal(amount), over_cap=OverCapPolicy.LOCK)
+    finally:
+        db.close()
+
+
 def set_stored_cap(value: str) -> None:
     from app.db.models.user import User
     from app.db.models.wallet import Wallet
@@ -230,6 +264,20 @@ def main() -> int:
             set_stored_cap("300000.00")
             call(c, "wallet-tier-1-stale-stored-cap", "GET", "/wallet", headers=h,
                  note="Tier 1; the wallet row's stored balance_cap was set to the old 300000.00 in the scratch DB.")
+            # Decision (a), 2026-12-09: over the cap means spend-locked until tier 2.
+            set_balance("190000.00")
+            land_over_cap_credit("20000.00")
+            call(c, "wallet-tier-1-over-cap-locked", "GET", "/wallet", headers=h,
+                 note="Tier 1 at 190000.00; a 20000.00 credit then landed through WalletService.credit with "
+                      "OverCapPolicy.LOCK, the call the Anchor inbound, DVA, P2P-received and refund paths make.")
+            pin = c.post(f"{BASE}/auth/pin/verify", json={"pin": PIN}, headers=h, timeout=TIMEOUT)
+            pin.raise_for_status()
+            hp = {**h, "X-Pin-Token": pin.json()["data"]["pin_token"], "Idempotency-Key": str(uuid.uuid4())}
+            call(c, "airtime-while-over-cap-locked", "POST", "/bills/airtime", headers=hp,
+                 body={"network": "mtn", "phone": "08030000000", "amount": "100"},
+                 note="Any outbound money move answers the same while locked (bills, P2P, bank transfer).")
+            call(c, "limits-tier-1-while-locked", "GET", "/account/limits", headers=h,
+                 note="Same locked user: the limits screen shows the tier 2 numbers that unlock the wallet.")
     finally:
         server.send_signal(signal.SIGINT)
         try:
