@@ -1,6 +1,6 @@
 # SOP: Admin roles and permissions, default deny (AML plan Task 2, 2026-12-10)
 
-> Status: **PR open to `develop`, not merged.** Branch `feature/aml-admin-rbac`, **stacked on `feature/aml-audit-log`** (PR for Task 1) because it audits through that service; merge Task 1 first. Migration `202612150001` (head after Task 1's `202612120001`). Nothing in production or staging was touched.
+> Status: **PR open to `develop`, not merged.** Branch `feature/aml-admin-rbac`, **stacked on `feature/aml-audit-log`** (PR for Task 1) because it audits through that service; merge Task 1 first. Migration `202612150001` (head after Task 1's `202612140001`). Nothing in production or staging was touched.
 
 ## What shipped
 Admins now have one of four roles (`superadmin`, `compliance`, `support`, `finance`) and every admin route checks a named permission. Before this, any admin could do everything. A route without a permission is denied by a test, so the next router cannot be left open by accident. Super admins can create admins, change roles and deactivate admins through `/admin/admins`.
