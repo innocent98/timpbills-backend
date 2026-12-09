@@ -7,7 +7,7 @@ per-provider unique constraint. The new rule is strictly looser, so no existing
 data can violate it.
 
 Revision ID: 202612110003
-Revises: 202612110001
+Revises: 202612130001
 Create Date: 2026-12-11 00:03:00.000000
 
 """
@@ -17,7 +17,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "202612110003"
-down_revision = "202612110002"
+down_revision = "202612130001"
 branch_labels = None
 depends_on = None
 

@@ -1,7 +1,7 @@
 # SOP: delivered items encrypted at rest, per-provider webhook dedupe (2026-12-09)
 
 > Status: PR open to `develop` (branch `feature/gift-card-encryption-at-rest`), not merged.
-> **Before merge / deploy:** (1) `ITEM_ENCRYPTION_KEYS` must be in the staging and prod `.env`, or the API will not boot and the deploy's `alembic upgrade head` fails; (2) this PR's migrations chain off `202612110001`, same as the Termii PR's `202612110002`, so merge that one first and then re-point `202612110003.down_revision` to `202612110002` (one line), or Alembic will see two heads.
+> **Before merge / deploy:** (1) `ITEM_ENCRYPTION_KEYS` must be in the staging and prod `.env`, or the API will not boot and the deploy's `alembic upgrade head` fails; (2) migration chain: `202612110003` now follows `202612130001` (betting/ePIN) so there is a single head after the Termii (`202612110002`) and betting PRs merged first.
 
 ## What shipped
 | | Change |
