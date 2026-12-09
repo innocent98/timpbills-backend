@@ -75,6 +75,7 @@ Why: Anchor requires AML controls and a real admin back-office before approving 
 - [ ] FE-6 settings, limits, rules
 - [ ] Task 14 privacy notice and consent wording (Adebayo and lawyer own the text)
 - [ ] Task 13 staging captures, FE guides (`fe-integration-guide-admin-*.md`), SOPs, controls summary completed with real evidence
+  - [x] Admin security (audit log, roles, 2FA, sessions) confirmed on staging 2026-12-09 with four staging test admins (N15 allowed 22:04 WAT): `docs/fe-integration-captures/aml-admin-staging/`, guide section 9. Re-capture admin creation after #111 (approvals) merges
 
 ## 🟨 Anchor BaaS phase 7, Paystack migration and production cut-over (PRs open 2026-12-10: #80 rollout gate, #81 migration; not merged), production unchanged
 

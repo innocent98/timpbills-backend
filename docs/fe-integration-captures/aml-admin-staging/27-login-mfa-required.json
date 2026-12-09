@@ -1,0 +1,23 @@
+{
+  "captured_on": "staging",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/login",
+    "body": {
+      "email": "aml.capture.superadmin@example.com",
+      "password": "<password>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "status": "mfa_required",
+        "challenge_token": "<challenge-token>"
+      },
+      "error": null,
+      "request_id": "67b719cc3b324968824f049bd1c32ba0"
+    }
+  }
+}

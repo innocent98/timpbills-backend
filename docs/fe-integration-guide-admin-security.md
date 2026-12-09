@@ -241,3 +241,22 @@ Five wrong passwords on one account lock it for 15 minutes; during the lock even
 | Escalating lock durations (30 min, 1 h, ...), idle 30 min and absolute 12 h expiry, 3-session cap, wrong-password lock, parallel guess cap, `STEP_UP_REQUIRED`, `ADMIN_2FA_UNAVAILABLE`, 429 on the sign-in steps | **not captured live** (long timers or no live route yet); verified by `tests/api/test_admin_login_2fa.py`, `tests/services/test_admin_totp_service.py`, `tests/services/test_admin_session_store.py` |
 | Anything on staging | **not run** (needs Adebayo's typed permission and a staging test admin) |
 | Approvals | not part of this PR |
+
+## 9. Confirmed on staging (2026-12-09)
+
+On 2026-12-09 between 22:06 and 22:11 WAT, the audit log, roles, two-factor and sessions behaviour above was run again on **staging** (`https://staging-api.timpbills.com`, develop at `19933a6`), with four staging test admins, one per role. Adebayo allowed the test admins and the staging sign-in on 2026-12-09 at 22:04 WAT. Captures: `docs/fe-integration-captures/aml-admin-staging/01..35-*.json`, made by `capture_staging.py` in the same folder. Re-run that script to re-derive any claim; it needs the private credentials file and refuses any host other than staging.
+
+**Result: staging returns the same status codes, the same response field nesting and the same `error.code` and `error.message` text as the local captures above.** The only differences are `request_id` values and audit row contents, which depend on the action. Nothing in sections 1 to 8 needs a correction. This section replaces the two "Anything on staging: not run" rows in section 8. They are left in place so this change does not conflict with the approvals PR, which edits section 8.
+
+**Redactions** in the staging captures: CSRF, enrol and challenge tokens, the 2FA secret, the otpauth URI, recovery codes, passwords, codes and IP addresses. A real (non-test) admin's email and name appear as `<real-admin-email>` and `<real-admin-name>`. Every `@example.com` address is a staging test account (placeholder data).
+
+| Behaviour | Staging capture | Status |
+|---|---|---|
+| First sign-in: `mfa_enrol_required`, enrol start, enrol confirm with 10 recovery codes, `/me` with `mfa_enrolled: true` | 01 to 04 (super admin), 10 to 12, 15 to 17, 21 to 23 (other roles) | **verified on staging** |
+| `POST /admins` creates support, compliance and finance (201), `superadmin` refused 409 `SUPERADMIN_NEEDS_APPROVAL`, write without CSRF 403 `CSRF_FAILED` | 05 to 09 | **verified on staging**, before the approvals PR (#111). Once #111 merges, creating compliance or finance admins returns 202 with an approval (section 4 of #111); re-capture that on staging after it merges |
+| `/me` per role with its permission list | 04, 13, 18, 24 | **verified on staging** |
+| 403 `ADMIN_FORBIDDEN`: support on refunds and admins, finance on users | 19, 20, 25 | **verified on staging** |
+| Compliance runs the audit chain check (`ok: true`) | 14, 32 | **verified on staging** |
+| Wrong password 401 `ADMIN_INVALID_CREDENTIALS`; `mfa_required`; wrong code 401 `ADMIN_2FA_INVALID`; code accepted; step-up accepted | 26 to 30 | **verified on staging** |
+| Audit log filtered to one admin, admins list, logout, then 401 `ADMIN_AUTH_REQUIRED` | 31, 33 to 35 | **verified on staging** |
+| Lockout, replayed code, recovery code sign-in, deactivation ending sessions, tamper detection | not run on staging (they lock or change the test accounts, or need a database write); verified locally, captures in sections 2 to 7 | **local only** |

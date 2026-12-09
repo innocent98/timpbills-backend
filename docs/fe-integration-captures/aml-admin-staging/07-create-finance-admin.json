@@ -1,0 +1,30 @@
+{
+  "captured_on": "staging",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/admins",
+    "body": {
+      "email": "aml.capture.finance@example.com",
+      "full_name": "AML Capture Finance",
+      "role": "finance",
+      "password": "<password>"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "035befe1-77b6-49a3-8346-6b37221da262",
+        "email": "aml.capture.finance@example.com",
+        "full_name": "AML Capture Finance",
+        "role": "finance",
+        "is_active": true,
+        "last_login_at": null,
+        "created_at": "2026-12-09T21:07:06.138145+00:00"
+      },
+      "error": null,
+      "request_id": "f476a3d0fa3f488d8b0e10d6bd18b333"
+    }
+  }
+}
