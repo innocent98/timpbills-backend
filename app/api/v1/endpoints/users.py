@@ -131,7 +131,7 @@ async def upload_avatar(
         msg = str(e)
         if "exceeds" in msg:
             raise HTTPException(
-                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
                 detail={"code": "AVATAR_TOO_LARGE", "message": msg},
             )
         if "JPEG or PNG" in msg:

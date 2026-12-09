@@ -322,6 +322,8 @@ def test_prod_with_empty_allowlist_refuses_start():
         "DATABASE_URL": "sqlite:///:memory:",
         "FORCE_FAKE_PROVIDERS": False,
         "DOJAH_API_KEY": "k",
+        "TERMII_API_KEY": "tm-key",
+        "RESEND_API_KEY": "re-key",
         "ENVIRONMENT": "production",
         "ITEM_ENCRYPTION_KEYS": "k1:QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE=",  # placeholder test key, not a secret
     }

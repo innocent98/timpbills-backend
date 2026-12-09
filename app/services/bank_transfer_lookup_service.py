@@ -17,7 +17,7 @@ from datetime import timedelta
 from uuid import UUID
 
 from cryptography.fernet import Fernet, InvalidToken
-from jose import JWTError
+from jwt import PyJWTError
 from redis.exceptions import RedisError
 from sqlalchemy.orm import Session
 
@@ -152,7 +152,7 @@ class BankTransferLookupService:
                 account_name=data["account_name"],
                 bank_name=data["bank_name"],
             )
-        except (JWTError, InvalidToken, KeyError, ValueError, TypeError, AttributeError):
+        except (PyJWTError, InvalidToken, KeyError, ValueError, TypeError, AttributeError):
             raise BeneficiaryExpired() from None
 
     # resolve ----------------------------------------------------------------

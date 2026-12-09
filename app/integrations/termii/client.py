@@ -41,8 +41,11 @@ def _to_msisdn(phone: str) -> str:
     return s
 
 
-def _raise_on_termii_error(resp: httpx.Response, *, phone: str) -> None:
+def _raise_on_termii_error(resp: httpx.Response, *, phone: str) -> str:
     """Turn a Termii response into a clear ``SmsSendError`` on failure.
+
+    On success returns Termii's ``message_id`` so the caller can store it and
+    match the delivery report to the send.
 
     Two failure shapes must be caught:
 
@@ -80,7 +83,7 @@ def _raise_on_termii_error(resp: httpx.Response, *, phone: str) -> None:
     # A genuine success is ``code == "ok"`` with a message_id. Anything
     # else is an in-band failure regardless of the 200 status.
     if code == "ok" and has_message_id:
-        return
+        return str(body["message_id"])
 
     message = str(body.get("message") or body.get("code") or "unknown error")
     log.warning(
@@ -95,8 +98,8 @@ class TermiiClient:
         self._key = settings.TERMII_API_KEY
         self._sender = settings.TERMII_SENDER_ID or "N-Alert"
 
-    async def send_otp(self, *, phone: str, code: str) -> None:
-        """Deliver an OTP code as a one-segment SMS.
+    async def send_otp(self, *, phone: str, code: str) -> str | None:
+        """Deliver an OTP code as a one-segment SMS; returns Termii's message id.
 
         Channel is read from settings (default ``dnd``). The ``dnd``
         channel bypasses the NCC Do-Not-Disturb registry — essential for
@@ -108,7 +111,7 @@ class TermiiClient:
         the approved wording, so this string must not drift, and the
         "30 minutes" claim is kept truthful by ``OTP_EXPIRE_MINUTES``.
         """
-        await self._send(
+        return await self._send(
             phone=phone,
             message=(
                 f"Your TimpBills verification code is {code}. "
@@ -117,16 +120,16 @@ class TermiiClient:
             channel=settings.TERMII_OTP_CHANNEL,
         )
 
-    async def send_text(self, *, phone: str, message: str) -> None:
+    async def send_text(self, *, phone: str, message: str) -> str | None:
         """Deliver a non-OTP transactional/notification SMS.
 
         Stays on the ``generic`` channel because it's cheaper and
         non-OTP messaging doesn't have the DND-registry blocking
         problem to the same degree.
         """
-        await self._send(phone=phone, message=message, channel="generic")
+        return await self._send(phone=phone, message=message, channel="generic")
 
-    async def _send(self, *, phone: str, message: str, channel: str) -> None:
+    async def _send(self, *, phone: str, message: str, channel: str) -> str:
         try:
             async with httpx.AsyncClient(timeout=10) as c:
                 r = await c.post(
@@ -142,4 +145,4 @@ class TermiiClient:
                 )
         except httpx.HTTPError as exc:
             raise SmsSendError(f"termii network error: {exc}") from exc
-        _raise_on_termii_error(r, phone=phone)
+        return _raise_on_termii_error(r, phone=phone)
