@@ -38,6 +38,38 @@ Plan: `docs/superpowers/plans/2026-12-10-sogo-betting-epin.md` (betting, ePIN, c
 - [ ] Virtual cards: Anchor answers (naira or USD, sandbox, fees, disputes) first; our side can be built against a fake client
 - [ ] Live later, on Adebayo's word only: Sogo Agent Tier and live keys, live webhook, Anchor card programme
 
+## 🟦 AML controls and admin back-office (PLANNED 2026-12-09, plan awaiting Adebayo's approval; nothing built, nothing in production)
+
+Why: Anchor requires AML controls and a real admin back-office before approving live access. Audit: `docs/research/2026-12-10-aml-admin-audit.md`. Plan and decisions N1 to N17: `docs/superpowers/plans/2026-12-10-aml-admin-backoffice.md`. Controls page for Anchor (skeleton, nothing claimed yet): `docs/compliance/aml-controls-summary.md`. Everything is built and proven on staging.
+
+- [x] Audit of what exists (2026-12-09, read-only)
+- [x] Design and implementation plan written
+- [ ] Adebayo approval of the plan and N1 to N17 ("approve with defaults")
+- [ ] Anchor answers Q1 to Q11 and the AML requirement list pasted into the plan
+- [ ] Task 0 manual refund guards (PR `fix/admin-refund-guards`)
+- [ ] Task 1 admin audit log, hash chained, append only (`feature/aml-audit-log`)
+- [ ] Task 2 admin roles and permissions, default deny (`feature/aml-admin-rbac`)
+- [ ] Task 3 two-factor login and session rules (`feature/aml-admin-2fa-sessions`)
+- [ ] Task 4 settings write path and two-person approvals (`feature/aml-approvals-settings`)
+- [ ] Task 5a user access states: restrict, suspend, reactivate, close (`feature/aml-user-access-state`)
+- [ ] Task 5b Anchor freeze and unfreeze, frozen-state reconcile (`feature/aml-anchor-freeze`)
+- [ ] Task 6a transaction facts, device capture, extended search (`feature/aml-transaction-facts`)
+- [ ] Task 6b payment holds, wallet holds, flags, notes, timeline (`feature/aml-transaction-holds`)
+- [ ] Task 7 monitoring engine, rules, alerts (`feature/aml-monitoring-engine`), 7 day shadow run on staging
+- [ ] Task 8 cases, notes, attachments, decisions, risk rating (`feature/aml-cases`)
+- [ ] Task 9 erroneous transfer recall workflow (`feature/aml-transfer-recall`)
+- [ ] Task 10 screening hook and internal watch list (`feature/aml-screening-hook`)
+- [ ] Task 11 STR and CTR exports, management report, retention policy (`feature/aml-reporting`)
+- [ ] Task 12 mobile: device id header and calm screens for the new error codes
+- [ ] FE-0 admin console foundation (marketing repo: lockfile, tests, CI, shared components, 2FA login)
+- [ ] FE-1 audit log, admins and roles, approvals inbox
+- [ ] FE-2 users and user detail with timeline and controls
+- [ ] FE-3 transactions filters, flags, notes, holds
+- [ ] FE-4 alerts and cases
+- [ ] FE-5 transfer reports, refunds with approvals, Anchor ops (9 endpoints with no screen today)
+- [ ] FE-6 settings, limits, rules
+- [ ] Task 13 staging captures, FE guides (`fe-integration-guide-admin-*.md`), SOPs, controls summary completed with real evidence
+
 ## 🟨 Anchor BaaS phase 7, Paystack migration and production cut-over (PRs open 2026-12-10: #80 rollout gate, #81 migration; not merged), production unchanged
 
 Plan: `docs/superpowers/plans/2026-12-10-anchor-phase7-cutover.md` (approved 2026-12-08 22:39 WAT, N1 to N12 defaults, L1 to L22, R1 to R3). SOP: `docs/sop/2026-12-10-anchor-phase7-cutover.md`. Runbook (draft): `docs/deployment/anchor-cutover-runbook.md`. Ledger: `timp/docs/ledgers/2026-12-10-anchor-phase7-cutover/`. Task 0 facts: `timp/docs/research/anchor-phase7/README.md`.
