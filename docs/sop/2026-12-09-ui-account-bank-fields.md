@@ -29,7 +29,7 @@ The redesign's intro ticket and code step had no server data for either, so they
 - Not live: the flag-off body (test only); the real values on staging and production.
 
 ## Operate / roll back
-Set `ANCHOR_PARTNER_BANK_NAME` per environment: staging `Providus Bank`, production the 9PSB name, once Adebayo confirms the wording (the lead sets them). Unset means `bank_name` stays null before the account exists. Revert the PR to remove both fields.
+Set `ANCHOR_PARTNER_BANK_NAME` per environment: staging `Providus Bank`, production `9PSB` (wording confirmed by Adebayo 2026-12-09; added to the encrypted env files by PR #116). Unset means `bank_name` stays null before the account exists. Revert the PR to remove both fields.
 
 ## Follow-ups
-- Set the env values on staging and production after Adebayo confirms the wording (lead).
+- Env values ship in PR #116 (staging `Providus Bank`, production `9PSB`); merge it with or before this PR.

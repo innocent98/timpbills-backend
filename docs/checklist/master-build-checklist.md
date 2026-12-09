@@ -537,4 +537,5 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
 
 - [ ] Gaps 11 and 12: partner `bank_name` before the account exists; `resend_available_in` on phone start (SOP `docs/sop/2026-12-09-ui-account-bank-fields.md`)
   - [x] Both fields, `ANCHOR_PARTNER_BANK_NAME` setting, tests, local captures, FE guide, SOP
-  - [ ] Env values set (staging Providus, production 9PSB, wording from Adebayo); CI green, merged
+  - [x] Wording confirmed: staging `Providus Bank`, production `9PSB` (env values in PR #116)
+  - [ ] CI green, merged

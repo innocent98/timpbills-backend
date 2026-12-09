@@ -7,7 +7,7 @@ Paths are under `/api/v1`. Envelope `{ "success", "data", "error", "request_id" 
 ## 1. `bank_name` before the account exists (gap 11)
 `GET /account/bank` can now name the partner bank in `bank_name` **while the account has no bank name of its own**: for a user with no account row, and for rows the bank has not named yet. The "not started" state in your ledger is `status: "awaiting_bvn"` in this API (there is no `not_started` value).
 
-* **The value is set per environment** (`ANCHOR_PARTNER_BANK_NAME`), never in code: Anchor's sandbox (staging) issues Providus accounts, live Anchor issues 9PSB. **When the environment does not set it, `bank_name` is `null` before the account exists**, exactly as before this change. So handle both: show the name when it is a string, hide the line when it is `null`. Never hard code a bank name in the app.
+* **The value is set per environment** (`ANCHOR_PARTNER_BANK_NAME`), never in code: Anchor's sandbox (staging) issues Providus accounts, live Anchor issues 9PSB. **When the environment does not set it, `bank_name` is `null` before the account exists**, exactly as before this change. Values set from env (PR #116): **staging returns `"Providus Bank"`, production returns `"9PSB"`** (Adebayo, 2026-12-09). Any other environment without the setting returns `null`. So handle both: show the name when it is a string, hide the line when it is `null`. Never hard code a bank name in the app.
 * **`bank_name` is not a signal that the account exists.** Use `status` and `account_number` for that. `account_number` stays `null` until the account is opened.
 * Once the bank returns a name for the account, that name is returned instead, in the bank's own casing (capture 07: `"PROVIDUS BANK"`). The intro ticket and the account card can therefore differ in casing; never show both.
 * When the feature is switched off for the user, the body is still `{"enabled": false}` with no `bank_name`.
@@ -175,4 +175,4 @@ Body:
 | Flag off body is still `{"enabled": false}` | automated test only, **NOT LIVE** |
 | `resend_available_in` equals the configured cooldown | live (capture 05: 60) and automated test with the setting |
 | 429 inside the cooldown | live (capture 06) |
-| The values on staging (Providus) and production (9PSB) | **NOT LIVE**: set in each environment's env by the lead after Adebayo confirms the wording; the capture used a local value |
+| Staging `"Providus Bank"` and production `"9PSB"` | **NOT LIVE**: set in each environment's encrypted env by PR #116; the capture used a local value with the staging wording |
