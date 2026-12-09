@@ -1,0 +1,29 @@
+{
+  "_note": "Captured from the staging deployment against the Sogo SANDBOX by scripts/capture_betting_staging.py, FIRST run (2026-12-09 22:56 WAT), before the test user had a date of birth. That run's files were replaced by the second run; this body is copied verbatim from the first run's recorded output. Tokens, PINs, identity data and the betting account id are replaced by placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/bills/betting/verify",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": {
+      "provider": "bet9ja",
+      "account_id": "ACCT-PLACEHOLDER-8"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "BETTING_LIMIT",
+        "message": "Add your date of birth to use betting.",
+        "details": {
+          "reason": "dob_missing"
+        }
+      },
+      "request_id": "dcdc163906264488a967a63f1b7d3305"
+    }
+  }
+}

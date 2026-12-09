@@ -110,9 +110,50 @@ def _case_admin_update(db):
     return f"{API}/admins/{t.id}", {"role": "finance", "reason": "moved teams"}
 
 
+def _pending_setting_request(db):
+    from app.db.models.admin_user import AdminRole
+    from app.services.admin_approval_service import AdminApprovalService
+
+    maker = AdminUser(email="maker@x.com", password_hash="h", full_name="Maker",
+                      role=AdminRole.finance)
+    db.add(maker)
+    db.commit()
+    return AdminApprovalService.request(
+        db, actor=maker, action_type="setting.change",
+        payload={"key": "refund_approval_threshold", "value": "60000.00"}, reason="finance asked",
+    )
+
+
+def _case_approval_create(db):
+    return f"{API}/approvals", {
+        "action_type": "setting.change",
+        "payload": {"key": "refund_approval_threshold", "value": "60000"}, "reason": "raise it",
+    }
+
+
+def _case_approval_approve(db):
+    a = _pending_setting_request(db)
+    return f"{API}/approvals/{a.id}/approve", {"reason": "checked with finance"}
+
+
+def _case_approval_reject(db):
+    a = _pending_setting_request(db)
+    return f"{API}/approvals/{a.id}/reject", {"reason": "not now"}
+
+
+def _case_setting_put(db):
+    return f"{API}/settings/refund_approval_threshold", {"value": "70000", "reason": "raise it"}
+
+
 WRITE_CASES = {
     ("POST", "/api/v1/admin/admins"): ("admin.create", _case_admin_create),
-    ("PATCH", "/api/v1/admin/admins/{admin_id}"): ("admin.role_change", _case_admin_update),
+    ("PATCH", "/api/v1/admin/admins/{admin_id}"): ("approval.requested", _case_admin_update),
+    ("POST", "/api/v1/admin/approvals"): ("approval.requested", _case_approval_create),
+    ("POST", "/api/v1/admin/approvals/{approval_id}/approve"): (
+        ("approval.approved", "setting.change"), _case_approval_approve),
+    ("POST", "/api/v1/admin/approvals/{approval_id}/reject"): (
+        "approval.rejected", _case_approval_reject),
+    ("PUT", "/api/v1/admin/settings/{key}"): ("approval.requested", _case_setting_put),
     ("POST", "/api/v1/admin/refunds/{reference}/trigger"): ("refund.trigger", _case_refund),
     ("POST", "/api/v1/admin/users/{user_id}/resend-verification-email"): (
         "user.resend_verification", _case_resend),
@@ -165,10 +206,10 @@ async def test_every_admin_write_route_writes_audit_row(admin_ctx, login_admin, 
     before_ids = {r.id for r in _rows(db)}
 
     r = await client.request(key[0], url, json=body, headers={"X-CSRF-Token": csrf})
-    assert r.status_code in (200, 201), r.text
+    assert r.status_code in (200, 201, 202), r.text
 
     new = [x for x in _rows(db) if x.id not in before_ids]
-    assert [x.action for x in new] == [action]
+    assert [x.action for x in new] == ([action] if isinstance(action, str) else list(action))
     row = new[0]
     admin = db.query(AdminUser).filter_by(email="ops@x.com").one()
     assert row.actor_admin_id == admin.id and row.actor_email == "ops@x.com"

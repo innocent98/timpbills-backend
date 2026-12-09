@@ -1,0 +1,23 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/approvals/648e67a9-74fa-44e1-9ef1-23f9ac2aa08e/approve",
+    "body": {
+      "break_glass": true,
+      "reason": "Should be refused, the switch is off"
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "95f93bec2e684db0aeebb506008d99c9",
+      "error": {
+        "code": "BREAK_GLASS_DISABLED",
+        "message": "Self-approval is switched off. Ask a second approver.",
+        "details": null
+      }
+    }
+  }
+}

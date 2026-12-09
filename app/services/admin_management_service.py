@@ -4,7 +4,8 @@ Every change writes an audit row in the same commit. Rules: nobody changes their
 own role or active flag (no privilege games, no accidental lockout), and the last
 active super admin can never be demoted or deactivated. Role changes take effect
 on the admin's next request (the role is read from this row, not the session).
-Putting role changes under two-person approval is wired in the approvals PR.
+Role changes and super-admin creation go through two-person approval
+(``admin_approval_actions``); the executor passes ``approved=True``.
 """
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ from sqlalchemy.orm import Session
 from app.core.security import hash_password
 from app.db.models.admin_user import AdminRole, AdminUser
 from app.services.admin_audit_service import AdminAuditService
+from app.services.admin_permissions import holds_approve_permission
 
 
 class AdminManagementError(Exception):
@@ -34,11 +36,19 @@ class AdminManagementService:
         return self._db.query(AdminUser).order_by(AdminUser.created_at, AdminUser.email).all()
 
     def create(
-        self, *, actor: AdminUser, email: str, full_name: str, role: AdminRole, password: str,
-        request: Any = None,
+        self, *, actor: AdminUser, email: str, full_name: str, role: AdminRole,
+        password: str | None = None, password_hash: str | None = None, approved: bool = False,
+        approval_id: UUID | None = None, request: Any = None,
     ) -> AdminUser:
+        """``approved=True`` is set only by the approval executor: it lets a super
+        admin be created once a second person has approved. ``password_hash`` is
+        used instead of ``password`` when the hash was frozen into an approval
+        request (the clear password is never stored)."""
         email = email.strip().lower()
-        self._refuse_superadmin(role)
+        if not approved:
+            self._refuse_superadmin(role)
+        if (password is None) == (password_hash is None):
+            raise ValueError("pass exactly one of password and password_hash")
         if (
             self._db.query(AdminUser).filter(func.lower(AdminUser.email) == email).first()
             is not None
@@ -48,7 +58,7 @@ class AdminManagementService:
             )
         admin = AdminUser(
             email=email, full_name=full_name.strip(), role=role,
-            password_hash=hash_password(password), is_active=True,
+            password_hash=password_hash or hash_password(password or ""), is_active=True,
         )
         try:
             self._db.add(admin)
@@ -58,7 +68,7 @@ class AdminManagementService:
                 target_id=str(admin.id),
                 after={"email": admin.email, "full_name": admin.full_name,
                        "role": role.value, "is_active": True},
-                request=request,
+                approval_id=approval_id, request=request,
             )
             self._db.commit()
         except IntegrityError:
@@ -75,17 +85,18 @@ class AdminManagementService:
 
     @staticmethod
     def _refuse_superadmin(role: AdminRole | None) -> None:
-        # One super admin must not be able to mint another alone. This opens up
-        # when role changes go through two-person approval (approvals PR).
-        if role is AdminRole.superadmin:
+        # No admin may mint an approver alone (a super admin, finance or compliance).
+        # The approval executor passes ``approved=True`` once a second person agrees.
+        if role is not None and holds_approve_permission(role):
             raise AdminManagementError(
                 "SUPERADMIN_NEEDS_APPROVAL", 409,
-                "Making someone a super admin needs a second person's approval.",
+                "Creating an admin who can approve requests needs a second person's approval.",
             )
 
     def update(
         self, *, actor: AdminUser, admin_id: UUID, role: AdminRole | None,
         is_active: bool | None, reason: str | None, request: Any = None,
+        approved: bool = False, approval_id: UUID | None = None,
     ) -> AdminUser:
         if role is None and is_active is None:
             raise AdminManagementError("NO_FIELDS", 400, "No fields to update.")
@@ -115,7 +126,7 @@ class AdminManagementService:
         # (a promotion, or switching a deactivated super admin back on) needs a
         # second person; that arrives with the approvals flow.
         was_active_super = target.role is AdminRole.superadmin and bool(target.is_active)
-        if new_role is AdminRole.superadmin and new_active and not was_active_super:
+        if new_role is AdminRole.superadmin and new_active and not was_active_super and not approved:
             self._refuse_superadmin(AdminRole.superadmin)
         loses_super = target.role is AdminRole.superadmin and target.is_active and (
             new_role is not AdminRole.superadmin or not new_active
@@ -151,7 +162,7 @@ class AdminManagementService:
                     target_id=str(target.id),
                     before={k: before[k] for k in keys if k in before},
                     after={k: after[k] for k in keys if k in after},
-                    reason=reason, request=request,
+                    reason=reason, approval_id=approval_id, request=request,
                 )
             self._db.commit()
         except Exception:

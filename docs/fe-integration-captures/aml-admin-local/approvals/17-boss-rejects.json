@@ -1,0 +1,45 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/approvals/f68f34bb-4465-4d7d-8798-645cd0186261/reject",
+    "body": {
+      "reason": "Not before the audit review"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "f68f34bb-4465-4d7d-8798-645cd0186261",
+        "action_type": "setting.change",
+        "summary": {
+          "setting": "outbound_limit_per_day_tier0_2",
+          "new_value": "300000.00"
+        },
+        "status": "rejected",
+        "reason": "bigger day limit",
+        "requested_by": {
+          "id": "52d1f421-a534-44ab-83a6-dc1c6bb4bd8b",
+          "email": "finance@approvals.example.com",
+          "full_name": "Finance Capture"
+        },
+        "requested_at": "2026-12-09T18:33:26.554158+00:00",
+        "expires_at": "2026-12-10T18:33:26.554158+00:00",
+        "decided_by": {
+          "id": "7e2ecad5-ad8f-4e01-956f-9377f07da73e",
+          "email": "boss@approvals.example.com",
+          "full_name": "Boss Capture"
+        },
+        "decided_at": "2026-12-09T18:33:26.623146+00:00",
+        "decision_reason": "Not before the audit review",
+        "self_approved": false,
+        "executed_at": null,
+        "you_can_approve": false,
+        "you_can_reject": false
+      },
+      "error": null,
+      "request_id": "0cdff33bfc25487a81490e31b1b61380"
+    }
+  }
+}
