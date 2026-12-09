@@ -1,0 +1,32 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_notifications_inbox.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/notifications/940324cb-2c25-4727-99d4-9c40c19494bd/read",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "notification": {
+          "id": "940324cb-2c25-4727-99d4-9c40c19494bd",
+          "type": "p2p_received",
+          "title": "Money received",
+          "body": "\u20a62,500.00 from Test Sender. New balance \u20a66,000.00.",
+          "reference": "TMPNI000000004",
+          "read": true,
+          "read_at": "2026-12-09T21:11:56.274146Z",
+          "created_at": "2026-12-09T21:11:55.908018Z"
+        },
+        "unread_count": 3
+      },
+      "error": null,
+      "request_id": "e61f3ab141004141b0a75f63f946e2fe"
+    }
+  }
+}

@@ -16,9 +16,11 @@ from app.api.v1.endpoints import (
     betting,
     bills,
     biometric,
+    favourites,
     gift_cards,
     health,
     kyc,
+    notifications,
     push_tokens,
     referrals,
     statements,
@@ -41,10 +43,12 @@ api_router.include_router(wallet.router)
 api_router.include_router(webhooks.router)
 api_router.include_router(transactions.router)
 api_router.include_router(statements.router)
+api_router.include_router(notifications.router)
 api_router.include_router(bills.router)
 api_router.include_router(gift_cards.router)
 api_router.include_router(betting.router)
 api_router.include_router(transfers.router)
+api_router.include_router(favourites.router)
 api_router.include_router(push_tokens.router)
 api_router.include_router(referrals.router)
 api_router.include_router(users.router)

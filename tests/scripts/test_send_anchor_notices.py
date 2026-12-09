@@ -1,5 +1,6 @@
 """scripts/send_anchor_notices.py: dry run by default, counts only, once per user."""
 
+import itertools
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
@@ -27,6 +28,8 @@ from scripts import send_anchor_notices as script
 
 NOW = datetime(2027, 1, 5, 9, 0, tzinfo=UTC)
 
+
+_numbers = itertools.count(1)
 
 def _user(db, *, balance="0.00", provider=WalletProvider.paystack, bvn=False, dva=None, anchor=False):
     u = User(
@@ -56,7 +59,7 @@ def _user(db, *, balance="0.00", provider=WalletProvider.paystack, bvn=False, dv
                 user_id=u.id,
                 status=AnchorAccountStatus.active,
                 deposit_account_id=f"dep-{uuid4().hex[:8]}",
-                account_number="5500000001",
+                account_number=f"55{next(_numbers):08d}",  # placeholders, unique per user
                 bank_name="providus bank",
             )
         )
@@ -218,10 +221,11 @@ def test_dva_reminder_audience_and_copy_inputs(env):
     assert str(stale.id) not in _recipients(env)
     assert str(no_new_number.id) not in _recipients(env)
     ctx = env.sent[0]["context"]
+    first = live if env.sent[0]["user_id"] == str(live.id) else recent
     assert ctx == {
         "date": "12 January 2027",
         "bank_name": "Providus Bank",
-        "account_number": "5500000001",
+        "account_number": first.anchor_account.account_number,
     }
     assert env.sent[0]["event"] is NotificationEvent.dva_retiring_reminder
 

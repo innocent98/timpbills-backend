@@ -16,6 +16,31 @@ GitHub task lists so progress is visible at a glance. Complements the SOPs
   the admin surface and grows as areas are worked. Treat unlisted modules as
   "not yet mapped here", not "not built".
 
+## 🟨 UI redesign backend gaps (planned and started 2026-12-09; ledger `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`)
+
+One small PR per item to `develop`, each with SOP, FE guide `docs/fe-integration-guide-ui-<topic>.md` and live captures.
+
+- [ ] Gap 1 and 2: recent Timpbills recipients and favourites (`feature/ui-recents-favourites`; SOP `docs/sop/2026-12-09-ui-recents-favourites.md`)
+  - [x] `GET /transfers/p2p/recents`, derived from the caller's own p2p history, masked phone, `recipient_ref` reuse
+  - [x] `/favourites` list, add (timpbills, bank typed, bank from resolve), delete, cap 50, idempotent
+  - [x] `favourites` table and migration `202612180001`; anonymisation purge
+  - [x] Anonymisation purge follows the own bank code (row's stored code, else `ANCHOR_OWN_BANK_CODE`), not Providus
+  - [x] `logo_url` on every favourite (bank: hosted logo or null; timpbills: null); recents list people only, so no bank logo there
+  - [x] Tests, local captures, FE guide, SOP
+  - [ ] Privacy review recorded, CI green, merged
+- [ ] Gap 6: spend summary (`feature/ui-spend-summary`)
+- [ ] Gap 7: statements (`feature/ui-statements`)
+- [ ] Gap 8: account limits (`feature/ui-account-limits`)
+- [ ] Gaps 3, 4, 5, 9 to 13: later, by priority
+
+## 🟨 UI redesign backend gaps, spend summary (`feature/ui-spend-summary`, 2026-12-09; ledger `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`)
+
+- [ ] Gap 6 and the stored part of gap 5: spend summary and transfer category (SOP `docs/sop/2026-12-09-ui-spend-summary.md`)
+  - [x] `GET /transactions/summary` over the whole range, Lagos days, 93 day cap, zero-filled days, by_category
+  - [x] `transactions.category` + migration `202612180002`; `category` on send bodies and transaction views
+  - [x] Tests, local captures, FE guide, SOP
+  - [ ] CI green, merged
+
 ## 🟦 Post-Anchor products on staging (approved 2026-12-09 with defaults N1 to N14; betting backend in review, rest not built): betting funding, ePIN, cashback, savings pockets, virtual cards
 
 Plan: `docs/superpowers/plans/2026-12-10-sogo-betting-epin.md` (betting, ePIN, cashback note; approved with defaults N1 to N14, 2026-12-09). Anchor study: `docs/specs/2026-12-10-anchor-cards-savings-feasibility.md`. Escrow plan: `docs/superpowers/plans/2026-12-10-escrow-scope.md` (delivered by the Weysure partner link in the in-app browser, no API, no native escrow; decided 2026-12-10). Bills (airtime, data, electricity, cable, education) stay on VTPass.
@@ -567,6 +592,9 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
     - [x] CI green, merged (#120)
     - [ ] Union Bank `000018` and Titan Trust `000025` (Union site blocks automated download; Titan Trust merged into Union)
 
+  - [x] Same field on frequent banks (#115) and favourites (#109) (recents are people only, no bank)
+  - [ ] Logo files from design
+
 ## ✅ Own bank code setting (`fix/own-bank-code-setting`, 2026-12-09)
 
 - [x] `ANCHOR_OWN_BANK_CODE` replaces the Providus constant in the free route and the NIP guard (SOP `docs/sop/2026-12-09-own-bank-code-setting.md`)
@@ -583,6 +611,25 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
   - [x] Route, service, tests, local captures, FE guide, SOP
   - [ ] CI green, merged
 - [ ] Gap 4 (bank health) deliberately not built: no real per-bank measure; needs a product decision
+
+## 🟨 anchor_accounts account number index and uniqueness (`fix/anchor-accounts-bank-number-unique`, 2026-12-09)
+
+- [ ] Migration `202612180003`: index on `account_number`, partial unique `(bank_code, account_number)` and unique number with no stored bank (SOP `docs/sop/2026-12-09-anchor-account-number-unique.md`)
+  - [x] Model indexes, duplicate guard, tests; Postgres round trip and guard proved on a scratch DB
+  - [ ] Re-chained onto the develop head at merge time (lead), CI green, merged
+
+## 🟨 Notifications inbox, UI gap 16 (`feature/notifications-inbox`, 2026-12-09; ledger `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`)
+
+- [ ] In-app inbox from the push copy (SOP `docs/sop/2026-12-09-notifications-inbox.md`, FE guide `docs/fe-integration-guide-notifications-inbox.md`)
+  - [x] `notifications` table, migration `202612180004` (re-chain at merge)
+  - [x] Written by `NotificationService.dispatch`, best effort, regardless of push preferences
+  - [x] `GET /notifications` (keyset cursor), `GET /notifications/unread-count`, `POST /notifications/{id}/read`, `POST /notifications/read-all`
+  - [x] Deleted accounts' rows purged by the anonymisation job
+  - [x] Tests, local captures, FE guide, SOP
+  - [ ] CI green, merged
+  - [ ] Retention job (follow-up)
+- [ ] Gap 17: help FAQ and support contacts content endpoint (next)
+- [ ] Gaps 18 (terms short version) and 19 (BVN-locked profile fields): proposals in the ledger, waiting on Adebayo
 
 ## 🟨 Tier limits of 2026-12-09 (`feature/tier-limits-2026-12`; Adebayo: t0/1 50k a day and 200k max, t2 200k/500k, t3 5m/unlimited)
 

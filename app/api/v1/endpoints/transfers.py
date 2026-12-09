@@ -22,6 +22,7 @@ from app.api.deps import (
     require_supported_app,
 )
 from app.core.limiter import limiter, per_user_or_ip
+from app.core.logger import log
 from app.db.models._enums import TransactionStatus, TransactionType
 from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
 from app.db.models.transaction import Transaction
@@ -44,6 +45,7 @@ from app.schemas.transfers import (
     P2PLookupResponse,
     P2PSendRequest,
     P2PSendResponse,
+    RecentRecipientsResponse,
 )
 from app.services.anchor_bank_transfer_service import BankOutcome, bank_failed_error
 from app.services.anchor_money_errors import (
@@ -96,6 +98,7 @@ from app.services.p2p_errors import (
     p2p_money_http_error,
 )
 from app.services.p2p_recipient_service import P2PRecipientService
+from app.services.recent_recipients_service import RecentRecipientsService
 from app.services.transfer_report_service import (
     ReportAlreadyOpen,
     ReportTargetNotFound,
@@ -140,6 +143,23 @@ async def lookup_recipient(
     except (AccountNotReady, RecipientNotFound, LookupLimit, PaymentsUnavailable) as exc:
         raise http_error(exc) from None
     data = P2PLookupResponse(**result).model_dump(mode="json")
+    return success(data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.get("/p2p/recents", response_model=None, status_code=200)
+@limiter.limit("30/minute", key_func=per_user_or_ip)
+async def recent_recipients(
+    request: Request,
+    limit: int = Query(default=10, ge=1, le=50),
+    user: User = Depends(require_full_auth_gates),
+    svc: P2PRecipientService = Depends(get_p2p_recipient_service),
+    db: Session = Depends(get_db),
+):
+    """The caller's own recent Timpbills recipients, newest first, one per
+    person. Each ``recipient_ref`` works for ``POST /transfers/p2p`` without a
+    fresh lookup (valid 10 minutes, bound to the caller)."""
+    rows = RecentRecipientsService(db, svc).recent(user, limit)
+    data = RecentRecipientsResponse(recipients=rows).model_dump(mode="json")
     return success(data, request_id=getattr(request.state, "request_id", None))
 
 
@@ -311,6 +331,19 @@ P2P_SEND_ERRORS = (
 )
 
 
+def _set_category(db: Session, tx: Transaction, category: str | None) -> None:
+    """Record what the sender said the money was for. Metadata only: it is set
+    after the money moved and a failure here must never undo or hide the send."""
+    if category is None:
+        return
+    try:
+        tx.category = category
+        db.commit()
+    except Exception:  # noqa: BLE001
+        db.rollback()
+        log.warning("transfer category not saved")
+
+
 def _send_body(tx: Transaction) -> dict:
     meta = tx.meta or {}
     return P2PSendResponse(
@@ -386,6 +419,7 @@ async def send_p2p(
         if result.outcome is P2POutcome.failed:
             raise p2p_failed_error(result.code)
         tx = db.query(Transaction).filter(Transaction.reference == result.tx_reference).one()
+        _set_category(db, tx, body.category)
         body_out = success(_send_body(tx), request_id=rid)
         await idem.store(
             user_id=str(user.id),
@@ -575,6 +609,7 @@ async def send_bank_transfer(
         if result.outcome is BankOutcome.failed:
             raise _bank_failed_http(db, result)
         tx = db.query(Transaction).filter(Transaction.reference == result.tx_reference).one()
+        _set_category(db, tx, body.category)
         body_out = success(_bank_send_body(tx), request_id=rid)
         await idem.store(
             user_id=str(user.id),

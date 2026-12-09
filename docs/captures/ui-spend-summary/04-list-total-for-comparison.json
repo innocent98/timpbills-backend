@@ -1,0 +1,35 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_spend_summary.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. total shows how many rows the month has; the list pages at 100 at most.",
+  "request": {
+    "method": "GET",
+    "path": "/transactions?limit=1",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "reference": "TMP2323339D9C3F42",
+            "type": "p2p_sent",
+            "status": "pending",
+            "amount": "900.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-09T14:00:00Z",
+            "category": "family",
+            "meta": {}
+          }
+        ],
+        "total": 135
+      },
+      "error": null,
+      "request_id": "64b24ba11d004c5681e9d5f7d9fe9eb5"
+    }
+  }
+}

@@ -72,7 +72,7 @@ async def login_caller(client, db, *, kyc=KycLevel.tier_2) -> tuple[User, dict]:
     wallet.provider = WalletProvider.anchor
     db.add(
         AnchorAccount(
-            user_id=user.id, status=AnchorAccountStatus.active, account_number="9000000001"
+            user_id=user.id, status=AnchorAccountStatus.active, account_number="7000000001"  # placeholder, apart from make_user's 90...
         )
     )
     db.commit()
