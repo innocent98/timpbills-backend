@@ -51,6 +51,7 @@ from app.services.token_store import (
     commit_rotation,
     load_grace_pair,
     revoked_since_rotation,
+    stamp_tokens_revoked,
 )
 from app.utils.email import normalize_email
 
@@ -1063,9 +1064,24 @@ class AuthService:
                 user_id,
                 old_jti,
             )
-            await self._tokens.revoke_all(user_id=user_id)
-            delete_biometric_key(self._db, user_uuid)
-            self._db.commit()
+            # A token minted before the user's last log-out-everywhere (password
+            # reset, PIN change) is just dead, not evidence of theft: refuse it
+            # without stamping again, or the session opened after the reset
+            # would be killed by this stale one.
+            owner = self._db.query(User).filter(User.id == user_uuid).first()
+            if owner is not None and token_issued_at_or_before(
+                payload, owner.tokens_revoked_at
+            ):
+                raise ValueError("INVALID_TOKEN")
+            try:
+                # Stamp first: the access tokens of every session die with the
+                # refresh tokens, not at their own expiry.
+                stamp_tokens_revoked(self._db, user_uuid)
+                delete_biometric_key(self._db, user_uuid)
+                self._db.commit()
+            finally:
+                # Clear the refresh keyspace even if the DB step failed.
+                await self._tokens.revoke_all(user_id=user_id)
             raise ValueError("INVALID_TOKEN")
 
         user = self._load_user_or_raise(user_uuid, payload)
@@ -1345,8 +1361,10 @@ class AuthService:
             .filter((User.email == email) | (User.phone == phone))
             .first()
         )
-        if not user:
-            # Silent — do not reveal whether account exists
+        if not user or user.deleted_at is not None:
+            # Silent — do not reveal whether account exists. An account in the
+            # deletion grace window is treated as gone: a reset code would be
+            # a way back into a profile the owner asked us to delete.
             return
 
         # Channels (spec 2026-10-13-password-reset-email-delivery-design.md):
@@ -1356,8 +1374,14 @@ class AuthService:
         # never receives a reset code (a typo'd address would be a takeover),
         # so that case falls back to SMS.
         email_ok = bool(user.email_verified)
+        # A phone number nobody proved they own (anyone can type one at
+        # sign-up) never receives a reset code: it would hand the account to
+        # whoever holds that number.
+        phone_ok = bool(user.is_phone_verified)
         send_email = email_ok
-        send_sms = "@" not in identifier or not email_ok
+        send_sms = phone_ok and ("@" not in identifier or not email_ok)
+        if not (send_email or send_sms):
+            return  # no verified route: silent, like the not-found arm
 
         try:
             _check_otp_cooldown(
@@ -1391,7 +1415,7 @@ class AuthService:
             except Exception as exc:  # noqa: BLE001
                 log.warning("auth: password reset email failed user=%s err=%s", user.id, exc)
                 last_exc = exc
-                send_sms = True  # email was the only route: fall back to SMS
+                send_sms = phone_ok  # email was the only route: fall back to SMS
         if send_sms:
             try:
                 await self._send_otp_sms(phone=user.phone, code=code, user_id=user.id)
@@ -1418,7 +1442,7 @@ class AuthService:
             .filter((User.email == email) | (User.phone == phone))
             .first()
         )
-        if not user:
+        if not user or user.deleted_at is not None:
             raise ValueError("USER_NOT_FOUND")
 
         otp = (

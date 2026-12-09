@@ -40,6 +40,7 @@ from app.services.token_store import (
     commit_rotation,
     load_grace_pair,
     revoked_since_rotation,
+    stamp_tokens_revoked,
 )
 
 PIN_TOKEN_TTL = timedelta(minutes=5)
@@ -140,12 +141,28 @@ class PinService:
                 token_store, user_id=user_id, old_jti=jti, decode=decode_token,
             )
             if grace_pair is None:
-                await token_store.revoke_all(user_id=user_id)
                 try:
-                    delete_biometric_key(self._db, UUID(user_id))
-                    self._db.commit()
+                    user_uuid: UUID | None = UUID(user_id)
                 except (TypeError, ValueError):
-                    pass  # malformed sub: no user row to clear
+                    user_uuid = None  # malformed sub: no user row to clear
+                if user_uuid is not None:
+                    # A token minted before the user's last log-out-everywhere
+                    # is dead, not a theft signal: refuse it without stamping
+                    # again (it would kill the session opened after the reset).
+                    owner = self._db.query(User).filter(User.id == user_uuid).first()
+                    if owner is not None and token_issued_at_or_before(
+                        payload, owner.tokens_revoked_at
+                    ):
+                        raise InvalidPinLoginToken()
+                try:
+                    if user_uuid is not None:
+                        # Access tokens die with the refresh tokens, not at expiry.
+                        stamp_tokens_revoked(self._db, user_uuid)
+                        delete_biometric_key(self._db, user_uuid)
+                        self._db.commit()
+                finally:
+                    # Clear the refresh keyspace even if the DB step failed.
+                    await token_store.revoke_all(user_id=user_id)
                 raise InvalidPinLoginToken()
         return payload, user_id, jti, grace_pair
 

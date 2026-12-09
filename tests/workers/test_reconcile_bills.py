@@ -472,41 +472,81 @@ def test_reconcile_bills_permanent_requery_error_bumps_attempts_counter(db_sessi
     assert refunds == 0
 
 
-def test_reconcile_bills_escalates_after_max_permanent_attempts(db_session):
-    """After _MAX_REQUERY_PERMANENT_ATTEMPTS consecutive permanent
-    requery errors, the tx is transitioned to failed with reason
-    `needs_ops_review` so ops has a concrete handle. The tx drops out
-    of the pending/processing sweep on the next tick (no infinite loop).
-    No auto-refund — the bill may have actually delivered upstream; ops
-    decides. This is the S3C-P3 fix."""
-    from app.workers.tasks.reconcile_tasks import (
-        _MAX_REQUERY_PERMANENT_ATTEMPTS,
-    )
+def _seed_rejected_requery(db_session, *, prior_attempts: int):
+    from app.workers.tasks.reconcile_tasks import _MAX_REQUERY_PERMANENT_ATTEMPTS  # noqa: F401
 
     tx = _seed_bill(db_session, amount=Decimal("500.00"))
+    db_session.query(Transaction).filter(Transaction.id == tx.id).update(
+        {"meta": {**tx.meta, "requery_permanent_attempts": prior_attempts}},
+    )
+    db_session.commit()
     provider = _FakeRequeryProvider()
     provider.set_raise(
         tx.reference, ProviderPermanentFailure("vtpass 400 invalid request_id"),
     )
+    return tx, provider
 
-    # Simulate (N-1) prior attempts — this run is the Nth.
-    db_session.query(Transaction).filter(Transaction.id == tx.id).update(
-        {"meta": {
-            **tx.meta, "requery_permanent_attempts": _MAX_REQUERY_PERMANENT_ATTEMPTS - 1,
-        }},
+
+def test_reconcile_bills_max_permanent_attempts_holds_for_ops_never_fails_or_refunds(
+    db_session,
+):
+    """A 4xx on /requery is VTPass rejecting OUR CALL (credentials, IP
+    whitelist, malformed id), not an answer about the bill. After N rejections
+    the tx used to go terminal `failed` with the money taken and no refund,
+    which also dropped it out of the sweep so nothing could ever settle it.
+    Now it stays `processing` (still requeried), is flagged for ops once with a
+    `requery_rejected` alert, and is neither failed nor refunded: the bill may
+    have been delivered, so a refund could hand out money AND service."""
+    from app.workers.tasks.reconcile_tasks import _MAX_REQUERY_PERMANENT_ATTEMPTS
+
+    tx, provider = _seed_rejected_requery(
+        db_session, prior_attempts=_MAX_REQUERY_PERMANENT_ATTEMPTS - 1,
     )
-    db_session.commit()
 
     result = _run_reconcile_bills(db_session, provider)
     assert result["escalated"] == 1
     assert result["settled"] == 0
 
-    db_session.expire_all()
-    fresh = db_session.query(Transaction).filter(Transaction.id == tx.id).one()
+    fresh, refunds, balance = _state(db_session, tx)
+    assert fresh.status == TransactionStatus.processing
+    assert (refunds, balance) == (0, Decimal("4500.00"))
+    assert fresh.meta["needs_ops_review"] is True
+    assert [a["kind"] for a in fresh.meta["ops_alerts"]] == ["requery_rejected"]
+
+    # Alerts once, however many more rejections follow.
+    assert _run_reconcile_bills(db_session, provider)["escalated"] == 0
+
+
+def test_rejected_requery_row_heals_when_vtpass_answers_again(db_session):
+    """The fault is ours to fix (credentials, whitelist). Once VTPass answers,
+    the held row settles itself: a proven failure refunds, a delivery succeeds."""
+    from app.workers.tasks.reconcile_tasks import _MAX_REQUERY_PERMANENT_ATTEMPTS
+
+    tx, provider = _seed_rejected_requery(
+        db_session, prior_attempts=_MAX_REQUERY_PERMANENT_ATTEMPTS - 1,
+    )
+    _run_reconcile_bills(db_session, provider)
+
+    provider.set_response(tx.reference, _failed(tx.reference, tx.amount))
+    provider._raise_by_ref.clear()
+    result = _run_reconcile_bills(db_session, provider)
+    assert result["settled"] == 1
+
+    fresh, refunds, balance = _state(db_session, tx)
     assert fresh.status == TransactionStatus.failed
-    # Wallet unchanged — escalation doesn't refund. Ops reviews.
-    wallet = db_session.query(Wallet).filter(Wallet.user_id == tx.user_id).one()
-    assert wallet.balance == Decimal("4500.00")
+    assert (refunds, balance) == (1, Decimal("5000.00"))
+
+
+def test_a_real_answer_resets_the_rejection_counter(db_session):
+    """Only consecutive rejections count: one good answer clears the streak."""
+    tx, provider = _seed_rejected_requery(db_session, prior_attempts=3)
+    provider._raise_by_ref.clear()
+    provider.set_response(tx.reference, _pending(tx.reference, tx.amount))
+
+    _run_reconcile_bills(db_session, provider)
+
+    fresh, _, _ = _state(db_session, tx)
+    assert "requery_permanent_attempts" not in fresh.meta
 
 
 # ─── Cutoff: bills younger than 30s are skipped ─────────────────────────
@@ -533,18 +573,11 @@ def test_reconcile_bills_skips_bills_newer_than_30s(db_session):
 # ─── S3C-L2: S2C-8 defer regression for reconcile_pending_bills ─────────
 
 
-def test_reconcile_bills_defers_on_kyc_cap_and_keeps_batch_going(db_session):
-    """S2C-8 taxonomy for the reconcile_bills path: when apply_provider_result
-    raises KycCapExceeded (user's tier was lowered post-debit, refund
-    credit now overshoots), the reconciler must roll back that row's
-    partial state and continue the batch. Increments `deferred` in the
-    result dict so ops can alert on non-zero.
-
-    The module docstring advertised this behavior; no test existed
-    before S3C-L2."""
-    # Seed user near their cap so the refund credit will overshoot.
-    # Balance ₦48k, cap ₦50k. A failed ₦5000 bill tries to refund
-    # credit → 48 + 5 = 53 > 50 → KycCapExceeded.
+def test_reconcile_bills_refund_over_kyc_cap_credits_in_full_and_locks(db_session):
+    """A failed bill whose refund overshoots the KYC cap (tier lowered or wallet
+    funded after the debit) is refunded in full and the tx finalised, with
+    outbound spend locked. It used to defer every tick until ops raised the
+    tier, leaving the user's money held on a processing tx."""
     tx = _seed_bill(
         db_session,
         amount=Decimal("5000.00"),
@@ -555,27 +588,21 @@ def test_reconcile_bills_defers_on_kyc_cap_and_keeps_batch_going(db_session):
     provider.set_response(tx.reference, _failed(tx.reference, Decimal("5000.00")))
 
     result = _run_reconcile_bills(db_session, provider)
-    assert result["deferred"] == 1
-    assert result["settled"] == 0
-    assert result["escalated"] == 0
+    assert result["deferred"] == 0
+    assert result["settled"] == 1
 
-    # Tx stays in processing so the next tick can retry (maybe ops
-    # raises the cap in the interval). No partial state committed.
     db_session.expire_all()
     fresh = db_session.query(Transaction).filter(Transaction.id == tx.id).one()
-    assert fresh.status == TransactionStatus.processing
-
-    # Wallet unchanged — the rollback wiped the credit attempt.
+    assert fresh.status == TransactionStatus.failed
     wallet = db_session.query(Wallet).filter(Wallet.user_id == tx.user_id).one()
-    assert wallet.balance == Decimal("48000.00")
-
-    # No refund tx was committed.
+    assert wallet.balance == Decimal("53000.00")
+    assert wallet.spend_locked is True
     refunds = (
         db_session.query(Transaction)
         .filter(Transaction.user_id == tx.user_id, Transaction.type == TransactionType.refund)
         .count()
     )
-    assert refunds == 0
+    assert refunds == 1
 
 
 # ─── Ambiguous requery answers: hold the money until the outcome is proven ──
@@ -729,6 +756,7 @@ def test_held_tx_flagged_when_requery_keeps_erroring(db_session):
     fresh, refunds, _ = _state(db_session, tx)
     assert fresh.status == TransactionStatus.processing
     assert fresh.meta["needs_ops_review"] is True
+    assert [a["kind"] for a in fresh.meta["ops_alerts"]] == ["held_unresolved"]
     assert refunds == 0
 
 
@@ -780,3 +808,74 @@ def test_real_requery_translation_of_auth_error_holds_the_money(db_session):
     fresh, refunds, _ = _state(db_session, tx)
     assert fresh.status == TransactionStatus.processing
     assert refunds == 0
+
+
+# ─── Fair batch selection: a held backlog must not starve other rows ─────
+
+
+def test_batch_rotates_to_least_recently_checked_so_a_backlog_cannot_starve(db_session):
+    """More held rows than one batch (50) used to pin the same oldest 50 every
+    tick, so a newer row behind them was never requeried. Rows are now picked
+    least-recently-requeried first (never-checked first, oldest among those)."""
+    from app.workers.tasks import reconcile_tasks as rt
+
+    provider = _FakeRequeryProvider()
+    backlog = []
+    for i in range(rt._BATCH_SIZE):
+        t = _seed_bill(db_session, age_seconds=7 * 3600 + i)
+        provider.set_response(t.reference, _pending(t.reference, t.amount))
+        backlog.append(t)
+    newest = _seed_bill(db_session, age_seconds=120)
+    provider.set_response(newest.reference, _delivered(newest.reference, newest.amount))
+
+    first = _run_reconcile_bills(db_session, provider)
+    assert first["checked"] == rt._BATCH_SIZE
+    # The backlog (older) went first; the newest row waited this one tick...
+    assert _state(db_session, newest)[0].status == TransactionStatus.processing
+
+    # ...but the next tick it is the only never-checked row, so it is next.
+    second = _run_reconcile_bills(db_session, provider)
+    assert second["checked"] == rt._BATCH_SIZE
+    assert _state(db_session, newest)[0].status == TransactionStatus.success
+
+
+def test_batch_is_oldest_first_among_never_checked_rows(db_session):
+    from app.workers.tasks import reconcile_tasks as rt
+
+    provider = _FakeRequeryProvider()
+    rows = []
+    for i in range(rt._BATCH_SIZE + 5):
+        t = _seed_bill(db_session, age_seconds=1000 + i * 10)  # i larger = older? no: younger
+        provider.set_response(t.reference, _delivered(t.reference, t.amount))
+        rows.append(t)
+    # age_seconds grows with i, so rows[-1] is the OLDEST; the 5 youngest wait.
+    _run_reconcile_bills(db_session, provider)
+    states = [_state(db_session, t)[0].status for t in rows]
+    assert states[:5] == [TransactionStatus.processing] * 5
+    assert all(st == TransactionStatus.success for st in states[5:])
+
+
+def test_a_deferred_row_does_not_stop_the_rest_of_the_batch(db_session, monkeypatch):
+    """A row whose apply defers (domain exception) rolls back its own partial
+    state and the batch carries on."""
+    from app.services.bill_service import BillService
+    from app.services.wallet_service import InsufficientBalance
+
+    first = _seed_bill(db_session, age_seconds=600)   # oldest: processed first
+    second = _seed_bill(db_session, age_seconds=300)
+    provider = _FakeRequeryProvider()
+    for t in (first, second):
+        provider.set_response(t.reference, _delivered(t.reference, t.amount))
+
+    real = BillService.apply_provider_result
+
+    def flaky(self, *, tx, amount, result):
+        if tx.reference == first.reference:
+            raise InsufficientBalance("x")
+        return real(self, tx=tx, amount=amount, result=result)
+
+    monkeypatch.setattr(BillService, "apply_provider_result", flaky)
+    out = _run_reconcile_bills(db_session, provider)
+    assert (out["deferred"], out["settled"]) == (1, 1)
+    assert _state(db_session, first)[0].status == TransactionStatus.processing
+    assert _state(db_session, second)[0].status == TransactionStatus.success

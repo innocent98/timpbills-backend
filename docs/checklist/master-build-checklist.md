@@ -16,6 +16,28 @@ GitHub task lists so progress is visible at a glance. Complements the SOPs
   the admin surface and grows as areas are worked. Treat unlisted modules as
   "not yet mapped here", not "not built".
 
+## 🟦 Post-Anchor products on staging (planned 2026-12-10, nothing built): betting funding, ePIN, cashback, savings pockets, virtual cards
+
+Plan: `docs/superpowers/plans/2026-12-10-sogo-betting-epin.md` (betting, ePIN, cashback note; awaiting "approve with defaults"). Anchor study: `docs/specs/2026-12-10-anchor-cards-savings-feasibility.md`. Escrow plan: `docs/superpowers/plans/2026-12-10-escrow-scope.md` (delivered by the Weysure partner link in the in-app browser, no API, no native escrow; decided 2026-12-10). Bills (airtime, data, electricity, cable, education) stay on VTPass.
+
+- [ ] Sogo bills key with bills read and write scopes in the staging env (Adebayo, N7); probe run (Task 1)
+- [ ] PR1 Sogo bills client, fake, probe, real sandbox webhook shape captured (Tasks 1 and 2)
+- [ ] PR2 encrypt delivered secrets at rest: ePIN packs, gift card codes, WAEC and JAMB PINs, backfill script (Task 3, Opus review)
+- [ ] PR3 betting funding backend: verify account, fund, webhook, sweep, limits, 18 plus, AML flag, counts toward the daily sending limit (Task 4, Opus review)
+- [ ] PR4 ePIN (recharge card packs) backend and image endpoint (Task 5, Opus review)
+- [ ] PR5 staging captures, FE guide `docs/fe-integration-guide-sogo-betting-epin.md`, SOP (Task 6)
+- [ ] Mobile M1 betting, M2 ePIN, M3 history and pay again (after backend on staging)
+- [ ] Cashback and Earn tab: C1 store VTPass commission rate per bill (ship first), C2 rules and accrual, C3 move to balance and void on refund, C4 referral milestones, weekly tasks, `GET /earn`, C5 app Earn tab at handoff parity
+- [ ] Savings pockets as our own ledger on staging (option A in the feasibility note), needs its own plan
+- [x] Escrow: decided 2026-12-10, Weysure partner link only (no API, no native escrow, no Timpbills money)
+  - [ ] W-0 Adebayo asks Weysure: live date, return URL, commission terms, web view check
+  - [ ] W-1 Escrow intro screen opening the Weysure link (mobile only, no fee number, "Weysure holds the money")
+  - [ ] W-2 "Back to Timpbills" return URL (optional)
+  - [ ] W-3 Record partner commission terms
+  - [ ] W-4 SOP and checklist entry; production release waits for Weysure to confirm it is live
+- [ ] Virtual cards: Anchor answers (naira or USD, sandbox, fees, disputes) first; our side can be built against a fake client
+- [ ] Live later, on Adebayo's word only: Sogo Agent Tier and live keys, live webhook, Anchor card programme
+
 ## 🟨 Anchor BaaS phase 7, Paystack migration and production cut-over (PRs open 2026-12-10: #80 rollout gate, #81 migration; not merged), production unchanged
 
 Plan: `docs/superpowers/plans/2026-12-10-anchor-phase7-cutover.md` (approved 2026-12-08 22:39 WAT, N1 to N12 defaults, L1 to L22, R1 to R3). SOP: `docs/sop/2026-12-10-anchor-phase7-cutover.md`. Runbook (draft): `docs/deployment/anchor-cutover-runbook.md`. Ledger: `timp/docs/ledgers/2026-12-10-anchor-phase7-cutover/`. Task 0 facts: `timp/docs/research/anchor-phase7/README.md`.
@@ -458,9 +480,10 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
   - [x] Per-provider uniqueness of `webhook_events.provider_event_id` (staging had no duplicates)
   - [ ] Card-funded purchase auto-resume: decided NOT to build (not small; the app can resume client-side); see SOP
   - [ ] Key-rotation re-seal script; FE `unavailable: true` copy; electricity `token` sealing decision
-- [ ] `_reconcile_bills` `.limit(50)` has no ordering; a large held backlog can starve other rows
-- [ ] `delivered after tx finalized` and held-tx ERRORs are log lines only; route to an ops alert and admin filter
-- [ ] Requery 4xx still ends in terminal `failed` with no refund after 5 attempts
+- [x] `_reconcile_bills` `.limit(50)` has no ordering; a large held backlog can starve other rows (fixed: least-recently-requeried first, PR `fix/refund-and-requery-gaps`, SOP `2026-12-09-refund-and-requery-gaps.md`)
+- [x] `delivered after tx finalized` and held-tx ERRORs are log lines only; route to an ops alert and admin filter (service `app/services/ops_alerts.py` done; admin console wiring left to the admin plan)
+- [x] Requery 4xx still ends in terminal `failed` with no refund after 5 attempts (now held `processing` + ops alert, never failed or refunded; decision in the SOP)
+- [x] KycCapExceeded refund bug on legacy (Paystack) wallets (refunds credit with the lock policy)
 
 - [ ] Pre-existing local test drift: `tests/core/test_admin_config_defaults.py`
       and `tests/core/test_config_dojah.py` fail locally on `.env` config
@@ -468,6 +491,7 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
 - [x] CI latent break fixed: pinned `sqlalchemy <2.1` (2.1 defaults `postgresql://` to
       psycopg 3, not installed). Follow-up: commit `poetry.lock` (currently gitignored).
 - [ ] Termii delivery reports (store `message_id`, consume DLR) so `notification_logs.sent` means delivered; ask Termii about `C-Alert` route rejections.
-- [ ] Forgot-password: constant-time / background send (timing enumeration); check `is_phone_verified` before SMS; block grace-window (soft-deleted) accounts.
+- [x] Forgot-password: background send (timing enumeration); `is_phone_verified` checked before SMS; grace-window (soft-deleted) accounts blocked (PR `fix/auth-hardening`, SOP `2026-12-09-auth-hardening.md`)
+- [x] Stamp `tokens_revoked_at` in the refresh-token-replay paths (same PR)
 - [ ] Boot-time "missing key" validation for `TERMII_API_KEY` / `RESEND_API_KEY`;
       consolidate per-factory `_FAKE_ELIGIBLE_ENVS` onto `app.core.config.FAKE_ELIGIBLE_ENVS`.

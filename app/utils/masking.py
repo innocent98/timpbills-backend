@@ -91,6 +91,24 @@ def without_delivered_items(meta: dict | None) -> dict:
     return {k: v for k, v in (meta or {}).items() if k != "delivered_items"}
 
 
+# Ops flags and reconciler bookkeeping kept in ``Transaction.meta``. Staff
+# eyes only: an alert record can name an admin, and none of it is for the
+# customer. Admin views (``mask_tx_meta``) keep them.
+INTERNAL_META_KEYS = frozenset({
+    "needs_ops_review",
+    "ops_alerts",
+    "ops_review_resolved",
+    "last_requery_at",
+    "requery_permanent_attempts",
+    "requery_not_found_since",
+})
+
+
+def without_internal_meta(meta: dict | None) -> dict:
+    """Copy of ``meta`` without the ops-only keys, for customer-facing views."""
+    return {k: v for k, v in (meta or {}).items() if k not in INTERNAL_META_KEYS}
+
+
 def _strip(node: Any) -> Any:
     if isinstance(node, dict):
         return {k: _strip(v) for k, v in node.items() if str(k).lower() not in _SECRET_KEYS}

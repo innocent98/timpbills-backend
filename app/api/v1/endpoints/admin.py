@@ -108,6 +108,20 @@ class ManualRefundRequest(BaseModel):
     """
 
     reason: str = Field(min_length=3, max_length=500)
+    # Override for a tx that is not `failed` (e.g. `success` but the provider
+    # confirms nothing was delivered). Needs a reason of at least 20 chars.
+    allow_non_failed: bool = False
+
+
+# Statuses where a manual refund needs the explicit override. Statuses that
+# already belong to a refund (refund_pending, refunded, refund_failed) and
+# `failed` pass through; a repeat trigger stays an idempotent no-op.
+_REFUND_NEEDS_OVERRIDE = (
+    TransactionStatus.success,
+    TransactionStatus.pending,
+    TransactionStatus.processing,
+)
+_NON_FAILED_REASON_MIN = 20
 
 
 @router.post(
@@ -186,6 +200,21 @@ async def admin_trigger_refund(
             },
         )
 
+    # P2P moves money between two wallets; a manual refund would credit the
+    # sender while the receiver keeps the money. The recall workflow (AML plan
+    # Task 11) is the only path that can reverse one.
+    if tx.type in (TransactionType.p2p_sent, TransactionType.p2p_received):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "USE_RECALL_FLOW",
+                "message": (
+                    "Wallet-to-wallet transfers cannot be refunded here. "
+                    "Use the transfer recall process instead."
+                ),
+            },
+        )
+
     # A gift card that Sogo may still deliver must not be refunded by hand:
     # the refund would stack on a later `completed` (card AND money).
     if tx.type is TransactionType.gift_card and tx.status in (
@@ -202,6 +231,35 @@ async def admin_trigger_refund(
                 ),
             },
         )
+
+    # Only a failed transaction is refunded by default. Anything else (a
+    # success, or still in flight) needs the explicit override plus a real
+    # reason, so a mis-click cannot pay out an order that was delivered.
+    if tx.status in _REFUND_NEEDS_OVERRIDE:
+        if not body.allow_non_failed:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "TRANSACTION_NOT_FAILED",
+                    "message": (
+                        f"This transaction is {tx.status.value}, not failed. Refund it "
+                        "only if you have confirmed it was not delivered, and send "
+                        "allow_non_failed with a reason of at least "
+                        f"{_NON_FAILED_REASON_MIN} characters."
+                    ),
+                },
+            )
+        if len(body.reason.strip()) < _NON_FAILED_REASON_MIN:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "code": "REASON_TOO_SHORT",
+                    "message": (
+                        f"Refunding a non-failed transaction needs a reason of at least "
+                        f"{_NON_FAILED_REASON_MIN} characters."
+                    ),
+                },
+            )
 
     # Use TransactionService.create_refund directly so we can read
     # back `was_created` — the BillService wrapper drops it. Same

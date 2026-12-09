@@ -297,6 +297,45 @@ async def test_migration_tx_is_internal_never_in_history(client, db_session):
 
 
 @pytest.mark.asyncio
+async def test_internal_ops_meta_never_reaches_the_customer(client, db_session):
+    """Ops flags, alert records (which can carry an admin's email once resolved)
+    and reconciler bookkeeping live in meta but are not for the customer."""
+    from app.db.models.transaction import Transaction
+
+    _, headers = await _seed_logged_in_user(client)
+    pin_r = await client.post("/api/v1/auth/pin/verify", json={"pin": "8527"}, headers=headers)
+    pin_token = pin_r.json()["data"]["pin_token"]
+    fund_r = await client.post(
+        "/api/v1/wallet/fund",
+        json={"amount": "500.00"},
+        headers={**headers, "X-Pin-Token": pin_token, "Idempotency-Key": str(uuid4())},
+    )
+    ref = fund_r.json()["data"]["reference"]
+    tx = db_session.query(Transaction).filter_by(reference=ref).one()
+    tx.meta = {
+        **tx.meta,
+        "network": "MTN",
+        "needs_ops_review": True,
+        "ops_alerts": [{"kind": "held_unresolved", "at": "t", "detail": "x"}],
+        "ops_review_resolved": [{"by": "ops@example.invalid", "at": "t", "note": "n"}],
+        "last_requery_at": "t",
+        "requery_permanent_attempts": 2,
+        "requery_not_found_since": "t",
+    }
+    db_session.commit()
+
+    detail = (await client.get(f"/api/v1/transactions/{ref}", headers=headers)).json()["data"]
+    listed = (await client.get("/api/v1/transactions", headers=headers)).json()["data"]["items"][0]
+    for meta in (detail["meta"], listed["meta"]):
+        for key in (
+            "needs_ops_review", "ops_alerts", "ops_review_resolved",
+            "last_requery_at", "requery_permanent_attempts", "requery_not_found_since",
+        ):
+            assert key not in meta
+        assert meta["network"] == "MTN"  # customer-facing keys stay
+
+
+@pytest.mark.asyncio
 async def test_sealed_items_list_hides_and_detail_decrypts(client, db_session, monkeypatch):
     import base64
     import os
