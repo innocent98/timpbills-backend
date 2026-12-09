@@ -18,8 +18,11 @@ from app.api.deps import (
     require_admin,
     require_admin_csrf,
     require_permission,
+    require_step_up,
 )
+from app.core.security import hash_password
 from app.db.models.admin_user import AdminRole, AdminUser
+from app.services.admin_approval_service import AdminApprovalError, AdminApprovalService
 from app.services.admin_management_service import AdminManagementError, AdminManagementService
 from app.services.admin_permissions import PERMISSIONS
 from app.services.admin_session_store import AdminSessionStore
@@ -112,8 +115,29 @@ async def admin_create_admin(
     request: Request,
     response: Response,
     admin: Annotated[AdminUser, Depends(require_permission("admins.manage"))],
+    _step_up: Annotated[AdminUser, Depends(require_step_up())],
     db: Annotated[Session, Depends(get_db)],
 ):
+    """Creates the admin now, except a **super admin**, which needs a second
+    person's approval: that returns **202** with the approval request (the
+    password is stored only as a hash inside it)."""
+    if body.role is AdminRole.superadmin:
+        try:
+            approval = AdminApprovalService.request(
+                db, actor=admin, action_type="admin.create_superadmin",
+                payload={"email": body.email, "full_name": body.full_name,
+                         "role": body.role.value, "password_hash": hash_password(body.password)},
+                reason=f"Create super admin {body.email.strip().lower()}", request=request,
+            )
+        except AdminApprovalError as exc:
+            raise HTTPException(
+                status_code=exc.status, detail={"code": exc.code, "message": exc.message}
+            ) from exc
+        response.status_code = 202
+        return success(
+            {"approval_required": True, "approval": AdminApprovalService.serialize(db, approval, admin)},
+            request_id=getattr(request.state, "request_id", None),
+        )
     try:
         created = AdminManagementService(db).create(
             actor=admin, email=body.email, full_name=body.full_name, role=body.role,
@@ -134,9 +158,36 @@ async def admin_update_admin(
     body: UpdateAdminRequest,
     request: Request,
     admin: Annotated[AdminUser, Depends(require_permission("admins.manage"))],
+    _step_up: Annotated[AdminUser, Depends(require_step_up())],
     db: Annotated[Session, Depends(get_db)],
     store: Annotated[AdminSessionStore, Depends(get_admin_session_store)],
+    response: Response,
 ):
+    """Switching ``is_active`` happens now. Changing the **role** needs a second
+    person's approval and returns **202** with the approval request; send role and
+    is_active in separate requests."""
+    if body.role is not None:
+        if body.is_active is not None:
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "ONE_CHANGE_AT_A_TIME",
+                        "message": "Change the role and the active flag in separate requests."},
+            )
+        try:
+            approval = AdminApprovalService.request(
+                db, actor=admin, action_type="admin.role_change",
+                payload={"admin_id": str(admin_id), "role": body.role.value},
+                reason=body.reason, request=request,
+            )
+        except AdminApprovalError as exc:
+            raise HTTPException(
+                status_code=exc.status, detail={"code": exc.code, "message": exc.message}
+            ) from exc
+        response.status_code = 202
+        return success(
+            {"approval_required": True, "approval": AdminApprovalService.serialize(db, approval, admin)},
+            request_id=getattr(request.state, "request_id", None),
+        )
     try:
         updated = AdminManagementService(db).update(
             actor=admin, admin_id=admin_id, role=body.role, is_active=body.is_active,

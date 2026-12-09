@@ -38,11 +38,13 @@ ALL_PERMISSIONS: frozenset[str] = frozenset({
     "settings.limits.approve",
     "anchor.view",
     "anchor.retry",               # retry transfer, acknowledge drift
-    "admins.manage",              # create, role, deactivate, reset 2FA
+    "admins.manage",              # create, role, deactivate, reset 2FA (ask for it)
+    "admins.approve",             # approve a role change, super-admin creation, 2FA reset
     "audit.view",                 # whole audit log
     "audit.view_own",             # only your own actions
     "approvals.view",
     "approvals.view_own",
+    "approvals.break_glass",      # approve your own request with a written reason (N2)
 })
 
 _S, _C, _U, _F = AdminRole.superadmin, AdminRole.compliance, AdminRole.support, AdminRole.finance
@@ -51,12 +53,13 @@ PERMISSIONS: dict[AdminRole, frozenset[str]] = {
     _S: frozenset({
         "users.view", "users.edit", "users.restrict", "users.reactivate.approve",
         "tx.view", "tx.requery", "tx.export", "payments.hold", "funds.hold",
-        "refund.trigger", "refund.large.approve",
-        "aml.work", "aml.export", "aml.rules.approve",
+        "refund.trigger", "refund.large.request", "refund.large.approve",
+        "aml.work", "aml.export", "aml.rules.request", "aml.rules.approve",
         "reports.view", "reports.resolve", "recall.decide",
-        "settings.view", "settings.limits.approve",
-        "anchor.view", "anchor.retry", "admins.manage",
+        "settings.view", "settings.limits.request", "settings.limits.approve",
+        "anchor.view", "anchor.retry", "admins.manage", "admins.approve",
         "audit.view", "audit.view_own", "approvals.view", "approvals.view_own",
+        "approvals.break_glass",
     }),
     _C: frozenset({
         "users.view", "users.restrict", "users.reactivate.request", "users.reactivate.approve",

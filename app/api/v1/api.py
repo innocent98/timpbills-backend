@@ -4,9 +4,11 @@ from app.api.v1.endpoints import (
     account,
     admin,
     admin_2fa,
+    admin_approvals,
     admin_audit,
     admin_auth,
     admin_security,
+    admin_settings,
     anchor_account,
     auth,
     bills,
@@ -44,4 +46,6 @@ api_router.include_router(admin_audit.router)
 api_router.include_router(admin_auth.router)
 api_router.include_router(admin_2fa.router)
 api_router.include_router(admin_security.router)
+api_router.include_router(admin_approvals.router)
+api_router.include_router(admin_settings.router)
 api_router.include_router(kyc.router)

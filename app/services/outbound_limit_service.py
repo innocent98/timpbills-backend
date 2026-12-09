@@ -20,14 +20,19 @@ from app.db.models._enums import TransactionStatus, TransactionType
 from app.db.models.transaction import Transaction
 from app.db.models.user import KycLevel, User
 from app.services.anchor_money_errors import LimitExceeded
+from app.services.app_setting_service import AppSettingService
 
 _LAGOS = ZoneInfo("Africa/Lagos")
 
 MIN_TRANSFER = Decimal("50.00")
 
-# (per transfer, per day), N1.
+# (per transfer, per day), N1. These are the DEFAULTS: the live values are read
+# from ``app_settings`` (keys below, changed through the approval flow) and fall
+# back to these when no row exists, so behaviour is unchanged until someone sets one.
 _LOW_TIER = (Decimal("100000.00"), Decimal("200000.00"))
 _TIER_3 = (Decimal("5000000.00"), Decimal("5000000.00"))
+_LOW_KEYS = ("outbound_limit_per_tx_tier0_2", "outbound_limit_per_day_tier0_2")
+_TIER_3_KEYS = ("outbound_limit_per_tx_tier3", "outbound_limit_per_day_tier3")
 TIER_LIMITS: dict[KycLevel, tuple[Decimal, Decimal]] = {
     KycLevel.tier_0: _LOW_TIER,
     KycLevel.tier_1: _LOW_TIER,
@@ -50,10 +55,18 @@ class OutboundLimitService:
     def __init__(self, db: Session, *, now: Callable[[], datetime] | None = None) -> None:
         self._db = db
         self._now = now or (lambda: datetime.now(UTC))
+        self._settings = AppSettingService(db=db, ttl_seconds=60)
 
-    @staticmethod
-    def limits_for(user: User) -> tuple[Decimal, Decimal]:
-        return TIER_LIMITS.get(user.kyc_level, _LOW_TIER)
+    def limits_for(self, user: User) -> tuple[Decimal, Decimal]:
+        """(per transfer, per day) for the user's tier, from settings (cached 60 s
+        per service instance) with the N1 defaults as fallback."""
+        default = TIER_LIMITS.get(user.kyc_level, _LOW_TIER)
+        keys = _TIER_3_KEYS if default is _TIER_3 else _LOW_KEYS
+        per_tx, per_day = (
+            self._settings.get_decimal(key, default=fallback)
+            for key, fallback in zip(keys, default, strict=True)
+        )
+        return per_tx, per_day
 
     def day_start(self) -> datetime:
         """Local midnight (Africa/Lagos) of today, as an aware UTC datetime."""
