@@ -39,6 +39,11 @@ def _resolve_cap(kyc_level: KycLevel) -> Decimal | None:
     return _KYC_CAPS[kyc_level]
 
 
+def balance_cap_for(kyc_level: KycLevel) -> Decimal | None:
+    """Public read of a tier's max wallet balance (``None``: unlimited, tier 3)."""
+    return _resolve_cap(kyc_level)
+
+
 class InsufficientBalance(Exception):
     pass
 
