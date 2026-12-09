@@ -247,12 +247,37 @@ class GiftCardService:
             raise GiftCardLimitExceeded("daily_amount")
 
 
+# Every transaction type whose outcome comes from Sogo (webhook, reconcile,
+# admin requery) and never from VTPass.
+SOGO_TX_TYPES = (
+    TransactionType.gift_card,
+    TransactionType.betting_funding,
+    TransactionType.epin,
+)
+
+
 def find_gift_card_tx(
     db: Session, *, idempotency_key: str | None, sogo_reference: str | None
 ) -> Transaction | None:
     """Find a gift card tx by ``meta.sogo_idempotency_key``, else by
     ``meta.sogo_reference``. Uses JSON element comparison, which behaves the
     same on SQLite (tests) and Postgres."""
+    return find_sogo_tx(
+        db,
+        idempotency_key=idempotency_key,
+        sogo_reference=sogo_reference,
+        types=(TransactionType.gift_card,),
+    )
+
+
+def find_sogo_tx(
+    db: Session,
+    *,
+    idempotency_key: str | None,
+    sogo_reference: str | None,
+    types: tuple[TransactionType, ...] = SOGO_TX_TYPES,
+) -> Transaction | None:
+    """Like ``find_gift_card_tx`` across the given Sogo transaction types."""
     for field, value in (
         ("sogo_idempotency_key", idempotency_key),
         ("sogo_reference", sogo_reference),
@@ -262,7 +287,7 @@ def find_gift_card_tx(
         found = (
             db.execute(
                 select(Transaction).where(
-                    Transaction.type == TransactionType.gift_card,
+                    Transaction.type.in_(types),
                     Transaction.meta[field].as_string() == str(value),
                 )
             )
@@ -371,7 +396,7 @@ class GiftCardFinaliser:
             update = {
                 "sogo_status": "completed",
                 "sogo_acknowledged": True,
-                "codes_status": "pending",
+                **self._completed_update(tx),
             }
             if sogo_reference and not meta.get("sogo_reference"):
                 update["sogo_reference"] = sogo_reference
@@ -381,7 +406,7 @@ class GiftCardFinaliser:
                 to_status=TransactionStatus.success,
                 reason=f"sogo_completed:{source}",
             )
-            self._enqueue_fetch(tx.reference)
+            self._after_completed(tx)
             return "completed"
 
         if status in GIFT_CARD_FAILURE_STATUSES:
@@ -424,6 +449,15 @@ class GiftCardFinaliser:
 
         # Unknown status: never guess a refund. Hold for ops.
         return self._flag_ops_review(tx, status or "unknown", source)
+
+    def _completed_update(self, tx: Transaction) -> dict:
+        """Extra ``meta`` written with the success transition. Gift cards then
+        wait for their codes; other Sogo products override this."""
+        return {"codes_status": "pending"}
+
+    def _after_completed(self, tx: Transaction) -> None:
+        """After the success commit. Gift cards fetch their codes."""
+        self._enqueue_fetch(tx.reference)
 
     @staticmethod
     def _enqueue_fetch(reference: str) -> None:

@@ -32,6 +32,8 @@ _SECRET_KEYS = frozenset(
         "token",
         "maintoken",
         "gift_card_codes",
+        # Sogo ePIN packs: base64 images of recharge cards.
+        "epin_cards",
     }
 )
 
@@ -82,6 +84,10 @@ def mask_tx_meta(meta: dict | None) -> dict:
     acct = out.get("account_number")
     if isinstance(acct, str) and acct:
         out["account_number"] = _MASK + acct[-4:]
+    # Betting funding: the operator account id, last four only.
+    bet_id = out.get("account_id")
+    if out.get("service_id") == "betting" and isinstance(bet_id, str) and bet_id:
+        out["account_id"] = _MASK + bet_id[-4:]
     return out
 
 
@@ -101,6 +107,9 @@ INTERNAL_META_KEYS = frozenset({
     "last_requery_at",
     "requery_permanent_attempts",
     "requery_not_found_since",
+    # Betting AML bookkeeping: never shown to the customer (no tipping off).
+    "aml_flags",
+    "account_fp",
 })
 
 

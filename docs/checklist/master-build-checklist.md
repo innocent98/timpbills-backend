@@ -16,14 +16,18 @@ GitHub task lists so progress is visible at a glance. Complements the SOPs
   the admin surface and grows as areas are worked. Treat unlisted modules as
   "not yet mapped here", not "not built".
 
-## 🟦 Post-Anchor products on staging (planned 2026-12-10, nothing built): betting funding, ePIN, cashback, savings pockets, virtual cards
+## 🟦 Post-Anchor products on staging (approved 2026-12-09 with defaults N1 to N14; betting backend in review, rest not built): betting funding, ePIN, cashback, savings pockets, virtual cards
 
-Plan: `docs/superpowers/plans/2026-12-10-sogo-betting-epin.md` (betting, ePIN, cashback note; awaiting "approve with defaults"). Anchor study: `docs/specs/2026-12-10-anchor-cards-savings-feasibility.md`. Escrow plan: `docs/superpowers/plans/2026-12-10-escrow-scope.md` (delivered by the Weysure partner link in the in-app browser, no API, no native escrow; decided 2026-12-10). Bills (airtime, data, electricity, cable, education) stay on VTPass.
+Plan: `docs/superpowers/plans/2026-12-10-sogo-betting-epin.md` (betting, ePIN, cashback note; approved with defaults N1 to N14, 2026-12-09). Anchor study: `docs/specs/2026-12-10-anchor-cards-savings-feasibility.md`. Escrow plan: `docs/superpowers/plans/2026-12-10-escrow-scope.md` (delivered by the Weysure partner link in the in-app browser, no API, no native escrow; decided 2026-12-10). Bills (airtime, data, electricity, cable, education) stay on VTPass.
 
-- [ ] Sogo bills key with bills read and write scopes in the staging env (Adebayo, N7); probe run (Task 1)
-- [ ] PR1 Sogo bills client, fake, probe, real sandbox webhook shape captured (Tasks 1 and 2)
+- [x] Sogo bills key: the existing `SOGO_SECRET_KEY` in staging already has bills read and write (N7, answered 2026-12-09); `SOGO_BILLS_SECRET_KEY` is an optional override
+- [x] Sogo bills client (verify, fund, lookup by key), fake, settings (`feature/sogo-betting`, commit `1da7858`)
+  - [ ] Real sandbox bills webhook body captured on staging (the webhook handler accepts `data` flat or nested under `data.transaction` until then)
 - [ ] PR2 encrypt delivered secrets at rest: ePIN packs, gift card codes, WAEC and JAMB PINs, backfill script (Task 3, Opus review)
-- [ ] PR3 betting funding backend: verify account, fund, webhook, sweep, limits, 18 plus, AML flag, counts toward the daily sending limit (Task 4, Opus review)
+- [x] Betting funding backend built on `feature/sogo-betting` (2026-12-09): verify, fund, recent, config, providers, webhook routing, 2-minute sweep, admin requery, N3 limits, N5 18 plus, N4 shared daily total, shared-account AML flag, `betting_funded` push. SOP `docs/sop/2026-12-09-betting-funding-sogo.md`
+  - [x] Opus adversarial review done (no critical or high; DOB lock after KYC and verify account-age fixed, rest in SOP follow-ups)
+  - [ ] PR open to `develop`, CI green
+  - [ ] Staging: flag `BILL_BETTING_ENABLED` on, live captures against the Sogo sandbox, FE guide `docs/fe-integration-guide-sogo-betting-epin.md`
 - [ ] PR4 ePIN (recharge card packs) backend and image endpoint (Task 5, Opus review)
 - [ ] PR5 staging captures, FE guide `docs/fe-integration-guide-sogo-betting-epin.md`, SOP (Task 6)
 - [ ] Mobile M1 betting, M2 ePIN, M3 history and pay again (after backend on staging)
@@ -522,7 +526,8 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
       and `tests/core/test_config_dojah.py` fail locally on `.env` config
       defaults (unrelated to feature work; confirmed red before the edit-user change).
 - [x] CI latent break fixed: pinned `sqlalchemy <2.1` (2.1 defaults `postgresql://` to
-      psycopg 3, not installed). Follow-up: commit `poetry.lock` (currently gitignored).
+      psycopg 3, not installed). Follow-up: commit `poetry.lock` (currently gitignored): decided NOT yet, CI uses Poetry 1.8.4 vs Docker 2.2.1 (PR 6, SOP `docs/sop/2026-12-09-electricity-rows-backfill.md`); steps: bump CI to 2.2.1, commit lock, `poetry check --lock` in CI.
+- [x] Old electricity rows: script `scripts/backfill_electricity_rows.py` (dry run default, `--apply`, `--requery`), PR 6 2026-12-09; [ ] run on staging, then prod (needs Adebayo's yes)
 - [x] Termii delivery reports (store `message_id`, consume DLR) so `notification_logs.sent` means delivered (PR 3, 2026-12-09; real report shape and signing key still to confirm on staging).
   - [ ] Ask Termii about `C-Alert` route rejections.
 - [x] Forgot-password: background send (timing enumeration); `is_phone_verified` checked before SMS; grace-window (soft-deleted) accounts blocked (PR `fix/auth-hardening`, SOP `2026-12-09-auth-hardening.md`)

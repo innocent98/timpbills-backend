@@ -177,6 +177,8 @@ class Settings(BaseSettings):
     BILL_GIFT_CARDS_ENABLED: bool = False
     SOGO_BASE_URL: str = "https://sandbox.sogo.africa/v1"
     SOGO_SECRET_KEY: str | None = None
+    # Optional separate key for bills (betting, ePIN); falls back to SOGO_SECRET_KEY.
+    SOGO_BILLS_SECRET_KEY: str | None = None
     SOGO_WEBHOOK_SECRET: str | None = None
     # Percent added on top of Sogo's NGN price (0 = sell at cost).
     GIFT_CARD_MARKUP_PERCENT: Decimal = Decimal("0")
@@ -188,6 +190,24 @@ class Settings(BaseSettings):
     GIFT_CARD_DAILY_MAX_COUNT: int = 5
     GIFT_CARD_MIN_ACCOUNT_AGE_HOURS: int = 24
     GIFT_CARD_MAX_QUANTITY: int = 5
+
+    # ── Betting funding (Sogo bills) ─────────────────────────────────────
+    BILL_BETTING_ENABLED: bool = False
+    # What the user pays on top of the amount. 0 keeps parity with the app
+    # screen ("free"); Sogo pays us about 0% on betting.
+    BETTING_FEE_NGN: Decimal = Decimal("0")
+    BETTING_MIN_NGN: Decimal = Decimal("100")
+    BETTING_MAX_PER_TX_NGN: Decimal = Decimal("50000")
+    BETTING_DAILY_LIMIT_NGN: Decimal = Decimal("100000")
+    BETTING_DAILY_MAX_COUNT: int = 10
+    BETTING_MIN_ACCOUNT_AGE_HOURS: int = 24
+    BETTING_MIN_AGE_YEARS: int = 18
+    # Comma-separated operator slugs; empty means all that Sogo lists.
+    BETTING_ALLOWED_PROVIDERS: str = ""
+    # Order of the tiles on the screen (first six are the ones the app shows).
+    BETTING_FEATURED_PROVIDERS: str = "bet9ja,sportybet,betking,1xbet,nairabet,betway"
+    # Verified account marker lifetime and per-user verify rate.
+    BETTING_VERIFY_TTL_SECONDS: int = 900
 
     # ── Anchor BaaS + PII encryption ─────────────────────────────────────
     ANCHOR_BASE_URL: str = "https://api.sandbox.getanchor.co"
@@ -556,6 +576,12 @@ class Settings(BaseSettings):
         ):
             return {}
         return _parse_bvn_aliases(raw.get_secret_value())
+
+    def betting_allowed_providers(self) -> set[str]:
+        return {p.strip().lower() for p in self.BETTING_ALLOWED_PROVIDERS.split(",") if p.strip()}
+
+    def betting_featured_providers(self) -> list[str]:
+        return [p.strip().lower() for p in self.BETTING_FEATURED_PROVIDERS.split(",") if p.strip()]
 
     def gift_card_allowed_countries(self) -> set[str]:
         return {

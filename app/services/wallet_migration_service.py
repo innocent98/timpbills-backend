@@ -65,6 +65,8 @@ _PAYSTACK_FLIGHT_TYPES = (
     TransactionType.education,
     TransactionType.international_airtime,
     TransactionType.gift_card,
+    TransactionType.betting_funding,
+    TransactionType.epin,
     TransactionType.wallet_funding,
 )
 _FLIGHT_STATUSES = (TransactionStatus.pending, TransactionStatus.processing)

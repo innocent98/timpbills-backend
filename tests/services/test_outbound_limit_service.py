@@ -47,8 +47,22 @@ def _svc(db, now=NOW):
     return OutboundLimitService(db, now=lambda: now)
 
 
-def test_counted_types_are_p2p_and_bank_transfer():
-    assert COUNTED_TYPES == (TransactionType.p2p_sent, TransactionType.bank_transfer)
+def test_counted_types_are_p2p_bank_transfer_and_betting():
+    assert COUNTED_TYPES == (
+        TransactionType.p2p_sent,
+        TransactionType.bank_transfer,
+        TransactionType.betting_funding,
+    )
+
+
+def test_betting_funding_shares_the_daily_total(db_session):
+    u = _user(db_session, KycLevel.tier_2)
+    _tx(db_session, u, "150000.00", type_=TransactionType.p2p_sent)
+    s = _svc(db_session)
+    _tx(db_session, u, "30000.00", type_=TransactionType.betting_funding)
+    assert s.spent_today(u.id) == Decimal("180000.00")
+    with pytest.raises(LimitExceeded):
+        s.check(u, Decimal("50000.00"))
 
 
 def test_bank_transfer_shares_the_daily_total_with_p2p(db_session):
