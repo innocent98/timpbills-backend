@@ -481,3 +481,34 @@ async def test_failed_result_with_raising_notification_still_refunds(
     svc.apply_provider_result(tx=tx, amount=tx.amount, result=failed)
     assert tx.status is TransactionStatus.failed
     assert _balance(db_session, user.id) == Decimal("20000.00")
+
+
+@pytest.mark.asyncio
+async def test_purchase_showmax_seals_voucher_in_meta_and_still_emails_it(
+    db_session, monkeypatch
+):
+    import base64
+    import os
+
+    from app.services.delivered_items import reveal_meta
+
+    monkeypatch.setattr(
+        settings, "ITEM_ENCRYPTION_KEYS", "k1:" + base64.b64encode(os.urandom(32)).decode()
+    )
+    monkeypatch.setattr(settings, "ITEM_ACTIVE_KEY_ID", "k1")
+    sent: list[dict] = []
+    monkeypatch.setattr(
+        "app.workers.tasks.notification_tasks.dispatch_delay", lambda **kw: sent.append(kw)
+    )
+    user = _user(db_session)
+    svc = _svc(db_session, FakeVTPassClient(), FakeRedis(decode_responses=True))
+    result = await svc.purchase_showmax(
+        user_id=user.id, phone="08011111111", variation_code="full_3",
+        expected_amount=Decimal("8500.00"),
+    )
+    stored = result.tx.meta["delivered_items"][0]
+    assert "enc" in stored and "value" not in stored
+    voucher = reveal_meta(result.tx.meta)["delivered_items"][0]["value"]
+    assert voucher and voucher not in repr(result.tx.meta)
+    # the user is still emailed the real voucher (decrypted for the email only)
+    assert voucher in repr(sent), "voucher email context lost the code"
