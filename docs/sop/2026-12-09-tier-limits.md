@@ -43,7 +43,17 @@ Per transfer for tiers 0 and 1 equals their daily limit, because one transfer ca
 ## Over-cap money (existing behaviour, kept and pinned by tests)
 - **Money from a bank** (Anchor inbound, DVA, P2P received, refunds and reconcile sweeps) uses `OverCapPolicy.LOCK`. It is never refused: it lands in full, and the whole wallet is spend-locked (`spend_locked_reason=over_cap`) until a KYC upgrade covers the balance. `kyc_service` calls `clear_spend_lock_if_within_cap` after a pass.
 - **Card funding** uses RAISE. It is refused before payment (`422 KYC_LIMIT_EXCEEDED`, now on the live cap); a `charge.success` over the cap still 422s, and Paystack retries.
-- **Effect of the cut:** a tier 1 user already above 200k keeps the money and can spend normally until their next bank credit or refund. Then spending locks until they upgrade to tier 2 (cap 500k) or the balance is back within 200k. Spending down below 200k does not clear an existing lock by itself: the clear runs on a KYC pass. Pre-existing; see follow-ups.
+- **Effect of the cut (independent Opus review, confirmed in code):** a tier 1 user already above 200k keeps the money and can spend normally until one of:
+  - an incoming bank or P2P credit, a refund, or a reconcile sweep credit (all LOCK);
+  - **their balance move from Paystack to Anchor completing:** `anchor_money_service._lift_migrating_lock` re-applies the over-cap lock when the balance is above the live cap, with no new money.
+
+  Then **every outbound move is blocked**. The only thing that clears it today is a KYC pass (`kyc_service` calls `clear_spend_lock_if_within_cap`); a locked user cannot spend down, so the whole balance stays frozen until they reach tier 2. No money is lost. This existed before, but the cut from 300k to 200k makes it reachable for tier 1 users holding 200k to 300k. **Decision for the lead** (not built; the brief says keep the behaviour safe and change nothing without the word):
+  - (a) keep as is, and have the app and support explain "upgrade to tier 2 to unlock";
+  - (b) let an over-cap lock allow debits until the balance is back within the cap, then clear it;
+  - (c) grandfather the cohort: keep the old 300k cap for tier 1 users who already hold more than 200k, until they spend under it.
+
+  The counts below size the cohort.
+- **Checkouts open at deploy time:** a tier 1 card checkout started on the old 300k cap whose `charge.success` arrives after deploy, with balance plus amount above 200k, is refused (422) on every Paystack retry, and the paid money waits at Paystack. The window is small. After deploy, check the reconcile report for funding stuck on the KYC cap (`reconcile_tasks` defers these). An older gap, unchanged: two checkouts opened at once each pass the pre-check on their own.
 
 ## Existing users: counts only (nothing changed without the lead's word)
 Run where the data is:
@@ -54,9 +64,11 @@ It prints counts only:
 - `tier1_wallets`;
 - `tier1_above_200k` and its bands (200k to 250k, 250k to 300k, above 300k);
 - `tier1_already_spend_locked_over_cap`;
+- `tier1_paystack_above_200k` (locked when their balance move completes);
 - `tier0_above_200k` (expected 0);
 - `old_setting_rows`;
-- `pending_approvals_on_old_keys`.
+- `old_setting_rows_below_50k`: if this is not 0, ops had set tiers 0 to 2 below 50k; the migration moves that value to tier 2 only, so tiers 0 and 1 would rise to 50k. Re-set `*_tier0_1` to the lower value through the approval flow right after deploy, or decide first;
+- `pending_approvals_on_old_keys`: such a request can no longer be approved or rejected by anyone but its requester (both look up the removed key and answer 404 `SETTING_UNKNOWN`). It fails closed and expires; withdraw it before deploy where possible.
 
 No names, ids or balances. It has not been run on staging or production: this machine has no access.
 
@@ -74,6 +86,7 @@ No names, ids or balances. It has not been run on staging or production: this ma
 
 ## Verification
 - TDD: new and updated tests red first, then green.
+- Independent fresh-context Opus review of the money paths. No bug in the diff. It found the balance-move lock and the upgrade-only unlock (above), the deploy-time checkout window, and the old-key approval and low-value cases. All are documented here and counted by the report.
 - 43 named test files that test caps, limits or over-cap credits (733 tests) pass. Never the full suite: CI runs it.
 - Migration on a scratch Postgres 16: one head; with seeded `*_tier0_2` rows, upgrade moved them to `*_tier2`; downgrade moved them back and dropped a `*_tier0_1` row; re-upgrade gave the same state.
 - Live captures (local uvicorn, scratch DB): the four tiers' numbers, a setting change shown without re-login, and `GET /wallet` showing 200000.00 for a wallet storing 300000.00.
@@ -84,5 +97,6 @@ No names, ids or balances. It has not been run on staging or production: this ma
 
 ## Follow-ups
 - Run `scripts/report_tier_cap_exposure.py` on staging and production before the prod release; the lead decides on any notice to tier 1 users above 200k.
-- Spend lock: consider clearing an `over_cap` lock when the balance falls back within the cap (today only a KYC pass clears it).
+- The lead's choice of (a), (b) or (c) for over-cap tier 1 users (section above). Today only a KYC pass clears an `over_cap` lock.
+- After deploy: check for card funding stuck on the KYC cap (checkouts opened before deploy).
 - The mobile app must not hard-code the old figures (FE guide updated).
