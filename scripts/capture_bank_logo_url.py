@@ -5,9 +5,9 @@ Anchor client (FORCE_FAKE_PROVIDERS). It never talks to Anchor. The caller's
 transactions are seeded straight into the DB (same columns the money services
 write); every endpoint response is the real one. Bodies go to ``docs/captures/bank-logo-url/``.
 
-The shipped logo folder is empty. For the run only, a generated plain grey
-square (no real bank artwork) is written as ``app/static/bank_logos/000023.png``
-and deleted afterwards, so both the URL and the null shape are captured.
+It uses the logo files shipped in ``app/static/bank_logos/``: ``000023`` has a
+file and ``090365`` (in the FAKE client's bank list) has none, so both the URL
+and the null shape are captured. The script never writes or deletes logo files.
 
     DATABASE_URL=postgresql://test_user:test_password@localhost:55481/ui_scratch6 \\
     REDIS_URL=redis://localhost:56481/0 SECRET_KEY=capture-secret \\
@@ -27,11 +27,9 @@ import json
 import os
 import re
 import signal
-import struct
 import subprocess
 import sys
 import time
-import zlib
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -148,18 +146,6 @@ def start_server() -> subprocess.Popen:
     raise RuntimeError("API did not become healthy")
 
 
-def placeholder_png(size: int = 96) -> bytes:
-    """A plain grey square PNG built in code: a stand-in, not a bank logo."""
-    row = b"\x00" + b"\xc8\xc8\xc8" * size
-    raw = zlib.compress(row * size)
-
-    def chunk(kind: bytes, data: bytes) -> bytes:
-        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-
-    ihdr = struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)
-    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", raw) + chunk(b"IEND", b"")
-
-
 def seed_transactions() -> str:
     from app.db.models._enums import TransactionStatus as S
     from app.db.models._enums import TransactionType as T
@@ -173,7 +159,7 @@ def seed_transactions() -> str:
         now = datetime.now(UTC)
         rows = [
             ("TMPLG000000001", T.bank_transfer, {"bank_code": "000023", "bank_name": "PROVIDUS BANK", "account_name": "TEST ACCOUNT NAME", "account_number": "0123456789", "fee": "10.00", "stamp_duty": "0.00", "paid_from": "anchor"}),
-            ("TMPLG000000002", T.bank_transfer, {"bank_code": "000014", "bank_name": "ACCESS BANK", "account_name": "TEST ACCOUNT NAME", "account_number": "0123456789", "fee": "10.00", "stamp_duty": "0.00", "paid_from": "anchor"}),
+            ("TMPLG000000002", T.bank_transfer, {"bank_code": "090365", "bank_name": "CORESTEP MICROFINANCE BANK", "account_name": "TEST ACCOUNT NAME", "account_number": "0123456789", "fee": "10.00", "stamp_duty": "0.00", "paid_from": "anchor"}),
             ("TMPLG000000003", T.airtime, {"network": "mtn", "phone": "08000000000"}),
         ]
         for i, (ref, kind, meta) in enumerate(rows):
@@ -207,10 +193,8 @@ def main() -> int:
 
     redis.Redis.from_url(os.environ["REDIS_URL"]).flushdb()
     seed()
-    logo = ROOT / "app" / "static" / "bank_logos" / "000023.png"
-    if logo.exists():
-        raise RuntimeError("refusing to overwrite a real logo file")
-    logo.write_bytes(placeholder_png())
+    if not (ROOT / "app" / "static" / "bank_logos" / "000023.png").is_file():
+        raise RuntimeError("expected the shipped logo file 000023.png")
     server = None
     try:
         server = start_server()
@@ -219,18 +203,18 @@ def main() -> int:
             r.raise_for_status()
             h = {"Authorization": f"Bearer {r.json()['data']['tokens']['access_token']}"}
             call(c, "banks-list", "GET", "/transfers/banks", headers=h,
-                 note="Placeholder logo present for 000023 only; every other bank has no file, so logo_url is null.")
+                 note="Shipped logo files: 000014, 000023, 000013 and 000004 have one; 090365 has none, so its logo_url is null.")
             call(c, "resolve-bank-route-with-logo", "POST", "/transfers/bank/resolve", headers=h,
                  body={"bank_code": "000023", "account_number": "0123456789"})
             call(c, "resolve-bank-route-no-logo", "POST", "/transfers/bank/resolve", headers=h,
-                 body={"bank_code": "000014", "account_number": "0123456789"})
+                 body={"bank_code": "090365", "account_number": "0123456789"})
             ref = seed_transactions()
             call(c, "transactions-list", "GET", "/transactions?limit=3", headers=h,
-                 note="Seeded: bank transfer to 000023 (logo), to 000014 (no logo), and an airtime purchase (no bank, no field).")
+                 note="Seeded: bank transfer to 000023 (logo), to 090365 (no logo), and an airtime purchase (no bank, no field).")
             call(c, "transaction-detail", "GET", f"/transactions/{ref}", headers=h)
             url = next(b["logo_url"] for b in c.get(f"{BASE}/transfers/banks", headers=h).json()["data"] if b["code"] == "000023")
             call_file(c, "logo-file", url.replace(f"http://127.0.0.1:{PORT}", ""),
-                      note="The placeholder file; no auth needed.")
+                      note="The shipped 000023.png; no auth needed.")
             call_file(c, "logo-file-unknown", "/static/bank-logos/999999.png")
     finally:
         if server is not None:
@@ -239,7 +223,6 @@ def main() -> int:
                 server.wait(timeout=10)
             except subprocess.TimeoutExpired:
                 server.kill()
-        logo.unlink(missing_ok=True)
     return 0
 
 

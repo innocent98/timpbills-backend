@@ -19,7 +19,7 @@
         "amount": "1000.00",
         "fee": "0.00",
         "currency": "NGN",
-        "created_at": "2026-12-09T19:30:33.707934Z",
+        "created_at": "2026-12-09T20:24:35.242711Z",
         "meta": {
           "fee": "10.00",
           "bank_code": "000023",
@@ -28,11 +28,11 @@
           "stamp_duty": "0.00",
           "account_name": "TEST ACCOUNT NAME",
           "account_number": "0123456789",
-          "bank_logo_url": "http://127.0.0.1:8021/static/bank-logos/000023.png?v=c4ba5f6b3b"
+          "bank_logo_url": "http://127.0.0.1:8031/static/bank-logos/000023.png?v=3c54c43208"
         }
       },
       "error": null,
-      "request_id": "ffb4cc35bf9a458da00dcb6abeaf9521"
+      "request_id": "220debd4d0db410fb13abfd9ad45d424"
     }
   }
 }
