@@ -1,6 +1,6 @@
 # SOP: Recent Timpbills recipients and favourites (UI redesign gaps 1 and 2)
 
-> Status: PR `feature/ui-recents-favourites` to `develop`. One new table (`favourites`, migration `202612120001`), two new route groups, no change to any money path. Ledger of the gaps: `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`. FE guide: `docs/fe-integration-guide-ui-recents-favourites.md` (captures in `docs/captures/ui-recents-favourites/`).
+> Status: PR `feature/ui-recents-favourites` to `develop`. One new table (`favourites`, migration `202612140001`), two new route groups, no change to any money path. Ledger of the gaps: `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`. FE guide: `docs/fe-integration-guide-ui-recents-favourites.md` (captures in `docs/captures/ui-recents-favourites/`).
 
 ## What shipped
 | Route | Purpose |
@@ -22,12 +22,12 @@ The new Send screens need a Recent card and Favourites. `p2p_sent` meta only hel
 - No build gate (`require_supported_app`) on `/favourites` since it moves no money; recents inherit the `/transfers` gates (rollout, build).
 
 ## What's involved
-- New: `app/db/models/favourite.py`, `alembic/versions/202612120001_favourites.py`, `app/schemas/favourites.py`, `app/services/favourites_service.py`, `app/services/recent_recipients_service.py`, `app/api/v1/endpoints/favourites.py`, `scripts/capture_ui_recents_favourites.py`, `docs/captures/ui-recents-favourites/`.
+- New: `app/db/models/favourite.py`, `alembic/versions/202612140001_favourites.py`, `app/schemas/favourites.py`, `app/services/favourites_service.py`, `app/services/recent_recipients_service.py`, `app/api/v1/endpoints/favourites.py`, `scripts/capture_ui_recents_favourites.py`, `docs/captures/ui-recents-favourites/`.
 - Changed: `app/api/v1/endpoints/transfers.py` (recents route), `app/schemas/transfers.py`, `app/services/p2p_recipient_service.py` (`reachable_users`), `app/utils/masking.py` (`mask_phone`), `app/api/v1/api.py`, `app/db/models/__init__.py`, `app/workers/tasks/account_tasks.py` (purge).
 - Tests: `tests/api/test_recent_recipients.py`, `tests/api/test_favourites.py`, `tests/api/ui_fixtures.py` (shared fixtures for the UI-gap endpoint tests), `tests/workers/test_anonymize_deleted_accounts.py`.
 
 ## Verification
-- Local: ruff on the touched files; the three test files above (48 tests) pass. Migration `202612120001` upgraded on a fresh scratch Postgres to the single head, `downgrade -1` then `upgrade head` round trip, scratch container removed. CI runs the full suite.
+- Local: ruff on the touched files; the three test files above (48 tests) pass. Migration `202612140001` upgraded on a fresh scratch Postgres to the single head, `downgrade -1` then `upgrade head` round trip, scratch container removed. CI runs the full suite.
 - Live: `scripts/capture_ui_recents_favourites.py` drove the running app (local uvicorn, scratch Postgres + Redis, fake Anchor) through 25 requests; the FE guide copies those bodies. A fresh-context Opus review checked the privacy side: no high findings; fixed the account number oracle and the orphaned bank favourite; accepted two lows (below).
 - Not live: a send using a recents ref over HTTP (covered by an automated test), the rollout 503, saving a Timpbills number typed in "To bank".
 

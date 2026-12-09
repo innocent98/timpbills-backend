@@ -65,7 +65,11 @@ from app.services.card_funding_guard import (
     is_card_funding_on_anchor,
 )
 from app.services.delivered_items import DELIVERABLE_SERVICES, extract_delivered_items
-from app.services.gift_card_service import GiftCardFinaliser, find_gift_card_tx
+from app.services.gift_card_service import (
+    SOGO_TX_TYPES,
+    GiftCardFinaliser,
+    find_sogo_tx,
+)
 from app.services.notification_service import (
     NotificationEvent,
     build_dva_context,
@@ -73,6 +77,7 @@ from app.services.notification_service import (
 )
 from app.services.ops_alerts import OpsAlertKind, flag_tx_for_ops
 from app.services.refund_router import credit_refund_ex
+from app.services.sogo_bill_finaliser import SogoBillFinaliser
 from app.services.transaction_service import InvalidStateTransition, TransactionService
 from app.services.wallet_service import (
     KycCapExceeded,
@@ -618,10 +623,10 @@ async def vtpass_webhook(
         return success({"ok": True, "note": "unknown_reference"})
 
     gift_probe = db.get(Transaction, payment.transaction_id)
-    if gift_probe is not None and gift_probe.type is TransactionType.gift_card:
-        # Gift card txs share the wallet Payment row but belong to Sogo.
+    if gift_probe is not None and gift_probe.type in SOGO_TX_TYPES:
+        # Sogo txs (gift card, betting, ePIN) share the wallet Payment row but belong to Sogo.
         log.warning(
-            "vtpass webhook: ignoring gift card reference %s event=%s",
+            "vtpass webhook: ignoring sogo reference %s event=%s",
             reference, vtpass_event_id,
         )
         we.processed = True
@@ -819,6 +824,9 @@ async def sogo_webhook(
         })
     data = payload.get("data")
     data = data if isinstance(data, dict) else {}
+    # Bills events may nest the transaction one level down (OpenAPI shows both).
+    if isinstance(data.get("transaction"), dict) and not data.get("reference"):
+        data = data["transaction"]
 
     # Namespaced: provider_event_id is globally unique across providers.
     dedupe_id = f"sogo:{event_id}"
@@ -846,7 +854,7 @@ async def sogo_webhook(
         # never finished, e.g. a 422 on the refund credit. Reprocess it.
         we = existing
 
-    found = find_gift_card_tx(
+    found = find_sogo_tx(
         db,
         idempotency_key=data.get("idempotency_key"),
         sogo_reference=data.get("reference"),
@@ -865,7 +873,8 @@ async def sogo_webhook(
         .with_for_update()
         .execution_options(populate_existing=True)
     ).scalar_one()
-    finaliser = GiftCardFinaliser(
+    finaliser_cls = GiftCardFinaliser if tx.type is TransactionType.gift_card else SogoBillFinaliser
+    finaliser = finaliser_cls(
         db=db, tx_service=bill_svc._tx, wallet=bill_svc._wallet, bill_service=bill_svc
     )
     try:

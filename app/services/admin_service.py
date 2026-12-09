@@ -1304,6 +1304,8 @@ class AdminService:
 
         if tx.type is _TxType.gift_card:
             return await self._requery_gift_card(tx=tx, bill_svc=bill_svc)
+        if tx.type in (_TxType.betting_funding, _TxType.epin):
+            return await self._requery_gift_card(tx=tx, bill_svc=bill_svc, bills=True)
 
         result = await bill_provider.requery(request_id=tx.reference)
 
@@ -1323,9 +1325,11 @@ class AdminService:
         bill_svc.apply_provider_result(tx=locked, amount=locked.amount, result=result)
         return locked.status.value
 
-    async def _requery_gift_card(self, *, tx: Transaction, bill_svc) -> str:
+    async def _requery_gift_card(self, *, tx: Transaction, bill_svc, bills: bool = False) -> str:
         """Ask Sogo and apply the answer. Read-only on 404 (never replay or
-        refund from the admin path: spec 5.7)."""
+        refund from the admin path: spec 5.7). ``bills=True`` for betting and
+        ePIN orders: looked up through the bills transaction endpoint and
+        finalised by ``SogoBillFinaliser`` (no gift card codes to fetch)."""
         from app.core.logger import log
         from app.integrations.sogo.errors import (
             SogoNotFound,
@@ -1335,6 +1339,7 @@ class AdminService:
         from app.integrations.sogo.factory import select_sogo_client
         from app.services.bill_service import _TX_FINAL_STATES
         from app.services.gift_card_service import GiftCardFinaliser
+        from app.services.sogo_bill_finaliser import SogoBillFinaliser
         from app.workers.tasks.gift_card_tasks import (
             _sync_redis,
             fetch_gift_card_codes_impl,
@@ -1348,7 +1353,11 @@ class AdminService:
         reference = tx.reference
         self._db.commit()  # no row lock across the Sogo call
         try:
-            stx = await sogo.get_transaction(lookup)
+            if bills:
+                by_key = not meta.get("sogo_reference")
+                stx = await sogo.get_bill_transaction(lookup, by_key=by_key)
+            else:
+                stx = await sogo.get_transaction(lookup)
         except SogoNotFound:
             return tx.status.value
         except (SogoTemporaryError, SogoPermanentError) as exc:
@@ -1364,7 +1373,8 @@ class AdminService:
         ).scalar_one()
         if locked.status in _TX_FINAL_STATES:
             return locked.status.value
-        fin = GiftCardFinaliser(self._db, bill_svc._tx, bill_svc._wallet, bill_svc)
+        fin_cls = SogoBillFinaliser if bills else GiftCardFinaliser
+        fin = fin_cls(self._db, bill_svc._tx, bill_svc._wallet, bill_svc)
         from app.services.wallet_service import InsufficientBalance, KycCapExceeded
 
         try:

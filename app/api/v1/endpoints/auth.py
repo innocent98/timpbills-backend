@@ -21,7 +21,7 @@ from app.core.limiter import limiter, per_user_or_ip, pin_login_bucket, pin_logi
 from app.core.redis_keys import bsid_from_claims
 from app.core.security import decode_token, hash_password_async, verify_password_async
 from app.db.models.biometric_key import BiometricKey
-from app.db.models.user import User
+from app.db.models.user import KycLevel, User
 from app.schemas.auth import (
     AuthTokens,
     ForgotPasswordRequest,
@@ -714,6 +714,23 @@ async def patch_me(
     # holds the raw string ("male"/"female"/...), so unwrap before assign.
     if "gender" in update_dict and isinstance(update_dict["gender"], GenderEnum):
         update_dict["gender"] = update_dict["gender"].value
+
+    # Once identity is verified the date of birth is fixed: betting's 18+ rule
+    # reads it, so it must not be editable to get around the age gate.
+    new_dob = update_dict.get("date_of_birth")
+    if (
+        "date_of_birth" in update_dict
+        and user.date_of_birth is not None
+        and new_dob != user.date_of_birth
+        and user.kyc_level != KycLevel.tier_0
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "DATE_OF_BIRTH_LOCKED",
+                "message": "Your date of birth cannot be changed after verification. Contact support.",
+            },
+        )
 
     for key, value in update_dict.items():
         setattr(user, key, value)
