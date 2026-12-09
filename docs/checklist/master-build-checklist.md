@@ -48,8 +48,8 @@ Plan: `docs/superpowers/plans/2026-12-10-anchor-phase7-cutover.md` (approved 202
   - [ ] Store builds unconfirmed; iOS `APP_STORE_URL` define for "Update now"
   - [x] Pre-existing dependency CVEs: starlette, python-multipart, black bumped (PR `chore/deps-security-bump`, SOP `docs/sop/2026-12-09-deps-security-bump.md`)
   - [ ] python-jose (CVE-2024-33663 / GHSA-3qf3-8w2g-rqmx) and ecdsa (CVE-2024-23342): no fixed release exists; decide on migrating JWT to PyJWT
-  - [ ] Mobile (sim pass 2026-12-09): Home "Opening your account" card never refreshes after a rejection (needs polling); rejected state shows the retry banner and "team will review" together; "+ Fund" shown on a frozen wallet; PROFILE_INCOMPLETE error stays after the fields are filled; failed airtime page says "Amount delivered"
-  - [ ] Notices and DVA deactivation scripts need a `--user-id` filter so staging runs cannot reach real users
+  - [x] Mobile (sim pass 2026-12-09), fixed on timpbills `main` 2026-12-09 (`64f7c7e`, `9a48010`, `ea3e13a`; SOP `docs/sop/2026-12-09-phase7-small-fixes.md`): Home card polls while opening; no "team will review" beside the retry banner; no "+ Fund" on a frozen wallet; PROFILE_INCOMPLETE error clears on edit; no "Amount delivered" on a failed bill. Not yet re-checked on a simulator
+  - [x] Notices and DVA deactivation scripts got `--user-id` (PR `fix/phase7-small-fixes`, 2026-12-09); not yet run against staging
   - [ ] Staging: the fixed Anchor sandbox BVN is spent; L5 probes need a fresh BVN and KYC tail
 
 ## ✅ Anchor BaaS wallet, phase 1 foundations (merged 2026-12-02: #57 `9856ece`, env #58 `de69efd`)
@@ -145,12 +145,12 @@ Plan: `docs/superpowers/plans/2026-12-09-anchor-phase6-bank-out.md` (approved 20
 - Follow-ups from Task 10:
   - [ ] `scripts/simulate_nip_outcome.py` needs `PYTHONPATH=/app` under `docker exec` on staging (fails with `No module named 'app'` otherwise); fix the script's import path or the SOP command
 - Follow-ups from Task 11 (mobile, not blocking):
-  - [ ] Confirm sheet fee copy hardcodes "3 free" and "₦10" (`p2p_confirm_sheet.dart:29`); use the quote or add `free_per_day` to the preview
-  - [ ] "Free transfers left today: N" counts before this transfer; pick one meaning and word it
-  - [ ] Bank search has no aliases ("guaranty" finds nothing)
-  - [ ] Fee-inclusive low balance shows the generic "not enough for this purchase" banner; map it to the transfer copy, and check amount + fee on the amount page
-  - [ ] Two report buttons on the detail page (footer "Report issue" sends nothing), same as phase 5
-  - [ ] One detail page took about 6 s to load (not reproduced)
+  - [x] Confirm sheet fee copy hardcoded "3 free" and "₦10": fixed on mobile `main` (`9a48010`), copy now reads the fee and duty from the preview; the free-per-day count is no longer shown (the preview has no such field)
+  - [x] "Free transfers left today: N" counted before this transfer: now "Free transfers left after this one: N" / "This is your last free transfer today."
+  - [x] Bank search aliases ("guaranty" finds GTBank), mobile `9a48010`
+  - [x] Low balance on transfers said "purchase": mobile now uses its own transfer copy for `INSUFFICIENT_BALANCE`. The server message (`INSUFFICIENT_BALANCE_MESSAGE`, pinned by `tests/api/test_p2p_send.py`) still says "purchase"; reword it on the server if bills and transfers get separate messages
+  - [x] Two report buttons on the detail page: one entry point, the footer "Report issue" (real report sheet for transfers, support email for everything else), mobile `ea3e13a`
+  - [x] Detail page load: found the cause (the view started a new fetch on every rebuild), fixed in `ea3e13a`. The one 6 s load was not reproduced, so a slow server answer is not ruled out
 - [ ] Moved to phase 7 live proof (R2): ₦100 + ₦10,000 live NIP (N7), Anchor's ₦50 fee source, stamp duty mode (N4, R3), recipient statement text (N6), and one failed-after-pending or reversed live transfer to confirm the return credit shape (R5-p6)
 
 ## ✅ Anchor BaaS phase 5, Timpbills to Timpbills transfers, request money, reports (DONE on staging 2026-12-08: #73 `641e32f`, #74, #75, #76; staging `92efeaf`), production flag off (L15)

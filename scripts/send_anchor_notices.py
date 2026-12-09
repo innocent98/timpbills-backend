@@ -6,6 +6,8 @@ Run INSIDE the api container, dry run first:
     docker compose exec -T api python scripts/send_anchor_notices.py switch --apply
     docker compose exec -T api python scripts/send_anchor_notices.py dva_reminder \\
         --window-end 2027-01-12 --apply
+    docker compose exec -T api python scripts/send_anchor_notices.py switch \\
+        --user-id <user uuid> --apply          # one user only (staging probes)
 
 Kinds:
   switch           ``anchor_bvn_needed`` to users with no BVN who hold a balance on
@@ -28,6 +30,9 @@ Safety:
   claimed BEFORE the send, so a rerun, a second operator or a crash never
   duplicates a notice. If the enqueue fails the claim is released for next run.
 * ``--batch N`` users per batch (default 200), ``--pause-seconds`` between batches.
+* ``--user-id UUID`` limits the run to that one user: the same eligibility rules
+  and the same once-per-user dedupe apply, so a user who is not eligible counts as
+  ``eligible=0`` and nothing is sent. Without it the run covers everyone, as before.
 * Output is ``key=value`` counts only. Never ids, names, emails or numbers.
 
 Exit codes: 0 done (or dry run), 2 bad arguments.
@@ -241,20 +246,23 @@ def _run_moved_backfill(
     apply: bool,
     batch: int,
     pause_seconds: float,
+    user_id: UUID | None,
     sleep: Callable[[float], None],
     out: Callable[[str], None],
 ) -> int:
+    query = db.query(AnchorWalletMigration.user_id).filter(
+        AnchorWalletMigration.status == MigrationStatus.completed,
+        AnchorWalletMigration.notified_at.is_(None),
+    )
+    if user_id is not None:
+        query = query.filter(AnchorWalletMigration.user_id == user_id)
     pending = [
-        r[0]
-        for r in db.query(AnchorWalletMigration.user_id)
-        .filter(
-            AnchorWalletMigration.status == MigrationStatus.completed,
-            AnchorWalletMigration.notified_at.is_(None),
-        )
-        .order_by(AnchorWalletMigration.created_at, AnchorWalletMigration.id)
+        r[0] for r in query.order_by(AnchorWalletMigration.created_at, AnchorWalletMigration.id)
     ]
     out("APPLY" if apply else "DRY RUN")
     out("kind=moved_backfill")
+    if user_id is not None:
+        out("scope=one_user")
     out(f"eligible={len(pending)}")
     if not apply:
         return EXIT_OK
@@ -283,6 +291,7 @@ def run(
     batch: int = 200,
     pause_seconds: float = 2.0,
     window_end: date | None = None,
+    user_id: UUID | None = None,
     now: datetime | None = None,
     send: Send | None = None,
     sleep: Callable[[float], None] = time.sleep,
@@ -296,19 +305,29 @@ def run(
         return EXIT_BAD_ARGS
     if kind == "moved_backfill":
         return _run_moved_backfill(
-            db, apply=apply, batch=batch, pause_seconds=pause_seconds, sleep=sleep, out=out
+            db,
+            apply=apply,
+            batch=batch,
+            pause_seconds=pause_seconds,
+            user_id=user_id,
+            sleep=sleep,
+            out=out,
         )
 
     now = now or datetime.now(UTC)
     period = _period(kind, now)
     args = argparse.Namespace(window_end=window_end)
     targets, extra = _TARGETS[kind](db, now, args)
+    if user_id is not None:
+        targets = [t for t in targets if t.user_id == user_id]
     done = _already_sent_ids(db, kind, period)
     todo = [t for t in targets if t.user_id not in done]
     db.rollback()  # end the read transaction before any write
 
     out("APPLY" if apply else "DRY RUN")
     out(f"kind={kind}")
+    if user_id is not None:
+        out("scope=one_user")
     out(f"candidates={len(targets)}")
     out(f"already_sent={len(targets) - len(todo)}")
     out(f"eligible={len(todo)}")
@@ -373,6 +392,13 @@ def _parse_date(value: str) -> date:
         raise argparse.ArgumentTypeError("use YYYY-MM-DD") from None
 
 
+def _parse_uuid(value: str) -> UUID:
+    try:
+        return UUID(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError("use a user UUID") from None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("kind", choices=KINDS)
@@ -380,6 +406,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--batch", type=int, default=200)
     parser.add_argument("--pause-seconds", type=float, default=2.0)
     parser.add_argument("--window-end", type=_parse_date, help="dva_reminder: YYYY-MM-DD")
+    parser.add_argument(
+        "--user-id", type=_parse_uuid, help="limit the run to this one user (default: everyone)"
+    )
     args = parser.parse_args(argv)
     if args.batch < 1:
         parser.error("--batch must be at least 1")
@@ -397,6 +426,7 @@ def main(argv: list[str] | None = None) -> int:
             batch=args.batch,
             pause_seconds=args.pause_seconds,
             window_end=args.window_end,
+            user_id=args.user_id,
         )
     finally:
         db.close()

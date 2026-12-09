@@ -257,6 +257,90 @@ def test_moved_backfill_sends_to_unnotified_completed_once(env, monkeypatch):
     assert out["eligible"] == "0" and len(calls) == 1
 
 
+def test_user_filter_limits_the_run_to_one_user(env):
+    mine = _user(env.db, balance="1500.00")
+    other = _user(env.db, balance="900.00")
+    _, out = _run(env, "switch", user_id=mine.id)  # dry run
+    assert out["scope"] == "one_user" and out["candidates"] == "1" and out["eligible"] == "1"
+    assert env.sent == []
+    _, out = _run(env, "switch", apply=True, user_id=mine.id)
+    assert out["sent"] == "1"
+    assert _recipients(env) == {str(mine.id)}
+    assert str(other.id) not in "\n".join(env.lines)
+    # the other user is still waiting: a full run reaches only them
+    _, out = _run(env, "switch", apply=True)
+    assert out["already_sent"] == "1" and out["sent"] == "1"
+    assert _recipients(env) == {str(mine.id), str(other.id)}
+
+
+def test_user_filter_keeps_the_once_per_user_rule(env):
+    u = _user(env.db, balance="1500.00")
+    _run(env, "switch", apply=True, user_id=u.id)
+    _, out = _run(env, "switch", apply=True, user_id=u.id)
+    assert out["already_sent"] == "1" and out["eligible"] == "0" and out["sent"] == "0"
+    assert len(env.sent) == 1
+
+
+def test_user_filter_on_an_ineligible_user_sends_nothing(env):
+    eligible = _user(env.db, balance="1500.00")
+    nothing_to_lose = _user(env.db)
+    _, out = _run(env, "switch", apply=True, user_id=nothing_to_lose.id)
+    assert out["candidates"] == "0" and out["eligible"] == "0" and out["sent"] == "0"
+    assert env.sent == []
+    assert str(eligible.id) not in _recipients(env)
+
+
+def test_user_filter_unknown_user_is_an_empty_run(env):
+    _user(env.db, balance="1500.00")
+    _, out = _run(env, "switch", apply=True, user_id=uuid4())
+    assert out["eligible"] == "0" and out["sent"] == "0" and env.sent == []
+
+
+def test_default_run_prints_no_scope_line(env):
+    _user(env.db, balance="1500.00")
+    _run(env, "switch")
+    assert not any(ln.startswith("scope=") for ln in env.lines)
+
+
+def test_user_filter_applies_to_dva_reminder_and_frozen_reminder(env):
+    a = _user(env.db, dva=VirtualAccountStatus.active, anchor=True)
+    _user(env.db, dva=VirtualAccountStatus.active, anchor=True)
+    _, out = _run(env, "dva_reminder", apply=True, window_end=date(2027, 1, 12), user_id=a.id)
+    assert out["sent"] == "1" and _recipients(env) == {str(a.id)}
+    env.sent.clear()
+    f = _user(env.db, balance="400.00")
+    _user(env.db, balance="400.00")
+    _, out = _run(env, "frozen_reminder", apply=True, user_id=f.id)
+    assert out["sent"] == "1" and _recipients(env) == {str(f.id)}
+
+
+def test_user_filter_applies_to_moved_backfill(env, monkeypatch):
+    from app.workers.tasks import notification_tasks
+
+    calls: list[dict] = []
+    monkeypatch.setattr(notification_tasks, "dispatch_delay", lambda **kw: calls.append(kw))
+    one = _user(env.db, provider=WalletProvider.anchor, anchor=True)
+    two = _user(env.db, provider=WalletProvider.anchor, anchor=True)
+    env.db.add_all(
+        [
+            AnchorWalletMigration(user_id=one.id, amount_kobo=0, status=MigrationStatus.completed),
+            AnchorWalletMigration(user_id=two.id, amount_kobo=0, status=MigrationStatus.completed),
+        ]
+    )
+    env.db.commit()
+    _, out = _run(env, "moved_backfill", user_id=one.id)  # dry run
+    assert out["scope"] == "one_user" and out["eligible"] == "1" and calls == []
+    _, out = _run(env, "moved_backfill", apply=True, user_id=one.id)
+    assert out["sent"] == "1" and [c["user_id"] for c in calls] == [str(one.id)]
+
+
+def test_cli_rejects_a_malformed_user_id(capsys):
+    with pytest.raises(SystemExit) as exc:
+        script.main(["switch", "--user-id", "not-a-uuid"])
+    assert exc.value.code == 2
+    assert "use a user UUID" in capsys.readouterr().err
+
+
 def test_unknown_kind_is_refused(env):
     code, _ = _run(env, "nonsense")
     assert code == script.EXIT_BAD_ARGS

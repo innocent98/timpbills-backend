@@ -102,3 +102,43 @@ async def test_batch_limits_one_run(env):
         _dva(env.db, VirtualAccountStatus.active)
     _, out = await _run(env, apply=True, batch=2)
     assert out["deactivated"] == "2" and out["remaining_active"] == "1"
+
+
+async def test_user_filter_scopes_counts_and_apply_to_one_user(env):
+    mine = _dva(env.db, VirtualAccountStatus.active)
+    other = _dva(env.db, VirtualAccountStatus.active)
+    _dva(env.db, VirtualAccountStatus.pending_assign)
+    code, out = await _run(env, user_id=mine.user_id)  # dry run
+    assert code == 0 and "scope=one_user" in env.lines
+    assert out["active"] == "1" and out["pending_untouched"] == "0"
+    assert env.fake.deactivated == []
+
+    _, out = await _run(env, apply=True, user_id=mine.user_id)
+    assert out["deactivated"] == "1" and out["failed"] == "0"
+    assert out["remaining_active"] == "0"  # scoped: the other user's DVA is not counted
+    assert env.fake.deactivated == [mine.dedicated_account_id]
+    env.db.expire_all()
+    assert env.db.get(VirtualAccount, mine.id).status is VirtualAccountStatus.deactivated
+    assert env.db.get(VirtualAccount, other.id).status is VirtualAccountStatus.active
+    text = "\n".join(env.lines)
+    assert str(mine.user_id) not in text and mine.dedicated_account_id not in text
+
+    # the default run still reaches everyone left
+    _, out = await _run(env, apply=True)
+    assert out["deactivated"] == "1" and "scope=one_user" not in env.lines
+
+
+async def test_user_filter_for_a_user_without_a_dva_changes_nothing(env):
+    other = _dva(env.db, VirtualAccountStatus.active)
+    _, out = await _run(env, apply=True, user_id=uuid4())
+    assert out["active"] == "0" and out["deactivated"] == "0"
+    assert env.fake.deactivated == []
+    env.db.expire_all()
+    assert env.db.get(VirtualAccount, other.id).status is VirtualAccountStatus.active
+
+
+def test_cli_rejects_a_malformed_user_id(capsys):
+    with pytest.raises(SystemExit) as exc:
+        script.main(["--user-id", "nope"])
+    assert exc.value.code == 2
+    assert "use a user UUID" in capsys.readouterr().err

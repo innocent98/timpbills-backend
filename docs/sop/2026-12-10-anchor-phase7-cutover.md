@@ -116,9 +116,10 @@ Scripts (inside the api container, dry run by default, counts only, never ids or
 ```bash
 docker compose exec -T api python scripts/migrate_wallets_to_anchor.py
 docker compose exec -T api python scripts/migrate_wallets_to_anchor.py --apply --batch 100 [--max-total-kobo N]
-docker compose exec -T api python scripts/send_anchor_notices.py {switch|dva_reminder --window-end YYYY-MM-DD|frozen_reminder|moved_backfill} [--apply]
-docker compose exec -T api python scripts/deactivate_paystack_dvas.py [--apply --batch 50]
+docker compose exec -T api python scripts/send_anchor_notices.py {switch|dva_reminder --window-end YYYY-MM-DD|frozen_reminder|moved_backfill} [--apply] [--user-id UUID]
+docker compose exec -T api python scripts/deactivate_paystack_dvas.py [--apply --batch 50] [--user-id UUID]
 ```
+`--user-id UUID` on both scripts limits the run to that one user (staging probes, a first live try); without it they cover everyone as before. See `docs/sop/2026-12-09-phase7-small-fixes.md`.
 `--apply` on the migration script exits 2 unless Master covers the batch plus every staged migration plus the floor, and while `ANCHOR_ENABLED` is off. A Celery worker must be running (the outbox sends the book transfers).
 
 Alerts and logs to watch:

@@ -66,7 +66,7 @@ Done when all nine are ticked and the drift list is empty.
 |---|---|---|---|
 | 4.1 | Fresh census dry run | Counts, Master needed vs available | |
 | 4.2 | `anchor_rollout = public` | Signups reaching `active`; `/wallet/fund` 410 counts; 426 counts; error rate | |
-| 4.3 | `send_anchor_notices.py switch` dry run, then `--apply` | Notice counts; push and email delivery | |
+| 4.3 | `send_anchor_notices.py switch` dry run, then `--apply` (try it first on one user with `--user-id <uuid> --apply`, the run then prints `scope=one_user`) | Notice counts; push and email delivery | |
 | 4.4 | First batch: `migrate_wallets_to_anchor.py --apply --batch 10 --max-total-kobo <small cap>` | Every row `completed`; drift list empty; mirror equals Anchor | |
 | 4.5 | Batches of 100 with a 5-minute check between | `anchor_migration_stuck`, `anchor_migration_needs_ops`, `anchor_migration_balance_mismatch`; **any drift pauses the batches** | |
 | 4.6 | Users needing L5 activation move when they activate (auto-migrate); the banner drives them | `anchor_migration_summary.active_unmigrated` falls daily | |
@@ -87,7 +87,7 @@ Then rerun the batch with `--user-id <uuid>`.
 | 6.2 | Set `anchor_dva_window_end = <switch date + 30 days>` | | |
 | 6.3 | Window end minus 7 days: `send_anchor_notices.py dva_reminder --window-end <date> --apply` | Counts | |
 | 6.4 | Monthly: `send_anchor_notices.py frozen_reminder --apply` | Stops by itself as users verify | |
-| 6.5 | Window end: `deactivate_paystack_dvas.py` dry run, then `--apply --batch 50` | `failed` count (rerun picks them up); forwarding stays on for stragglers | |
+| 6.5 | Window end: `deactivate_paystack_dvas.py` dry run, then `--apply --batch 50` (one user only: `--user-id <uuid>`, counts and `remaining_active` are then that user's) | `failed` count (rerun picks them up); forwarding stays on for stragglers | |
 | 6.6 | After window end | `paystack_liability_nonzero` daily until zero; frozen balances handled by support (N7) | |
 | 6.7 | PR C and mobile R2 (Task 17); Paystack account closed after 90 days (N11) | | |
 
