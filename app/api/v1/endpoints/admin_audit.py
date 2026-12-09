@@ -13,11 +13,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_db, require_admin
+from app.api.deps import get_db, require_permission
 from app.core.limiter import limiter
 from app.db.models.admin_audit_log import AdminAuditLog
 from app.db.models.admin_user import AdminUser
 from app.services.admin_audit_service import AdminAuditService
+from app.services.admin_permissions import has_permission
 from app.utils.responses import success
 
 router = APIRouter(prefix="/admin", tags=["admin-audit"])
@@ -54,7 +55,7 @@ def _item(r: AdminAuditLog) -> dict:
 @router.get("/audit-log", response_model=None)
 async def admin_audit_log_list(
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("audit.view_own"))],
     db: Annotated[Session, Depends(get_db)],
     actor: str | None = Query(default=None, description="admin id"),
     action: str | None = Query(default=None),
@@ -65,10 +66,16 @@ async def admin_audit_log_list(
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
 ):
-    """Audit rows, newest first. All filters are exact-match except the
+    """Audit rows, newest first. Admins without ``audit.view`` (support, finance)
+    see only rows where they are the actor. All filters are exact-match except the
     ``from`` / ``to`` time bounds (inclusive). A malformed ``actor`` is 400
     ``INVALID_FILTER``."""
     q = db.query(AdminAuditLog)
+    if not has_permission(admin.role, "audit.view"):
+        # Everyone sees their own actions; only audit.view sees the whole log.
+        # Any other actor filter is ignored for them.
+        q = q.filter(AdminAuditLog.actor_admin_id == admin.id)
+        actor = None
     if actor is not None:
         try:
             q = q.filter(AdminAuditLog.actor_admin_id == UUID(actor))
@@ -99,7 +106,7 @@ async def admin_audit_log_list(
 @limiter.limit("6/minute")
 async def admin_audit_log_verify(
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("audit.view"))],
     db: Annotated[Session, Depends(get_db)],
     limit: int = Query(default=10_000, ge=1, le=1_000_000),
 ):

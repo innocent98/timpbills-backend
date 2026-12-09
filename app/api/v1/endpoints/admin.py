@@ -31,6 +31,7 @@ from app.api.deps import (
     get_vtpass_provider,
     require_admin,
     require_admin_csrf,
+    require_permission,
 )
 from app.db.models._enums import (
     BookStatus,
@@ -55,6 +56,7 @@ from app.integrations.vtpass.base import BillProvider
 from app.schemas.admin_user_update import AdminUserUpdateRequest
 from app.schemas.transfer_reports import ResolveReportRequest
 from app.services.admin_audit_service import AdminAuditService
+from app.services.admin_permissions import has_permission
 from app.services.admin_service import AdminService
 from app.services.auth_service import AuthService
 from app.services.bill_service import BillService
@@ -125,6 +127,29 @@ _REFUND_NEEDS_OVERRIDE = (
 _NON_FAILED_REASON_MIN = 20
 
 
+
+_CONTACT_KEYS = frozenset({"email", "phone", "user_email"})
+
+
+def _hide_contact_details(admin: AdminUser, data):
+    """Null the customer's email and phone for roles that lack ``users.view``.
+
+    ``tx.view`` and ``anchor.view`` are broader than ``users.view`` (finance
+    holds the first two only), so the payloads they unlock must not carry
+    contact details the role is not allowed to see on the user pages. Keys
+    stay in the body, set to null, so the response shape never changes.
+    """
+    if has_permission(admin.role, "users.view"):
+        return data
+    if isinstance(data, dict):
+        return {
+            k: (None if k in _CONTACT_KEYS else _hide_contact_details(admin, v))
+            for k, v in data.items()
+        }
+    if isinstance(data, list):
+        return [_hide_contact_details(admin, v) for v in data]
+    return data
+
 @router.post(
     "/refunds/{reference}/trigger",
     response_model=None,
@@ -140,7 +165,7 @@ async def admin_trigger_refund(
     reference: str,
     body: ManualRefundRequest,
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("refund.trigger"))],
     db: Annotated[Session, Depends(get_db)],
     bill_svc: Annotated[BillService, Depends(get_bill_service)],
 ):
@@ -378,7 +403,7 @@ async def admin_trigger_refund(
 async def admin_resend_verification_email(
     user_id: str,
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("users.edit"))],
     db: Annotated[Session, Depends(get_db)],
     auth_svc: Annotated[AuthService, Depends(get_auth_service)],
 ):
@@ -462,7 +487,7 @@ async def admin_resend_verification_email(
 @router.get("/refunds", response_model=None)
 async def admin_list_refunds(
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("tx.view"))],
     db: Annotated[Session, Depends(get_db)],
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
@@ -486,7 +511,7 @@ async def admin_list_refunds(
 @router.get("/overview", response_model=None)
 async def admin_overview(
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("tx.view"))],
     db: Annotated[Session, Depends(get_db)],
     days: int = 7,
 ):
@@ -498,7 +523,7 @@ async def admin_overview(
 @router.get("/transactions", response_model=None)
 async def admin_list_transactions(
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("tx.view"))],
     db: Annotated[Session, Depends(get_db)],
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
@@ -535,7 +560,7 @@ async def admin_list_transactions(
 async def admin_transaction_detail(
     reference: str,
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("tx.view"))],
     db: Annotated[Session, Depends(get_db)],
 ):
     """Full investigation payload for one transaction — tx + user summary
@@ -546,7 +571,9 @@ async def admin_transaction_detail(
             status_code=404,
             detail={"code": "TRANSACTION_NOT_FOUND", "message": "Transaction not found"},
         )
-    return success(data, request_id=getattr(request.state, "request_id", None))
+    return success(
+        _hide_contact_details(admin, data), request_id=getattr(request.state, "request_id", None)
+    )
 
 
 @router.post(
@@ -560,7 +587,7 @@ async def admin_transaction_detail(
 async def admin_requery_transaction(
     reference: str,
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("tx.requery"))],
     db: Annotated[Session, Depends(get_db)],
     vtpass: Annotated[BillProvider, Depends(get_vtpass_provider)],
     paystack: Annotated[PaymentProvider, Depends(get_paystack_provider)],
@@ -599,7 +626,7 @@ async def admin_requery_transaction(
 @router.get("/users", response_model=None)
 async def admin_list_users(
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("users.view"))],
     db: Annotated[Session, Depends(get_db)],
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
@@ -625,7 +652,7 @@ async def admin_list_users(
 @router.get("/notifications", response_model=None)
 async def admin_list_notifications(
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("users.view"))],
     db: Annotated[Session, Depends(get_db)],
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
@@ -653,7 +680,7 @@ async def admin_list_notifications(
 @router.get("/anchor/accounts", response_model=None)
 async def admin_anchor_review_list(
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("anchor.view"))],
     db: Annotated[Session, Depends(get_db)],
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
@@ -688,7 +715,7 @@ class DriftAcknowledgeRequest(BaseModel):
 @router.get("/anchor/drifts", response_model=None)
 async def admin_anchor_drift_list(
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("anchor.view"))],
     db: Annotated[Session, Depends(get_db)],
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
@@ -700,13 +727,15 @@ async def admin_anchor_drift_list(
     data = AdminService(db=db).list_anchor_drifts(
         limit=limit, offset=offset, status=status_enum
     )
-    return success(data, request_id=getattr(request.state, "request_id", None))
+    return success(
+        _hide_contact_details(admin, data), request_id=getattr(request.state, "request_id", None)
+    )
 
 
 @router.get("/anchor/book-transfers", response_model=None)
 async def admin_anchor_book_transfer_list(
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("anchor.view"))],
     db: Annotated[Session, Depends(get_db)],
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
@@ -720,13 +749,15 @@ async def admin_anchor_book_transfer_list(
     data = AdminService(db=db).list_anchor_book_transfers(
         limit=limit, offset=offset, status=status_enum, min_attempts=min_attempts
     )
-    return success(data, request_id=getattr(request.state, "request_id", None))
+    return success(
+        _hide_contact_details(admin, data), request_id=getattr(request.state, "request_id", None)
+    )
 
 
 @router.get("/anchor/nip-transfers", response_model=None)
 async def admin_anchor_nip_transfer_list(
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("anchor.view"))],
     db: Annotated[Session, Depends(get_db)],
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
@@ -745,7 +776,7 @@ async def admin_anchor_nip_transfer_list(
 @router.get("/anchor/migrations", response_model=None)
 async def admin_anchor_migration_list(
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("anchor.view"))],
     db: Annotated[Session, Depends(get_db)],
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
@@ -769,7 +800,7 @@ async def admin_anchor_migration_list(
 async def admin_anchor_book_transfer_retry(
     transfer_id: str,
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("anchor.retry"))],
     db: Annotated[Session, Depends(get_db)],
 ):
     """Make a queued or sending credit row due now. Moves no money itself; the
@@ -806,7 +837,7 @@ async def admin_anchor_drift_acknowledge(
     drift_id: str,
     body: DriftAcknowledgeRequest,
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("anchor.retry"))],
     db: Annotated[Session, Depends(get_db)],
 ):
     """Acknowledge an open drift with a note. Moves no money; a later pass
@@ -834,7 +865,7 @@ async def admin_anchor_drift_acknowledge(
 @router.get("/transfer-reports", response_model=None)
 async def admin_transfer_report_list(
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("reports.view"))],
     db: Annotated[Session, Depends(get_db)],
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
@@ -858,7 +889,7 @@ async def admin_transfer_report_resolve(
     report_id: str,
     body: ResolveReportRequest,
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("reports.resolve"))],
     db: Annotated[Session, Depends(get_db)],
 ):
     """Resolve an open report with a note. Moves no money."""
@@ -889,7 +920,7 @@ async def admin_transfer_report_resolve(
 async def admin_user_detail(
     user_id: str,
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("users.view"))],
     db: Annotated[Session, Depends(get_db)],
 ):
     """Full profile payload for one user — profile + wallet + referral +
@@ -931,7 +962,7 @@ async def admin_update_user(
     user_id: str,
     body: AdminUserUpdateRequest,
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("users.edit"))],
     db: Annotated[Session, Depends(get_db)],
     token_store: Annotated[TokenStore, Depends(get_token_store)],
 ):

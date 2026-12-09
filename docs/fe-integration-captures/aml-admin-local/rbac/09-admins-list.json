@@ -1,0 +1,74 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/admins",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "id": "bc0705e6-f361-4694-b966-1cc6bcaf7dfe",
+            "email": "a@x.com",
+            "full_name": "A",
+            "role": "support",
+            "is_active": true,
+            "last_login_at": null,
+            "created_at": "2026-12-09T17:19:50.165713+00:00"
+          },
+          {
+            "id": "f0f99e4c-277b-4f34-9f44-4ac12e133597",
+            "email": "b@x.com",
+            "full_name": "B",
+            "role": "support",
+            "is_active": true,
+            "last_login_at": null,
+            "created_at": "2026-12-09T17:19:50.165721+00:00"
+          },
+          {
+            "id": "5c258eaf-8b8a-4edc-80a6-74f5c86ee4b8",
+            "email": "boss@rbac.example.com",
+            "full_name": "Boss Admin",
+            "role": "superadmin",
+            "is_active": true,
+            "last_login_at": "2026-12-09T17:23:11.228963+00:00",
+            "created_at": "2026-12-09T17:23:11.165550+00:00"
+          },
+          {
+            "id": "345883d4-c23b-4077-8444-df7565bbdfb1",
+            "email": "support@rbac.example.com",
+            "full_name": "Support Person",
+            "role": "support",
+            "is_active": true,
+            "last_login_at": null,
+            "created_at": "2026-12-09T17:23:11.281944+00:00"
+          },
+          {
+            "id": "2097c21a-d1f2-4b82-b249-b7549913d4e1",
+            "email": "compliance@rbac.example.com",
+            "full_name": "Compliance Person",
+            "role": "compliance",
+            "is_active": true,
+            "last_login_at": null,
+            "created_at": "2026-12-09T17:23:11.327727+00:00"
+          },
+          {
+            "id": "96255ed4-c76f-4dcf-8dc0-84a5b72901c1",
+            "email": "finance@rbac.example.com",
+            "full_name": "Finance Person",
+            "role": "finance",
+            "is_active": true,
+            "last_login_at": null,
+            "created_at": "2026-12-09T17:23:11.378028+00:00"
+          }
+        ],
+        "total": 6
+      },
+      "error": null,
+      "request_id": "f8c97368574d461ea57dbbd5d23adc40"
+    }
+  }
+}

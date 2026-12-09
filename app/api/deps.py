@@ -1,3 +1,4 @@
+import time
 from uuid import UUID
 
 from fastapi import Cookie, Depends, Header, HTTPException, Request, status
@@ -21,6 +22,8 @@ from app.integrations.base import SmsProvider
 from app.integrations.email import factory as _email_factory
 from app.integrations.email.base import EmailProvider
 from app.integrations.termii import factory as _termii_factory
+from app.services.admin_audit_service import AdminAuditService
+from app.services.admin_permissions import ALL_PERMISSIONS, has_permission
 from app.services.admin_session_store import AdminSessionStore
 from app.services.app_build_tracker import record_last_seen
 from app.services.auth_service import AuthService
@@ -276,6 +279,84 @@ async def require_admin(
         )
     await store.refresh(admin_session)
     return admin
+
+
+_DENIAL_AUDIT_PER_MINUTE = 5
+
+
+async def _denials_this_minute(redis: Redis, admin_id: UUID, permission: str) -> int:
+    """Count this admin's denials of one permission in the current minute (0 if Redis is down, so
+    the denial is still audited rather than silently dropped)."""
+    try:
+        key = f"admin:deny:{admin_id}:{permission}:{int(time.time() // 60)}"
+        count = await redis.incr(key)
+        if count == 1:
+            await redis.expire(key, 120)
+        return int(count)
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def _forbidden(permission: str) -> HTTPException:
+    return HTTPException(
+        status_code=403,
+        detail={
+            "code": "ADMIN_FORBIDDEN",
+            "message": "Your role does not allow this action",
+            "details": {"permission": permission},
+        },
+    )
+
+
+def require_permission(name: str):
+    """Dependency factory: the signed-in admin must hold permission ``name``.
+
+    Default deny: ``tests/api/test_admin_permissions.py`` walks every route under
+    ``/admin`` and fails if one has no ``require_permission`` (or is on the short
+    allow-list). The role is read from the database row on every call, so a role
+    change or deactivation takes effect on the next request. A denial is recorded
+    in the audit log and answered 403 ``ADMIN_FORBIDDEN`` naming the permission.
+    """
+    if name not in ALL_PERMISSIONS:
+        raise ValueError(f"unknown admin permission: {name!r}")
+
+    async def _require(
+        request: Request,
+        admin: AdminUser = Depends(require_admin),
+        db: Session = Depends(get_db),
+        redis: Redis = Depends(get_redis),
+    ) -> AdminUser:
+        if has_permission(admin.role, name):
+            return admin
+        # Each audit row takes the global chain lock, so an admin looping on a
+        # forbidden call must not be able to queue up everyone else's writes:
+        # per admin and permission, the first few denials a minute are logged,
+        # then one "throttled" row, then nothing until the window rolls over.
+        # Every distinct permission an admin probes is therefore always on
+        # record; only the repeats are dropped. The call is denied either way.
+        seen = await _denials_this_minute(redis, admin.id, name)
+        if seen > _DENIAL_AUDIT_PER_MINUTE + 1:
+            raise _forbidden(name)
+        throttled = seen == _DENIAL_AUDIT_PER_MINUTE + 1
+        try:
+            AdminAuditService.record(
+                db,
+                actor=admin,
+                action="admin.permission_denied",
+                target_type="permission",
+                target_id=name,
+                after={"method": request.method, "path": request.url.path}
+                | ({"throttled": True} if throttled else {}),
+                request=request,
+            )
+            db.commit()
+        except Exception:  # never let an audit failure turn a denial into an allow
+            db.rollback()
+            log.error("admin permission denial audit failed admin_id=%s", admin.id)
+        raise _forbidden(name)
+
+    _require.required_permission = name  # read by the route-walking test
+    return _require
 
 
 def require_admin_csrf(
