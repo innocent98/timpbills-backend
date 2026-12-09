@@ -1,4 +1,4 @@
-# FE integration guide: admin security (audit log, roles; 2FA and approvals added by later PRs)
+# FE integration guide: admin security (audit log, roles, 2FA and sessions; approvals added by a later PR)
 
 Every body below is copied from a real response captured on 2026-12-09 against the **running app on a scratch local Postgres**, as a throwaway test admin (`capture.admin@example.com`, placeholder). Files: `docs/fe-integration-captures/aml-admin-local/audit-log/NN-*.json`, produced by `docs/fe-integration-captures/aml-admin-local/capture_audit_log.py` (re-run it to re-derive any claim). Edits to the captures: the CSRF token value is replaced by `<csrf-token>`; session cookies are never stored. All names, emails and ids are placeholders. **Nothing here was captured on staging** (needs Adebayo's typed permission and a staging test admin); see the verification table.
 
@@ -177,7 +177,55 @@ Body: `role` and/or `is_active`, plus a required `reason` (3 to 500 characters).
 3. The role-change and deactivate forms must ask for a reason and warn "takes effect on their next request".
 4. A user who is deactivated here may still hold a signed-in session until it expires; the next request is refused with 403 `ADMIN_DISABLED`. Session revocation arrives with the 2FA and sessions PR.
 
-## 7. Verification table
+## 7. Two-factor sign-in, sessions and step-up (added by the 2FA PR)
+
+Captures: `docs/fe-integration-captures/aml-admin-local/2fa/NN-*.json`, produced by `capture_2fa.py` against the running app on a scratch local Postgres, 2026-12-09. Edits to the captures: passwords, tokens, the secret, the otpauth URI, TOTP codes and recovery codes are replaced by `<...>` placeholders; ids and emails are placeholders on `example.com`. Error `code`/`message` strings are exact.
+
+**What changes for the console.** Sign-in is now two steps for everyone. `POST /admin/login` no longer always signs you in: read `data.status`.
+
+| `data.status` | Meaning | Console does |
+|---|---|---|
+| `mfa_enrol_required` + `enrol_token` | Password right, no authenticator yet (capture 01) | Show the set-up screen (below) |
+| `mfa_required` + `challenge_token` | Password right, authenticator set up (capture 08) | Show a 6-digit code box, with a "use a recovery code" link |
+| `ok` + `admin` + `csrf_token` | Signed in (only after step 2, or when 2FA is relaxed in a test environment) | Go to the dashboard |
+
+No session cookie is set until the second step succeeds. The challenge token lives 5 minutes and is single use; the enrol token lives 15 minutes.
+
+### 7.1 First sign-in: set up the authenticator
+1. `POST /admin/login` returns `mfa_enrol_required` (01).
+2. `POST /admin/2fa/enrol/start {"enrol_token"}` returns `{"secret", "otpauth_uri"}` once (02). Show a QR code of `otpauth_uri` and the `secret` as text. A second call to start replaces an unconfirmed secret (the old one stops working).
+3. `POST /admin/2fa/enrol/confirm {"enrol_token", "code"}`. Wrong code: 401 `ADMIN_2FA_INVALID` "That code is not valid." (03). Right code: 200 signs the admin in (cookies set) and returns `data.recovery_codes`, **ten codes, shown once** (04, values redacted in the capture).
+4. The same enrol token is spent after confirm: 401 `ADMIN_2FA_ENROL_EXPIRED` "Sign in again to set up two-factor." (06).
+
+### 7.2 Every later sign-in
+`POST /admin/login/2fa {"challenge_token", "code"}` or `{"challenge_token", "recovery_code"}`.
+- Success 200: `{"status":"ok","admin":{...},"csrf_token"}` (10). A recovery-code sign-in also returns `recovery_codes_remaining` (17: `9`).
+- Wrong code: 401 `ADMIN_2FA_INVALID` "That code is not valid." (09). The same message is used for an already-used code (16) and an already-used recovery code (18).
+- Spent or unknown challenge: 401 `ADMIN_2FA_CHALLENGE_EXPIRED` "Sign in again to get a new code prompt." (14, 19). Send the user back to the password step.
+- Five wrong codes lock the account: 423 `ADMIN_2FA_LOCKED` "Too many wrong codes. Try again in a few minutes." (20 is the fifth wrong code, 21 is the right code during the lock). **The lock grows:** the first lock is 15 minutes, and every further wrong code after a lock doubles it (30 min, 1 h, ... capped at 24 h) until one correct code clears the count. The message does not give the time; say "try again later or contact a super admin".
+- Rate limits per IP: `/admin/login` 5 a minute, `/admin/login/2fa` 10 a minute; over the limit is a 429 (not captured live).
+
+### 7.3 Step-up (fresh code for risky actions)
+`POST /admin/2fa/step-up {"code"}` (needs the session cookie and the `X-CSRF-Token` header) returns `{"step_up_valid_seconds": 300}` (12); a wrong code is 401 `ADMIN_2FA_INVALID` (13). Wrong step-up codes count toward the same lockout as sign-in.
+**No route requires step-up yet.** Routes that will need it return 403 `STEP_UP_REQUIRED` with `details: {"max_age_seconds": 300}`; when that arrives, open the code box, call step-up, and retry the original request once. This error is covered by tests only (not captured live, because no live route uses it yet).
+
+### 7.4 Sessions
+- Idle expiry 30 minutes of no requests, absolute limit 12 hours, at most 3 sessions per admin (a fourth sign-in signs the oldest out). Any of these ends with 401 `ADMIN_SESSION_EXPIRED` "Session expired" (24 shows the deactivated-admin case). On any 401 from an admin route, send the user to the sign-in screen.
+- Deactivating an admin signs out all of that admin's sessions at once (22 to 24: `/me` 200, then `PATCH /admins/{id}` deactivate 200, then `/me` 401).
+- The CSRF token is now **per session**: use the `csrf_token` returned by the step that signed you in; one from another session is refused (403 `CSRF_FAILED` "CSRF check failed", 07). The cookie value and the header must both equal it.
+- `GET /admin/me` now returns the real `mfa_enrolled` (05: `true`).
+
+### 7.5 Wrong passwords
+Five wrong passwords on one account lock it for 15 minutes; during the lock even the right password returns the usual 401 `ADMIN_INVALID_CREDENTIALS`, so the console cannot tell a lock from a typo. **Not captured live** (covered by tests); say "Check your details or try again in 15 minutes" on every 401 at the password step.
+
+### 7.6 UX the console must surface
+1. **Show the ten recovery codes once, with a "I have saved these" tick before continuing; they cannot be shown again.** Tell the user to store them offline.
+2. Show the remaining count after a recovery-code sign-in, and warn when it is 3 or fewer.
+3. After first deploy every admin is signed out and must set up an authenticator; tell them before release.
+4. Never store codes, secrets or tokens in local storage or logs; the tokens are one-time.
+5. If `ADMIN_2FA_UNAVAILABLE` (503, "Two-factor is unavailable. Ask engineering to reset it.") appears, the stored secret cannot be read; show that message. Not captured live; tests only.
+
+## 8. Verification table
 | Behaviour | Status |
 |---|---|
 | List, filters, bad filter, 401, verify ok, verify broken then restored, login ok/failed, logout, `user.view`, `user.update` with reason | **verified live** (local app, scratch Postgres, 2026-12-09) |
@@ -189,5 +237,7 @@ Body: `role` and/or `is_active`, plus a required `reason` (3 to 500 characters).
 | `/me` for all four roles, 403 `ADMIN_FORBIDDEN` (support, finance), admin create (201), duplicate email, short password, bad role, superadmin refused, list, role change, unknown admin, self change, missing reason, deactivate, support sees only own audit rows, compliance verify, finance contact details hidden, support sees them | **verified live** (local app, scratch Postgres, 2026-12-09; `rbac/` captures) |
 | `NO_FIELDS`, `LAST_SUPERADMIN`, promote or reactivate to super admin refused, denial audit throttling, case-insensitive email clash, `ADMIN_DISABLED` after deactivation | **not captured live**; verified by `tests/api/test_admin_permissions.py` and `tests/pg/test_admin_management_race.py` only |
 | Which routes need which permission | verified by the pinned route table in `tests/api/test_admin_permissions.py` (every route in the app is walked) |
-| `mfa_enrolled` | always `false` here; real value arrives with 2FA |
-| 2FA, sessions, approvals | not part of this PR |
+| Enrol required, enrol start, wrong code, enrol confirm, enrol token spent, `/me` `mfa_enrolled: true`, CSRF refused, `mfa_required`, wrong code, sign-in ok, step-up ok and wrong, spent challenge, replayed code refused, recovery code ok and reused, unknown challenge, lock at fifth wrong code and during lock, deactivation ends sessions | **verified live** (local app, scratch Postgres, 2026-12-09; `2fa/` captures) |
+| Escalating lock durations (30 min, 1 h, ...), idle 30 min and absolute 12 h expiry, 3-session cap, wrong-password lock, parallel guess cap, `STEP_UP_REQUIRED`, `ADMIN_2FA_UNAVAILABLE`, 429 on the sign-in steps | **not captured live** (long timers or no live route yet); verified by `tests/api/test_admin_login_2fa.py`, `tests/services/test_admin_totp_service.py`, `tests/services/test_admin_session_store.py` |
+| Anything on staging | **not run** (needs Adebayo's typed permission and a staging test admin) |
+| Approvals | not part of this PR |

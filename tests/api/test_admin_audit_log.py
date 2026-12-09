@@ -126,8 +126,15 @@ WRITE_CASES = {
     ("PATCH", "/api/v1/admin/users/{user_id}"): ("user.update", _case_update_user),
 }
 
-# Auth routes audit themselves in dedicated tests below.
-AUTH_WRITE_ROUTES = {("POST", "/api/v1/admin/login"), ("POST", "/api/v1/admin/logout")}
+# Auth routes audit themselves in dedicated tests (below and in test_admin_login_2fa.py).
+AUTH_WRITE_ROUTES = {
+    ("POST", "/api/v1/admin/login"),
+    ("POST", "/api/v1/admin/logout"),
+    ("POST", "/api/v1/admin/login/2fa"),
+    ("POST", "/api/v1/admin/2fa/enrol/start"),
+    ("POST", "/api/v1/admin/2fa/enrol/confirm"),
+    ("POST", "/api/v1/admin/2fa/step-up"),
+}
 
 
 def _admin_write_routes():
