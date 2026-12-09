@@ -75,7 +75,7 @@ Plan: `docs/superpowers/plans/2026-12-10-anchor-phase7-cutover.md` (approved 202
   - [ ] Inbound stamp duty on ₦10,000 credits vs the migration balance check (live proof)
   - [ ] Store builds unconfirmed; iOS `APP_STORE_URL` define for "Update now"
   - [x] Pre-existing dependency CVEs: starlette, python-multipart, black bumped (PR `chore/deps-security-bump`, SOP `docs/sop/2026-12-09-deps-security-bump.md`)
-  - [ ] python-jose (CVE-2024-33663 / GHSA-3qf3-8w2g-rqmx) and ecdsa (CVE-2024-23342): no fixed release exists; decide on migrating JWT to PyJWT
+  - [x] python-jose (CVE-2024-33663 / GHSA-3qf3-8w2g-rqmx) and ecdsa (CVE-2024-23342): migrated JWT to PyJWT, tokens stay valid (PR 5 `chore/jose-to-pyjwt`, 2026-12-09, SOP `docs/sop/2026-12-09-jose-to-pyjwt.md`); deprecated Starlette 413/422 constants renamed
   - [x] Mobile (sim pass 2026-12-09), fixed on timpbills `main` 2026-12-09 (`64f7c7e`, `9a48010`, `ea3e13a`; SOP `docs/sop/2026-12-09-phase7-small-fixes.md`): Home card polls while opening; no "team will review" beside the retry banner; no "+ Fund" on a frozen wallet; PROFILE_INCOMPLETE error clears on edit; no "Amount delivered" on a failed bill. Not yet re-checked on a simulator
   - [x] Notices and DVA deactivation scripts got `--user-id` (PR `fix/phase7-small-fixes`, 2026-12-09); not yet run against staging
   - [ ] Staging: the fixed Anchor sandbox BVN is spent; L5 probes need a fresh BVN and KYC tail

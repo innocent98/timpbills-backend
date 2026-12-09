@@ -3,7 +3,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
-from jose import JWTError, jwt
+import jwt
+from jwt import PyJWTError
 from passlib.context import CryptContext
 
 from app.core.config import settings
@@ -154,8 +155,15 @@ def create_refresh_token(
     return jwt.encode(to_encode, settings.SECRET_KEY, algorithm="HS256")
 
 
+# ``verify_iat`` is off on purpose: python-jose never checked it, and PyJWT's check
+# (reject a token whose ``iat`` is ahead of this node's clock) would sign users out
+# when replicas' clocks differ by a second or when a session is re-minted with an
+# explicit ``issued_at``. Expiry and signature are still enforced.
+_DECODE_OPTIONS = {"verify_iat": False}
+
+
 def decode_token(token: str) -> dict[str, Any]:
-    return jwt.decode(token, settings.SECRET_KEY, algorithms=["HS256"])
+    return jwt.decode(token, settings.SECRET_KEY, algorithms=["HS256"], options=_DECODE_OPTIONS)
 
 
 class InvalidPinSetupToken(ValueError):
@@ -186,8 +194,8 @@ def verify_pin_setup_token(token: str) -> dict[str, Any]:
     """Decode + validate a pin_setup token. Raises InvalidPinSetupToken
     on any failure (signature, expiry, wrong scope)."""
     try:
-        claims = jwt.decode(token, settings.SECRET_KEY, algorithms=["HS256"])
-    except JWTError as exc:
+        claims = jwt.decode(token, settings.SECRET_KEY, algorithms=["HS256"], options=_DECODE_OPTIONS)
+    except PyJWTError as exc:
         raise InvalidPinSetupToken(f"invalid token: {exc}") from exc
     if claims.get("scope") != "pin_setup":
         raise InvalidPinSetupToken("wrong scope")
@@ -226,8 +234,8 @@ def verify_bio_not_me_token(token: str) -> dict[str, Any]:
     """Decode + validate a bio-not-me token. Raises InvalidBioNotMeToken on
     any failure (signature, expiry, wrong scope, missing claims)."""
     try:
-        claims = jwt.decode(token, settings.SECRET_KEY, algorithms=["HS256"])
-    except JWTError as exc:
+        claims = jwt.decode(token, settings.SECRET_KEY, algorithms=["HS256"], options=_DECODE_OPTIONS)
+    except PyJWTError as exc:
         raise InvalidBioNotMeToken(f"invalid token: {exc}") from exc
     if claims.get("scope") != _BIO_NOT_ME_SCOPE:
         raise InvalidBioNotMeToken("wrong scope")

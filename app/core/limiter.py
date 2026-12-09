@@ -1,5 +1,5 @@
+import jwt
 from fastapi import Request
-from jose import JWTError, jwt
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
@@ -27,12 +27,12 @@ def per_user_or_ip(request: Request) -> str:
                 token,
                 settings.SECRET_KEY,
                 algorithms=[settings.ALGORITHM],
-                options={"verify_exp": False},  # key derivation only
+                options={"verify_exp": False, "verify_iat": False},  # key derivation only
             )
             sub = payload.get("sub")
             if sub:
                 return f"user:{sub}"
-        except JWTError:
+        except jwt.PyJWTError:
             pass
     return get_remote_address(request)
 

@@ -18,7 +18,7 @@ same pair instead of being treated as a replay attack.
 import json
 from typing import Any, Protocol
 
-from jose import JWTError
+from jwt import PyJWTError
 from redis.asyncio import Redis
 
 from app.core.logger import log
@@ -153,7 +153,7 @@ async def load_grace_pair(
     try:
         pair: dict[str, Any] = json.loads(raw)
         new_jti = decode(pair["refresh_token"])["jti"]
-    except (ValueError, KeyError, TypeError, JWTError):
+    except (ValueError, KeyError, TypeError, PyJWTError):
         log.warning("Corrupt refresh grace entry for user_id=%s; ignoring", user_id)
         return None
     if not await store.is_valid(user_id=user_id, jti=new_jti):
