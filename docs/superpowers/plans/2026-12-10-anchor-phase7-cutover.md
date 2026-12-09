@@ -334,7 +334,7 @@ Done when all nine are ticked and the drift list is empty.
 
 ### Task 16: Public cut-over (runbook, on N9's date)
 
-Gates, all green: Task 15 done; Master funded per N4 (census total of moves plus spare); R1 in both stores and the minimums set; Anchor limits and written answer in hand; no open drift; no stuck outbox rows; on-call (Adebayo and the lead) for the day.
+Gates, all green: Task 15 done; Master funded per N4 (census total of moves plus spare); R1 in both stores and the minimums set; Anchor customer limits raised to ₦5M (the written answer was dropped by R1-p7); no open drift; no stuck outbox rows; on-call (Adebayo and the lead) for the day.
 
 Steps in order (each a runbook line with the SQL or command and a "watch" item):
 1. Fresh census dry run: `migrate_wallets_to_anchor.py` (no `--apply`): counts and Master needed vs available.

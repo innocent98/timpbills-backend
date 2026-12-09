@@ -57,7 +57,7 @@ Done when all nine are ticked and the drift list is empty.
 - [ ] Stage 2 done
 - [ ] Census dry run: `migrate_wallets_to_anchor.py` (no `--apply`); Master funded with the total plus ₦100,000 (N4)
 - [ ] R1 in both stores, minimums set
-- [ ] Anchor limits and written answer in hand
+- [ ] Anchor customer limits raised to ₦5M (N12). The double-credit question is settled by the live ₦10k inbound in Task 15 plus the `anchor_drift_overcredit` alarm (R1-p7), not by a written answer from Anchor
 - [ ] No open drift; no stuck outbox rows (`anchor_book_credit_stuck` quiet)
 - [ ] Adebayo and the lead on call for the day; weekday morning, not Friday
 
