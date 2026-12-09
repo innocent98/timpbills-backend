@@ -32,6 +32,7 @@ _REDACT_SUBSTRINGS = (
     "card",           # matches `card_number`, `card_cvv`, `card_pan`
     "cvv",
     "secret",
+    "recovery",       # admin 2FA recovery codes
     "token",          # matches auth bearer, refresh, etc.
     "authorization",
     "otp",

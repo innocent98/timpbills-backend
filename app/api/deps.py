@@ -1,3 +1,4 @@
+import hmac
 import time
 from uuid import UUID
 
@@ -234,8 +235,18 @@ async def get_current_user(
     return user
 
 
+def make_admin_session_store(redis: Redis) -> AdminSessionStore:
+    """The one place the session limits are read from settings."""
+    return AdminSessionStore(
+        redis=redis,
+        ttl_seconds=settings.ADMIN_SESSION_IDLE_SECONDS,
+        absolute_seconds=settings.ADMIN_SESSION_ABSOLUTE_SECONDS,
+        max_sessions=settings.ADMIN_MAX_SESSIONS,
+    )
+
+
 def get_admin_session_store(redis: Redis = Depends(get_redis)) -> AdminSessionStore:
-    return AdminSessionStore(redis=redis, ttl_seconds=settings.ADMIN_SESSION_TTL_SECONDS)
+    return make_admin_session_store(redis)
 
 
 async def require_admin(
@@ -359,17 +370,55 @@ def require_permission(name: str):
     return _require
 
 
-def require_admin_csrf(
+async def require_admin_csrf(
     request: Request,
     admin_csrf: str | None = Cookie(default=None, alias=settings.ADMIN_CSRF_COOKIE_NAME),
+    admin_session: str | None = Cookie(default=None, alias=settings.ADMIN_SESSION_COOKIE_NAME),
+    store: AdminSessionStore = Depends(get_admin_session_store),
 ) -> None:
-    """Double-submit CSRF check for admin write endpoints. The csrf cookie
-    is non-httpOnly so the dashboard JS can echo it in X-CSRF-Token."""
+    """CSRF check for admin write endpoints: the (non-httpOnly) csrf cookie, the
+    ``X-CSRF-Token`` header AND the secret stored inside the server-side session
+    must all be equal, so a token from one session is useless in another."""
     header = request.headers.get("X-CSRF-Token")
-    if not admin_csrf or not header or header != admin_csrf:
+    ok = bool(admin_csrf and header and admin_session) and hmac.compare_digest(
+        header or "", admin_csrf or ""
+    )
+    if ok:
+        data = await store.get(admin_session)  # type: ignore[arg-type]
+        ok = data is not None and hmac.compare_digest(str(data.get("csrf", "")), header or "")
+    if not ok:
         raise HTTPException(
             status_code=403, detail={"code": "CSRF_FAILED", "message": "CSRF check failed"}
         )
+
+
+def require_step_up(max_age_seconds: int = 300):
+    """Dependency factory for high-risk admin routes: the admin must have proved
+    a second factor within ``max_age_seconds`` (default 5 min). Otherwise 403
+    ``STEP_UP_REQUIRED``; the console then asks for a code and calls
+    ``POST /admin/2fa/step-up``. Put it after ``require_permission`` so the
+    permission answer comes first."""
+
+    async def _require(
+        admin: AdminUser = Depends(require_admin),
+        admin_session: str | None = Cookie(default=None, alias=settings.ADMIN_SESSION_COOKIE_NAME),
+        store: AdminSessionStore = Depends(get_admin_session_store),
+    ) -> AdminUser:
+        data = await store.get(admin_session) if admin_session else None
+        mfa_at = data.get("mfa_at") if data else None
+        if mfa_at is None or store.now() - float(mfa_at) > max_age_seconds:
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "code": "STEP_UP_REQUIRED",
+                    "message": "Confirm with your authenticator code to continue",
+                    "details": {"max_age_seconds": max_age_seconds},
+                },
+            )
+        return admin
+
+    _require.step_up_max_age = max_age_seconds  # type: ignore[attr-defined]
+    return _require
 
 
 # --- Added by B5 (IdempotencyService + header guard) ---

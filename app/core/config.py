@@ -412,6 +412,21 @@ class Settings(BaseSettings):
     ADMIN_CSRF_COOKIE_NAME: str = "admin_csrf"
     ADMIN_COOKIE_SECURE: bool = True
     ADMIN_COOKIE_DOMAIN: str | None = None  # set to ".timpbills.com" in staging/prod
+    # Session limits (AML plan 4.8): idle, absolute lifetime, concurrent sessions.
+    ADMIN_SESSION_IDLE_SECONDS: int = 30 * 60
+    ADMIN_SESSION_ABSOLUTE_SECONDS: int = 12 * 3600
+    ADMIN_MAX_SESSIONS: int = 3
+    # Two-factor sign-in. Always enforced outside dev/test: see
+    # ``admin_mfa_enforced`` in app/services/admin_totp_service.py. This flag can
+    # only RELAX it when ENVIRONMENT is test/testing (the unit-test suite).
+    ADMIN_MFA_REQUIRED: bool = True
+    ADMIN_MFA_LOCKOUT_ATTEMPTS: int = 5
+    ADMIN_MFA_LOCKOUT_SECONDS: int = 15 * 60
+    ADMIN_MFA_CHALLENGE_SECONDS: int = 5 * 60
+    ADMIN_MFA_ENROL_SECONDS: int = 15 * 60
+    ADMIN_PASSWORD_LOCKOUT_ATTEMPTS: int = 5
+    ADMIN_PASSWORD_LOCKOUT_SECONDS: int = 15 * 60
+    ADMIN_MFA_ISSUER: str = "Timpbills Admin"
 
     @model_validator(mode="after")
     def _refuse_fake_kyc_outside_dev(self) -> "Settings":

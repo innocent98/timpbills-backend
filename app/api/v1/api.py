@@ -3,6 +3,7 @@ from fastapi import APIRouter
 from app.api.v1.endpoints import (
     account,
     admin,
+    admin_2fa,
     admin_audit,
     admin_auth,
     admin_security,
@@ -41,5 +42,6 @@ api_router.include_router(users.router)
 api_router.include_router(admin.router)
 api_router.include_router(admin_audit.router)
 api_router.include_router(admin_auth.router)
+api_router.include_router(admin_2fa.router)
 api_router.include_router(admin_security.router)
 api_router.include_router(kyc.router)

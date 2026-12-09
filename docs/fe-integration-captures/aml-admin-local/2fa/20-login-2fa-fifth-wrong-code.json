@@ -1,0 +1,23 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/login/2fa",
+    "body": {
+      "challenge_token": "<challenge-token>",
+      "code": "<6-digit-code>"
+    }
+  },
+  "response": {
+    "status": 423,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "ff0481b01fc244a98659ebee0e1c2421",
+      "error": {
+        "code": "ADMIN_2FA_LOCKED",
+        "message": "Too many wrong codes. Try again in a few minutes.",
+        "details": null
+      }
+    }
+  }
+}
