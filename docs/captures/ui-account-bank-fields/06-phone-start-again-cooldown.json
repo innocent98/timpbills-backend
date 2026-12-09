@@ -1,0 +1,24 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_account_bank_fields.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. Straight away again: the server refuses, which is the cooldown the timer mirrors.",
+  "request": {
+    "method": "POST",
+    "path": "/account/bank/phone/start",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": {}
+  },
+  "response": {
+    "status": 429,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "OTP_COOLDOWN_ACTIVE",
+        "message": "Please wait a minute before asking for another code.",
+        "details": null
+      },
+      "request_id": "f4b73cec92e54a1cade73ae2176419a5"
+    }
+  }
+}

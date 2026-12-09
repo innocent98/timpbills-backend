@@ -27,7 +27,8 @@ Plan: `docs/superpowers/plans/2026-12-10-sogo-betting-epin.md` (betting, ePIN, c
 - [x] Betting funding backend built on `feature/sogo-betting` (2026-12-09): verify, fund, recent, config, providers, webhook routing, 2-minute sweep, admin requery, N3 limits, N5 18 plus, N4 shared daily total, shared-account AML flag, `betting_funded` push. SOP `docs/sop/2026-12-09-betting-funding-sogo.md`
   - [x] Opus adversarial review done (no critical or high; DOB lock after KYC and verify account-age fixed, rest in SOP follow-ups)
   - [ ] PR open to `develop`, CI green
-  - [ ] Staging: flag `BILL_BETTING_ENABLED` on, live captures against the Sogo sandbox, FE guide `docs/fe-integration-guide-sogo-betting-epin.md`
+  - [x] Staging: flag `BILL_BETTING_ENABLED` on (#121), live captures against the Sogo sandbox (2026-12-09, one ₦100 order, `docs/captures/betting-staging/`), FE guide Part 1 updated
+  - [ ] Real Sogo bills webhook body (staging logs) and the refunded/stuck sandbox outcomes
 - [ ] PR4 ePIN (recharge card packs) backend and image endpoint (Task 5, Opus review)
 - [ ] PR5 staging captures, FE guide `docs/fe-integration-guide-sogo-betting-epin.md`, SOP (Task 6)
 - [ ] Mobile M1 betting, M2 ePIN, M3 history and pay again (after backend on staging)
@@ -75,7 +76,7 @@ Why: Anchor requires AML controls and a real admin back-office before approving 
 - [ ] FE-6 settings, limits, rules
 - [ ] Task 14 privacy notice and consent wording (Adebayo and lawyer own the text)
 - [ ] Task 13 staging captures, FE guides (`fe-integration-guide-admin-*.md`), SOPs, controls summary completed with real evidence
-  - [x] Admin security (audit log, roles, 2FA, sessions) confirmed on staging 2026-12-09 with four staging test admins (N15 allowed 22:04 WAT): `docs/fe-integration-captures/aml-admin-staging/`, guide section 11; admin creation with approvals re-captured after #111 (`approvals/`, section 11.1; found that duplicate create requests are not refused)
+  - [x] Admin security (audit log, roles, 2FA, sessions) confirmed on staging 2026-12-09 with four staging test admins (N15 allowed 22:04 WAT): `docs/fe-integration-captures/aml-admin-staging/`, guide section 12; admin creation with approvals re-captured after #111 (`approvals/`, section 12.1; found that duplicate create requests are not refused)
 
 ## 🟨 Anchor BaaS phase 7, Paystack migration and production cut-over (PRs open 2026-12-10: #80 rollout gate, #81 migration; not merged), production unchanged
 
@@ -583,3 +584,10 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
   - [x] Route, service, tests, local captures, FE guide, SOP
   - [ ] CI green, merged
 - [ ] Gap 4 (bank health) deliberately not built: no real per-bank measure; needs a product decision
+
+## 🟨 UI redesign backend gaps, account bank intro fields (`feature/ui-account-bank-fields`, 2026-12-09; ledger `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`)
+
+- [ ] Gaps 11 and 12: partner `bank_name` before the account exists; `resend_available_in` on phone start (SOP `docs/sop/2026-12-09-ui-account-bank-fields.md`)
+  - [x] Both fields, `ANCHOR_PARTNER_BANK_NAME` setting, tests, local captures, FE guide, SOP
+  - [x] Wording confirmed: staging `Providus Bank`, production `9PSB` (env values in PR #116)
+  - [ ] CI green, merged

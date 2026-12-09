@@ -47,6 +47,7 @@ from app.services.pin_service import (
     PinService,
 )
 from app.services.token_store import TokenStore
+from app.services.user_access_errors import ensure_can_sign_in
 
 if TYPE_CHECKING:
     from app.schemas.auth import LoginResponse
@@ -416,6 +417,7 @@ class BiometricService:
         user = self._db.query(User).filter(User.id == row.user_id).first()
         if user is None or user.is_active is False or user.deleted_at is not None:
             raise AccountDisabled()
+        ensure_can_sign_in(user)  # AML Task 5a: 403 ACCOUNT_SUSPENDED
         return user
 
     def get_login_user(self, row: BiometricKey) -> User:

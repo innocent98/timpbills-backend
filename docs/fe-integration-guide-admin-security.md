@@ -280,7 +280,7 @@ Refunds at or below the threshold, creating a support admin, and deactivating an
 | unknown setting | 404 `SETTING_UNKNOWN` | "That setting does not exist." | `06` |
 | role cannot do it | 403 `ADMIN_FORBIDDEN` | "Your role does not allow this action", `details.permission` names the permission | `07`, `10`, `11`, `22`, `33` |
 | same request already waiting | 409 `APPROVAL_ALREADY_PENDING` | "The same request is already waiting for approval." | `12`, `21` 
-|  |  | **Not raised for admin creation** (staging capture `approvals/02`, section 11.1): a second identical create request is another 202 |  |
+|  |  | **Not raised for admin creation** (staging capture `approvals/02`, section 12.1): a second identical create request is another 202 |  |
 | request no longer pending | 409 `APPROVAL_NOT_PENDING` | "This request is already executed." (or `rejected`; `details.status`) | `14`, `18` |
 | approving your own request | 403 `APPROVAL_SELF_APPROVE` | "A different admin must approve your request." | `28`, `34` |
 | break-glass without a written reason | 422 `BREAK_GLASS_REASON_REQUIRED` | "Self-approval needs a written reason of at least 20 characters." | `35` |
@@ -304,6 +304,128 @@ Only a super admin, only when the setting `maker_checker_break_glass_enabled` is
 6. An expired request shows as `expired`; the requester must ask again (a new request, not a reopen).
 7. After approving a role change or a 2FA reset, tell the approver the admin's current sessions may stay open until they expire (a 2FA reset ends them at once: `sessions_revoked`).
 
+## 11. User access: restrict, suspend, reactivate, close (added by the user access PR)
+
+### 11.1 What this is, in the console's terms
+Compliance and super admins can stop a customer:
+
+| State | Customer can sign in | Customer can pay or send | Money in | Sessions |
+|---|---|---|---|---|
+| `active` | yes | yes | yes | normal |
+| `restricted` | yes (the app shows a neutral banner) | **no**: 423 `ACCOUNT_RESTRICTED` | yes | kept |
+| `suspended` | **no**: 403 `ACCOUNT_SUSPENDED` | no | **no**: the Anchor account is frozen, so bank transfers in bounce back to the sender (section 11.7) | all ended at once |
+| `closed` | no | no | no (frozen at Anchor, section 11.7) | ended; final, cannot be lifted |
+
+Restrict and suspend happen **at once** (stopping harm is never delayed). **Lifting** happens at once only when every change since the customer was last active used `kyc_failure` or `customer_request`; otherwise it becomes a `user.reactivate` request for a second admin. **Closing** is always a `user.close` request. Requests appear in the approvals inbox (section 9).
+
+### 11.2 Endpoints (cookie session; CSRF header and a recent step-up on every write)
+| Endpoint | Permission | Body | Result |
+|---|---|---|---|
+| `POST /admin/users/{id}/restrict` | `users.restrict` (compliance, super admin) | `{"reason_code", "note"?, "notify"?: true, "notify_off_reason"?, "case_id"?}` | 200 state block (`06-restrict-ok.json`) |
+| `POST /admin/users/{id}/suspend` | `users.restrict` | same | 200 state block (`12-suspend-ok.json`) |
+| `POST /admin/users/{id}/reactivate` | `users.restrict` (plus `users.reactivate.request` when it needs approval) | `{"note" (3 to 1000), "notify"?, "notify_off_reason"?}` | 200 state block (`26-reactivate-direct.json`) **or** 202 request (`19-reactivate-aml-needs-approval.json`) |
+| `POST /admin/users/{id}/close` | `users.reactivate.request` (compliance, super admin) | `{"note" (3 to 1000), "reason_code" (required, from the list), "notify"?, "notify_off_reason"?}` | always 202 request (`30-close-needs-approval.json`) |
+| `POST /admin/users/{id}/revoke-sessions` | `users.restrict` | `{"reason"}` (3 to 500) | 200 `{"user_id", "sessions_revoked": true}` (`28-revoke-sessions.json`); state unchanged |
+| `GET /admin/users/{id}/access?limit=` | `users.restrict` | | state, internal reason, `lift_needs_approval`, the reason list, history newest first (`16-access-history.json`) |
+| `GET /admin/users?access_state=restricted\|suspended\|closed\|active` | `users.view` | | the list, filtered; each item has `access_state` (`17-users-list-filter-suspended.json`); a bad value is 400 (`18-users-list-filter-invalid.json`) |
+| `GET /admin/users/{id}` | `users.view` | | now has `access_state` and `access_changed_at` only (`10-support-user-detail-state-only.json`) |
+
+`reason_code` is one of `fraud_suspected aml_alert mule_activity account_takeover sanctions_match law_enforcement_request anchor_request kyc_failure customer_request other` (also returned as `reason_codes` by the access endpoint, so the console does not hard-code it). `other` needs a `note`.
+
+**State block** returned by restrict, suspend and a direct reactivate (`06-restrict-ok.json`, verbatim):
+```json
+{"user_id": "67951319-0f89-4b5f-a7e5-4cf4a8eae699", "access_state": "restricted",
+ "access_changed_at": "2026-12-09T20:44:52.284302+00:00", "access_reason_code": "aml_alert",
+ "access_changed_by": "108e4fc4-d437-4455-bb68-ee0702305c72"}
+```
+After a direct reactivate `access_reason_code` is `null`.
+
+**History item** (`16-access-history.json`, verbatim, first event):
+```json
+{"id": "3e05c7b9-68d5-413f-89d2-5cf576aea8d4", "from_state": "restricted", "to_state": "suspended",
+ "reason_code": "mule_activity", "note": "Linked to two reported accounts", "notify": true,
+ "notify_off_reason": null, "actor_admin_id": "108e4fc4-d437-4455-bb68-ee0702305c72",
+ "approval_id": null, "case_id": null, "created_at": "2026-12-09T20:44:52.577043+00:00"}
+```
+
+**Approval request** for a lift (`19-reactivate-aml-needs-approval.json`, `data.approval.summary`, verbatim):
+```json
+{"user_id": "67951319-0f89-4b5f-a7e5-4cf4a8eae699", "from_state": "suspended", "to_state": "active", "reason_code": "mule_activity"}
+```
+A close request (`30-close-needs-approval.json`, `data.approval.summary`, verbatim) carries the reason for closing in `close_reason`; `reason_code` is the reason the account was held, `null` for an active user:
+```json
+{"user_id": "ca32c9d0-9f08-4c75-b558-4950d52bab61", "from_state": "active", "to_state": "closed", "reason_code": null, "close_reason": "customer_request"}
+```
+Every request object now carries `"redacted": false|true` (section 11.3).
+
+### 11.3 Field-nesting traps
+- **Two different "status" fields.** `status` on user list and detail is the old `active | disabled | deleted` (account deletion); `access_state` is the admin state. A restricted user shows `"status": "active", "access_state": "restricted"` (`10`). Show `access_state` as the main badge.
+- **Reason is need to know.** List and detail never carry the reason; only `GET /admin/users/{id}/access` does, and only for compliance and super admin (support: 403 `ADMIN_FORBIDDEN`, `11`). In the approvals inbox, `user.reactivate` and `user.close` requests seen by an admin without `users.restrict` (finance) come with `"redacted": true` and `summary`, `reason`, `decision_reason` all `null`. Show "Details restricted", never an empty card.
+- Reactivate returns **200 with the state block or 202 with `{"approval_required": true, "approval": {...}}`**: branch on the status code. Use `lift_needs_approval` from the access endpoint to label the button ("Reactivate" or "Request reactivation").
+- `access_changed_by` is an admin id, not an email.
+
+### 11.4 Errors the console must handle (exact strings from the captures)
+| Case | Status and code | Message | Capture |
+|---|---|---|---|
+| reason not in the list | 422 `ACCESS_REASON_INVALID` | "Pick a reason from the list." (`details.allowed` lists them) | `02` |
+| `other` without a note | 422 `ACCESS_NOTE_REQUIRED` | "A note of at least 3 characters is required." | `03` |
+| `notify: false` without a reason | 422 `NOTIFY_OFF_REASON_REQUIRED` | "Say why the customer is not told (at least 10 characters)." | `04` |
+| role cannot do it | 403 `ADMIN_FORBIDDEN` | "Your role does not allow this action" (`details.permission`) | `05`, `11` |
+| wrong state for the action | 409 `ACCESS_TRANSITION_NOT_ALLOWED` | "Cannot restrict a user who is restricted." / "Cannot reactivate a user who is active." (`details.access_state`) | `07`, `27`, `34` |
+| approving your own lift | 403 `APPROVAL_SELF_APPROVE` | "A different admin must approve your request." | `21` |
+| break-glass on your own lift or close (super admin too) | 403 `BREAK_GLASS_NOT_ALLOWED` | "This request always needs a different admin to approve it." | `31` |
+| close without `reason_code` | 422 `VALIDATION_ERROR` | "Validation failed" (`details[0].loc`: `["body", "reason_code"]`) | `29` |
+| step-up too old | 403 `STEP_UP_REQUIRED` | "Confirm with your authenticator code to continue" (`details.max_age_seconds`: 300) | `35` |
+Tests only (not captured live): `INVALID_REASON_CODE` 422 "Choose a reason from the list." (a close `reason_code` not in the list), `REACTIVATION_NEEDS_APPROVAL` 409 (only reachable if the state changes between the check and the lift), `APPROVAL_STALE` 409 "The user's access changed since the request. Ask again." (the state changed after the request), `ACCESS_NOTE_TOO_LONG` 422, `USER_NOT_FOUND` 404.
+
+### 11.5 What the customer sees (for the console's help text)
+Push and email, neutral, never the reason: restricted "We have limited some actions on your account. You can still receive money. Please contact support to continue."; suspended or closed "Your account is on hold. Please contact support."; reactivated "Your account is active again. Thank you for your patience." The app gets 403 `ACCOUNT_SUSPENDED` "Your account is on hold. Please contact support." on sign-in (`15`, `33`) and on any call with an old token (`13`), and 423 `ACCOUNT_RESTRICTED` "Some actions on your account are limited. You can still receive money. Please contact support." on any payment (`09`). `/auth/me` carries `"access_state": "restricted"` (`08`). A suspended customer's refresh gets 401 `INVALID_TOKEN` because the refresh token was already revoked (`14`).
+
+### 11.6 UX instructions for the console
+1. Restrict and suspend: a dialog with the reason list, a note box (required for `other`), and a "Tell the customer" switch on by default; switching it off reveals a required "Why not" box (10 characters minimum). Say plainly that suspend signs the customer out everywhere now.
+2. Never show reason codes, notes or history to support or finance; never put them in anything the customer could see.
+3. After a 202, show "Sent for a second approval", not "Reactivated". The customer stays limited until someone else approves.
+4. Closed is final: hide every action except viewing history. The close dialog needs the reason list too; show `close_reason` on the approval card.
+7. Lifting and closing always need a second admin, even for a super admin: hide the break-glass option on `user.reactivate` and `user.close` requests.
+5. Ask for the step-up code before the first write; on `STEP_UP_REQUIRED` prompt and retry once.
+6. Say in the suspend dialog that money sent to the customer's account number will bounce back to the sender while they are suspended (section 11.7).
+
+### 11.7 Anchor freeze while suspended or closed (added by the Anchor freeze PR, Task 5b)
+**What it is.** When a customer is suspended or closed, the backend also freezes their bank account at Anchor (the partner bank). A frozen account cannot send money, and money sent **to** it is bounced back to the sender. When the customer is reactivated, the backend lifts the freeze, but only a freeze it placed itself. Restricting does **not** freeze (a restricted customer still receives money). The freeze runs in the background a second or two after the state change commits. It never delays or blocks the suspension: if Anchor is down, the customer is still suspended, the failure is stored and ops gets an alert, and a daily check (03:17) retries it.
+
+**One new field, on `GET /admin/users/{id}/access` only** (compliance and super admin). Captured live (`docs/fe-integration-captures/aml-admin-local/anchor-freeze/04-access-after-suspend-frozen.json`):
+```json
+"anchor_freeze": {
+  "frozen_by_us_at": "2026-12-09T21:49:24.953857+00:00",
+  "last_error": null,
+  "closed_by_deletion": false
+}
+```
+After the approved reactivation (`08-access-after-reactivate-unfrozen.json`):
+```json
+"anchor_freeze": {
+  "frozen_by_us_at": null,
+  "last_error": null,
+  "closed_by_deletion": false
+}
+```
+And before any action (`02-access-before.json`) it has the same shape with `frozen_by_us_at: null`.
+
+**Field traps.**
+- `anchor_freeze` is **`null`** (not an object) when the customer has no Anchor bank account yet. Don't read its fields without checking.
+- `frozen_by_us_at` is set **a moment after** the suspend response, not in it: the suspend response (`03-suspend-mule-activity.json`) has no `anchor_freeze` field at all. Re-read `/access` to see it.
+- `last_error` is an internal code such as `"AnchorUnavailable:503"` (error type and status, never a message). Not captured live: no failure was forced against the sandbox; the value format is from `tests/services/test_anchor_frozen_reconcile.py::test_freeze_failure_still_suspends_and_alerts`.
+- `closed_by_deletion: true` means the account was frozen by the account deletion flow; the freeze logic never touches those.
+- No new error codes and no new endpoints: suspend, reactivate and the approval calls are unchanged (`03`, `06` 202, `07` 200).
+
+**What Anchor shows** (read straight from the sandbox, `05-anchor-B-frozen.json`, trimmed): `"frozen": true, "freezeReason": "FRAUD", "freezeDescription": "aml_mule_activity"`. We send `FRAUD` for `fraud_suspected` and `mule_activity`, `OTHER` for every other reason, and the description is `aml_<reason_code>`: never the admin's note.
+
+**UX instructions.**
+1. On the access page, show "Bank account frozen at partner bank" with the time when `frozen_by_us_at` is set, and nothing when it is null.
+2. If the customer is suspended or closed and `frozen_by_us_at` is still null **after about a minute**, or `last_error` is set, show a warning: "The bank account freeze has not taken effect yet. Ops has been alerted; the system retries daily." Don't offer a retry button (there is no endpoint for it).
+3. Right after a suspend, re-fetch `/access` once after 2 to 3 seconds to show the freeze; don't poll in a loop.
+4. If the account was frozen by someone else (for example in Anchor's dashboard), `frozen_by_us_at` stays null and ops gets an alert; reactivating will not lift that freeze. Nothing to show beyond the warning in point 2.
+
 ## 10. Verification table
 | Behaviour | Status |
 |---|---|
@@ -312,13 +434,13 @@ Only a super admin, only when the setting `maker_checker_break_glass_enabled` is
 | `admin.login_blocked`, `user.resend_verification`, `refund.trigger`, `transaction.requery` and `_result`, `anchor.book_transfer_retry`, `anchor.drift_acknowledge`, `transfer_report.resolve` rows | **not exercised live** (needs Anchor, providers and seeded money rows); verified by `tests/api/test_admin_audit_log.py` only. Row shapes for these are not captured |
 | 500 when the audit write fails | **not exercised live**; verified by tests that force the failure. The exact 500 body is the app's generic server-error envelope, not captured |
 | 429 on `/audit-log/verify` | **not exercised live**; limit declared in code (6 per minute) |
-| Staging | **verified on staging** for the rows above that section 11 lists; the rest are local only |
+| Staging | **verified on staging** for the rows above that section 12 lists; the rest are local only |
 | `/me` for all four roles, 403 `ADMIN_FORBIDDEN` (support, finance), admin create (201), duplicate email, short password, bad role, superadmin refused, list, role change, unknown admin, self change, missing reason, deactivate, support sees only own audit rows, compliance verify, finance contact details hidden, support sees them | **verified live** (local app, scratch Postgres, 2026-12-09; `rbac/` captures) |
 | `NO_FIELDS`, `LAST_SUPERADMIN`, promote or reactivate to super admin refused, denial audit throttling, case-insensitive email clash, `ADMIN_DISABLED` after deactivation | **not captured live**; verified by `tests/api/test_admin_permissions.py` and `tests/pg/test_admin_management_race.py` only |
 | Which routes need which permission | verified by the pinned route table in `tests/api/test_admin_permissions.py` (every route in the app is walked) |
 | Enrol required, enrol start, wrong code, enrol confirm, enrol token spent, `/me` `mfa_enrolled: true`, CSRF refused, `mfa_required`, wrong code, sign-in ok, step-up ok and wrong, spent challenge, replayed code refused, recovery code ok and reused, unknown challenge, lock at fifth wrong code and during lock, deactivation ends sessions | **verified live** (local app, scratch Postgres, 2026-12-09; `2fa/` captures) |
 | Escalating lock durations (30 min, 1 h, ...), idle 30 min and absolute 12 h expiry, 3-session cap, wrong-password lock, parallel guess cap, `STEP_UP_REQUIRED`, `ADMIN_2FA_UNAVAILABLE`, 429 on the sign-in steps | **not captured live** (long timers or no live route yet); verified by `tests/api/test_admin_login_2fa.py`, `tests/services/test_admin_totp_service.py`, `tests/services/test_admin_session_store.py` |
-| Staging | **verified on staging** for the rows above that section 11 lists; the rest are local only |
+| Staging | **verified on staging** for the rows above that section 12 lists; the rest are local only |
 
 | Setting change request (202), bad value, below minimum, ordering, unknown key, support denied, inbox and mine, finance cannot approve, same request twice, approve (200), approve again, reject (short reason, ok), approve after reject, small refund direct, large refund request, repeat refund no-op, support refund denied, refund approve, role change request, support admin created directly, privileged admin request, requester cannot approve, role change approved, 2FA reset request and approval (`sessions_revoked`), unknown action type, finance break-glass refused, self-approve refused, break-glass reason, break-glass ok, `self_approved` filter, break-glass switched off, expired request, `STEP_UP_REQUIRED` | **verified live** (local app, scratch Postgres and Redis, 2026-12-09; `approvals/` captures; script `capture_approvals.py`) |
 | The expired-request capture (`39`) | live, but **prepared** by moving that request's `expires_at` into the past in the scratch database (a real expiry takes 24 h) |
@@ -326,9 +448,18 @@ Only a super admin, only when the setting `maker_checker_break_glass_enabled` is
 | Limits and threshold actually applied to customer transfers and refunds, cache within 60 s, fallback to defaults on a bad stored value, per-action approve permissions, executor failure rollback, requester deactivated, race of two approvers, identical requests at once | **not captured live**; verified by `tests/services/test_admin_approval_service.py`, `tests/services/test_outbound_limits_from_settings.py`, `tests/api/test_admin_settings.py` and the Postgres race tests in `tests/pg/test_admin_approval_race.py` |
 | `GET /approvals/{id}` unknown id (404), `INVALID_STATUS`, reject by the requester (withdraw) | **not captured live**; tests only |
 | `aml_engine_mode` | listed live (default `off`); nothing reads it yet |
-| Staging | admin creation requests (202), self-approve refused, compliance refused, withdraw: **verified on staging** (section 11). Settings, refunds, role change, 2FA reset and break-glass: **local only** |
+| Staging | admin creation requests (202), self-approve refused, compliance refused, withdraw: **verified on staging** (section 12). Settings, refunds, role change, 2FA reset and break-glass: **local only** |
+| Staging | **not run on staging** (user access); local only |
+| Restrict (ok, bad reason, `other` without note, notify off without reason, support denied, again refused), customer `/auth/me` `access_state`, customer airtime 423 `ACCOUNT_RESTRICTED`, support detail state only, support access history denied, suspend, customer old token 403, refresh 401, sign-in 403 `ACCOUNT_SUSPENDED`, access history, list filter and bad filter, AML lift as 202 request, finance sees it redacted, own approval refused, second admin approves, customer signs in again, non-AML restrict and direct lift, lift of an active user refused, revoke sessions, close without a reason refused, close request with `close_reason`, own break-glass on a close refused, second admin approves the close, closed customer sign-in 403, lift of closed refused, `STEP_UP_REQUIRED` | **verified live** (local app, scratch Postgres and Redis, 2026-12-09; `user-access/` captures; script `capture_user_access.py`) |
+| The `STEP_UP_REQUIRED` capture (`33`) | live, but **prepared** by ageing the session's `mfa_at` in the scratch Redis |
+| Push and email delivered | **not exercised live** (fake providers); copy verified by `test_customer_response_has_no_aml_words`; queued after commit, verified by tests |
+| PIN and biometric sign-in refused, P2P, bank and gift card refused, suspended recipient unreachable, restricted recipient still receives, deletion refused, `APPROVAL_STALE`, sticky approval after a softer re-suspend, break-glass refused on a lift, held users skipped by the deletion anonymiser, PIN setup refused for a held user, audit failure rolls back | **not captured live** (need Anchor or device keys); verified by `tests/services/test_user_access_service.py`, `tests/api/test_admin_user_controls.py` and the per-path endpoint tests |
+| Staging | **not run on staging** (Anchor freeze); local and Anchor sandbox only |
+| Suspend (`mule_activity`) freezes the real Anchor sandbox account within seconds through a Celery worker (`FRAUD`, `aml_mule_activity`), `anchor_freeze` on `/access`, AML lift as 202, second admin approves, account unfrozen at Anchor | **verified live** (local app, local Celery worker, **real Anchor sandbox**, scratch Postgres and Redis, 2026-12-09; `anchor-freeze/` captures; script `capture_anchor_freeze.py`) |
+| Freeze failure stored as `last_error` with an ops alert, daily reconcile repairing drift (dashboard unfreeze, missed sync, stored failure), never lifting a freeze we did not place, `account.frozen`, `account.unfrozen` and `account.closed` webhooks (compare and alert only) | **not captured live** (would need Anchor to fail on demand, or a dashboard action, or webhooks whose payload is not documented); verified by `tests/services/test_anchor_frozen_reconcile.py` and `tests/integrations/test_anchor_unfreeze.py` with a fake built from the sandbox captures in `docs/research/anchor-sandbox-freeze-unfreeze.md` |
+| The customer's push during the capture | failed in the capture worker only (no push keys with fake providers off); not part of this feature |
 
-## 11. Confirmed on staging (2026-12-09)
+## 12. Confirmed on staging (2026-12-09)
 
 On 2026-12-09 between 22:06 and 22:11 WAT, the audit log, roles, two-factor and sessions behaviour above was run again on **staging** (`https://staging-api.timpbills.com`, develop at `19933a6`), with four staging test admins, one per role. Adebayo allowed the test admins and the staging sign-in on 2026-12-09 at 22:04 WAT. Captures: `docs/fe-integration-captures/aml-admin-staging/01..35-*.json`, made by `capture_staging.py` in the same folder. Re-run that script to re-derive any claim; it needs the private credentials file and refuses any host other than staging.
 
@@ -347,7 +478,7 @@ On 2026-12-09 between 22:06 and 22:11 WAT, the audit log, roles, two-factor and 
 | Audit log filtered to one admin, admins list, logout, then 401 `ADMIN_AUTH_REQUIRED` | 31, 33 to 35 | **verified on staging** |
 | Lockout, replayed code, recovery code sign-in, deactivation ending sessions, tamper detection | not run on staging (they lock or change the test accounts, or need a database write); verified locally, captures in sections 2 to 7 | **local only** |
 
-### 11.1 Admin creation with approvals, on staging (after #111)
+### 12.1 Admin creation with approvals, on staging (after #111)
 Run on 2026-12-09 at 22:35 WAT against develop `914009c` with the same test admins, by `capture_staging_approvals.py`. Captures: `docs/fe-integration-captures/aml-admin-staging/approvals/01..12-*.json`. Every request the run made was withdrawn, so no admin account was created.
 
 | Behaviour | Staging capture | Status |
@@ -363,4 +494,3 @@ Run on 2026-12-09 at 22:35 WAT against develop `914009c` with the same test admi
 **Traps the console must handle (from these captures):**
 - **A withdrawn request is `rejected`.** There is no `withdrawn` status. Show "Withdrawn" when `decided_by.id` equals `requested_by.id`, otherwise "Rejected" (`08`).
 - **Admin creation is not de-duplicated.** Unlike settings and refunds, asking twice to create the same compliance, finance or super admin makes two pending requests (`01` and `02`, both `pending`). Before sending, check the pending list for the same `summary.email` and warn instead. A backend fix is reported to the lead; this note goes when it ships.
-

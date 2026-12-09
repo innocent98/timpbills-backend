@@ -1,0 +1,20 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/users",
+    "body": null
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "0cc9079c1f4244ab89e4e63e06d67894",
+      "error": {
+        "code": "INVALID_FILTER",
+        "message": "Invalid value for access_state: 'banned'",
+        "details": null
+      }
+    }
+  }
+}
