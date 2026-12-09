@@ -45,13 +45,13 @@ FRAUD_REASON_CODES = frozenset({"fraud_suspected", "mule_activity"})
 
 
 class FreezeOutcome(str, enum.Enum):
-    frozen = "frozen"                  # frozen (or still frozen) by us
-    unfrozen = "unfrozen"              # we lifted our own freeze
-    unchanged = "unchanged"            # nothing to do
+    frozen = "frozen"  # frozen (or still frozen) by us
+    unfrozen = "unfrozen"  # we lifted our own freeze
+    unchanged = "unchanged"  # nothing to do
     frozen_elsewhere = "frozen_elsewhere"  # already frozen, not by us: left alone
-    no_account = "no_account"          # no deposit account at Anchor yet
+    no_account = "no_account"  # no deposit account at Anchor yet
     deletion_frozen = "deletion_frozen"  # frozen by account deletion: never touched
-    failed = "failed"                  # Anchor call failed; stored and alerted
+    failed = "failed"  # Anchor call failed; stored and alerted
 
 
 def anchor_freeze_reason(reason_code: str | None) -> str:
@@ -111,7 +111,8 @@ async def converge(db: Session, client: Any, user_id: UUID) -> FreezeOutcome:
     try:
         if want_frozen:
             froze = await client.freeze_account(
-                account_id, freeze_description(user.access_reason_code),
+                account_id,
+                freeze_description(user.access_reason_code),
                 freeze_reason=anchor_freeze_reason(user.access_reason_code),
             )
             acct.compliance_freeze_error = None
@@ -121,12 +122,29 @@ async def converge(db: Session, client: Any, user_id: UUID) -> FreezeOutcome:
                     acct.compliance_frozen_at = datetime.now(UTC)
                 db.commit()
                 return FreezeOutcome.frozen
-            # Anchor said "already frozen" and we hold no claim: someone else's
-            # freeze. The money is stopped either way, but we must never lift it.
+            # Anchor said "already frozen" and we hold no claim. If the freeze
+            # carries our description, an earlier call of ours froze it and its
+            # response was lost (timeout, or a failed commit): claim it now, or a
+            # reactivation could never lift it.
+            _frozen, desc = await client.get_account_freeze(account_id)
+            if is_our_description(desc):
+                acct.compliance_frozen_at = datetime.now(UTC)
+                db.commit()
+                return FreezeOutcome.frozen
+            # Someone else's freeze. The money is stopped either way, but we must
+            # never lift it.
             db.commit()
-            ops_alert("anchor_frozen_elsewhere", user_id,
-                      "account already frozen at Anchor; not ours to lift later")
+            ops_alert(
+                "anchor_frozen_elsewhere",
+                user_id,
+                "account already frozen at Anchor; not ours to lift later",
+            )
             return FreezeOutcome.frozen_elsewhere
+        if acct.compliance_frozen_at is not None and user.anonymized_at is not None:
+            # Account deletion has run: its own freeze must stay. Deletion clears
+            # our claim when it marks the row frozen.
+            db.commit()
+            return FreezeOutcome.deletion_frozen
         if acct.compliance_frozen_at is not None:
             frozen, desc = await client.get_account_freeze(account_id)
             if frozen and not is_our_description(desc):
@@ -135,8 +153,11 @@ async def converge(db: Session, client: Any, user_id: UUID) -> FreezeOutcome:
                 acct.compliance_frozen_at = None
                 acct.compliance_freeze_error = None
                 db.commit()
-                ops_alert("anchor_frozen_elsewhere", user_id,
-                          "freeze at Anchor is no longer ours; left in place")
+                ops_alert(
+                    "anchor_frozen_elsewhere",
+                    user_id,
+                    "freeze at Anchor is no longer ours; left in place",
+                )
                 return FreezeOutcome.frozen_elsewhere
             if frozen:
                 await client.unfreeze_account(account_id)
@@ -189,7 +210,8 @@ async def check(db: Session, client: Any, user_id: UUID) -> bool | None:
     if frozen == want:
         return True
     ops_alert(
-        "anchor_freeze_mismatch", user_id,
+        "anchor_freeze_mismatch",
+        user_id,
         f"anchor_frozen={frozen} access_state={user.access_state.value}",
     )
     return False
@@ -203,5 +225,4 @@ def enqueue_sync(user_id: Any) -> None:
 
         sync_anchor_freeze.delay(str(user_id))
     except Exception as exc:  # noqa: BLE001
-        log.warning("anchor freeze sync not queued user_id=%s err=%s", user_id,
-                    type(exc).__name__)
+        log.warning("anchor freeze sync not queued user_id=%s err=%s", user_id, type(exc).__name__)

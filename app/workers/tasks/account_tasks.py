@@ -107,8 +107,13 @@ def _freeze_anchor_accounts(db: Session) -> int:
         return 0
     for user_id, deposit_id, customer_id in rows:
         try:
+            # Hold the row while freezing, so the compliance freeze (Task 5b),
+            # which locks the same row, cannot unfreeze between our call and
+            # our status update.
+            db.query(AnchorAccount).filter(AnchorAccount.user_id == user_id).with_for_update().first()
             stored_id = asyncio.run(_freeze_then_close(client, deposit_id, customer_id))
-            values: dict = {"status": AnchorAccountStatus.frozen}
+            # Deletion's freeze replaces ours: drop the compliance claim.
+            values: dict = {"status": AnchorAccountStatus.frozen, "compliance_frozen_at": None}
             if deposit_id is None and stored_id is not None:
                 values["deposit_account_id"] = stored_id
             db.query(AnchorAccount).filter(AnchorAccount.user_id == user_id).update(values)

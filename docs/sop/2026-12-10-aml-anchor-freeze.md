@@ -19,12 +19,13 @@ Task 5a stopped a suspended user from signing in and paying, but their account n
   - **suspended or closed:**
     - call `freeze_account` with `FRAUD` for `fraud_suspected` and `mule_activity`, else `OTHER`, and the description `aml_<reason_code>` (never the admin's note);
     - the client returns **True only when this call froze it**. Anchor's "already frozen" answer is atomic, so we set `compliance_frozen_at` only on True, or when we already held the claim;
+    - on False we read the description back: if it is `aml_*`, an earlier call of ours froze it and its response was lost, so we claim it;
     - otherwise the freeze is someone else's: we alert `anchor_frozen_elsewhere` and never claim it.
   - **any other state, with our claim:**
     - read the freeze back. If it is frozen with a non-`aml_*` description, ours was lifted and someone else re-froze it, so we drop our claim, alert, and leave theirs;
     - otherwise we unfreeze and clear the claim.
   - **Skipped:**
-    - accounts frozen by account deletion (`status=frozen`);
+    - accounts frozen by account deletion (`status=frozen`), and any unfreeze once the user is anonymised;
     - users with no deposit account;
     - all of it when `ANCHOR_ENABLED` is off.
   - **Any Anchor error:**
@@ -48,6 +49,8 @@ Task 5a stopped a suspended user from signing in and paying, but their account n
   - trusting webhooks to change state;
   - a pre-check "is it frozen?" before freezing, a race window that the automated security review found;
   - a fixed-size reconcile batch, which starves rows past the cap (same review).
+- **Account deletion** (`app/workers/tasks/account_tasks.py`) now locks the same `anchor_accounts` row while it freezes, so a compliance unfreeze cannot slip between its freeze call and its status update. It also clears our claim (`compliance_frozen_at`) when it marks the row frozen.
+- **Reconcile robustness.** One bad row (a DB error, say) is rolled back and counted as failed; the rest still run. Webhook key names are filtered to plain identifiers before logging.
 
 ## What's involved
 | Area | Path |
@@ -73,8 +76,17 @@ Task 5a stopped a suspended user from signing in and paying, but their account n
   - Run twice; the second run is after the review fixes and is the committed one.
 - **Tests:**
   - `tests/integrations/test_anchor_unfreeze.py`: client shapes from the captures, idempotency, enum check, fake parity;
-  - `tests/services/test_anchor_frozen_reconcile.py`: 27 tests. They cover the plan's five named tests; failure still suspends; restrict does not freeze; never lifting a foreign freeze (before, during and after our call); a re-freeze by someone else; deletion-frozen untouched; reconcile repair, agree, retry and paging; webhooks; and the service wiring end to end with eager Celery.
+  - `tests/services/test_anchor_frozen_reconcile.py`: 31 tests. They cover the plan's five named tests; failure still suspends; restrict does not freeze; never lifting a foreign freeze (before, during and after our call); a re-freeze by someone else; deletion-frozen untouched; reconcile repair, agree, retry and paging; webhooks; and the service wiring end to end with eager Celery.
   - A mutation check removing the enqueue made the two wiring tests fail.
+- **Reviews:**
+  - the automated security review found the read-then-freeze race and the reconcile batch starvation; both fixed;
+  - a fresh-context Opus review found 7 issues. Fixed:
+    - a lost freeze response would be treated as someone else's (high);
+    - a race between deletion and a compliance unfreeze (medium);
+    - a stale claim after deletion;
+    - one bad row aborting the reconcile;
+    - unfiltered webhook key names in logs.
+    - Accepted: the error write after rollback (self-healing via the reconcile), and the row lock held across up to two Anchor calls.
 - Neighbouring files pass: 5a access, admin user controls, deletion and anonymiser, Anchor client and fake, and all Anchor webhook and replay tests.
 - **Migration:** one head; fresh-DB upgrade, downgrade, upgrade. The downgrade refuses while any account holds a compliance freeze (checked with a seeded row).
 
@@ -89,5 +101,6 @@ Task 5a stopped a suspended user from signing in and paying, but their account n
 |---|---|
 | Real webhook payload for `account.frozen/unfrozen/closed` | Not documented or captured; the handler logs the keys of the first one. Tighten the id lookup once seen |
 | "Do not freeze" waiver | Plan mentions one for special cases; not built (no case yet) |
+| Endpoint-level freeze tests | Async endpoint tests run the eager task inside a running event loop, where `asyncio.run` fails and `enqueue_sync` swallows it; coverage comes from the sync service-level wiring tests. A test helper that runs the task off-loop would close this |
 | Retry sooner than daily on failure | Today a failed freeze is retried by the 03:17 reconcile (or by hand). A short backoff retry could be added if failures are seen |
 | Admin console display | FE-2: the `anchor_freeze` block and the warning in guide 11.7 |

@@ -7,6 +7,7 @@ the body: Anchor customer payloads can carry a BVN. Unknown ids are no-ops.
 
 from __future__ import annotations
 
+import re
 from contextvars import ContextVar
 from typing import Any, Literal
 
@@ -279,6 +280,9 @@ async def handle_nip_transfer(db: Session, payload: dict) -> None:
     return None
 
 
+_PLAIN_KEY = re.compile(r"[A-Za-z0-9_.]{1,40}")
+
+
 def _deposit_account_id(payload: dict) -> str | None:
     rid = _relationship_id(payload, "account", "depositAccount")
     if rid:
@@ -297,7 +301,10 @@ def handle_account_freeze_event(db: Session, payload: dict) -> None:
     body = _body(payload)
     event_type = body.get("type") if isinstance(body.get("type"), str) else payload.get("type")
     account_id = _deposit_account_id(payload)
-    log.info("anchor event: %s keys=%s", event_type, sorted(body.keys())[:20])
+    # Key names only (the payload is undocumented), filtered to plain
+    # identifiers so an untrusted body cannot inject into the log line.
+    keys = sorted(k for k in body if isinstance(k, str) and _PLAIN_KEY.fullmatch(k))[:20]
+    log.info("anchor event: %s keys=%s", event_type, keys)
     acct = (
         db.query(AnchorAccount).filter(AnchorAccount.deposit_account_id == account_id).first()
         if account_id
@@ -305,8 +312,11 @@ def handle_account_freeze_event(db: Session, payload: dict) -> None:
     )
     if event_type == ACCOUNT_CLOSED_EVENT_TYPE:
         # We have no close API and never close accounts: always worth a look.
-        ops_alert("anchor_account_closed", acct.user_id if acct else None,
-                  "account.closed received from Anchor")
+        ops_alert(
+            "anchor_account_closed",
+            acct.user_id if acct else None,
+            "account.closed received from Anchor",
+        )
     if acct is None:
         log.info("anchor event: %s for an unknown account", event_type)
         return

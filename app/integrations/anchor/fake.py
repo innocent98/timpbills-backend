@@ -105,7 +105,9 @@ class FakeAnchorClient:
 
     def add_deposit_account(self, account_id: str, name: str = "Test Account") -> str:
         """Register a deposit account directly (no customer or KYC steps)."""
-        self._accounts[account_id] = DepositAccount(id=account_id, account_name=name, status="ACTIVE")
+        self._accounts[account_id] = DepositAccount(
+            id=account_id, account_name=name, status="ACTIVE"
+        )
         return account_id
 
     def freeze(self, account_id: str) -> None:

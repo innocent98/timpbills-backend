@@ -4,6 +4,7 @@ The service is driven with the fake Anchor client, which behaves like the sandbo
 (docs/research/anchor-sandbox-freeze-unfreeze.md): idempotent freeze and unfreeze,
 a freeze blocks money out and money in, an unknown id is 400 "Invalid Account Id.".
 """
+
 import pytest
 
 from app.core.config import settings
@@ -40,9 +41,7 @@ def alerts(monkeypatch):
 
 @pytest.fixture
 def notify_off(monkeypatch):
-    monkeypatch.setattr(
-        "app.services.notification_service._dispatch_safely", lambda *a, **k: None
-    )
+    monkeypatch.setattr("app.services.notification_service._dispatch_safely", lambda *a, **k: None)
 
 
 def _admin(db, email, role=AdminRole.compliance):
@@ -54,13 +53,20 @@ def _admin(db, email, role=AdminRole.compliance):
 
 @pytest.fixture
 def user(db_session):
-    u = User(email="frz@example.com", phone="+2348000000501", full_name="Freeze Test",
-             password_hash=hash_password("pw"), kyc_level=KycLevel.tier_1, email_verified=True,
-             referral_code="FRZ00001")
+    u = User(
+        email="frz@example.com",
+        phone="+2348000000501",
+        full_name="Freeze Test",
+        password_hash=hash_password("pw"),
+        kyc_level=KycLevel.tier_1,
+        email_verified=True,
+        referral_code="FRZ00001",
+    )
     db_session.add(u)
     db_session.commit()
-    db_session.add(AnchorAccount(user_id=u.id, status=AnchorAccountStatus.active,
-                                 deposit_account_id=ACCT))
+    db_session.add(
+        AnchorAccount(user_id=u.id, status=AnchorAccountStatus.active, deposit_account_id=ACCT)
+    )
     db_session.commit()
     return u
 
@@ -78,10 +84,16 @@ def _acct(db, user) -> AnchorAccount:
 
 # ----- converge ------------------------------------------------------------------
 
-@pytest.mark.parametrize("code,reason", [
-    ("mule_activity", "FRAUD"), ("fraud_suspected", "FRAUD"), ("aml_alert", "OTHER"),
-    ("sanctions_match", "OTHER"),
-])
+
+@pytest.mark.parametrize(
+    "code,reason",
+    [
+        ("mule_activity", "FRAUD"),
+        ("fraud_suspected", "FRAUD"),
+        ("aml_alert", "OTHER"),
+        ("sanctions_match", "OTHER"),
+    ],
+)
 async def test_suspend_freezes_at_anchor(db_session, user, fake, alerts, code, reason):
     _set_state(db_session, user, UserAccessState.suspended, code)
     assert await afs.converge(db_session, fake, user.id) is FO.frozen
@@ -161,6 +173,7 @@ async def test_no_deposit_account_is_a_no_op(db_session, user, fake, alerts):
 
 # ----- reconcile -----------------------------------------------------------------
 
+
 async def test_reconcile_flags_mismatch(db_session, user, fake, alerts):
     """Someone unfroze a suspended user's account in the Anchor dashboard: alert
     and freeze it again."""
@@ -205,9 +218,15 @@ async def test_reconcile_skips_active_users_we_never_froze(db_session, user, fak
 
 # ----- webhooks ------------------------------------------------------------------
 
+
 def _event(event_type: str) -> dict:
-    return {"data": {"id": "evt-1", "type": event_type, "relationships": {
-        "account": {"data": {"id": ACCT, "type": "DepositAccount"}}}}}
+    return {
+        "data": {
+            "id": "evt-1",
+            "type": event_type,
+            "relationships": {"account": {"data": {"id": ACCT, "type": "DepositAccount"}}},
+        }
+    }
 
 
 @pytest.mark.parametrize("event_type", ["account.unfrozen", "account.frozen"])
@@ -244,6 +263,7 @@ def test_webhook_for_an_unknown_account_is_ignored(db_session, monkeypatch):
 
 # ----- end to end through the access service (eager Celery) -----------------------
 
+
 @pytest.fixture
 def wired(db_session, monkeypatch, fake, alerts, notify_off):
     """The sync task runs inline against the test DB and the fake client."""
@@ -258,8 +278,13 @@ def wired(db_session, monkeypatch, fake, alerts, notify_off):
 
 def test_suspend_then_direct_lift_freezes_then_unfreezes(db_session, user, wired):
     comp = _admin(db_session, "comp5b@example.com")
-    UserAccessService.suspend(db_session, actor=comp, user_id=user.id,
-                              reason_code="customer_request", note="paused at request")
+    UserAccessService.suspend(
+        db_session,
+        actor=comp,
+        user_id=user.id,
+        reason_code="customer_request",
+        note="paused at request",
+    )
     assert ACCT in wired.frozen
     UserAccessService.reactivate(db_session, actor=comp, user_id=user.id, note="resume")
     assert ACCT not in wired.frozen
@@ -271,8 +296,14 @@ def test_approved_reactivation_unfreezes(db_session, user, wired):
     UserAccessService.suspend(db_session, actor=comp, user_id=user.id, reason_code="mule_activity")
     assert wired.freeze_reasons[ACCT] == "FRAUD"
     a = UserAccessService.request_change(
-        db_session, actor=comp, user_id=user.id, action="reactivate", note="cleared",
-        notify=False, notify_off_reason="customer already informed by phone", reason="cleared",
+        db_session,
+        actor=comp,
+        user_id=user.id,
+        action="reactivate",
+        note="cleared",
+        notify=False,
+        notify_off_reason="customer already informed by phone",
+        reason="cleared",
     )
     assert ACCT in wired.frozen  # still frozen until a second admin approves
     AdminApprovalService.approve(db_session, approver=comp2, approval_id=a.id)
@@ -286,6 +317,7 @@ def test_restrict_through_the_service_does_not_freeze(db_session, user, wired):
 
 
 # ----- ownership races and paging (security review) --------------------------------
+
 
 async def test_freeze_placed_between_check_and_call_is_not_claimed(db_session, user, fake, alerts):
     """No read-then-freeze window: ownership comes from the freeze call's own answer."""
@@ -323,17 +355,102 @@ async def test_reconcile_pages_through_every_row(db_session, user, fake, alerts,
     others = []
     for i in range(2):
         acct_id = fake.add_deposit_account(f"fake-aml5b-p{i}-anc_acc")
-        u = User(email=f"pg{i}@example.com", phone=f"+23480000006{i:02d}", full_name="Page",
-                 password_hash=hash_password("pw"), kyc_level=KycLevel.tier_1,
-                 email_verified=True, referral_code=f"FRZPG00{i}",
-                 access_state=UserAccessState.suspended, access_reason_code="aml_alert")
+        u = User(
+            email=f"pg{i}@example.com",
+            phone=f"+23480000006{i:02d}",
+            full_name="Page",
+            password_hash=hash_password("pw"),
+            kyc_level=KycLevel.tier_1,
+            email_verified=True,
+            referral_code=f"FRZPG00{i}",
+            access_state=UserAccessState.suspended,
+            access_reason_code="aml_alert",
+        )
         db_session.add(u)
         db_session.commit()
-        db_session.add(AnchorAccount(user_id=u.id, status=AnchorAccountStatus.active,
-                                     deposit_account_id=acct_id))
+        db_session.add(
+            AnchorAccount(
+                user_id=u.id, status=AnchorAccountStatus.active, deposit_account_id=acct_id
+            )
+        )
         db_session.commit()
         others.append(acct_id)
     _set_state(db_session, user, UserAccessState.suspended)
     counts = await tasks.reconcile_impl(db_session, fake)
     assert counts["checked"] == 3 and counts["repaired"] == 3
     assert all(a in fake.frozen for a in [ACCT, *others])
+
+
+# ----- Opus review fixes ------------------------------------------------------------
+
+
+async def test_our_freeze_with_a_lost_response_is_reclaimed(db_session, user, fake, alerts):
+    """Our earlier freeze landed at Anchor but its response was lost (no claim
+    stored). The next converge sees our aml_ description and claims it, so a
+    reactivation can still lift it."""
+    _set_state(db_session, user, UserAccessState.suspended)
+    await fake.freeze_account(ACCT, "aml_aml_alert")  # landed, response lost
+    assert await afs.converge(db_session, fake, user.id) is FO.frozen
+    assert _acct(db_session, user).compliance_frozen_at is not None
+    _set_state(db_session, user, UserAccessState.active, None)
+    assert await afs.converge(db_session, fake, user.id) is FO.unfrozen
+    assert ACCT not in fake.frozen
+    assert alerts == []
+
+
+async def test_never_unfreezes_after_account_deletion(db_session, user, fake, alerts):
+    from datetime import UTC, datetime
+
+    _set_state(db_session, user, UserAccessState.suspended)
+    await afs.converge(db_session, fake, user.id)
+    user.anonymized_at = datetime.now(UTC)
+    _set_state(db_session, user, UserAccessState.active, None)
+    assert await afs.converge(db_session, fake, user.id) is FO.deletion_frozen
+    assert ACCT in fake.frozen
+
+
+def test_deletion_freeze_drops_our_claim(db_session, user, wired):
+    from datetime import UTC, datetime
+
+    from app.workers.tasks.account_tasks import _freeze_anchor_accounts
+
+    acct = _acct(db_session, user)
+    acct.compliance_frozen_at = datetime.now(UTC)
+    user.anonymized_at = datetime.now(UTC)
+    db_session.commit()
+    assert _freeze_anchor_accounts(db_session) == 1
+    acct = _acct(db_session, user)
+    assert acct.status == AnchorAccountStatus.frozen and acct.compliance_frozen_at is None
+
+
+async def test_reconcile_survives_one_bad_row(db_session, user, fake, alerts, monkeypatch):
+    acct2 = fake.add_deposit_account("fake-aml5b-bad-anc_acc")
+    u2 = User(
+        email="bad@example.com",
+        phone="+2348000000699",
+        full_name="Bad",
+        password_hash=hash_password("pw"),
+        kyc_level=KycLevel.tier_1,
+        email_verified=True,
+        referral_code="FRZBAD01",
+        access_state=UserAccessState.suspended,
+        access_reason_code="aml_alert",
+    )
+    db_session.add(u2)
+    db_session.commit()
+    db_session.add(
+        AnchorAccount(user_id=u2.id, status=AnchorAccountStatus.active, deposit_account_id=acct2)
+    )
+    db_session.commit()
+    _set_state(db_session, user, UserAccessState.suspended)
+    real_check = afs.check
+    first = min(user.id, u2.id)
+
+    async def flaky(db, client, uid):
+        if uid == first:
+            raise RuntimeError("boom")
+        return await real_check(db, client, uid)
+
+    monkeypatch.setattr(afs, "check", flaky)
+    counts = await tasks.reconcile_impl(db_session, fake)
+    assert counts["checked"] == 2 and counts["failed"] == 1 and counts["repaired"] == 1

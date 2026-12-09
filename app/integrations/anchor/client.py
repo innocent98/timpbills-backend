@@ -796,7 +796,8 @@ class AnchorClient:
         }
         try:
             await self._request(
-                "POST", f"/api/v1/accounts/{quote(deposit_account_id, safe='')}/freeze",
+                "POST",
+                f"/api/v1/accounts/{quote(deposit_account_id, safe='')}/freeze",
                 json=payload,
             )
         except AnchorError as exc:
@@ -819,9 +820,7 @@ class AnchorClient:
     async def get_account_freeze(self, deposit_account_id: str) -> tuple[bool, str | None]:
         """Anchor's ``frozen`` flag and ``freezeDescription`` for one deposit
         account (``GET /accounts/{id}``; capture 04 echoes the description)."""
-        body = await self._request(
-            "GET", f"/api/v1/accounts/{quote(deposit_account_id, safe='')}"
-        )
+        body = await self._request("GET", f"/api/v1/accounts/{quote(deposit_account_id, safe='')}")
         data = body.get("data")
         attrs = data.get("attributes") if isinstance(data, dict) else None
         frozen = attrs.get("frozen") if isinstance(attrs, dict) else None

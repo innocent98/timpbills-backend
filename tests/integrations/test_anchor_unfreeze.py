@@ -46,14 +46,20 @@ def _err(detail: str) -> dict:
 
 
 def _account(frozen: bool) -> dict:
-    attrs = {"frozen": frozen, "frozenBy": "CUSTOMER", "status": "ACTIVE",
-             "accountName": "REDACTED", "accountNumber": "******7311"}
+    attrs = {
+        "frozen": frozen,
+        "frozenBy": "CUSTOMER",
+        "status": "ACTIVE",
+        "accountName": "REDACTED",
+        "accountNumber": "******7311",
+    }
     if frozen:
         attrs["freezeReason"] = "FRAUD"
     return {"data": {"id": ACCT, "type": "DepositAccount", "attributes": attrs}}
 
 
 # ----- freeze ----------------------------------------------------------------------
+
 
 async def test_freeze_sends_the_chosen_reason(make_client):
     seen = {}
@@ -67,8 +73,12 @@ async def test_freeze_sends_the_chosen_reason(make_client):
     )
     assert froze is True  # this call froze it
     assert seen["path"] == f"/api/v1/accounts/{ACCT}/freeze"
-    assert seen["body"] == {"data": {"type": "DepositAccount", "attributes": {
-        "freezeReason": "FRAUD", "freezeDescription": "aml_fraud_suspected"}}}
+    assert seen["body"] == {
+        "data": {
+            "type": "DepositAccount",
+            "attributes": {"freezeReason": "FRAUD", "freezeDescription": "aml_fraud_suspected"},
+        }
+    }
 
 
 async def test_freeze_defaults_to_other(make_client):
@@ -92,7 +102,8 @@ async def test_freeze_an_already_frozen_account_is_success(make_client):
 async def test_freeze_rejects_a_reason_outside_the_enum_before_calling():
     with pytest.raises(ValueError):
         await AnchorClient.__new__(AnchorClient).freeze_account(
-            ACCT, "x", freeze_reason="SUSPICIOUS_ACTIVITY")
+            ACCT, "x", freeze_reason="SUSPICIOUS_ACTIVITY"
+        )
 
 
 async def test_freeze_unknown_account_raises(make_client):
@@ -104,6 +115,7 @@ async def test_freeze_unknown_account_raises(make_client):
 
 # ----- unfreeze --------------------------------------------------------------------
 
+
 async def test_unfreeze_puts_the_id_in_the_body(make_client):
     seen = {}
 
@@ -112,8 +124,11 @@ async def test_unfreeze_puts_the_id_in_the_body(make_client):
         return httpx.Response(200, json=_account(False))
 
     assert await make_client(handler).unfreeze_account(ACCT) is None
-    assert seen == {"method": "POST", "path": "/api/v1/accounts/unfreeze", "body": {
-        "data": {"id": ACCT, "type": "DepositAccount", "attributes": {}}}}
+    assert seen == {
+        "method": "POST",
+        "path": "/api/v1/accounts/unfreeze",
+        "body": {"data": {"id": ACCT, "type": "DepositAccount", "attributes": {}}},
+    }
 
 
 async def test_unfreeze_an_account_that_is_not_frozen_is_success(make_client):
@@ -129,6 +144,7 @@ async def test_unfreeze_unavailable_raises(make_client):
 
 
 # ----- read state ------------------------------------------------------------------
+
 
 @pytest.mark.parametrize("frozen", [True, False])
 async def test_get_account_frozen_reads_the_flag(make_client, frozen):
@@ -156,6 +172,7 @@ async def test_get_account_frozen_unreadable_raises(make_client):
 
 
 # ----- fake matches the sandbox ----------------------------------------------------
+
 
 async def test_fake_freeze_and_unfreeze_are_idempotent_and_block_both_ways():
     fake = FakeAnchorClient()
