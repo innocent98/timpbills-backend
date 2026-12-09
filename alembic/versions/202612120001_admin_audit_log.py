@@ -71,6 +71,13 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # The audit trail must not be erased by a routine downgrade.
+    count = op.get_bind().execute(sa.text("SELECT count(*) FROM admin_audit_log")).scalar()
+    if count:
+        raise RuntimeError(
+            "refusing to drop admin_audit_log: it holds "
+            f"{count} rows. Archive them first, then drop the table by hand."
+        )
     # Dropping the table drops its triggers; then drop the shared function.
     op.drop_table("admin_audit_log")
     op.execute("DROP FUNCTION IF EXISTS admin_audit_log_block_mutation()")

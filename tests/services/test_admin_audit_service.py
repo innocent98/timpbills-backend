@@ -218,3 +218,66 @@ def test_pii_tag_is_keyed_so_a_table_copy_cannot_confirm_a_guess(monkeypatch):
     assert tag != hashlib.sha256(value.encode()).hexdigest()[:6]  # not a bare sha256
     monkeypatch.setattr(settings, "SECRET_KEY", "a-different-server-key")
     assert mask_for_audit("email", value).split("~")[1] != tag
+
+
+@pytest.mark.parametrize(
+    "key", ["user_bvn", "new_password", "access_token", "otp_code", "totpSecret", "customer-nin",
+            "api_key", "bank_account_number", "recovery_codes", "Authorization"],
+)
+def test_forbidden_keys_match_compounds_not_just_exact(db_session, key):
+    admin = _admin(db_session)
+    with pytest.raises(AuditPiiError):
+        AdminAuditService.record(
+            db_session, actor=admin, action="x", target_type=None, target_id=None, after={key: "v"}
+        )
+
+
+@pytest.mark.parametrize("key", ["status", "running", "pinned_note_id", "amount", "reason_code"])
+def test_ordinary_keys_are_not_refused(db_session, key):
+    admin = _admin(db_session)
+    AdminAuditService.record(
+        db_session, actor=admin, action="x", target_type=None, target_id=None, after={key: "v"}
+    )
+
+
+def test_free_text_reason_is_scrubbed_of_emails_and_long_numbers(db_session):
+    admin = _admin(db_session)
+    row = AdminAuditService.record(
+        db_session, actor=admin, action="x", target_type=None, target_id=None,
+        reason="called ada@example.com on +234 803 123 4567, bvn 22212345678, ticket 4411",
+    )
+    db_session.commit()
+    assert "ada@example.com" not in row.reason and "803" not in row.reason and "2221234" not in row.reason
+    assert "ticket 4411" in row.reason  # short numbers are not PII
+
+
+def test_verify_chain_works_across_multiple_batches(db_session, monkeypatch):
+    from app.services import admin_audit_service
+
+    monkeypatch.setattr(admin_audit_service, "_VERIFY_BATCH", 2)
+    admin = _admin(db_session)
+    rows = _record(db_session, admin, n=5)
+    assert AdminAuditService.verify_chain(db_session).checked == 5
+    db_session.execute(
+        text("UPDATE admin_audit_log SET reason = 'edited' WHERE id = :i"), {"i": rows[4].id}
+    )
+    db_session.commit()
+    rep = AdminAuditService.verify_chain(db_session)
+    assert rep.ok is False and rep.first_break_id == rows[4].id
+
+
+def test_record_flushes_pending_action_writes_before_the_chain_step(db_session):
+    """autoflush is off in prod: record() must flush the action's own writes
+    first so the chain lock is never held while they wait on row locks."""
+    admin = _admin(db_session)
+    admin.full_name = "Changed"  # pending, unflushed
+    seen = {}
+    orig = db_session.flush
+
+    def spy():
+        seen.setdefault("dirty_before", bool(db_session.dirty))
+        return orig()
+
+    db_session.flush = spy
+    AdminAuditService.record(db_session, actor=admin, action="x", target_type=None, target_id=None)
+    assert seen["dirty_before"] is True

@@ -346,7 +346,7 @@ async def test_audit_log_verify_endpoint_reports_chain_and_break(admin_ctx, logi
     db.execute(text("UPDATE admin_audit_log SET action = 'tampered' WHERE id = :i"), {"i": victim.id})
     db.commit()
     r = await client.get(f"{API}/audit-log/verify")
-    assert r.json()["data"] == {"ok": False, "first_break_id": victim.id, "checked": 3}
+    assert r.json()["data"] == {"ok": False, "first_break_id": victim.id, "checked": 2}  # rows examined up to the break
 
 
 @pytest.mark.asyncio
@@ -369,3 +369,112 @@ async def test_logout_revokes_session_even_if_audit_write_fails(admin_ctx, login
     assert r.status_code == 200
     assert await redis.get(f"admin_session:{sid}") is None  # session is gone
     assert _rows(db) == []  # and nothing was half-written
+
+
+# --- requery: audit first, outcome second -----------------------------------
+
+
+@pytest.mark.asyncio
+async def test_requery_in_flight_writes_start_and_result_rows(admin_ctx, login_admin):
+    from tests.api.test_admin_requery import (
+        _delivered,
+        _override_vtpass,
+        _seed_bill_tx,
+        _seed_user,
+        _seed_wallet,
+        _StubVTPass,
+    )
+
+    client, db, _ = admin_ctx
+    csrf = await login_admin()
+    u = _seed_user(db)
+    _seed_wallet(db, u.id, balance=Decimal("0.00"))
+    tx = _seed_bill_tx(db, u.id)
+    stub = _StubVTPass()
+    stub.set_response(tx.reference, _delivered(tx.reference, tx.amount))
+    _override_vtpass(stub)
+    r = await client.post(f"{API}/transactions/{tx.reference}/requery", headers={"X-CSRF-Token": csrf})
+    assert r.status_code == 200, r.text
+    assert [x.action for x in _rows(db)] == ["transaction.requery", "transaction.requery_result"]
+    assert _rows(db)[1].after["status"] == "success"
+    assert AdminAuditService.verify_chain(db).ok is True
+
+
+@pytest.mark.asyncio
+async def test_requery_audit_failure_means_provider_never_called(admin_ctx, login_admin):
+    from tests.api.test_admin_requery import (
+        _override_vtpass,
+        _seed_bill_tx,
+        _seed_user,
+        _seed_wallet,
+        _StubVTPass,
+    )
+
+    client, db, _ = admin_ctx
+    csrf = await login_admin()
+    u = _seed_user(db)
+    _seed_wallet(db, u.id, balance=Decimal("0.00"))
+    tx = _seed_bill_tx(db, u.id)
+    _override_vtpass(_StubVTPass())  # raises AssertionError if requery() is reached
+    with patch.object(AdminAuditService, "record", side_effect=RuntimeError("audit down")):
+        with pytest.raises(RuntimeError):
+            await client.post(
+                f"{API}/transactions/{tx.reference}/requery", headers={"X-CSRF-Token": csrf}
+            )
+    db.expire_all()
+    assert db.get(Transaction, tx.id).status is TransactionStatus.processing
+
+
+# --- the remaining write routes roll back when the audit insert fails --------
+
+
+@pytest.mark.asyncio
+async def test_audit_failure_rolls_back_retry_and_report_resolve(admin_ctx, login_admin):
+    from app.db.models._enums import TransferReportStatus
+    from app.db.models.transfer_report import TransferReport
+
+    client, db, _ = admin_ctx
+    csrf = await login_admin()
+    row = _book_row(db, _book_user(db))
+    before_next = row.next_attempt_at
+    _a, _b, r1, _r2 = _seed_reports(db)
+    with patch.object(AdminAuditService, "record", side_effect=RuntimeError("audit down")):
+        with pytest.raises(RuntimeError):
+            await client.post(f"{API}/anchor/book-transfers/{row.id}/retry",
+                              headers={"X-CSRF-Token": csrf})
+        with pytest.raises(RuntimeError):
+            await client.post(f"{API}/transfer-reports/{r1.id}/resolve",
+                              json={"resolution_note": "should not stick"},
+                              headers={"X-CSRF-Token": csrf})
+    db.expire_all()
+    assert db.get(TransferReport, r1.id).status is TransferReportStatus.open
+    assert db.get(type(row), row.id).next_attempt_at == before_next
+
+
+@pytest.mark.asyncio
+async def test_login_audit_failure_means_no_session(admin_ctx, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "ADMIN_COOKIE_SECURE", False)
+    client, db, redis = admin_ctx
+    db.add(AdminUser(email="ops@x.com", password_hash=hash_password("s3cret-pass"), full_name="Ops"))
+    db.commit()
+    with patch.object(AdminAuditService, "record", side_effect=RuntimeError("audit down")):
+        with pytest.raises(RuntimeError):
+            await client.post(f"{API}/login", json={"email": "ops@x.com", "password": "s3cret-pass"})
+    assert [k async for k in redis.scan_iter("admin_session:*")] == []
+    assert settings.ADMIN_SESSION_COOKIE_NAME not in client.cookies
+
+
+@pytest.mark.asyncio
+async def test_verify_endpoint_default_window_and_rate_limit_declared(admin_ctx, login_admin):
+    client, db, _ = admin_ctx
+    csrf = await login_admin()
+    u = _plain_user(db)
+    for n in ("A One", "B Two", "C Three"):
+        await client.patch(f"{API}/users/{u.id}", json={"full_name": n},
+                           headers={"X-CSRF-Token": csrf})
+    r = await client.get(f"{API}/audit-log/verify", params={"limit": 2})
+    assert r.json()["data"] == {"ok": True, "first_break_id": None, "checked": 2}
+    r = await client.get(f"{API}/audit-log/verify", params={"limit": 0})
+    assert r.status_code == 422

@@ -99,3 +99,19 @@ def test_concurrent_inserts_keep_linear_chain(pg, race):
         )
     ).scalar()
     assert dup == 0
+
+
+def test_jsonb_round_trip_keeps_the_chain_valid(pg):
+    """before/after go through JSONB (key order and whitespace normalised) and a
+    timestamptz column: verify_chain must still recompute the same hashes."""
+    s = pg.factory()
+    admin = _admin(s)
+    AdminAuditService.record(
+        s, actor=admin, action="user.update", target_type="user", target_id="u1",
+        before={"z": 1, "a": {"y": True, "b": None}, "email": "ada@example.com"},
+        after={"amount": "1500.00", "list": [3, 1, 2], "uni": "café ₦"},
+        reason="unicode ₦ and 'quotes'",
+    )
+    s.commit()
+    fresh = pg.factory()
+    assert AdminAuditService.verify_chain(fresh).ok is True

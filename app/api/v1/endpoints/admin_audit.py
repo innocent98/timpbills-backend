@@ -14,6 +14,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db, require_admin
+from app.core.limiter import limiter
 from app.db.models.admin_audit_log import AdminAuditLog
 from app.db.models.admin_user import AdminUser
 from app.services.admin_audit_service import AdminAuditService
@@ -95,13 +96,15 @@ async def admin_audit_log_list(
 
 
 @router.get("/audit-log/verify", response_model=None)
+@limiter.limit("6/minute")
 async def admin_audit_log_verify(
     request: Request,
     admin: Annotated[AdminUser, Depends(require_admin)],
     db: Annotated[Session, Depends(get_db)],
-    limit: int | None = Query(default=None, ge=1, le=1_000_000),
+    limit: int = Query(default=10_000, ge=1, le=1_000_000),
 ):
-    """Recompute the hash chain (the most recent ``limit`` rows, or all).
+    """Recompute the hash chain over the most recent ``limit`` rows (default
+    10,000; raise it to cover more history, 6 calls a minute).
     Reports the first broken row: an edited row, or the row after a deleted
     one."""
     rep = AdminAuditService.verify_chain(db, limit=limit)

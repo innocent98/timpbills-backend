@@ -1334,6 +1334,26 @@ class AdminService:
             }
 
         status_before = tx.status.value
+        # Audit FIRST and commit before any provider call or money move (nothing
+        # is locked yet, so the chain lock is held only for this insert): a
+        # requery can never happen without a record. The outcome row below
+        # follows in the final commit.
+        try:
+            if actor is not None:
+                AdminAuditService.record(
+                    self._db,
+                    actor=actor,
+                    action="transaction.requery",
+                    target_type="transaction",
+                    target_id=tx.reference,
+                    before={"status": status_before},
+                    after={"requeried": True},
+                    request=request,
+                )
+            self._db.commit()
+        except Exception:
+            self._db.rollback()
+            raise
         tx_svc = TransactionService(db=self._db)
         wallet_svc = WalletService(db=self._db)
 
@@ -1370,7 +1390,7 @@ class AdminService:
         )
         self._audit_requery(
             actor, request, tx, status_before=status_before,
-            status_after=new_status, requeried=True,
+            status_after=new_status, requeried=True, action="transaction.requery_result",
         )
         return {
             "reference": tx.reference,
@@ -1380,7 +1400,7 @@ class AdminService:
 
     def _audit_requery(
         self, actor, request, tx: Transaction, *, status_before: str,
-        status_after: str, requeried: bool,
+        status_after: str, requeried: bool, action: str = "transaction.requery",
     ) -> None:
         """Final commit of a requery, carrying the admin audit row. The provider
         outcome itself is applied (and committed) by the shared reconcile path
@@ -1390,7 +1410,7 @@ class AdminService:
                 AdminAuditService.record(
                     self._db,
                     actor=actor,
-                    action="transaction.requery",
+                    action=action,
                     target_type="transaction",
                     target_id=tx.reference,
                     before={"status": status_before},
