@@ -94,6 +94,7 @@ def _build_me_response(user: User, db: Session) -> UserResponse:
         biometric_login_available=(
             settings.AUTH_BIOMETRIC_ENABLED and settings.AUTH_BIOMETRIC_LOGIN_ENABLED
         ),
+        access_state=user.access_state.value if user.access_state else "active",
     )
 
 _ERROR_MAP: dict[str, tuple[int, str]] = {

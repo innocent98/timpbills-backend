@@ -22,6 +22,7 @@ celery_app = Celery(
         "app.workers.tasks.gift_card_tasks",
         "app.workers.tasks.sogo_bill_tasks",
         "app.workers.tasks.anchor_tasks",
+        "app.workers.tasks.anchor_freeze_tasks",
         "app.workers.tasks.ops_tasks",
         "app.workers.tasks.admin_tasks",
     ],
@@ -43,6 +44,12 @@ celery_app.conf.update(
 # "clever" and the one place that toggles eager behavior obvious.
 
 celery_app.conf.beat_schedule = {
+    # AML Task 5b: Anchor freeze must match the user's access state; alerts and
+    # repairs a mismatch (e.g. unfrozen in the Anchor dashboard, or a failed call).
+    "reconcile-anchor-freezes-daily": {
+        "task": "app.workers.tasks.anchor_freeze_tasks.reconcile_anchor_freezes",
+        "schedule": crontab(hour=3, minute=17),
+    },
     # Two-person approvals older than 24 h are marked expired (and audited).
     "expire-admin-approvals-hourly": {
         "task": "app.workers.tasks.admin_tasks.expire_admin_approvals",

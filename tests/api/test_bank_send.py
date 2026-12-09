@@ -422,3 +422,18 @@ async def test_declined_free_transfer_keeps_no_money_left_copy(client, db_sessio
     )
     assert r.status_code == 422 and _err(r)["code"] == "PAYMENT_DECLINED", r.text
     assert "No money left your account" in _err(r)["message"]
+
+
+@pytest.mark.asyncio
+async def test_restricted_user_cannot_send_to_bank(client, db_session):
+    """AML Task 5a: 423 ACCOUNT_RESTRICTED, nothing debited."""
+    from app.db.models._enums import UserAccessState
+
+    sender, headers, pin = await _setup(client, db_session)
+    ref = _ben(db_session, client, sender)
+    before = _wallet_balance(db_session, sender)
+    sender.access_state = UserAccessState.restricted
+    db_session.commit()
+    r = await client.post(URL, json=_body(ref), headers=_hdrs(headers, pin))
+    assert r.status_code == 423 and _err(r)["code"] == "ACCOUNT_RESTRICTED", r.text
+    assert _wallet_balance(db_session, sender) == before
