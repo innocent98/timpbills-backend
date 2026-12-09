@@ -15,7 +15,7 @@
     "body": {
       "success": true,
       "data": {
-        "user_id": "6586d04c-6d5f-4027-a28a-f9a335854261",
+        "user_id": "578b3068-1690-4d56-9a46-c514798cc871",
         "email": "user@example.com",
         "phone": "+2340000000000",
         "full_name": "Test Sample User",
@@ -31,6 +31,7 @@
         "biometric_enabled": false,
         "biometric_device_id": null,
         "biometric_login_available": false,
+        "access_state": "active",
         "identity": {
           "verified": true,
           "source": "bvn",
@@ -43,7 +44,7 @@
         }
       },
       "error": null,
-      "request_id": "db308646b65a4fbcb28a9db817610ac6"
+      "request_id": "da5d82900c2f4316acf3f732069d0773"
     }
   }
 }

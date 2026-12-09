@@ -4,6 +4,8 @@ Backend PR: `feature/identity-lock` (to `develop`). Decision: Adebayo, 2026-12-0
 
 Every body below was captured from the running app: local uvicorn, a scratch Postgres and Redis, and the fake Anchor client, by `scripts/capture_identity_lock.py`. Captures: `docs/captures/identity-lock/`. The BVN names are PLACEHOLDERS (`TEST SAMPLE USER`) set straight in the scratch DB with the columns a BVN pass writes; the Dojah round trip itself was not run (see section 5). This is not a staging capture.
 
+Re-captured 2026-12-09 after AML #128 merged, on a database built by `alembic upgrade head`: `/auth/me` bodies now also carry `access_state` (`"active"` or `"restricted"`). That field belongs to the AML work and is documented in its own guide; it is unrelated to the identity lock.
+
 ## 1. The rule
 
 | Field | Locked when |
@@ -35,7 +37,7 @@ Before BVN, tier 1, no date of birth (capture `01-me-before-bvn`, status 200):
 {
   "success": true,
   "data": {
-    "user_id": "6586d04c-6d5f-4027-a28a-f9a335854261",
+    "user_id": "578b3068-1690-4d56-9a46-c514798cc871",
     "email": "user@example.com",
     "phone": "+2340000000000",
     "full_name": "Test User",
@@ -51,6 +53,7 @@ Before BVN, tier 1, no date of birth (capture `01-me-before-bvn`, status 200):
     "biometric_enabled": false,
     "biometric_device_id": null,
     "biometric_login_available": false,
+    "access_state": "active",
     "identity": {
       "verified": false,
       "source": null,
@@ -59,7 +62,7 @@ Before BVN, tier 1, no date of birth (capture `01-me-before-bvn`, status 200):
     }
   },
   "error": null,
-  "request_id": "1a0911ceaa6747e6b448cd5b1cd447c6"
+  "request_id": "305e9205c61640f1870d6491bb819315"
 }
 ```
 
@@ -69,7 +72,7 @@ BVN-verified (capture `03-me-verified`, status 200):
 {
   "success": true,
   "data": {
-    "user_id": "6586d04c-6d5f-4027-a28a-f9a335854261",
+    "user_id": "578b3068-1690-4d56-9a46-c514798cc871",
     "email": "user@example.com",
     "phone": "+2340000000000",
     "full_name": "Test Sample User",
@@ -85,6 +88,7 @@ BVN-verified (capture `03-me-verified`, status 200):
     "biometric_enabled": false,
     "biometric_device_id": null,
     "biometric_login_available": false,
+    "access_state": "active",
     "identity": {
       "verified": true,
       "source": "bvn",
@@ -97,7 +101,7 @@ BVN-verified (capture `03-me-verified`, status 200):
     }
   },
   "error": null,
-  "request_id": "484c4c52b9a0458185d0300861972cbe"
+  "request_id": "1b5278f07a4b4ef4bc697be205a744a4"
 }
 ```
 
@@ -107,7 +111,7 @@ Verified with no BVN identity stored (capture `10-me-verified-no-bvn-name`):
 {
   "success": true,
   "data": {
-    "user_id": "6586d04c-6d5f-4027-a28a-f9a335854261",
+    "user_id": "578b3068-1690-4d56-9a46-c514798cc871",
     "email": "user@example.com",
     "phone": "+2340000000000",
     "full_name": "Test Sample User",
@@ -123,6 +127,7 @@ Verified with no BVN identity stored (capture `10-me-verified-no-bvn-name`):
     "biometric_enabled": false,
     "biometric_device_id": null,
     "biometric_login_available": false,
+    "access_state": "active",
     "identity": {
       "verified": true,
       "source": "bvn",
@@ -133,7 +138,7 @@ Verified with no BVN identity stored (capture `10-me-verified-no-bvn-name`):
     }
   },
   "error": null,
-  "request_id": "7bb1fb1fbe0a481abdc7b1f14257a0e5"
+  "request_id": "6d8ef4f1a47e4b87ace295ebc22af042"
 }
 ```
 
@@ -165,7 +170,7 @@ Name (capture `04-patch-name-locked`):
     "message": "Your name comes from your BVN and cannot be changed. Contact support.",
     "details": null
   },
-  "request_id": "8c99309749d147bda10e9742cff2ff91"
+  "request_id": "3f858dc30947465b9446ab8b187938f2"
 }
 ```
 
@@ -180,7 +185,7 @@ Gender (capture `05-patch-gender-locked`):
     "message": "Your gender comes from your BVN and cannot be changed. Contact support.",
     "details": null
   },
-  "request_id": "9160e626997141589d33f902f299b186"
+  "request_id": "42b96e02bd9642a185faf9a69b84acd4"
 }
 ```
 
@@ -195,7 +200,7 @@ Address plus a locked name in one request: 409, and the address is **not** saved
     "message": "Your name comes from your BVN and cannot be changed. Contact support.",
     "details": null
   },
-  "request_id": "eabafedd932841fcbb0191edb8c898ed"
+  "request_id": "efe76144c5604d5ba68dae4521100311"
 }
 ```
 
@@ -205,7 +210,7 @@ Address alone stays editable; the PATCH response carries `identity` too (capture
 {
   "success": true,
   "data": {
-    "user_id": "6586d04c-6d5f-4027-a28a-f9a335854261",
+    "user_id": "578b3068-1690-4d56-9a46-c514798cc871",
     "email": "user@example.com",
     "phone": "+2340000000000",
     "full_name": "Test Sample User",
@@ -221,6 +226,7 @@ Address alone stays editable; the PATCH response carries `identity` too (capture
     "biometric_enabled": false,
     "biometric_device_id": null,
     "biometric_login_available": false,
+    "access_state": "active",
     "identity": {
       "verified": true,
       "source": "bvn",
@@ -233,7 +239,7 @@ Address alone stays editable; the PATCH response carries `identity` too (capture
     }
   },
   "error": null,
-  "request_id": "fc8d5c19fa864a5886f0a89d6d92896f"
+  "request_id": "3d1f0259771e4945a9ed06dd569c9969"
 }
 ```
 

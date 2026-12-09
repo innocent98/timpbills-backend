@@ -7,6 +7,7 @@ the body: Anchor customer payloads can carry a BVN. Unknown ids are no-ops.
 
 from __future__ import annotations
 
+import re
 from contextvars import ContextVar
 from typing import Any, Literal
 
@@ -30,6 +31,11 @@ KYC_EVENT_TYPES = (
     "customer.identification.reenter_information",
 )
 ACCOUNT_NUMBER_EVENT_TYPE = "accountNumber.created"
+# AML Task 5b: record, compare with the access state and alert; never change
+# local state from these (the payload shape is not documented or captured).
+ACCOUNT_FROZEN_EVENT_TYPE = "account.frozen"
+ACCOUNT_UNFROZEN_EVENT_TYPE = "account.unfrozen"
+ACCOUNT_CLOSED_EVENT_TYPE = "account.closed"
 INBOUND_COMPLETED_EVENT_TYPE = "nip.inbound.completed"
 # A bank transfer into a virtual NUBAN arrives as a Payment and sends only this
 # pointer to the settlement transaction (no nip.inbound.* event).
@@ -274,9 +280,57 @@ async def handle_nip_transfer(db: Session, payload: dict) -> None:
     return None
 
 
+_PLAIN_KEY = re.compile(r"[A-Za-z0-9_.]{1,40}")
+
+
+def _deposit_account_id(payload: dict) -> str | None:
+    rid = _relationship_id(payload, "account", "depositAccount")
+    if rid:
+        return rid
+    body = _body(payload)
+    data = body.get("data") if isinstance(body.get("data"), dict) else body
+    rid = data.get("id") if isinstance(data, dict) else None
+    return rid if isinstance(rid, str) and rid.endswith("-anc_acc") else None
+
+
+def handle_account_freeze_event(db: Session, payload: dict) -> None:
+    """``account.frozen|unfrozen|closed``: queue a compare of Anchor's flag with
+    the user's access state (alerts on a mismatch). Changes nothing itself."""
+    from app.services.anchor_freeze_service import ops_alert  # noqa: PLC0415
+
+    body = _body(payload)
+    event_type = body.get("type") if isinstance(body.get("type"), str) else payload.get("type")
+    account_id = _deposit_account_id(payload)
+    # Key names only (the payload is undocumented), filtered to plain
+    # identifiers so an untrusted body cannot inject into the log line.
+    keys = sorted(k for k in body if isinstance(k, str) and _PLAIN_KEY.fullmatch(k))[:20]
+    log.info("anchor event: %s keys=%s", event_type, keys)
+    acct = (
+        db.query(AnchorAccount).filter(AnchorAccount.deposit_account_id == account_id).first()
+        if account_id
+        else None
+    )
+    if event_type == ACCOUNT_CLOSED_EVENT_TYPE:
+        # We have no close API and never close accounts: always worth a look.
+        ops_alert(
+            "anchor_account_closed",
+            acct.user_id if acct else None,
+            "account.closed received from Anchor",
+        )
+    if acct is None:
+        log.info("anchor event: %s for an unknown account", event_type)
+        return
+    from app.workers.tasks.anchor_freeze_tasks import check_anchor_freeze  # noqa: PLC0415
+
+    check_anchor_freeze.delay(str(acct.user_id))
+
+
 EVENT_HANDLERS = {
     **dict.fromkeys(KYC_EVENT_TYPES, handle_kyc_event),
     ACCOUNT_NUMBER_EVENT_TYPE: handle_account_number_created,
+    ACCOUNT_FROZEN_EVENT_TYPE: handle_account_freeze_event,
+    ACCOUNT_UNFROZEN_EVENT_TYPE: handle_account_freeze_event,
+    ACCOUNT_CLOSED_EVENT_TYPE: handle_account_freeze_event,
     INBOUND_COMPLETED_EVENT_TYPE: handle_inbound_completed,
     TRANSACTION_CREATED_EVENT_TYPE: handle_transaction_created,
     BOOK_TRANSFER_SUCCESSFUL_EVENT_TYPE: handle_book_transfer,
