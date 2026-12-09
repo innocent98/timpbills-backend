@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from app.api.v1.endpoints import (
     account,
+    account_limits,
     admin,
     admin_2fa,
     admin_audit,
@@ -28,6 +29,7 @@ api_router = APIRouter()
 
 api_router.include_router(health.router, prefix="/health", tags=["health"])
 api_router.include_router(account.router)
+api_router.include_router(account_limits.router)
 api_router.include_router(anchor_account.router)
 api_router.include_router(auth.router)
 api_router.include_router(biometric.router)
