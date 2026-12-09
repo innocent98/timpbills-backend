@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/users/657afd7b-0f86-4aff-bc8c-8d95c7626a42/reactivate",
+    "body": {
+      "note": "Reviewed with the bank, activity explained"
+    }
+  },
+  "response": {
+    "status": 202,
+    "body": {
+      "success": true,
+      "data": {
+        "approval_required": true,
+        "approval": {
+          "id": "a161edfb-5f79-4b56-a58a-65ed1376c9d3",
+          "action_type": "user.reactivate",
+          "summary": {
+            "user_id": "657afd7b-0f86-4aff-bc8c-8d95c7626a42",
+            "from_state": "suspended",
+            "to_state": "active",
+            "reason_code": "mule_activity"
+          },
+          "redacted": false,
+          "status": "pending",
+          "reason": "Reviewed with the bank, activity explained",
+          "requested_by": {
+            "id": "71bbc239-d448-41ab-865f-85dd956d4970",
+            "email": "compliance@access.example.com",
+            "full_name": "Compliance Capture"
+          },
+          "requested_at": "2026-12-09T20:34:51.887552+00:00",
+          "expires_at": "2026-12-10T20:34:51.887552+00:00",
+          "decided_by": null,
+          "decided_at": null,
+          "decision_reason": null,
+          "self_approved": false,
+          "executed_at": null,
+          "you_can_approve": false,
+          "you_can_reject": true
+        }
+      },
+      "error": null,
+      "request_id": "8100db0eb0284648910db999cd418c60"
+    }
+  }
+}

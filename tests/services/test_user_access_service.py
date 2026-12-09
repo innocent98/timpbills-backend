@@ -248,13 +248,18 @@ def test_stale_reactivation_request_refused(db_session, comp, comp2, user, sent)
 def test_close_needs_approval_and_is_terminal(db_session, comp, comp2, user, sent):
     a = UserAccessService.request_change(
         db_session, actor=comp, user_id=user.id, action="close", note="customer asked",
-        notify=True, notify_off_reason=None, reason="customer asked",
+        notify=True, notify_off_reason=None, reason="customer asked", close_reason="mule_activity",
     )
     db_session.refresh(user)
     assert user.access_state is S
     AdminApprovalService.approve(db_session, approver=comp2, approval_id=a.id)
     db_session.refresh(user)
     assert user.access_state is C and user.tokens_revoked_at is not None
+    # The close records why it closed, not a default.
+    last = (db_session.query(UserAccessEvent).filter_by(user_id=user.id)
+            .order_by(UserAccessEvent.created_at.desc()).first())
+    assert last.to_state is C and last.reason_code == "mule_activity"
+    assert user.access_reason_code == "mule_activity"
     with pytest.raises(UserAccessError):
         UserAccessService.reactivate(db_session, actor=comp, user_id=user.id, note="oops")
     with pytest.raises(AdminApprovalError):
@@ -325,3 +330,51 @@ def test_customer_response_has_no_aml_words():
 def test_direct_lift_reasons_are_a_closed_list():
     assert uas_mod.DIRECT_LIFT_REASONS == {"kyc_failure", "customer_request"}
     assert "other" not in uas_mod.DIRECT_LIFT_REASONS
+
+
+def test_approval_need_is_sticky_until_active_again(db_session, comp, comp2, user, sent):
+    """Security review: re-suspending an AML-restricted user with a non-AML reason
+    must not open a one-person lift."""
+    _restrict(db_session, comp, user, code="aml_alert")
+    _suspend(db_session, comp, user, code="customer_request")
+    with pytest.raises(UserAccessError) as ei:
+        UserAccessService.reactivate(db_session, actor=comp, user_id=user.id, note="laundered")
+    assert ei.value.code == "REACTIVATION_NEEDS_APPROVAL"
+    a = UserAccessService.request_change(
+        db_session, actor=comp, user_id=user.id, action="reactivate", note="cleared",
+        notify=True, notify_off_reason=None, reason="cleared",
+    )
+    AdminApprovalService.approve(db_session, approver=comp2, approval_id=a.id)
+    # a fresh, non-AML stretch after being active again lifts directly
+    _restrict(db_session, comp, user, code="customer_request")
+    UserAccessService.reactivate(db_session, actor=comp, user_id=user.id, note="resumed")
+    db_session.refresh(user)
+    assert user.access_state is S
+
+
+def test_close_needs_a_listed_reason(db_session, comp, user, sent):
+    with pytest.raises(AdminApprovalError) as ei:
+        UserAccessService.request_change(
+            db_session, actor=comp, user_id=user.id, action="close", note="customer asked",
+            notify=True, notify_off_reason=None, reason="customer asked", close_reason="nope",
+        )
+    assert ei.value.code == "INVALID_REASON_CODE"
+
+
+@pytest.mark.parametrize("action", ["reactivate", "close"])
+def test_superadmin_cannot_break_glass_own_lift_or_close(db_session, boss, user, sent, action):
+    """Two people always decide a lift or a close, even for a superadmin."""
+    _suspend(db_session, boss, user)
+    a = UserAccessService.request_change(
+        db_session, actor=boss, user_id=user.id, action=action, note="cleared it",
+        notify=True, notify_off_reason=None, reason="cleared it",
+        close_reason="aml_alert" if action == "close" else None,
+    )
+    with pytest.raises(AdminApprovalError) as ei:
+        AdminApprovalService.approve(
+            db_session, approver=boss, approval_id=a.id, break_glass=True,
+            reason="urgent self approval needed now",
+        )
+    assert ei.value.code == "BREAK_GLASS_NOT_ALLOWED"
+    db_session.refresh(user)
+    assert user.access_state is SU

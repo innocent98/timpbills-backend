@@ -166,7 +166,8 @@ def _case_reactivate(db):
 
 def _case_close(db):
     u = _plain_user(db)
-    return f"{API}/users/{u.id}/close", {"note": "customer asked to close"}
+    return f"{API}/users/{u.id}/close", {"note": "customer asked to close",
+                                         "reason_code": "customer_request"}
 
 
 def _case_revoke(db):

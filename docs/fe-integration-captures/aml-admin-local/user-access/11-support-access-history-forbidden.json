@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/users/657afd7b-0f86-4aff-bc8c-8d95c7626a42/access",
+    "body": null
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "8151f832d93840509467c5aa2a006fe2",
+      "error": {
+        "code": "ADMIN_FORBIDDEN",
+        "message": "Your role does not allow this action",
+        "details": {
+          "permission": "users.restrict"
+        }
+      }
+    }
+  }
+}

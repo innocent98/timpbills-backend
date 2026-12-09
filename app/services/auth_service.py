@@ -584,6 +584,7 @@ class AuthService:
 
         if user.pin_hash is None:
             from app.core.security import create_pin_setup_token
+            ensure_can_sign_in(user)  # AML Task 5a: no setup token for a held user
             token = create_pin_setup_token(user_id=str(user.id))
             return EmailVerifiedResponse(
                 email_verified=True,
@@ -670,6 +671,7 @@ class AuthService:
                 next_action="email_verification_required",
             )
         if user.pin_hash is None:
+            ensure_can_sign_in(user)  # AML Task 5a: no setup token for a held user
             return PhoneVerifiedResponse(
                 email_verified=True,
                 phone_verified=True,
@@ -1184,6 +1186,7 @@ class AuthService:
             raise ValueError("GATES_NOT_MET")
         if user.pin_hash is not None:
             raise ValueError("PIN_ALREADY_SET")
+        ensure_can_sign_in(user)  # AML Task 5a: refuse before writing anything
 
         user.pin_hash = await hash_pin_async(pin)
         delete_biometric_key(self._db, user.id)

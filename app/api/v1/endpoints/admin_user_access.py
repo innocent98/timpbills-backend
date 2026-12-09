@@ -59,6 +59,10 @@ class AccessLiftRequest(BaseModel):
     notify_off_reason: str | None = Field(default=None, max_length=1000)
 
 
+class AccessCloseRequest(AccessLiftRequest):
+    reason_code: str = Field(max_length=32)
+
+
 class RevokeSessionsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -150,7 +154,7 @@ async def get_user_access(
             "user_id": str(uid),
             **access_summary(user, with_reason=True),
             "lift_needs_approval": (
-                UserAccessService.needs_approval_to_lift(user)
+                UserAccessService.needs_approval_to_lift(db, user)
                 if user.access_state.value in ("restricted", "suspended") else None
             ),
             "reason_codes": list(ACCESS_REASON_CODES),
@@ -224,7 +228,7 @@ async def reactivate_user(
     if user is None:
         raise HTTPException(status_code=404, detail={"code": "USER_NOT_FOUND", "message": "User not found"})
     if user.access_state.value in ("restricted", "suspended") and (
-        UserAccessService.needs_approval_to_lift(user)
+        UserAccessService.needs_approval_to_lift(db, user)
     ):
         if not has_permission(admin.role, "users.reactivate.request"):
             raise _forbidden("users.reactivate.request")
@@ -255,7 +259,7 @@ async def reactivate_user(
 @router.post("/users/{user_id}/close", response_model=None, dependencies=_WRITE_DEPS)
 async def close_user(
     user_id: str,
-    body: AccessLiftRequest,
+    body: AccessCloseRequest,
     request: Request,
     response: Response,
     admin: Annotated[AdminUser, Depends(require_permission("users.reactivate.request"))],
@@ -268,6 +272,7 @@ async def close_user(
         approval = UserAccessService.request_change(
             db, actor=admin, user_id=uid, action="close", note=body.note, notify=body.notify,
             notify_off_reason=body.notify_off_reason, reason=body.note, request=request,
+            close_reason=body.reason_code,
         )
     except (UserAccessError, AdminApprovalError) as exc:
         raise _http(exc) from exc
@@ -284,6 +289,7 @@ async def revoke_user_sessions(
     body: RevokeSessionsRequest,
     request: Request,
     admin: Annotated[AdminUser, Depends(require_permission("users.restrict"))],
+    _step_up: Annotated[AdminUser, Depends(require_step_up())],
     db: Annotated[Session, Depends(get_db)],
     token_store: Annotated[TokenStore, Depends(get_token_store)],
 ):

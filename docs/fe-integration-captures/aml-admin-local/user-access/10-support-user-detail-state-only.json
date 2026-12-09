@@ -1,0 +1,45 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/users/657afd7b-0f86-4aff-bc8c-8d95c7626a42",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "657afd7b-0f86-4aff-bc8c-8d95c7626a42",
+        "full_name": "Demo Customer",
+        "email": "customer@access.example.com",
+        "phone": "+2348000000101",
+        "anchor": null,
+        "migration": null,
+        "kyc_tier": 1,
+        "email_verified": true,
+        "phone_verified": true,
+        "status": "active",
+        "access_state": "restricted",
+        "access_changed_at": "2026-12-09T20:34:51.525178+00:00",
+        "created_at": "2026-12-09T20:34:51.318548+00:00",
+        "wallet_balance": "5000.00",
+        "wallet_cap": "50000.00",
+        "referral": {
+          "code": "3CGBE9",
+          "referred_count": 0
+        },
+        "recent_transactions": [
+          {
+            "reference": "202612092134TMP657afdG18RZ8JY7D",
+            "type": "airtime",
+            "status": "failed",
+            "amount": "100.00",
+            "created_at": "2026-12-09T20:34:51.706102+00:00"
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "440a072a0f8845be9428f8a8b4c7c0bd"
+    }
+  }
+}

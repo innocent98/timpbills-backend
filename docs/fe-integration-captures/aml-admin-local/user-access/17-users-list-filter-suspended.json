@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/users",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "id": "657afd7b-0f86-4aff-bc8c-8d95c7626a42",
+            "full_name": "Demo Customer",
+            "email": "customer@access.example.com",
+            "phone": "+2348000000101",
+            "kyc_tier": 1,
+            "wallet_balance": "5000.00",
+            "status": "active",
+            "access_state": "suspended",
+            "created_at": "2026-12-09T20:34:51.318548+00:00"
+          }
+        ],
+        "total": 1,
+        "limit": 20,
+        "offset": 0
+      },
+      "error": null,
+      "request_id": "d6b5eede128949e8b383756b3bc14df6"
+    }
+  }
+}

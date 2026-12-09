@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/users/657afd7b-0f86-4aff-bc8c-8d95c7626a42/restrict",
+    "body": {
+      "reason_code": "aml_alert",
+      "note": "Many small inbound transfers from new senders"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "user_id": "657afd7b-0f86-4aff-bc8c-8d95c7626a42",
+        "access_state": "restricted",
+        "access_changed_at": "2026-12-09T20:34:51.525178+00:00",
+        "access_reason_code": "aml_alert",
+        "access_changed_by": "71bbc239-d448-41ab-865f-85dd956d4970"
+      },
+      "error": null,
+      "request_id": "21f911ebf35042059d5797be639329b2"
+    }
+  }
+}

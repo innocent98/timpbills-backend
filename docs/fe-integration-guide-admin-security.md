@@ -303,6 +303,85 @@ Only a super admin, only when the setting `maker_checker_break_glass_enabled` is
 6. An expired request shows as `expired`; the requester must ask again (a new request, not a reopen).
 7. After approving a role change or a 2FA reset, tell the approver the admin's current sessions may stay open until they expire (a 2FA reset ends them at once: `sessions_revoked`).
 
+## 11. User access: restrict, suspend, reactivate, close (added by the user access PR)
+
+### 11.1 What this is, in the console's terms
+Compliance and super admins can stop a customer:
+
+| State | Customer can sign in | Customer can pay or send | Money in | Sessions |
+|---|---|---|---|---|
+| `active` | yes | yes | yes | normal |
+| `restricted` | yes (the app shows a neutral banner) | **no**: 423 `ACCOUNT_RESTRICTED` | yes | kept |
+| `suspended` | **no**: 403 `ACCOUNT_SUSPENDED` | no | blocked at Anchor once Task 5b ships (today money in still lands) | all ended at once |
+| `closed` | no | no | no | ended; final, cannot be lifted |
+
+Restrict and suspend happen **at once** (stopping harm is never delayed). **Lifting** happens at once only when every change since the customer was last active used `kyc_failure` or `customer_request`; otherwise it becomes a `user.reactivate` request for a second admin. **Closing** is always a `user.close` request. Requests appear in the approvals inbox (section 9).
+
+### 11.2 Endpoints (cookie session; CSRF header and a recent step-up on every write)
+| Endpoint | Permission | Body | Result |
+|---|---|---|---|
+| `POST /admin/users/{id}/restrict` | `users.restrict` (compliance, super admin) | `{"reason_code", "note"?, "notify"?: true, "notify_off_reason"?, "case_id"?}` | 200 state block (`06-restrict-ok.json`) |
+| `POST /admin/users/{id}/suspend` | `users.restrict` | same | 200 state block (`12-suspend-ok.json`) |
+| `POST /admin/users/{id}/reactivate` | `users.restrict` (plus `users.reactivate.request` when it needs approval) | `{"note" (3 to 1000), "notify"?, "notify_off_reason"?}` | 200 state block (`26-reactivate-direct.json`) **or** 202 request (`19-reactivate-aml-needs-approval.json`) |
+| `POST /admin/users/{id}/close` | `users.reactivate.request` (compliance, super admin) | same as reactivate | always 202 request (`29-close-needs-approval.json`) |
+| `POST /admin/users/{id}/revoke-sessions` | `users.restrict` | `{"reason"}` (3 to 500) | 200 `{"user_id", "sessions_revoked": true}` (`28-revoke-sessions.json`); state unchanged |
+| `GET /admin/users/{id}/access?limit=` | `users.restrict` | | state, internal reason, `lift_needs_approval`, the reason list, history newest first (`16-access-history.json`) |
+| `GET /admin/users?access_state=restricted\|suspended\|closed\|active` | `users.view` | | the list, filtered; each item has `access_state` (`17-users-list-filter-suspended.json`); a bad value is 400 (`18-users-list-filter-invalid.json`) |
+| `GET /admin/users/{id}` | `users.view` | | now has `access_state` and `access_changed_at` only (`10-support-user-detail-state-only.json`) |
+
+`reason_code` is one of `fraud_suspected aml_alert mule_activity account_takeover sanctions_match law_enforcement_request anchor_request kyc_failure customer_request other` (also returned as `reason_codes` by the access endpoint, so the console does not hard-code it). `other` needs a `note`.
+
+**State block** returned by restrict, suspend and a direct reactivate (`06-restrict-ok.json`, verbatim):
+```json
+{"user_id": "9d67e821-b4f8-46fc-a297-67fa14fdc868", "access_state": "restricted",
+ "access_changed_at": "2026-12-09T20:31:45.857578+00:00", "access_reason_code": "aml_alert",
+ "access_changed_by": "4d207303-9e29-4412-809e-86744452ba93"}
+```
+After a direct reactivate `access_reason_code` is `null`.
+
+**History item** (`16-access-history.json`, verbatim, first event):
+```json
+{"id": "01e00bd3-6d04-475a-b93a-36d14b91580f", "from_state": "restricted", "to_state": "suspended",
+ "reason_code": "mule_activity", "note": "Linked to two reported accounts", "notify": true,
+ "notify_off_reason": null, "actor_admin_id": "4d207303-9e29-4412-809e-86744452ba93",
+ "approval_id": null, "case_id": null, "created_at": "2026-12-09T20:31:46.096646+00:00"}
+```
+
+**Approval request** for a lift (`19-reactivate-aml-needs-approval.json`, `data.approval.summary`, verbatim):
+```json
+{"user_id": "9d67e821-b4f8-46fc-a297-67fa14fdc868", "from_state": "suspended", "to_state": "active", "reason_code": "mule_activity"}
+```
+A close request has `"to_state": "closed"` and `reason_code` `null` for an active user (`29`). Every request object now carries `"redacted": false|true` (section 11.3).
+
+### 11.3 Field-nesting traps
+- **Two different "status" fields.** `status` on user list and detail is the old `active | disabled | deleted` (account deletion); `access_state` is the admin state. A restricted user shows `"status": "active", "access_state": "restricted"` (`10`). Show `access_state` as the main badge.
+- **Reason is need to know.** List and detail never carry the reason; only `GET /admin/users/{id}/access` does, and only for compliance and super admin (support: 403 `ADMIN_FORBIDDEN`, `11`). In the approvals inbox, `user.reactivate` and `user.close` requests seen by an admin without `users.restrict` (finance) come with `"redacted": true` and `summary`, `reason`, `decision_reason` all `null`. Show "Details restricted", never an empty card.
+- Reactivate returns **200 with the state block or 202 with `{"approval_required": true, "approval": {...}}`**: branch on the status code. Use `lift_needs_approval` from the access endpoint to label the button ("Reactivate" or "Request reactivation").
+- `access_changed_by` is an admin id, not an email.
+
+### 11.4 Errors the console must handle (exact strings from the captures)
+| Case | Status and code | Message | Capture |
+|---|---|---|---|
+| reason not in the list | 422 `ACCESS_REASON_INVALID` | "Pick a reason from the list." (`details.allowed` lists them) | `02` |
+| `other` without a note | 422 `ACCESS_NOTE_REQUIRED` | "A note of at least 3 characters is required." | `03` |
+| `notify: false` without a reason | 422 `NOTIFY_OFF_REASON_REQUIRED` | "Say why the customer is not told (at least 10 characters)." | `04` |
+| role cannot do it | 403 `ADMIN_FORBIDDEN` | "Your role does not allow this action" (`details.permission`) | `05`, `11` |
+| wrong state for the action | 409 `ACCESS_TRANSITION_NOT_ALLOWED` | "Cannot restrict a user who is restricted." / "Cannot reactivate a user who is active." (`details.access_state`) | `07`, `27`, `32` |
+| approving your own lift | 403 `APPROVAL_SELF_APPROVE` | "A different admin must approve your request." | `21` |
+| step-up too old | 403 `STEP_UP_REQUIRED` | "Confirm with your authenticator code to continue" (`details.max_age_seconds`: 300) | `33` |
+Tests only (not captured live): `REACTIVATION_NEEDS_APPROVAL` 409 (only reachable if the state changes between the check and the lift), `APPROVAL_STALE` 409 "The user's access changed since the request. Ask again." (the state changed after the request), `ACCESS_NOTE_TOO_LONG` 422, `USER_NOT_FOUND` 404.
+
+### 11.5 What the customer sees (for the console's help text)
+Push and email, neutral, never the reason: restricted "We have limited some actions on your account. You can still receive money. Please contact support to continue."; suspended or closed "Your account is on hold. Please contact support."; reactivated "Your account is active again. Thank you for your patience." The app gets 403 `ACCOUNT_SUSPENDED` "Your account is on hold. Please contact support." on sign-in (`15`, `31`) and on any call with an old token (`13`), and 423 `ACCOUNT_RESTRICTED` "Some actions on your account are limited. You can still receive money. Please contact support." on any payment (`09`). `/auth/me` carries `"access_state": "restricted"` (`08`). A suspended customer's refresh gets 401 `INVALID_TOKEN` because the refresh token was already revoked (`14`).
+
+### 11.6 UX instructions for the console
+1. Restrict and suspend: a dialog with the reason list, a note box (required for `other`), and a "Tell the customer" switch on by default; switching it off reveals a required "Why not" box (10 characters minimum). Say plainly that suspend signs the customer out everywhere now.
+2. Never show reason codes, notes or history to support or finance; never put them in anything the customer could see.
+3. After a 202, show "Sent for a second approval", not "Reactivated". The customer stays limited until someone else approves.
+4. Closed is final: hide every action except viewing history.
+5. Ask for the step-up code before the first write; on `STEP_UP_REQUIRED` prompt and retry once.
+6. Until Task 5b ships, a suspended customer can still receive bank transfers into their account: say so in the suspend dialog.
+
 ## 10. Verification table
 | Behaviour | Status |
 |---|---|
@@ -324,4 +403,9 @@ Only a super admin, only when the setting `maker_checker_break_glass_enabled` is
 | Limits and threshold actually applied to customer transfers and refunds, cache within 60 s, fallback to defaults on a bad stored value, per-action approve permissions, executor failure rollback, requester deactivated, race of two approvers, identical requests at once | **not captured live**; verified by `tests/services/test_admin_approval_service.py`, `tests/services/test_outbound_limits_from_settings.py`, `tests/api/test_admin_settings.py` and the Postgres race tests in `tests/pg/test_admin_approval_race.py` |
 | `GET /approvals/{id}` unknown id (404), `INVALID_STATUS`, reject by the requester (withdraw) | **not captured live**; tests only |
 | `aml_engine_mode` | listed live (default `off`); nothing reads it yet |
+| Anything on staging | **not run** (needs Adebayo's typed permission and a staging test admin) |
+| Restrict (ok, bad reason, `other` without note, notify off without reason, support denied, again refused), customer `/auth/me` `access_state`, customer airtime 423 `ACCOUNT_RESTRICTED`, support detail state only, support access history denied, suspend, customer old token 403, refresh 401, sign-in 403 `ACCOUNT_SUSPENDED`, access history, list filter and bad filter, AML lift as 202 request, finance sees it redacted, own approval refused, second admin approves, customer signs in again, non-AML restrict and direct lift, lift of an active user refused, revoke sessions, close request and approval, closed customer sign-in 403, lift of closed refused, `STEP_UP_REQUIRED` | **verified live** (local app, scratch Postgres and Redis, 2026-12-09; `user-access/` captures; script `capture_user_access.py`) |
+| The `STEP_UP_REQUIRED` capture (`33`) | live, but **prepared** by ageing the session's `mfa_at` in the scratch Redis |
+| Push and email delivered | **not exercised live** (fake providers); copy verified by `test_customer_response_has_no_aml_words`; queued after commit, verified by tests |
+| PIN and biometric sign-in refused, P2P, bank and gift card refused, suspended recipient unreachable, restricted recipient still receives, deletion refused, `APPROVAL_STALE`, sticky approval after a softer re-suspend, audit failure rolls back | **not captured live** (need Anchor or device keys); verified by `tests/services/test_user_access_service.py`, `tests/api/test_admin_user_controls.py` and the per-path endpoint tests |
 | Anything on staging | **not run** (needs Adebayo's typed permission and a staging test admin) |

@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/approvals/a161edfb-5f79-4b56-a58a-65ed1376c9d3/approve",
+    "body": {
+      "reason": "Agreed, evidence on file"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "a161edfb-5f79-4b56-a58a-65ed1376c9d3",
+        "action_type": "user.reactivate",
+        "summary": {
+          "user_id": "657afd7b-0f86-4aff-bc8c-8d95c7626a42",
+          "from_state": "suspended",
+          "to_state": "active",
+          "reason_code": "mule_activity"
+        },
+        "redacted": false,
+        "status": "executed",
+        "reason": "Reviewed with the bank, activity explained",
+        "requested_by": {
+          "id": "71bbc239-d448-41ab-865f-85dd956d4970",
+          "email": "compliance@access.example.com",
+          "full_name": "Compliance Capture"
+        },
+        "requested_at": "2026-12-09T20:34:51.887552+00:00",
+        "expires_at": "2026-12-10T20:34:51.887552+00:00",
+        "decided_by": {
+          "id": "1ca2a3fe-18f6-4c1c-b9ba-ca05a526f964",
+          "email": "second@access.example.com",
+          "full_name": "Second Capture"
+        },
+        "decided_at": "2026-12-09T20:34:51.950287+00:00",
+        "decision_reason": "Agreed, evidence on file",
+        "self_approved": false,
+        "executed_at": "2026-12-09T20:34:51.950287+00:00",
+        "you_can_approve": false,
+        "you_can_reject": false
+      },
+      "error": null,
+      "request_id": "17f9a13b92404cc8b254fafaec8e74de"
+    }
+  }
+}

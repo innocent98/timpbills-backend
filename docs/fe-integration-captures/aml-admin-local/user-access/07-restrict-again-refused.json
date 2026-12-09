@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/users/657afd7b-0f86-4aff-bc8c-8d95c7626a42/restrict",
+    "body": {
+      "reason_code": "aml_alert"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "bda0ec4671d042a182819fa220a9414c",
+      "error": {
+        "code": "ACCESS_TRANSITION_NOT_ALLOWED",
+        "message": "Cannot restrict a user who is restricted.",
+        "details": {
+          "access_state": "restricted"
+        }
+      }
+    }
+  }
+}

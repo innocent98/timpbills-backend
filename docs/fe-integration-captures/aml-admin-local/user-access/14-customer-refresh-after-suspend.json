@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/auth/refresh",
+    "body": {
+      "refresh_token": "<refresh-token>"
+    }
+  },
+  "response": {
+    "status": 401,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "bd553958f585456f91c82a1ad7078c0d",
+      "error": {
+        "code": "INVALID_TOKEN",
+        "message": "Invalid or expired token",
+        "details": null
+      }
+    }
+  }
+}

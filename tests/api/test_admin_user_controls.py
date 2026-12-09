@@ -148,6 +148,12 @@ async def test_close_always_needs_approval(admin_ctx, login_admin):
     u = _user(db)
     r = await client.post(f"{API}/users/{u.id}/close", json={"note": "customer asked"},
                           headers={"X-CSRF-Token": csrf})
+    assert r.status_code == 422, r.text  # a close always says why
+    r = await client.post(
+        f"{API}/users/{u.id}/close",
+        json={"note": "customer asked", "reason_code": "customer_request"},
+        headers={"X-CSRF-Token": csrf},
+    )
     assert r.status_code == 202, r.text
     assert db.query(AdminApproval).filter_by(action_type="user.close").count() == 1
 

@@ -27,6 +27,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.logger import log
@@ -289,7 +290,7 @@ class UserAccessService:
         try:
             user = _locked_user(db, user_id)
             _check_from(user, "reactivate")
-            if user.access_reason_code not in DIRECT_LIFT_REASONS:
+            if cls.needs_approval_to_lift(db, user):
                 raise UserAccessError(
                     "REACTIVATION_NEEDS_APPROVAL", 409,
                     "A second admin must approve lifting this. Send it for approval.",
@@ -308,8 +309,26 @@ class UserAccessService:
         return event
 
     @staticmethod
-    def needs_approval_to_lift(user: User) -> bool:
-        return user.access_reason_code not in DIRECT_LIFT_REASONS
+    def needs_approval_to_lift(db: Session, user: User) -> bool:
+        """Sticky over the whole stretch since the user was last active: if ANY
+        change in that stretch used an AML-class reason, lifting needs a second
+        admin, whatever the current reason. Stops a one-person lift by
+        re-suspending an AML-restricted user with ``customer_request``."""
+        if user.access_reason_code not in DIRECT_LIFT_REASONS:
+            return True
+        last_active = (
+            db.query(func.max(UserAccessEvent.created_at))
+            .filter(UserAccessEvent.user_id == user.id, UserAccessEvent.to_state == _A)
+            .scalar()
+        )
+        q = db.query(UserAccessEvent.reason_code).filter(
+            UserAccessEvent.user_id == user.id,
+            UserAccessEvent.to_state != _A,
+            UserAccessEvent.reason_code.notin_(DIRECT_LIFT_REASONS),
+        )
+        if last_active is not None:
+            q = q.filter(UserAccessEvent.created_at > last_active)
+        return q.first() is not None
 
     @classmethod
     def revoke_sessions(
@@ -340,6 +359,7 @@ class UserAccessService:
     def request_change(
         db: Session, *, actor: AdminUser, user_id: UUID, action: str, note: str | None,
         notify: bool, notify_off_reason: str | None, reason: str, request: Any = None,
+        close_reason: str | None = None,
     ) -> AdminApproval:
         """Open a ``user.reactivate`` or ``user.close`` approval. The payload
         freezes the state being lifted, so a change in between makes it stale."""
@@ -357,6 +377,10 @@ class UserAccessService:
             "notify": bool(notify),
             "notify_off_reason": notify_off_reason,
         }
+        if action == "close":
+            # Why the account is being closed, recorded on the event and in the
+            # audit log (not the reason the account was held, if it was).
+            payload["close_reason"] = close_reason
         return AdminApprovalService.request(
             db, actor=actor, action_type=f"user.{action}", payload=payload, reason=reason,
             request=request,
@@ -366,6 +390,8 @@ class UserAccessService:
     def validate_payload(db: Session, payload: dict, action: str) -> dict:
         allowed = {"user_id", "from_state", "reason_code", "changed_at", "note", "notify",
                    "notify_off_reason"}
+        if action == "close":
+            allowed.add("close_reason")
         extra = set(payload) - allowed
         if extra:
             raise UserAccessError("APPROVAL_PAYLOAD_INVALID", 422, "Unexpected fields.",
@@ -380,6 +406,15 @@ class UserAccessService:
         notify = bool(payload.get("notify", True))
         note = _clean_note(payload.get("note"), required=True)
         off = _clean_notify(notify, payload.get("notify_off_reason"))
+        extra_fields: dict = {}
+        if action == "close":
+            close_reason = payload.get("close_reason")
+            if close_reason not in ACCESS_REASON_CODES:
+                raise UserAccessError(
+                    "INVALID_REASON_CODE", 422, "Choose a reason from the list.",
+                    {"allowed": list(ACCESS_REASON_CODES)},
+                )
+            extra_fields["close_reason"] = close_reason
         return {
             "user_id": str(user.id),
             "from_state": user.access_state.value,
@@ -388,6 +423,7 @@ class UserAccessService:
             "note": note,
             "notify": notify,
             "notify_off_reason": off,
+            **extra_fields,
         }
 
     @classmethod
@@ -413,7 +449,10 @@ class UserAccessService:
         to_state = _A if action == "reactivate" else _C
         cls._apply(
             db, actor=approver, user=user, action=action, to_state=to_state,
-            reason_code=p["reason_code"] or "customer_request", note=p.get("note"),
+            reason_code=(
+                p["close_reason"] if action == "close" else p["reason_code"] or "customer_request"
+            ),
+            note=p.get("note"),
             notify=bool(p["notify"]), notify_off_reason=p.get("notify_off_reason"),
             approval_id=approval.id, request=request, revoke=(to_state is _C),
         )

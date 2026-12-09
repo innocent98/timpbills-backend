@@ -70,6 +70,9 @@ class ActionSpec:
     # Need to know: a viewer without this permission sees the request with its
     # summary and free text redacted (e.g. a user's access reason, AML Task 5a).
     view_permission: str | None = None
+    # False where two people must always decide (lifting or closing a held
+    # account, AML Task 5a): a superadmin cannot approve their own request.
+    allow_break_glass: bool = True
 
 
 def _actions() -> dict[str, ActionSpec]:
@@ -192,6 +195,11 @@ class AdminApprovalService:
                 raise AdminApprovalError(
                     "BREAK_GLASS_NOT_NEEDED", 409,
                     "Break-glass is only for approving your own request.",
+                )
+            if break_glass and not spec.allow_break_glass:
+                raise AdminApprovalError(
+                    "BREAK_GLASS_NOT_ALLOWED", 403,
+                    "This request always needs a different admin to approve it.",
                 )
             if break_glass:
                 cls._check_break_glass(db, approver, reason)

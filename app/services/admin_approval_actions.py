@@ -259,6 +259,7 @@ ACTIONS: dict[str, ActionSpec] = {
                              "to_state": "active", "reason_code": p["reason_code"]},
         target=lambda p: ("user", p["user_id"]),
         view_permission="users.restrict",
+        allow_break_glass=False,
     ),
     "user.close": ActionSpec(
         request_permission=_p("users.reactivate.request"),
@@ -268,6 +269,7 @@ ACTIONS: dict[str, ActionSpec] = {
                              "to_state": "closed", "reason_code": p["reason_code"]},
         target=lambda p: ("user", p["user_id"]),
         view_permission="users.restrict",
+        allow_break_glass=False,
     ),
     "admin.reset_2fa": ActionSpec(
         request_permission=_p("admins.manage"), approve_permission=_p("admins.approve"),

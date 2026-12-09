@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.logger import log
+from app.db.models._enums import UserAccessState
 from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
 from app.db.models.kyc_record import KycRecord
 from app.db.models.otp import OtpCode
@@ -152,6 +153,15 @@ def anonymize_deleted_accounts() -> dict:
             if deleted_at is not None and deleted_at.tzinfo is None:
                 deleted_at = deleted_at.replace(tzinfo=UTC)
             if deleted_at is None or deleted_at > cutoff:
+                continue
+            # A held account keeps its records: a restriction or suspension
+            # placed during the grace window may be backing an open AML
+            # alert, and anonymising would destroy the evidence (Task 5a).
+            if locked.access_state != UserAccessState.active:
+                log.warning(
+                    "anonymize: skipped user=%s held state=%s",
+                    locked.id, locked.access_state.value,
+                )
                 continue
             try:
                 # Money can still land via the still-live DVA during the
