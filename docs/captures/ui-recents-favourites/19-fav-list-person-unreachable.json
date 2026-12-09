@@ -15,36 +15,39 @@
       "data": {
         "favourites": [
           {
-            "id": "fd3b6d20-c16d-4584-805e-8fcdbbc06452",
+            "id": "fbd7affc-c66c-4715-a4d1-518ac34fe01c",
             "kind": "bank",
             "name": "TEST ACCOUNT NAME",
             "account_number": "0123456789",
             "bank_code": "000014",
             "bank_name": "ACCESS BANK",
-            "recipient_ref": null
+            "recipient_ref": null,
+            "logo_url": null
           },
           {
-            "id": "29695a2a-bd55-4830-b1b8-833727f30f58",
+            "id": "99509a8e-e451-470f-8836-e6c86e5e27e3",
             "kind": "bank",
             "name": "KEMI BAKARE STORES",
             "account_number": "3003386977",
             "bank_code": "000013",
             "bank_name": "GTBANK PLC",
-            "recipient_ref": null
+            "recipient_ref": null,
+            "logo_url": null
           },
           {
-            "id": "e332ae82-8262-440f-b9ba-b402b47807c6",
+            "id": "bff91104-ca2e-4166-b316-4cc3656b8495",
             "kind": "timpbills",
             "name": "Timpbills user",
             "account_number": null,
             "bank_code": null,
             "bank_name": null,
-            "recipient_ref": null
+            "recipient_ref": null,
+            "logo_url": null
           }
         ]
       },
       "error": null,
-      "request_id": "4dbb8e5dff4b42cca60d777508bf9902"
+      "request_id": "01bab9453a5a4c47bc894722edd289f3"
     }
   }
 }

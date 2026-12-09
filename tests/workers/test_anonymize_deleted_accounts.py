@@ -180,3 +180,55 @@ def test_bank_favourite_of_the_users_timpbills_number_is_purged(db_session):
     _run(db_session)
     db_session.expire_all()
     assert [f.name for f in db_session.query(Favourite).all()] == ["OTHER BANK"]
+
+
+def test_bank_favourite_purge_follows_the_configured_own_bank_code(db_session, monkeypatch):
+    # Production issues 9PSB accounts: a row with no stored code is at the
+    # configured bank, so the 9PSB favourite goes and the Providus one stays.
+    from app.core.config import settings
+    from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
+    from app.db.models.favourite import Favourite
+
+    monkeypatch.setattr(settings, "ANCHOR_OWN_BANK_CODE", "120001")
+    gone = _deleted_user(db_session, days_ago=31, email="psb@y.co", phone="+2348100000061",
+                         referral_code="REFPSB01")
+    keeper = _deleted_user(db_session, days_ago=1, email="k3@y.co", phone="+2348100000062",
+                           referral_code="REFPSB02")
+    db_session.add(AnchorAccount(user_id=gone.id, status=AnchorAccountStatus.active,
+                                 account_number="9000000888"))
+    db_session.add_all([
+        Favourite(user_id=keeper.id, kind="bank", name="AT 9PSB", account_number="9000000888",
+                  bank_code="120001", bank_name="9 Payment Service Bank"),
+        Favourite(user_id=keeper.id, kind="bank", name="AT PROVIDUS", account_number="9000000888",
+                  bank_code="000023", bank_name="PROVIDUS BANK"),
+    ])
+    db_session.commit()
+    _run(db_session)
+    db_session.expire_all()
+    assert [f.name for f in db_session.query(Favourite).all()] == ["AT PROVIDUS"]
+
+
+def test_bank_favourite_purge_uses_the_rows_stored_code_over_the_setting(db_session, monkeypatch):
+    # The row was issued at 9PSB (stored code): that is the account, even with the
+    # setting still on Providus (say, staging's value copied by mistake).
+    from app.core.config import settings
+    from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
+    from app.db.models.favourite import Favourite
+
+    monkeypatch.setattr(settings, "ANCHOR_OWN_BANK_CODE", "000023")
+    gone = _deleted_user(db_session, days_ago=31, email="sto@y.co", phone="+2348100000071",
+                         referral_code="REFSTO01")
+    keeper = _deleted_user(db_session, days_ago=1, email="k4@y.co", phone="+2348100000072",
+                           referral_code="REFSTO02")
+    db_session.add(AnchorAccount(user_id=gone.id, status=AnchorAccountStatus.active,
+                                 account_number="9000000999", bank_code="120001"))
+    db_session.add_all([
+        Favourite(user_id=keeper.id, kind="bank", name="AT PROVIDUS", account_number="9000000999",
+                  bank_code="000023", bank_name="PROVIDUS BANK"),
+        Favourite(user_id=keeper.id, kind="bank", name="AT 9PSB", account_number="9000000999",
+                  bank_code="120001", bank_name="9 Payment Service Bank"),
+    ])
+    db_session.commit()
+    _run(db_session)
+    db_session.expire_all()
+    assert [f.name for f in db_session.query(Favourite).all()] == ["AT PROVIDUS"]
