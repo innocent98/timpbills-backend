@@ -98,7 +98,21 @@ def _case_update_user(db):
     return f"{API}/users/{u.id}", {"full_name": "Renamed Person"}
 
 
+def _case_admin_create(db):
+    return f"{API}/admins", {"email": "fresh.admin@example.com", "full_name": "Fresh Admin",
+                             "role": "support", "password": ("x" * 16)}
+
+
+def _case_admin_update(db):
+    t = AdminUser(email="tgt@x.com", password_hash="h", full_name="Tgt")
+    db.add(t)
+    db.commit()
+    return f"{API}/admins/{t.id}", {"role": "finance", "reason": "moved teams"}
+
+
 WRITE_CASES = {
+    ("POST", "/api/v1/admin/admins"): ("admin.create", _case_admin_create),
+    ("PATCH", "/api/v1/admin/admins/{admin_id}"): ("admin.role_change", _case_admin_update),
     ("POST", "/api/v1/admin/refunds/{reference}/trigger"): ("refund.trigger", _case_refund),
     ("POST", "/api/v1/admin/users/{user_id}/resend-verification-email"): (
         "user.resend_verification", _case_resend),
@@ -144,12 +158,12 @@ async def test_every_admin_write_route_writes_audit_row(admin_ctx, login_admin, 
     before_ids = {r.id for r in _rows(db)}
 
     r = await client.request(key[0], url, json=body, headers={"X-CSRF-Token": csrf})
-    assert r.status_code == 200, r.text
+    assert r.status_code in (200, 201), r.text
 
     new = [x for x in _rows(db) if x.id not in before_ids]
     assert [x.action for x in new] == [action]
     row = new[0]
-    admin = db.query(AdminUser).one()
+    admin = db.query(AdminUser).filter_by(email="ops@x.com").one()
     assert row.actor_admin_id == admin.id and row.actor_email == "ops@x.com"
     assert row.actor_role == "superadmin"
     assert row.target_type and row.target_id

@@ -1,4 +1,4 @@
-# FE integration guide: admin security (audit log first; roles, 2FA and approvals added by later PRs)
+# FE integration guide: admin security (audit log, roles; 2FA and approvals added by later PRs)
 
 Every body below is copied from a real response captured on 2026-12-09 against the **running app on a scratch local Postgres**, as a throwaway test admin (`capture.admin@example.com`, placeholder). Files: `docs/fe-integration-captures/aml-admin-local/audit-log/NN-*.json`, produced by `docs/fe-integration-captures/aml-admin-local/capture_audit_log.py` (re-run it to re-derive any claim). Edits to the captures: the CSRF token value is replaced by `<csrf-token>`; session cookies are never stored. All names, emails and ids are placeholders. **Nothing here was captured on staging** (needs Adebayo's typed permission and a staging test admin); see the verification table.
 
@@ -102,7 +102,82 @@ Actions you will see: `admin.login`, `admin.login_failed`, `admin.login_blocked`
 2. A "Verify chain" button calling `/audit-log/verify`. On `ok: false` show a red banner naming `first_break_id` and tell the user to contact the engineering lead; do not retry in a loop (6 per minute limit; a 429 means wait).
 3. Never display masked tags as if they were identifiers; they are for matching by engineers only.
 
-## 6. Verification table
+## 6. Roles, permissions and admin management (added by the RBAC PR)
+Captures are in `docs/fe-integration-captures/aml-admin-local/rbac/` (NN-name.json, request and response verbatim; passwords are generated per run and shown as `<generated per run>`, CSRF tokens as `<csrf-token>`; identities are `@rbac.example.com` placeholders).
+
+**Four roles:** `superadmin`, `compliance`, `support`, `finance`. Every admin that existed before this PR stays `superadmin`. The role is read from the database on every request, so a role change or deactivation applies on the admin's very next call (no sign-out needed).
+
+### `GET /admin/me` (any signed-in admin)
+Call it right after login and on every page load; drive menus and buttons from `permissions`, never from `role`. Captures `08-me-superadmin.json`, `10-me-support.json`, `13-me-finance.json`, `18-me-compliance.json`.
+```json
+{"success": true, "data": {"admin": {"id": "<uuid>", "email": "boss@rbac.example.com", "full_name": "Boss Admin", "role": "superadmin"},
+ "permissions": ["admins.manage", "aml.export", "..."], "mfa_enrolled": false}, "error": null, "request_id": "<id>"}
+```
+`permissions` is a sorted list of strings (superadmin has 26 in this PR). `mfa_enrolled` is **always `false` until the 2FA PR**: do not build a gate on it yet.
+
+### Permission denied: 403 `ADMIN_FORBIDDEN`
+Any admin route the role may not use answers (captures `11-support-refund-forbidden.json`, `12-support-admins-forbidden.json`, `14-finance-users-forbidden.json`):
+```json
+{"success": false, "data": null, "error": {"code": "ADMIN_FORBIDDEN", "message": "Your role does not allow this action", "details": {"permission": "refund.trigger"}}, "request_id": "<id>"}
+```
+Not signed in is still 401 `ADMIN_AUTH_REQUIRED` and a disabled admin 403 `ADMIN_DISABLED`; tell `ADMIN_FORBIDDEN` apart by `error.code`, not by status. Each denial is written to the audit log (`admin.permission_denied`, `target_id` = the permission); repeated denials of the same permission by the same admin are written 5 times a minute, then once as `{"throttled": true}`.
+
+### Which role may call what (as built)
+| Permission | superadmin | compliance | support | finance | Routes |
+|---|---|---|---|---|---|
+| `users.view` | yes | yes | yes | no | users list, user detail, notifications |
+| `users.edit` | yes | no | yes | no | `PATCH /users/{id}`, resend verification |
+| `tx.view` | yes | yes | yes | yes | overview, transactions list and detail, refunds list |
+| `tx.requery` | yes | no | yes | yes | requery |
+| `refund.trigger` | yes | no | no | yes | manual refund |
+| `anchor.view` | yes | yes | yes | yes | anchor lists |
+| `anchor.retry` | yes | no | no | yes | book-transfer retry, drift acknowledge |
+| `reports.view` / `reports.resolve` | yes | yes | yes | no | transfer reports |
+| `audit.view` | yes | yes | no | no | whole audit log, verify |
+| `audit.view_own` | yes | yes | yes | yes | audit log filtered to your own actions |
+| `admins.manage` | yes | no | no | no | `/admins` |
+
+The rows are the permissions enforced by routes in this PR; `/me` lists more (AML, approvals, settings) that later PRs enforce. Hide a button when the permission is missing, but still handle 403.
+
+### Contact details hidden for roles without `users.view`
+Finance can open a transaction but not the user pages, so `GET /transactions/{reference}` returns `user.email` and `user.phone` as **`null`** for them (capture `15-finance-tx-detail-contact-hidden.json`; support sees the real values in `16-support-tx-detail-contact-shown.json`). Same for `user_email` on `/anchor/drifts` and `/anchor/book-transfers`. Keys are always present; render "Hidden" for `null`, never "no email on file". `full_name` is still returned.
+
+### `GET /admin/audit-log` now depends on the role
+Without `audit.view` (support, finance) the server returns only that admin's own rows and **ignores the `actor` filter** (capture `17-support-sees-only-own-audit-rows.json`: three rows, all the caller's). `/audit-log/verify` is 403 for them.
+
+### `GET /admin/admins` (`admins.manage`; capture `09-admins-list.json`)
+```json
+{"items": [{"id": "<uuid>", "email": "a@x.com", "full_name": "A", "role": "support", "is_active": true, "last_login_at": null, "created_at": "2026-12-09T17:19:50.165713+00:00"}], "total": 6}
+```
+`last_login_at` is null until the first sign-in. No password hash or any secret is ever returned.
+
+### `POST /admin/admins` (`admins.manage`, CSRF header; 201)
+Body `{"email", "full_name", "role", "password"}`; password at least 12 characters; email is lower-cased. Response is the same item shape (`01-create-support-admin.json`). Errors:
+| Case | Status and code | Capture |
+|---|---|---|
+| email already used (any letter case) | 409 `ADMIN_EMAIL_IN_USE`, message "An admin with that email already exists." | `04-create-admin-duplicate-email.json` |
+| password under 12 characters | 422 `VALIDATION_ERROR` (`loc` `["body","password"]`; the submitted password is **not** echoed) | `05-create-admin-short-password.json` |
+| role not one of the four | 422 `VALIDATION_ERROR`, message lists the four | `06-create-admin-bad-role.json` |
+| role `superadmin` | 409 `SUPERADMIN_NEEDS_APPROVAL`, "Making someone a super admin needs a second person's approval." | `07-create-superadmin-refused.json` |
+
+### `PATCH /admin/admins/{id}` (`admins.manage`, CSRF header)
+Body: `role` and/or `is_active`, plus a required `reason` (3 to 500 characters). Returns the item (`20-role-change.json`, `25-deactivate-admin.json`). Errors:
+| Case | Status and code | Capture |
+|---|---|---|
+| unknown id | 404 `ADMIN_NOT_FOUND` | `21-role-change-unknown-admin.json` |
+| your own id | 409 `CANNOT_MODIFY_SELF`, "You cannot change your own role or access." | `22-role-change-self-refused.json` |
+| `reason` missing | 422 `VALIDATION_ERROR` (`loc` `["body","reason"]`, message "Field required") | `23-role-change-no-reason.json` |
+| nothing to change | 400 `NO_FIELDS` | tests only |
+| would remove the last active super admin | 409 `LAST_SUPERADMIN` | tests only |
+| promote to `superadmin`, or switch a deactivated super admin back on | 409 `SUPERADMIN_NEEDS_APPROVAL` | `07-...` (create); the promote and reactivate cases are tests only |
+
+### UX instructions for the console (roles)
+1. Build the menu from `GET /admin/me` `permissions`. Show a clear "Your role does not allow this" message on `ADMIN_FORBIDDEN`; do not retry.
+2. Never show a role dropdown option `superadmin` for create or promote in this release: the server refuses it (it opens up with approvals).
+3. The role-change and deactivate forms must ask for a reason and warn "takes effect on their next request".
+4. A user who is deactivated here may still hold a signed-in session until it expires; the next request is refused with 403 `ADMIN_DISABLED`. Session revocation arrives with the 2FA and sessions PR.
+
+## 7. Verification table
 | Behaviour | Status |
 |---|---|
 | List, filters, bad filter, 401, verify ok, verify broken then restored, login ok/failed, logout, `user.view`, `user.update` with reason | **verified live** (local app, scratch Postgres, 2026-12-09) |
@@ -111,4 +186,8 @@ Actions you will see: `admin.login`, `admin.login_failed`, `admin.login_blocked`
 | 500 when the audit write fails | **not exercised live**; verified by tests that force the failure. The exact 500 body is the app's generic server-error envelope, not captured |
 | 429 on `/audit-log/verify` | **not exercised live**; limit declared in code (6 per minute) |
 | Anything on staging | **not run** (needs Adebayo's typed permission and a staging test admin) |
-| Roles, 2FA, approvals | not part of this PR |
+| `/me` for all four roles, 403 `ADMIN_FORBIDDEN` (support, finance), admin create (201), duplicate email, short password, bad role, superadmin refused, list, role change, unknown admin, self change, missing reason, deactivate, support sees only own audit rows, compliance verify, finance contact details hidden, support sees them | **verified live** (local app, scratch Postgres, 2026-12-09; `rbac/` captures) |
+| `NO_FIELDS`, `LAST_SUPERADMIN`, promote or reactivate to super admin refused, denial audit throttling, case-insensitive email clash, `ADMIN_DISABLED` after deactivation | **not captured live**; verified by `tests/api/test_admin_permissions.py` and `tests/pg/test_admin_management_race.py` only |
+| Which routes need which permission | verified by the pinned route table in `tests/api/test_admin_permissions.py` (every route in the app is walked) |
+| `mfa_enrolled` | always `false` here; real value arrives with 2FA |
+| 2FA, sessions, approvals | not part of this PR |
