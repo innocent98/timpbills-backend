@@ -1,0 +1,37 @@
+{
+  "step": "19-bank-u3-kyc_rejected",
+  "user": "test user 3",
+  "note": "status change seen by a 5 s poller at +0 s",
+  "elapsed_s": 0.5,
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/account/bank",
+    "headers": {
+      "X-App-Version": "1.2.8+11",
+      "X-App-Platform": "ios",
+      "Authorization": "PLACEHOLDER_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "enabled": true,
+        "status": "kyc_rejected",
+        "account_number": null,
+        "account_name": null,
+        "bank_name": null,
+        "bvn_phone_masked": null,
+        "needs_phone_input": false,
+        "message": "We could not confirm your BVN details. Our team will review and contact you.",
+        "bvn_step_available": false,
+        "activation_available": true,
+        "receiving_enabled": false
+      },
+      "error": null,
+      "request_id": "86d7b83eb4c14efba1bd022f34ba10f9"
+    }
+  }
+}

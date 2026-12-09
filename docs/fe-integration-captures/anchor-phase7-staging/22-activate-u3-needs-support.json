@@ -1,0 +1,46 @@
+{
+  "step": "22-activate-u3-needs-support",
+  "user": "test user 3",
+  "note": "l5_reentries was 2 here; the endpoint still accepted a third try (200, back to awaiting_bvn). Anchor answered bvn_in_use again and the row went to l5_reentries 3 (see 24, 25)",
+  "elapsed_s": 0.57,
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/account/bank/activate",
+    "headers": {
+      "X-App-Version": "1.2.8+11",
+      "X-App-Platform": "ios",
+      "Content-Type": "application/json",
+      "Authorization": "PLACEHOLDER_TOKEN"
+    },
+    "body": {
+      "bvn": "PLACEHOLDER_BVN",
+      "gender": "male",
+      "address": {
+        "line1": "PLACEHOLDER_LINE1",
+        "city": "Ikeja",
+        "state": "Abia"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "enabled": true,
+        "status": "awaiting_bvn",
+        "account_number": null,
+        "account_name": null,
+        "bank_name": null,
+        "bvn_phone_masked": null,
+        "needs_phone_input": false,
+        "message": null,
+        "bvn_step_available": false,
+        "activation_available": false,
+        "receiving_enabled": false
+      },
+      "error": null,
+      "request_id": "2dccf58c6f2f4844a0efb222e744aec7"
+    }
+  }
+}

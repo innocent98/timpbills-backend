@@ -1,0 +1,36 @@
+{
+  "step": "05-airtime-u3-403",
+  "user": "test user 3",
+  "note": "frozen Paystack wallet in public mode; refused before any tx row or VTPass call",
+  "elapsed_s": 0.58,
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/bills/airtime",
+    "headers": {
+      "X-App-Version": "1.2.8+11",
+      "X-App-Platform": "ios",
+      "Content-Type": "application/json",
+      "Authorization": "PLACEHOLDER_TOKEN",
+      "X-Pin-Token": "PLACEHOLDER_TOKEN",
+      "Idempotency-Key": "PLACEHOLDER_UUID_V4"
+    },
+    "body": {
+      "network": "mtn",
+      "phone": "PLACEHOLDER_PHONE",
+      "amount": "100"
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "BVN_REQUIRED",
+        "message": "Verify your BVN to use your balance. Your money is safe.",
+        "details": null
+      },
+      "request_id": "40a39dd64b9c4b758372ed9dbe42263c"
+    }
+  }
+}
