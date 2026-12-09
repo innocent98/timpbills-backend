@@ -102,7 +102,9 @@ def test_projected_headroom_counts_queued_credits(db_session):
         )
     )
     db_session.commit()
-    assert WalletService(db=db_session).projected_cap_headroom(u.id) == Decimal("298500.00")
+    # Tier 1 cap is 200000.00 since 2026-12-09 and is read live: the row's stored
+    # 300000.00 is ignored. 200000 - 1000 balance - 500 queued credit.
+    assert WalletService(db=db_session).projected_cap_headroom(u.id) == Decimal("198500.00")
 
 
 def test_debit_lost_insert_race_rolls_back_and_raises(db_session, monkeypatch):
