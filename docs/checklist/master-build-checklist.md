@@ -27,7 +27,8 @@ Plan: `docs/superpowers/plans/2026-12-10-sogo-betting-epin.md` (betting, ePIN, c
 - [x] Betting funding backend built on `feature/sogo-betting` (2026-12-09): verify, fund, recent, config, providers, webhook routing, 2-minute sweep, admin requery, N3 limits, N5 18 plus, N4 shared daily total, shared-account AML flag, `betting_funded` push. SOP `docs/sop/2026-12-09-betting-funding-sogo.md`
   - [x] Opus adversarial review done (no critical or high; DOB lock after KYC and verify account-age fixed, rest in SOP follow-ups)
   - [ ] PR open to `develop`, CI green
-  - [ ] Staging: flag `BILL_BETTING_ENABLED` on, live captures against the Sogo sandbox, FE guide `docs/fe-integration-guide-sogo-betting-epin.md`
+  - [x] Staging: flag `BILL_BETTING_ENABLED` on (#121), live captures against the Sogo sandbox (2026-12-09, one ₦100 order, `docs/captures/betting-staging/`), FE guide Part 1 updated
+  - [ ] Real Sogo bills webhook body (staging logs) and the refunded/stuck sandbox outcomes
 - [ ] PR4 ePIN (recharge card packs) backend and image endpoint (Task 5, Opus review)
 - [ ] PR5 staging captures, FE guide `docs/fe-integration-guide-sogo-betting-epin.md`, SOP (Task 6)
 - [ ] Mobile M1 betting, M2 ePIN, M3 history and pay again (after backend on staging)
