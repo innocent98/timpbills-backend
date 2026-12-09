@@ -1,0 +1,47 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_identity_lock.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. State set as a BVN pass leaves it: tier 2, PLACEHOLDER BVN names TEST SAMPLE USER and gender Female on the Anchor row, profile name and gender copied from them, date of birth set.",
+  "request": {
+    "method": "GET",
+    "path": "/auth/me",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "user_id": "6586d04c-6d5f-4027-a28a-f9a335854261",
+        "email": "user@example.com",
+        "phone": "+2340000000000",
+        "full_name": "Test Sample User",
+        "email_verified": true,
+        "phone_verified": true,
+        "pin_set": true,
+        "kyc_level": 2,
+        "date_of_birth": "1990-01-01",
+        "gender": "female",
+        "address": null,
+        "avatar_url": null,
+        "biometric_available": true,
+        "biometric_enabled": false,
+        "biometric_device_id": null,
+        "biometric_login_available": false,
+        "identity": {
+          "verified": true,
+          "source": "bvn",
+          "legal_name": "Test Sample User",
+          "locked_fields": [
+            "full_name",
+            "date_of_birth",
+            "gender"
+          ]
+        }
+      },
+      "error": null,
+      "request_id": "484c4c52b9a0458185d0300861972cbe"
+    }
+  }
+}

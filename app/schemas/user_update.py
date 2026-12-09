@@ -54,6 +54,18 @@ class UserUpdateRequest(BaseModel):
         return v
 
 
+class IdentityOut(BaseModel):
+    """Which profile fields identity verification has fixed (gap 19)."""
+
+    verified: bool
+    # "bvn" once verified, else null.
+    source: str | None
+    # The BVN legal name; null before verification or when none was stored.
+    legal_name: str | None
+    # Field names the app must show read-only; PATCH refuses changes to them.
+    locked_fields: list[str]
+
+
 class UserResponse(BaseModel):
     """Public projection of a User row — what /auth/me returns.
 
@@ -83,3 +95,5 @@ class UserResponse(BaseModel):
     biometric_enabled: bool = False
     biometric_device_id: str | None = None
     biometric_login_available: bool = False
+    # Gap 19. Always filled by /auth/me and PATCH /auth/me.
+    identity: IdentityOut | None = None

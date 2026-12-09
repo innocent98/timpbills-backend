@@ -1,0 +1,26 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_identity_lock.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "PATCH",
+    "path": "/auth/me",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": {
+      "full_name": "Someone Else"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "FULL_NAME_LOCKED",
+        "message": "Your name comes from your BVN and cannot be changed. Contact support.",
+        "details": null
+      },
+      "request_id": "8c99309749d147bda10e9742cff2ff91"
+    }
+  }
+}

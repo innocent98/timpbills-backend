@@ -574,3 +574,16 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
   - [x] Opus review (HIGH + 2 MEDIUM + LOW fixed)
   - [x] CI green, merged (#117)
   - [ ] #109 favourites purge switched to the setting after this lands
+
+## 🟨 BVN-locked profile fields, UI gap 19 (`feature/identity-lock`, 2026-12-09; Adebayo: "Lock it (A)")
+
+- [ ] Name and BVN gender fixed after BVN verification (SOP `docs/sop/2026-12-09-identity-lock.md`, FE guide `docs/fe-integration-guide-identity-lock.md`)
+  - [x] Rule module: verified = tier 2+; full_name locked; gender locked when the BVN gave one; DOB rule unchanged; address editable
+  - [x] `identity {verified, source, legal_name, locked_fields}` on `/auth/me` and `PATCH /auth/me`
+  - [x] 409 `FULL_NAME_LOCKED`, `GENDER_LOCKED`, `DATE_OF_BIRTH_LOCKED`; whole request refused
+  - [x] A BVN pass copies the BVN name and gender into the profile
+  - [x] Counts-only report `scripts/report_identity_name_mismatch.py`
+  - [x] Tests, local captures, FE guide, SOP
+  - [ ] CI green, merged
+  - [ ] Staging and production counts; existing-user clean-up decision (lead)
+
