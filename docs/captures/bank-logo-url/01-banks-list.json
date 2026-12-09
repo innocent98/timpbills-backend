@@ -1,0 +1,46 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_bank_logo_url.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. Placeholder logo present for 000023 only; every other bank has no file, so logo_url is null.",
+  "request": {
+    "method": "GET",
+    "path": "/transfers/banks",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": [
+        {
+          "code": "000014",
+          "name": "ACCESS BANK",
+          "logo_url": null
+        },
+        {
+          "code": "090365",
+          "name": "CORESTEP MICROFINANCE BANK",
+          "logo_url": null
+        },
+        {
+          "code": "000013",
+          "name": "GTBANK PLC",
+          "logo_url": null
+        },
+        {
+          "code": "000023",
+          "name": "PROVIDUS BANK",
+          "logo_url": "http://127.0.0.1:8021/static/bank-logos/000023.png?v=c4ba5f6b3b"
+        },
+        {
+          "code": "000004",
+          "name": "UNITED BANK FOR AFRICA",
+          "logo_url": null
+        }
+      ],
+      "error": null,
+      "request_id": "88f6bb0df955487e918cee6f61417ed6"
+    }
+  }
+}
