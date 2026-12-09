@@ -34,6 +34,9 @@ The new Send screens need a Recent card and Favourites. `p2p_sent` meta only hel
 ## Operate / roll back
 Deploy runs the migration. No flag. Roll back by reverting the PR; the migration downgrade drops `favourites` (data in it is lost, nothing else depends on it). A new column is not read by any existing code.
 
+`202612180001` revises `202612180004` (#124). Migration chain agreed with the lead (2026-12-09): `202612170001 -> 202612200001 (#122) -> 202612200002 (#128) -> 202612180003 (#118) -> 202612180004 (#124) -> 202612180001 (#109) -> 202612180002 (#110) -> 202612180005 (#130)`, merged in that order.
+
+
 ## Privacy review, accepted risks
 - `phone_masked` shows 7 of 11 digits (`816 *** 6064`, the shape the redesign asked for). Lookup by phone already confirms any full number, so the hidden digits add no new oracle; the lower-risk option is last four only (decision for Adebayo).
 - After the anonymisation sweep a Timpbills favourite row vanishes, while before it only shows as the neutral "Timpbills user"; a favouriter can tell anonymised from merely inactive. Purging is the correct privacy call.
