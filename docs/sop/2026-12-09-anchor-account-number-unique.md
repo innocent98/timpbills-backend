@@ -43,7 +43,7 @@ Since #117, every bank resolve and every NIP send asks "is this typed (bank code
 
 ## Operate / roll back
 
-- The migration id is in the 1800xx range; `down_revision` is the current `develop` head (`202612150001`, re-chained 2026-12-09 after the AML migrations landed) and the lead re-chains it at merge time, like #109 and #110.
+- The migration id is in the 1800xx range; `down_revision` is the current `develop` head (`202612160001`, re-chained 2026-12-09 after AML #106 merged) and the lead re-chains it at merge time, like #109 and #110.
 - If the guard stops a deploy, the counts say which kind of duplicate exists. Find the rows with a `GROUP BY ... HAVING count(*) > 1` query on the server, resolve them with Anchor's records, and rerun.
 - Roll back with `alembic downgrade -1` (drops the three indexes, no data change).
 
