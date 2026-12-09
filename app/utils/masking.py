@@ -12,6 +12,8 @@ import copy
 import re
 from typing import Any
 
+from app.services.delivered_items import reveal_meta
+
 _MASK = "****"
 _REDACTED = "[REDACTED]"
 
@@ -64,7 +66,9 @@ def mask_tx_meta(meta: dict | None) -> dict:
     """Copy of ``meta`` with each delivered item's ``value`` masked to
     ``****`` plus its last four characters. ``serial`` and every other key
     (``delivery_issue``, electricity ``token``) are left as they are."""
-    out = copy.deepcopy(meta) if meta else {}
+    # Sealed items are decrypted first so the support view keeps showing the
+    # last four characters, exactly as it did before encryption at rest.
+    out = copy.deepcopy(reveal_meta(meta)) if meta else {}
     if "delivered_items" in out:
         items = out["delivered_items"]
         if isinstance(items, list):
@@ -106,6 +110,8 @@ INTERNAL_META_KEYS = frozenset({
     # Betting AML bookkeeping: never shown to the customer (no tipping off).
     "aml_flags",
     "account_fp",
+    # What VTPass pays us on a bill: business data, never the customer's.
+    "provider_commission",
 })
 
 
