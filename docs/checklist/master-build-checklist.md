@@ -31,7 +31,8 @@ Plan: `docs/superpowers/plans/2026-12-10-sogo-betting-epin.md` (betting, ePIN, c
 - [ ] PR4 ePIN (recharge card packs) backend and image endpoint (Task 5, Opus review)
 - [ ] PR5 staging captures, FE guide `docs/fe-integration-guide-sogo-betting-epin.md`, SOP (Task 6)
 - [ ] Mobile M1 betting, M2 ePIN, M3 history and pay again (after backend on staging)
-- [ ] Cashback and Earn tab: C1 store VTPass commission rate per bill (ship first), C2 rules and accrual, C3 move to balance and void on refund, C4 referral milestones, weekly tasks, `GET /earn`, C5 app Earn tab at handoff parity
+- [x] C1 store VTPass commission rate per bill (2026-12-09, `feature/commission-capture`, SOP `docs/sop/2026-12-09-vtpass-commission-capture.md`; no money moves, collects data)
+- [ ] Cashback and Earn tab, remaining: C2 rules and accrual, C3 move to balance and void on refund, C4 referral milestones, weekly tasks, `GET /earn`, C5 app Earn tab at handoff parity
 - [ ] Savings pockets as our own ledger on staging (option A in the feasibility note), needs its own plan
 - [x] Escrow: decided 2026-12-10, Weysure partner link only (no API, no native escrow, no Timpbills money)
   - [ ] W-0 Adebayo asks Weysure: live date, return URL, commission terms, web view check
