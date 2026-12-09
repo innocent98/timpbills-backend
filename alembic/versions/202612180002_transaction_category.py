@@ -3,7 +3,7 @@
 Nullable, no default: adding it rewrites nothing. Only transfers carry one; bills
 are categorised by type when read.
 
-Revision ID: 202612140002
+Revision ID: 202612180002
 Revises: 202612130001
 Create Date: 2026-12-14 00:02:00.000000
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 from alembic import op
 
-revision = "202612140002"
+revision = "202612180002"
 down_revision = "202612130001"
 branch_labels = None
 depends_on = None

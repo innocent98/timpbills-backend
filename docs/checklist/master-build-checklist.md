@@ -20,7 +20,7 @@ GitHub task lists so progress is visible at a glance. Complements the SOPs
 
 - [ ] Gap 6 and the stored part of gap 5: spend summary and transfer category (SOP `docs/sop/2026-12-09-ui-spend-summary.md`)
   - [x] `GET /transactions/summary` over the whole range, Lagos days, 93 day cap, zero-filled days, by_category
-  - [x] `transactions.category` + migration `202612140002`; `category` on send bodies and transaction views
+  - [x] `transactions.category` + migration `202612180002`; `category` on send bodies and transaction views
   - [x] Tests, local captures, FE guide, SOP
   - [ ] CI green, merged
 

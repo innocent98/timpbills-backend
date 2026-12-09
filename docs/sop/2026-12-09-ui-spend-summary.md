@@ -1,6 +1,6 @@
 # SOP: Spend summary and transaction category (UI redesign gaps 6 and 5)
 
-> Status: PR `feature/ui-spend-summary` to `develop`. One nullable column (`transactions.category`, migration `202612140002`), one new route, `category` added to two existing request bodies and to the transaction views. No change to any money path. FE guide: `docs/fe-integration-guide-ui-spend-summary.md` (captures in `docs/captures/ui-spend-summary/`).
+> Status: PR `feature/ui-spend-summary` to `develop`. One nullable column (`transactions.category`, migration `202612180002`), one new route, `category` added to two existing request bodies and to the transaction views. No change to any money path. FE guide: `docs/fe-integration-guide-ui-spend-summary.md` (captures in `docs/captures/ui-spend-summary/`).
 
 ## What shipped
 | Change | Purpose |
@@ -20,12 +20,12 @@ The phone summed the first page of `/transactions` (20 to 100 rows), which is wr
 - `/transactions/summary` is declared before `/transactions/{reference}` so the path is not read as a reference.
 
 ## What's involved
-- New: `app/services/spend_categories.py`, `app/services/spend_summary_service.py`, `alembic/versions/202612140002_transaction_category.py`, `scripts/capture_ui_spend_summary.py`, `docs/captures/ui-spend-summary/`.
+- New: `app/services/spend_categories.py`, `app/services/spend_summary_service.py`, `alembic/versions/202612180002_transaction_category.py`, `scripts/capture_ui_spend_summary.py`, `docs/captures/ui-spend-summary/`.
 - Changed: `app/db/models/transaction.py`, `app/api/v1/endpoints/transactions.py`, `app/api/v1/endpoints/transfers.py` (`_set_category`), `app/schemas/transaction.py`, `app/schemas/transfers.py`, `app/schemas/bank_transfers.py`.
 - Tests: `tests/api/test_spend_summary.py`, `tests/api/test_transfer_category_p2p.py`, `tests/api/test_transfer_category_bank.py`, `tests/api/summary_fixtures.py`.
 
 ## Verification
-- Local: ruff on the touched files; the three new test files plus `test_p2p_send.py`, `test_bank_send.py` and `test_transactions_list.py` pass. Migration `202612140002` on a fresh scratch Postgres (single head), upgrade, downgrade -1, upgrade round trip; scratch containers removed.
+- Local: ruff on the touched files; the three new test files plus `test_p2p_send.py`, `test_bank_send.py` and `test_transactions_list.py` pass. Migration `202612180002` on a fresh scratch Postgres (single head), upgrade, downgrade -1, upgrade round trip; scratch containers removed.
 - Live: `scripts/capture_ui_spend_summary.py` ran the real app (local uvicorn, scratch Postgres and Redis, fake Anchor) through 12 requests; day, week and month numbers were checked by hand against the seed (Tuesday 31560.00 = 30000 + 1500 + 10 + 50, etc.).
 - Not live: sending with `category` over HTTP (automated tests drive the real endpoints), betting, flight, ePIN and clawback rows in the summary.
 
