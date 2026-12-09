@@ -249,3 +249,21 @@ def test_bank_favourite_purge_uses_the_rows_stored_code_over_the_setting(db_sess
     _run(db_session)
     db_session.expire_all()
     assert [f.name for f in db_session.query(Favourite).all()] == ["AT PROVIDUS"]
+
+
+def test_inbox_notifications_are_purged_only_for_the_deleted_user(db_session):
+    # Inbox bodies carry names, account numbers and amounts: PII, not ledger.
+    from app.db.models.inbox_notification import InboxNotification
+
+    gone = _deleted_user(db_session, days_ago=31, email="ibx@y.co", phone="+2348100000081",
+                         referral_code="REFIBX01")
+    keeper = _deleted_user(db_session, days_ago=1, email="ibk@y.co", phone="+2348100000082",
+                           referral_code="REFIBX02")
+    for uid in (gone.id, keeper.id):
+        db_session.add(InboxNotification(user_id=uid, event="p2p_received",
+                                         title="Money received", body="N500 from Ada Obi."))
+    db_session.commit()
+    _run(db_session)
+    db_session.expire_all()
+    assert db_session.query(InboxNotification).filter_by(user_id=gone.id).count() == 0
+    assert db_session.query(InboxNotification).filter_by(user_id=keeper.id).count() == 1
