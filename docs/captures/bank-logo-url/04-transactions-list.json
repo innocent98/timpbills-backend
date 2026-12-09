@@ -1,0 +1,75 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_bank_logo_url.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. Seeded: bank transfer to 000023 (logo), to 090365 (no logo), and an airtime purchase (no bank, no field).",
+  "request": {
+    "method": "GET",
+    "path": "/transactions?limit=3",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "reference": "TMPLG000000001",
+            "type": "bank_transfer",
+            "status": "success",
+            "amount": "1000.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-09T20:24:35.242711Z",
+            "meta": {
+              "fee": "10.00",
+              "bank_code": "000023",
+              "bank_name": "PROVIDUS BANK",
+              "paid_from": "anchor",
+              "stamp_duty": "0.00",
+              "account_name": "TEST ACCOUNT NAME",
+              "account_number": "0123456789",
+              "bank_logo_url": "http://127.0.0.1:8031/static/bank-logos/000023.png?v=3c54c43208"
+            }
+          },
+          {
+            "reference": "TMPLG000000002",
+            "type": "bank_transfer",
+            "status": "success",
+            "amount": "1000.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-09T20:14:35.242711Z",
+            "meta": {
+              "fee": "10.00",
+              "bank_code": "090365",
+              "bank_name": "CORESTEP MICROFINANCE BANK",
+              "paid_from": "anchor",
+              "stamp_duty": "0.00",
+              "account_name": "TEST ACCOUNT NAME",
+              "account_number": "0123456789",
+              "bank_logo_url": null
+            }
+          },
+          {
+            "reference": "TMPLG000000003",
+            "type": "airtime",
+            "status": "success",
+            "amount": "1000.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-09T20:04:35.242711Z",
+            "meta": {
+              "phone": "08000000000",
+              "network": "mtn"
+            }
+          }
+        ],
+        "total": 3
+      },
+      "error": null,
+      "request_id": "9d0c9dba22674fbca2c979a64b2a78e3"
+    }
+  }
+}

@@ -18,6 +18,7 @@ _BASE = {
     "DOJAH_API_KEY": "real-key",
     "ANCHOR_WEBHOOK_ALLOWED_IPS": "203.0.113.7",
     "ITEM_ENCRYPTION_KEYS": "k1:QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE=",  # placeholder test key, not a secret
+    "ANCHOR_OWN_BANK_CODE": "999999",  # placeholder, not a real bank
 }
 
 

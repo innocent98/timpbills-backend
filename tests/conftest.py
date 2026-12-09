@@ -2,6 +2,9 @@ import os
 
 # Must run before app.core.config is imported (Settings loads at import).
 os.environ.setdefault("RATELIMIT_STORAGE_URI", "memory://")
+# Admin sign-in skips the second factor in the unit suite only (dev/test ENVIRONMENT);
+# the 2FA tests switch it back on with monkeypatch.
+os.environ.setdefault("ADMIN_MFA_REQUIRED", "false")
 
 import pytest
 import pytest_asyncio

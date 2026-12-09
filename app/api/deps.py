@@ -1,3 +1,6 @@
+import hmac
+import math
+import time
 from uuid import UUID
 
 from fastapi import Cookie, Depends, Header, HTTPException, Request, status
@@ -21,6 +24,8 @@ from app.integrations.base import SmsProvider
 from app.integrations.email import factory as _email_factory
 from app.integrations.email.base import EmailProvider
 from app.integrations.termii import factory as _termii_factory
+from app.services.admin_audit_service import AdminAuditService
+from app.services.admin_permissions import ALL_PERMISSIONS, has_permission
 from app.services.admin_session_store import AdminSessionStore
 from app.services.app_build_tracker import record_last_seen
 from app.services.auth_service import AuthService
@@ -233,8 +238,18 @@ async def get_current_user(
     return user
 
 
+def make_admin_session_store(redis: Redis) -> AdminSessionStore:
+    """The one place the session limits are read from settings."""
+    return AdminSessionStore(
+        redis=redis,
+        ttl_seconds=settings.ADMIN_SESSION_IDLE_SECONDS,
+        absolute_seconds=settings.ADMIN_SESSION_ABSOLUTE_SECONDS,
+        max_sessions=settings.ADMIN_MAX_SESSIONS,
+    )
+
+
 def get_admin_session_store(redis: Redis = Depends(get_redis)) -> AdminSessionStore:
-    return AdminSessionStore(redis=redis, ttl_seconds=settings.ADMIN_SESSION_TTL_SECONDS)
+    return make_admin_session_store(redis)
 
 
 async def require_admin(
@@ -280,17 +295,143 @@ async def require_admin(
     return admin
 
 
-def require_admin_csrf(
+_DENIAL_AUDIT_PER_MINUTE = 5
+
+
+async def _denials_this_minute(redis: Redis, admin_id: UUID, permission: str) -> int:
+    """Count this admin's denials of one permission in the current minute (0 if Redis is down, so
+    the denial is still audited rather than silently dropped)."""
+    try:
+        key = f"admin:deny:{admin_id}:{permission}:{int(time.time() // 60)}"
+        count = await redis.incr(key)
+        if count == 1:
+            await redis.expire(key, 120)
+        return int(count)
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def _forbidden(permission: str) -> HTTPException:
+    return HTTPException(
+        status_code=403,
+        detail={
+            "code": "ADMIN_FORBIDDEN",
+            "message": "Your role does not allow this action",
+            "details": {"permission": permission},
+        },
+    )
+
+
+def require_permission(name: str):
+    """Dependency factory: the signed-in admin must hold permission ``name``.
+
+    Default deny: ``tests/api/test_admin_permissions.py`` walks every route under
+    ``/admin`` and fails if one has no ``require_permission`` (or is on the short
+    allow-list). The role is read from the database row on every call, so a role
+    change or deactivation takes effect on the next request. A denial is recorded
+    in the audit log and answered 403 ``ADMIN_FORBIDDEN`` naming the permission.
+    """
+    if name not in ALL_PERMISSIONS:
+        raise ValueError(f"unknown admin permission: {name!r}")
+
+    async def _require(
+        request: Request,
+        admin: AdminUser = Depends(require_admin),
+        db: Session = Depends(get_db),
+        redis: Redis = Depends(get_redis),
+    ) -> AdminUser:
+        if has_permission(admin.role, name):
+            return admin
+        # Each audit row takes the global chain lock, so an admin looping on a
+        # forbidden call must not be able to queue up everyone else's writes:
+        # per admin and permission, the first few denials a minute are logged,
+        # then one "throttled" row, then nothing until the window rolls over.
+        # Every distinct permission an admin probes is therefore always on
+        # record; only the repeats are dropped. The call is denied either way.
+        seen = await _denials_this_minute(redis, admin.id, name)
+        if seen > _DENIAL_AUDIT_PER_MINUTE + 1:
+            raise _forbidden(name)
+        throttled = seen == _DENIAL_AUDIT_PER_MINUTE + 1
+        try:
+            AdminAuditService.record(
+                db,
+                actor=admin,
+                action="admin.permission_denied",
+                target_type="permission",
+                target_id=name,
+                after={"method": request.method, "path": request.url.path}
+                | ({"throttled": True} if throttled else {}),
+                request=request,
+            )
+            db.commit()
+        except Exception:  # never let an audit failure turn a denial into an allow
+            db.rollback()
+            log.error("admin permission denial audit failed admin_id=%s", admin.id)
+        raise _forbidden(name)
+
+    _require.required_permission = name  # read by the route-walking test
+    return _require
+
+
+async def require_admin_csrf(
     request: Request,
     admin_csrf: str | None = Cookie(default=None, alias=settings.ADMIN_CSRF_COOKIE_NAME),
+    admin_session: str | None = Cookie(default=None, alias=settings.ADMIN_SESSION_COOKIE_NAME),
+    store: AdminSessionStore = Depends(get_admin_session_store),
 ) -> None:
-    """Double-submit CSRF check for admin write endpoints. The csrf cookie
-    is non-httpOnly so the dashboard JS can echo it in X-CSRF-Token."""
+    """CSRF check for admin write endpoints: the (non-httpOnly) csrf cookie, the
+    ``X-CSRF-Token`` header AND the secret stored inside the server-side session
+    must all be equal, so a token from one session is useless in another."""
     header = request.headers.get("X-CSRF-Token")
-    if not admin_csrf or not header or header != admin_csrf:
+    # All three must be present and non-empty (explicit checks, no bool() cast of
+    # request input: Semgrep nan-injection).
+    ok = False
+    if admin_csrf and header and admin_session:
+        ok = hmac.compare_digest(header, admin_csrf)
+    if ok:
+        data = await store.get(admin_session)  # type: ignore[arg-type]
+        ok = data is not None and hmac.compare_digest(str(data.get("csrf", "")), header or "")
+    if not ok:
         raise HTTPException(
             status_code=403, detail={"code": "CSRF_FAILED", "message": "CSRF check failed"}
         )
+
+
+def require_step_up(max_age_seconds: int = 300):
+    """Dependency factory for high-risk admin routes: the admin must have proved
+    a second factor within ``max_age_seconds`` (default 5 min). Otherwise 403
+    ``STEP_UP_REQUIRED``; the console then asks for a code and calls
+    ``POST /admin/2fa/step-up``. Put it after ``require_permission`` so the
+    permission answer comes first."""
+
+    async def _require(
+        admin: AdminUser = Depends(require_admin),
+        admin_session: str | None = Cookie(default=None, alias=settings.ADMIN_SESSION_COOKIE_NAME),
+        store: AdminSessionStore = Depends(get_admin_session_store),
+    ) -> AdminUser:
+        data = await store.get(admin_session) if admin_session else None
+        mfa_at = data.get("mfa_at") if data else None
+        # ``mfa_at`` is written by the server (a float timestamp); anything else, a
+        # missing, non-numeric or non-finite value, counts as "no recent proof".
+        fresh = (
+            isinstance(mfa_at, int | float)
+            and not isinstance(mfa_at, bool)
+            and math.isfinite(mfa_at)
+            and store.now() - mfa_at <= max_age_seconds
+        )
+        if not fresh:
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "code": "STEP_UP_REQUIRED",
+                    "message": "Confirm with your authenticator code to continue",
+                    "details": {"max_age_seconds": max_age_seconds},
+                },
+            )
+        return admin
+
+    _require.step_up_max_age = max_age_seconds  # type: ignore[attr-defined]
+    return _require
 
 
 # --- Added by B5 (IdempotencyService + header guard) ---

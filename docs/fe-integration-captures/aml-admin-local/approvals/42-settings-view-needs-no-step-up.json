@@ -1,0 +1,129 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/settings",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "key": "outbound_limit_per_tx_tier0_2",
+            "description": "Per-transfer limit, KYC tiers 0 to 2 (NGN)",
+            "type": "decimal",
+            "value": "100000.00",
+            "default": "100000.00",
+            "is_default": true,
+            "min": "1000",
+            "max": "20000000",
+            "choices": null,
+            "needs_approval": true,
+            "request_permission": "settings.limits.request",
+            "pending_approval_id": null,
+            "updated_at": null
+          },
+          {
+            "key": "outbound_limit_per_day_tier0_2",
+            "description": "Daily limit, KYC tiers 0 to 2 (NGN)",
+            "type": "decimal",
+            "value": "200000.00",
+            "default": "200000.00",
+            "is_default": true,
+            "min": "1000",
+            "max": "20000000",
+            "choices": null,
+            "needs_approval": true,
+            "request_permission": "settings.limits.request",
+            "pending_approval_id": null,
+            "updated_at": null
+          },
+          {
+            "key": "outbound_limit_per_tx_tier3",
+            "description": "Per-transfer limit, KYC tier 3 (NGN)",
+            "type": "decimal",
+            "value": "5000000.00",
+            "default": "5000000.00",
+            "is_default": true,
+            "min": "1000",
+            "max": "20000000",
+            "choices": null,
+            "needs_approval": true,
+            "request_permission": "settings.limits.request",
+            "pending_approval_id": null,
+            "updated_at": null
+          },
+          {
+            "key": "outbound_limit_per_day_tier3",
+            "description": "Daily limit, KYC tier 3 (NGN)",
+            "type": "decimal",
+            "value": "5000000.00",
+            "default": "5000000.00",
+            "is_default": true,
+            "min": "1000",
+            "max": "20000000",
+            "choices": null,
+            "needs_approval": true,
+            "request_permission": "settings.limits.request",
+            "pending_approval_id": null,
+            "updated_at": null
+          },
+          {
+            "key": "refund_approval_threshold",
+            "description": "Manual refunds above this amount need a second approver (NGN)",
+            "type": "decimal",
+            "value": "65000.00",
+            "default": "50000.00",
+            "is_default": false,
+            "min": "1000",
+            "max": "10000000",
+            "choices": null,
+            "needs_approval": true,
+            "request_permission": "settings.limits.request",
+            "pending_approval_id": null,
+            "updated_at": "2026-12-09T18:33:26.969355+00:00"
+          },
+          {
+            "key": "maker_checker_break_glass_enabled",
+            "description": "Lets a super admin approve their own request with a written reason (until a second approver exists)",
+            "type": "bool",
+            "value": "false",
+            "default": "true",
+            "is_default": false,
+            "min": null,
+            "max": null,
+            "choices": null,
+            "needs_approval": true,
+            "request_permission": "settings.limits.request",
+            "pending_approval_id": null,
+            "updated_at": "2026-12-09T18:33:27.001010+00:00"
+          },
+          {
+            "key": "aml_engine_mode",
+            "description": "AML monitoring engine mode",
+            "type": "enum",
+            "value": "off",
+            "default": "off",
+            "is_default": true,
+            "min": null,
+            "max": null,
+            "choices": [
+              "off",
+              "shadow",
+              "live"
+            ],
+            "needs_approval": true,
+            "request_permission": "aml.rules.request",
+            "pending_approval_id": null,
+            "updated_at": null
+          }
+        ],
+        "total": 7
+      },
+      "error": null,
+      "request_id": "e651c1b2e52b4aaf976251296931323a"
+    }
+  }
+}

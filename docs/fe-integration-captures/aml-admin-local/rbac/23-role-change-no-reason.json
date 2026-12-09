@@ -1,0 +1,34 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/api/v1/admin/admins/345883d4-c23b-4077-8444-df7565bbdfb1",
+    "body": {
+      "role": "finance"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "VALIDATION_ERROR",
+        "message": "Validation failed",
+        "details": [
+          {
+            "type": "missing",
+            "loc": [
+              "body",
+              "reason"
+            ],
+            "msg": "Field required",
+            "input": {
+              "role": "finance"
+            }
+          }
+        ]
+      },
+      "request_id": "0b36fbfd0fd545d399948bc8e98947cd"
+    }
+  }
+}

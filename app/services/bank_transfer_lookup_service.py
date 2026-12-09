@@ -1,8 +1,9 @@
 """Bank list and account resolve for transfers to a bank account (L9, L10, L21).
 
-``resolve`` routes a typed number in one call: a Providus (``000023``) number
-that is a Timpbills account goes the free book route with a phase 5
-``recipient_ref``; anything else gets a name enquiry and a signed
+``resolve`` routes a typed number in one call: a number that is one of our
+account rows at that bank (``app.services.own_bank``) and is reachable goes
+the free book route with a phase 5 ``recipient_ref`` (ours but unreachable is
+a neutral not-found, never a NIP send); anything else gets a name enquiry and a signed
 ``beneficiary_ref`` for the NIP route. It shares the phase 5 lookup throttles
 so the bank route cannot be used to get around P2P enumeration limits. Logs
 carry outcome and route only: never an account number or a name.
@@ -27,6 +28,7 @@ from app.core.security import create_access_token, decode_token
 from app.db.models.user import User
 from app.integrations.anchor.errors import AnchorError
 from app.services.anchor_money_errors import PaymentsUnavailable, SelfTransfer
+from app.services.own_bank import find_own_account
 from app.services.p2p_errors import (
     BankAccountNotFound,
     BankNotSupported,
@@ -39,7 +41,6 @@ from app.services.p2p_recipient_service import (
     display_name,
 )
 
-PROVIDUS_CODE = "000023"
 BENEFICIARY_SCOPE = "bank-beneficiary"
 BENEFICIARY_TTL_SECONDS = 600
 BANKS_KEY = "anchor:banks:v1"
@@ -170,23 +171,25 @@ class BankTransferLookupService:
             if bank_code not in known:
                 log.info("bank resolve outcome=unknown_bank route=none sender=%s", sender.id)
                 raise BankNotSupported()
-            if bank_code == PROVIDUS_CODE:
-                own = sender.anchor_account
-                if own is not None and own.account_number == account_number:
+            row = find_own_account(self._db, bank_code, account_number)
+            if row is not None:
+                if row.user_id == sender.id:
                     log.info("bank resolve outcome=self route=none sender=%s", sender.id)
                     raise SelfTransfer()
                 try:
-                    found = self._p2p.resolve_by_account_number(account_number, sender.id)
+                    found = self._p2p.resolve_by_id(row.user_id, sender.id)
                 except RecipientNotFound:
-                    pass  # a real Providus account that is not ours: NIP
-                else:
-                    log.info("bank resolve outcome=hit route=timpbills sender=%s", sender.id)
-                    return {
-                        "route": "timpbills",
-                        "recipient_ref": self._p2p.issue_ref(sender.id, found.id),
-                        "name": display_name(found),
-                        "expires_in": REF_TTL_SECONDS,
-                    }
+                    # Ours but not reachable (frozen, pending, closed, outside
+                    # the rollout): the same neutral answer, never a paid NIP send.
+                    log.info("bank resolve outcome=unreachable route=none sender=%s", sender.id)
+                    raise BankAccountNotFound() from None
+                log.info("bank resolve outcome=hit route=timpbills sender=%s", sender.id)
+                return {
+                    "route": "timpbills",
+                    "recipient_ref": self._p2p.issue_ref(sender.id, found.id),
+                    "name": display_name(found),
+                    "expires_in": REF_TTL_SECONDS,
+                }
             return await self._name_enquiry(sender, bank_code, account_number)
         except RedisError as exc:
             log.error("bank resolve throttle unavailable err=%s", type(exc).__name__)

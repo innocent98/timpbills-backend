@@ -1,0 +1,327 @@
+# FE integration guide: admin security (audit log, roles, 2FA and sessions, approvals and settings)
+
+Every body below is copied from a real response captured on 2026-12-09 against the **running app on a scratch local Postgres**, as a throwaway test admin (`capture.admin@example.com`, placeholder). Files: `docs/fe-integration-captures/aml-admin-local/audit-log/NN-*.json`, produced by `docs/fe-integration-captures/aml-admin-local/capture_audit_log.py` (re-run it to re-derive any claim). Edits to the captures: the CSRF token value is replaced by `<csrf-token>`; session cookies are never stored. All names, emails and ids are placeholders. **Nothing here was captured on staging** (needs Adebayo's typed permission and a staging test admin); see the verification table.
+
+Base path: `/api/v1`. Envelope on every response: `{success, data, error, request_id}`; errors are `error: {code, message, details}`.
+
+## 1. What this is (in the console's terms)
+Every admin action is now written to a tamper-evident log. The console gets a read-only **Audit log** screen with filters and a "verify chain" button. Nothing the console does changes: existing requests behave as before, with the additions in section 4.
+
+## 2. Endpoints
+
+### `GET /admin/audit-log` (session cookie; read only)
+Query (all optional): `actor` (admin id), `action`, `target_type`, `target_id`, `from`, `to` (ISO datetimes, inclusive), `limit` (1 to 200, default 50), `offset`. Newest first.
+
+Capture `08-audit-log-filter-target.json` (`?target_type=user&target_id=<uuid>`, first item shown, list trimmed):
+```json
+{
+  "success": true,
+  "data": {
+    "items": [
+      {
+        "id": 185,
+        "occurred_at": "2026-12-09T17:04:46.631231+00:00",
+        "actor": {
+          "id": "37002c27-e112-462f-8249-d2ba3dbc2dd2",
+          "email": "capture.admin@example.com",
+          "role": "superadmin"
+        },
+        "action": "user.update",
+        "target_type": "user",
+        "target_id": "fd1ddad9-73ef-4eb4-a7a8-27f99e6ebb72",
+        "before": { "full_name": "C** U**~dc6e02" },
+        "after": { "full_name": "C** R**~195ead" },
+        "reason": "customer asked via support ticket",
+        "approval_id": null,
+        "ip_address": "127.0.0.1",
+        "user_agent": "python-httpx/0.27.2",
+        "request_id": "5986b27b4c9549a099c4b4e0fbf2831f",
+        "prev_hash": "f308aa4f4d8e22c5bcdae7e78783cbccce9e9474dd118648261a853776851d27",
+        "row_hash": "d774ff3779da4e48a8bf58bd019c2675a00273107ef450669e32cf2aa154086d"
+      }
+    ],
+    "total": 2,
+    "limit": 50,
+    "offset": 0
+  },
+  "error": null,
+  "request_id": "f06a6e749bc248f285abc17a1887ae36"
+}
+```
+Failed login rows (`11-audit-log-failed-logins.json`, `?action=admin.login_failed&limit=2`), two rows: the first for a known admin email, the second for an unknown email:
+```json
+{ "id": 182, "actor": null, "action": "admin.login_failed", "target_type": "admin",
+  "target_id": "37002c27-e112-462f-8249-d2ba3dbc2dd2", "before": null,
+  "after": { "email": "c***@e***.com~bc2c99" }, "reason": "invalid_credentials", "approval_id": null, "...": "..." }
+{ "id": 181, "actor": null, "action": "admin.login_failed", "target_type": "admin",
+  "target_id": null, "before": null,
+  "after": { "email": "n***@e***.com~3d8fe4" }, "reason": "invalid_credentials", "approval_id": null, "...": "..." }
+```
+(`...` marks fields trimmed here for length: `occurred_at`, `ip_address`, `user_agent`, `request_id`, `prev_hash`, `row_hash`, present in the capture.)
+
+Bad filter, `?actor=not-a-uuid` (`09-audit-log-bad-actor.json`), HTTP 400:
+```json
+{ "success": false, "data": null,
+  "error": { "code": "INVALID_FILTER", "message": "actor must be an admin id", "details": null },
+  "request_id": "..." }
+```
+No session, HTTP 401 (`15-audit-log-without-session.json`): `error: {"code": "ADMIN_AUTH_REQUIRED", "message": "Admin auth required", "details": null}`.
+
+### `GET /admin/audit-log/verify` (session cookie; 6 calls per minute)
+Query: `limit` (1 to 1,000,000; default 10,000 = the most recent rows). Intact chain, HTTP 200 (`10-audit-log-verify.json`):
+```json
+{ "success": true, "data": { "ok": true, "first_break_id": null, "checked": 185 }, "error": null, "request_id": "3661f59e157b47aca179b1f1d39b2d2f" }
+```
+Broken chain (`12-audit-log-verify-after-tamper.json`; produced by switching the guard trigger off in the scratch database and editing the newest `user.update` row, then restored, see `13-...`): HTTP 200 as well, **a break is a normal 200 response, not an error**:
+```json
+{ "success": true, "data": { "ok": false, "first_break_id": 185, "checked": 185 }, "error": null, "request_id": "a32b0867859e4e7e978b503850ba6dae" }
+```
+`checked` is the number of rows examined up to and including the first break. `first_break_id` is the edited row, or the row after a deleted one.
+
+## 3. Field notes and traps
+| Trap | Detail |
+|---|---|
+| `actor` is `null` for failed logins | The actor is unauthenticated. Show "Not signed in" and use `target_id` (the admin whose email was tried; `null` when the email does not exist) |
+| Names, emails, phones are masked in `before` / `after` | Format `a***@e***.com~3f2a1b`, `***567~3f2a1b`, `A** O**~3f2a1b`. Show as is. The `~xxxxxx` tag is a keyed fingerprint; the console must not try to decode it |
+| `before` / `after` are `null` for some actions | `admin.login`, `admin.logout`, `user.view` carry no before/after. Present-but-null, not absent |
+| `ip_address`, `user_agent`, `request_id` can be `null` | Not for requests that came through the API, but treat as nullable |
+| `id` is a number, not a UUID | Sort by `id` desc (same as the default order); `occurred_at` is ISO with timezone |
+| Free-text `reason` has emails and 7+ digit numbers replaced by `[email]` / `[number]` | The server scrubs them; show as returned |
+| Filters are exact match | `action` needs the full string, e.g. `user.update` |
+
+Actions you will see: `admin.login`, `admin.login_failed`, `admin.login_blocked`, `admin.logout`, `user.view`, `user.update`, `user.resend_verification`, `refund.trigger`, `transaction.requery`, `transaction.requery_result`, `anchor.book_transfer_retry`, `anchor.drift_acknowledge`, `transfer_report.resolve`. (Verified live in this capture: `admin.login`, `admin.login_failed`, `admin.logout`, `user.view`, `user.update`. The others are verified by automated tests only: see the table below.)
+
+## 4. Changes to existing admin requests
+- **`PATCH /admin/users/{id}`** accepts a new **optional** `reason` (string, 3 to 500 chars). Send it from the edit form; it is stored in the audit log. Existing requests without it still work. A too-short `reason` is the usual 422 `VALIDATION_ERROR`. Capture `05-user-update-with-reason.json` (200, same user-detail payload as before).
+- **`GET /admin/users/{id}`** now records a `user.view` row on every successful open (200 shape unchanged, `04-user-detail-view.json`). Opening the list does not.
+- **Everything that writes now fails together with its audit row.** If the audit write fails the action does not happen and the request returns a 500 (generic server error). Show the standard "something went wrong, nothing was changed" message, not a partial success.
+- Login, logout and error codes are unchanged (`02-login-wrong-password.json`: 401 `ADMIN_INVALID_CREDENTIALS`; `14-logout.json`: 200 `{"logged_out": true}`).
+
+## 5. UX instructions for the console
+1. Audit log screen: table of `occurred_at`, actor (or "Not signed in"), action, target, reason; row click opens a before/after diff. Filters for actor, action, target, date range. Page with `limit`/`offset` and show `total`.
+2. A "Verify chain" button calling `/audit-log/verify`. On `ok: false` show a red banner naming `first_break_id` and tell the user to contact the engineering lead; do not retry in a loop (6 per minute limit; a 429 means wait).
+3. Never display masked tags as if they were identifiers; they are for matching by engineers only.
+
+## 6. Roles, permissions and admin management (added by the RBAC PR)
+Captures are in `docs/fe-integration-captures/aml-admin-local/rbac/` (NN-name.json, request and response verbatim; passwords are generated per run and shown as `<generated per run>`, CSRF tokens as `<csrf-token>`; identities are `@rbac.example.com` placeholders).
+
+**Four roles:** `superadmin`, `compliance`, `support`, `finance`. Every admin that existed before this PR stays `superadmin`. The role is read from the database on every request, so a role change or deactivation applies on the admin's very next call (no sign-out needed).
+
+### `GET /admin/me` (any signed-in admin)
+Call it right after login and on every page load; drive menus and buttons from `permissions`, never from `role`. Captures `08-me-superadmin.json`, `10-me-support.json`, `13-me-finance.json`, `18-me-compliance.json`.
+```json
+{"success": true, "data": {"admin": {"id": "<uuid>", "email": "boss@rbac.example.com", "full_name": "Boss Admin", "role": "superadmin"},
+ "permissions": ["admins.manage", "aml.export", "..."], "mfa_enrolled": false}, "error": null, "request_id": "<id>"}
+```
+`permissions` is a sorted list of strings (superadmin has 26 in this PR). `mfa_enrolled` is **always `false` until the 2FA PR**: do not build a gate on it yet.
+
+### Permission denied: 403 `ADMIN_FORBIDDEN`
+Any admin route the role may not use answers (captures `11-support-refund-forbidden.json`, `12-support-admins-forbidden.json`, `14-finance-users-forbidden.json`):
+```json
+{"success": false, "data": null, "error": {"code": "ADMIN_FORBIDDEN", "message": "Your role does not allow this action", "details": {"permission": "refund.trigger"}}, "request_id": "<id>"}
+```
+Not signed in is still 401 `ADMIN_AUTH_REQUIRED` and a disabled admin 403 `ADMIN_DISABLED`; tell `ADMIN_FORBIDDEN` apart by `error.code`, not by status. Each denial is written to the audit log (`admin.permission_denied`, `target_id` = the permission); repeated denials of the same permission by the same admin are written 5 times a minute, then once as `{"throttled": true}`.
+
+### Which role may call what (as built)
+| Permission | superadmin | compliance | support | finance | Routes |
+|---|---|---|---|---|---|
+| `users.view` | yes | yes | yes | no | users list, user detail, notifications |
+| `users.edit` | yes | no | yes | no | `PATCH /users/{id}`, resend verification |
+| `tx.view` | yes | yes | yes | yes | overview, transactions list and detail, refunds list |
+| `tx.requery` | yes | no | yes | yes | requery |
+| `refund.trigger` | yes | no | no | yes | manual refund |
+| `anchor.view` | yes | yes | yes | yes | anchor lists |
+| `anchor.retry` | yes | no | no | yes | book-transfer retry, drift acknowledge |
+| `reports.view` / `reports.resolve` | yes | yes | yes | no | transfer reports |
+| `audit.view` | yes | yes | no | no | whole audit log, verify |
+| `audit.view_own` | yes | yes | yes | yes | audit log filtered to your own actions |
+| `admins.manage` | yes | no | no | no | `/admins` |
+
+The rows are the permissions enforced by routes in this PR; `/me` lists more (AML, approvals, settings) that later PRs enforce. Hide a button when the permission is missing, but still handle 403.
+
+### Contact details hidden for roles without `users.view`
+Finance can open a transaction but not the user pages, so `GET /transactions/{reference}` returns `user.email` and `user.phone` as **`null`** for them (capture `15-finance-tx-detail-contact-hidden.json`; support sees the real values in `16-support-tx-detail-contact-shown.json`). Same for `user_email` on `/anchor/drifts` and `/anchor/book-transfers`. Keys are always present; render "Hidden" for `null`, never "no email on file". `full_name` is still returned.
+
+### `GET /admin/audit-log` now depends on the role
+Without `audit.view` (support, finance) the server returns only that admin's own rows and **ignores the `actor` filter** (capture `17-support-sees-only-own-audit-rows.json`: three rows, all the caller's). `/audit-log/verify` is 403 for them.
+
+### `GET /admin/admins` (`admins.manage`; capture `09-admins-list.json`)
+```json
+{"items": [{"id": "<uuid>", "email": "a@x.com", "full_name": "A", "role": "support", "is_active": true, "last_login_at": null, "created_at": "2026-12-09T17:19:50.165713+00:00"}], "total": 6}
+```
+`last_login_at` is null until the first sign-in. No password hash or any secret is ever returned.
+
+### `POST /admin/admins` (`admins.manage`, CSRF header; 201)
+Body `{"email", "full_name", "role", "password"}`; password at least 12 characters; email is lower-cased. Response is the same item shape (`01-create-support-admin.json`). Errors:
+| Case | Status and code | Capture |
+|---|---|---|
+| email already used (any letter case) | 409 `ADMIN_EMAIL_IN_USE`, message "An admin with that email already exists." | `04-create-admin-duplicate-email.json` |
+| password under 12 characters | 422 `VALIDATION_ERROR` (`loc` `["body","password"]`; the submitted password is **not** echoed) | `05-create-admin-short-password.json` |
+| role not one of the four | 422 `VALIDATION_ERROR`, message lists the four | `06-create-admin-bad-role.json` |
+| role `superadmin`, `finance` or `compliance` (any role that can approve requests) | **changed in the approvals PR:** 202 with an approval request, see section 9 (`approvals/27-privileged-create-needs-approval.json`). The old 409 `SUPERADMIN_NEEDS_APPROVAL` now only comes from the service layer, never from this route. | `07-create-superadmin-refused.json` is the OLD behaviour (rbac captures, superseded) |
+
+### `PATCH /admin/admins/{id}` (`admins.manage`, CSRF header)
+Body: `role` and/or `is_active`, plus a required `reason` (3 to 500 characters). **Changing `role` now returns 202 with an approval request** (section 9, `approvals/25-role-change-needs-approval.json`); nothing changes until a second person approves. Deactivating (`is_active: false`) still applies at once and returns the item (`25-deactivate-admin.json`). `20-role-change.json` is the OLD 200 behaviour (superseded). Errors:
+| Case | Status and code | Capture |
+|---|---|---|
+| unknown id | 404 `ADMIN_NOT_FOUND` | `21-role-change-unknown-admin.json` |
+| your own id | 409 `CANNOT_MODIFY_SELF`, "You cannot change your own role or access." | `22-role-change-self-refused.json` |
+| `reason` missing | 422 `VALIDATION_ERROR` (`loc` `["body","reason"]`, message "Field required") | `23-role-change-no-reason.json` |
+| nothing to change | 400 `NO_FIELDS` | tests only |
+| would remove the last active super admin | 409 `LAST_SUPERADMIN` | tests only |
+| promote to `superadmin`, or switch a deactivated super admin back on | 409 `SUPERADMIN_NEEDS_APPROVAL` | `07-...` (create); the promote and reactivate cases are tests only |
+
+### UX instructions for the console (roles)
+1. Build the menu from `GET /admin/me` `permissions`. Show a clear "Your role does not allow this" message on `ADMIN_FORBIDDEN`; do not retry.
+2. Creating a super admin, finance or compliance admin, and any role change, is a request: show "Sent for approval" with a link to the request (section 9), not "Created" or "Updated".
+3. The role-change and deactivate forms must ask for a reason and warn "takes effect on their next request".
+4. A user who is deactivated here may still hold a signed-in session until it expires; the next request is refused with 403 `ADMIN_DISABLED`. Session revocation arrives with the 2FA and sessions PR.
+
+## 7. Two-factor sign-in, sessions and step-up (added by the 2FA PR)
+
+Captures: `docs/fe-integration-captures/aml-admin-local/2fa/NN-*.json`, produced by `capture_2fa.py` against the running app on a scratch local Postgres, 2026-12-09. Edits to the captures: passwords, tokens, the secret, the otpauth URI, TOTP codes and recovery codes are replaced by `<...>` placeholders; ids and emails are placeholders on `example.com`. Error `code`/`message` strings are exact.
+
+**What changes for the console.** Sign-in is now two steps for everyone. `POST /admin/login` no longer always signs you in: read `data.status`.
+
+| `data.status` | Meaning | Console does |
+|---|---|---|
+| `mfa_enrol_required` + `enrol_token` | Password right, no authenticator yet (capture 01) | Show the set-up screen (below) |
+| `mfa_required` + `challenge_token` | Password right, authenticator set up (capture 08) | Show a 6-digit code box, with a "use a recovery code" link |
+| `ok` + `admin` + `csrf_token` | Signed in (only after step 2, or when 2FA is relaxed in a test environment) | Go to the dashboard |
+
+No session cookie is set until the second step succeeds. The challenge token lives 5 minutes and is single use; the enrol token lives 15 minutes.
+
+### 7.1 First sign-in: set up the authenticator
+1. `POST /admin/login` returns `mfa_enrol_required` (01).
+2. `POST /admin/2fa/enrol/start {"enrol_token"}` returns `{"secret", "otpauth_uri"}` once (02). Show a QR code of `otpauth_uri` and the `secret` as text. A second call to start replaces an unconfirmed secret (the old one stops working).
+3. `POST /admin/2fa/enrol/confirm {"enrol_token", "code"}`. Wrong code: 401 `ADMIN_2FA_INVALID` "That code is not valid." (03). Right code: 200 signs the admin in (cookies set) and returns `data.recovery_codes`, **ten codes, shown once** (04, values redacted in the capture).
+4. The same enrol token is spent after confirm: 401 `ADMIN_2FA_ENROL_EXPIRED` "Sign in again to set up two-factor." (06).
+
+### 7.2 Every later sign-in
+`POST /admin/login/2fa {"challenge_token", "code"}` or `{"challenge_token", "recovery_code"}`.
+- Success 200: `{"status":"ok","admin":{...},"csrf_token"}` (10). A recovery-code sign-in also returns `recovery_codes_remaining` (17: `9`).
+- Wrong code: 401 `ADMIN_2FA_INVALID` "That code is not valid." (09). The same message is used for an already-used code (16) and an already-used recovery code (18).
+- Spent or unknown challenge: 401 `ADMIN_2FA_CHALLENGE_EXPIRED` "Sign in again to get a new code prompt." (14, 19). Send the user back to the password step.
+- Five wrong codes lock the account: 423 `ADMIN_2FA_LOCKED` "Too many wrong codes. Try again in a few minutes." (20 is the fifth wrong code, 21 is the right code during the lock). **The lock grows:** the first lock is 15 minutes, and every further wrong code after a lock doubles it (30 min, 1 h, ... capped at 24 h) until one correct code clears the count. The message does not give the time; say "try again later or contact a super admin".
+- Rate limits per IP: `/admin/login` 5 a minute, `/admin/login/2fa` 10 a minute; over the limit is a 429 (not captured live).
+
+### 7.3 Step-up (fresh code for risky actions)
+`POST /admin/2fa/step-up {"code"}` (needs the session cookie and the `X-CSRF-Token` header) returns `{"step_up_valid_seconds": 300}` (12); a wrong code is 401 `ADMIN_2FA_INVALID` (13). Wrong step-up codes count toward the same lockout as sign-in.
+**No route requires step-up yet.** Routes that will need it return 403 `STEP_UP_REQUIRED` with `details: {"max_age_seconds": 300}`; when that arrives, open the code box, call step-up, and retry the original request once. This error is covered by tests only (not captured live, because no live route uses it yet).
+
+### 7.4 Sessions
+- Idle expiry 30 minutes of no requests, absolute limit 12 hours, at most 3 sessions per admin (a fourth sign-in signs the oldest out). Any of these ends with 401 `ADMIN_SESSION_EXPIRED` "Session expired" (24 shows the deactivated-admin case). On any 401 from an admin route, send the user to the sign-in screen.
+- Deactivating an admin signs out all of that admin's sessions at once (22 to 24: `/me` 200, then `PATCH /admins/{id}` deactivate 200, then `/me` 401).
+- The CSRF token is now **per session**: use the `csrf_token` returned by the step that signed you in; one from another session is refused (403 `CSRF_FAILED` "CSRF check failed", 07). The cookie value and the header must both equal it.
+- `GET /admin/me` now returns the real `mfa_enrolled` (05: `true`).
+
+### 7.5 Wrong passwords
+Five wrong passwords on one account lock it for 15 minutes; during the lock even the right password returns the usual 401 `ADMIN_INVALID_CREDENTIALS`, so the console cannot tell a lock from a typo. **Not captured live** (covered by tests); say "Check your details or try again in 15 minutes" on every 401 at the password step.
+
+### 7.6 UX the console must surface
+1. **Show the ten recovery codes once, with a "I have saved these" tick before continuing; they cannot be shown again.** Tell the user to store them offline.
+2. Show the remaining count after a recovery-code sign-in, and warn when it is 3 or fewer.
+3. After first deploy every admin is signed out and must set up an authenticator; tell them before release.
+4. Never store codes, secrets or tokens in local storage or logs; the tokens are one-time.
+5. If `ADMIN_2FA_UNAVAILABLE` (503, "Two-factor is unavailable. Ask engineering to reset it.") appears, the stored secret cannot be read; show that message. Not captured live; tests only.
+
+## 9. Approvals, settings and limits (added by the approvals PR)
+
+### 9.1 What this is, in the console's terms
+Some actions are too risky for one person. They become a **request** that a second admin approves or rejects. The request holds the exact action; the approver cannot change it, and an edited request is refused. A request expires after **24 hours**. Actions that become requests:
+
+| Action | Where you start it | Who may ask | Who may approve |
+|---|---|---|---|
+| Manual refund above the threshold (default NGN 50,000) | `POST /admin/refunds/{reference}/trigger` | finance, super admin | finance holds `refund.large.approve` but **cannot approve a request they made**; super admin can approve |
+| Change a setting (limits, refund threshold, switches) | `PUT /admin/settings/{key}` | finance, compliance, super admin | super admin |
+| Change an admin's role | `PATCH /admin/admins/{id}` with `role` | super admin | a different super admin (never the admin concerned) |
+| Create a super admin, finance or compliance admin | `POST /admin/admins` | super admin | a different super admin |
+| Reset an admin's 2FA | `POST /admin/approvals` with `admin.reset_2fa` | super admin | a different super admin (never the admin concerned) |
+
+Refunds at or below the threshold, creating a support admin, and deactivating an admin still happen at once.
+
+### 9.2 Endpoints (cookie session, CSRF header on writes; writes also need a recent step-up)
+| Endpoint | Permission | Notes |
+|---|---|---|
+| `GET /admin/approvals?status=&action_type=&requested_by=&self_approved=&limit=&offset=` | `approvals.view` (finance, compliance, super admin) | `status` is one of `pending approved rejected expired executed`; anything else is 400 `INVALID_STATUS`. `self_approved=true` lists break-glass approvals. Default `limit` 50. `37-approvals-self-approved-filter.json` |
+| `GET /admin/approvals/mine` | `approvals.view_own` (support, finance, compliance, super admin) | Only requests you made. `08-finance-approvals-mine.json` |
+| `GET /admin/approvals/{id}` | `approvals.view` | 404 for an unknown id |
+| `POST /admin/approvals` | `approvals.view` + the action's own permission | For `setting.change`, `admin.role_change`, `admin.reset_2fa` only (`reason` 3 to 500). Refunds and admin creation start from their own routes. 201 with the request (`30-reset-2fa-request.json`); another action type is 422 `APPROVAL_UNKNOWN_ACTION` (`32-approvals-bad-action-type.json`) |
+| `POST /admin/approvals/{id}/approve` body `{"reason"?: string, "break_glass"?: bool}` | the action's approve permission | Step-up required. 200 with the request, now `executed` (`13-boss-approves.json`) |
+| `POST /admin/approvals/{id}/reject` body `{"reason": string}` | whoever could approve it, or the requester (withdraw) | `reason` 3 to 500, else 422 `VALIDATION_ERROR` (`16-boss-rejects-reason-too-short.json`). 200 (`17-boss-rejects.json`) |
+| `GET /admin/settings` | `settings.view` | `01-finance-settings-list.json` |
+| `PUT /admin/settings/{key}` body `{"value": string\|number\|bool, "reason": string}` | `settings.view` + the key's request permission | Step-up required. 202 with the request (`02-finance-sets-threshold.json`) |
+
+**The request object** (every approvals endpoint returns this; it never contains the raw payload, only `summary`):
+```json
+{"id": "<uuid>", "action_type": "setting.change",
+ "summary": {"setting": "refund_approval_threshold", "new_value": "60000.00"},
+ "status": "pending", "reason": "Volume grew, raise the review line",
+ "requested_by": {"id": "<uuid>", "email": "finance@approvals.example.com", "full_name": "Finance Capture"},
+ "requested_at": "2026-12-09T18:33:26.445269+00:00", "expires_at": "2026-12-10T18:33:26.445269+00:00",
+ "decided_by": null, "decided_at": null, "decision_reason": null,
+ "self_approved": false, "executed_at": null,
+ "you_can_approve": false, "you_can_reject": true}
+```
+`summary` differs per `action_type`: `setting.change` `{setting, new_value}`; `refund.large` `{reference, amount, allow_non_failed}` (`20-refund-large-needs-approval.json`); `admin.role_change` `{admin, from_role, to_role}` (`25-...`); `admin.create_privileged` `{email, full_name, role}` (`27-...`); `admin.reset_2fa` `{admin}` (`31-reset-2fa-approved.json`).
+
+### 9.3 Field-nesting traps
+- A request that needs approval returns **202** with `{"approval_required": true, "approval": {...request...}}` (settings, refunds, role change, admin creation). `POST /admin/approvals` and the approve and reject routes return the request object **directly in `data`** (no `approval` wrapper). Handle both shapes.
+- A change that did not need approval (none of the registered settings today) would return 200 with `{"approval_required": false, "key", "before", "after"}`. Not exercised: every registered setting needs approval.
+- The refund route returns **two shapes on 200**: the refund result `{"transaction_reference", "transaction_status", "refund_reference", "refund_amount", "was_created"}` (`19-refund-small-direct.json`) or the 202 above. Asking again after a large refund ran returns 200 with `"was_created": false` and **no new request** (`24-refund-large-after-executed.json`).
+- Approving a 2FA reset also returns `"sessions_revoked": true|false` next to the request fields (`31-reset-2fa-approved.json`). If `false`, tell the approver the admin's old sessions may stay open until they expire.
+- Money in settings and summaries is a **string** (`"60000.00"`), not a number.
+- `you_can_approve` and `you_can_reject` are computed for the **viewer**. Use them to show or hide buttons; do not recompute from role. (Finance holds the refund approve permission yet sees `you_can_approve: false` on a request they made.)
+
+### 9.4 Errors the console must handle (exact strings from the captures)
+| Case | Status and code | Message | Capture |
+|---|---|---|---|
+| value not valid for the setting | 422 `SETTING_INVALID` | "Must be a number." / "Must be at least 1000." / "Cannot be above outbound_limit_per_day_tier0_2 (currently 200000.00)." (`details.key` holds the key) | `03`, `04`, `05` |
+| unknown setting | 404 `SETTING_UNKNOWN` | "That setting does not exist." | `06` |
+| role cannot do it | 403 `ADMIN_FORBIDDEN` | "Your role does not allow this action", `details.permission` names the permission | `07`, `10`, `11`, `22`, `33` |
+| same request already waiting | 409 `APPROVAL_ALREADY_PENDING` | "The same request is already waiting for approval." | `12`, `21` |
+| request no longer pending | 409 `APPROVAL_NOT_PENDING` | "This request is already executed." (or `rejected`; `details.status`) | `14`, `18` |
+| approving your own request | 403 `APPROVAL_SELF_APPROVE` | "A different admin must approve your request." | `28`, `34` |
+| break-glass without a written reason | 422 `BREAK_GLASS_REASON_REQUIRED` | "Self-approval needs a written reason of at least 20 characters." | `35` |
+| break-glass switched off | 403 `BREAK_GLASS_DISABLED` | "Self-approval is switched off. Ask a second approver." | `38` |
+| request expired | 409 `APPROVAL_EXPIRED` | "This request has expired. Ask again." | `39` |
+| step-up too old | 403 `STEP_UP_REQUIRED` | "Confirm with your authenticator code to continue" (`details.max_age_seconds`: 300) | `41` |
+Also (tests only, not captured live): `APPROVER_IS_TARGET` 403 (approving a change to your own account), `APPROVAL_PAYLOAD_CHANGED` 409, `APPROVAL_STALE` 409 (the admin's role changed since the request), `APPROVAL_REQUESTER_INVALID` 409 (the requester was deactivated or lost the permission), `BREAK_GLASS_NOT_NEEDED` 409, `APPROVAL_PAYLOAD_INVALID` 422.
+
+### 9.5 Break-glass (a super admin approving their own request)
+Only a super admin, only when the setting `maker_checker_break_glass_enabled` is on, only with a written reason of at least 20 characters, sent as `{"break_glass": true, "reason": "..."}` on approve (`36-break-glass-ok.json`: `self_approved: true`). It is for the period when there is no second approver. It is recorded as a separate audit action, `approval.break_glass`, and listed by `GET /admin/approvals?self_approved=true`. Finance gets 403 `ADMIN_FORBIDDEN` on it (`33`).
+
+### 9.6 Settings that exist
+`GET /admin/settings` lists each with `key`, `description`, `type`, `value`, `default`, `is_default`, `min`, `max`, `choices`, `needs_approval`, `request_permission`, `pending_approval_id`, `updated_at`: `outbound_limit_per_tx_tier0_2`, `outbound_limit_per_day_tier0_2`, `outbound_limit_per_tx_tier3`, `outbound_limit_per_day_tier3` (customer transfer limits, NGN), `refund_approval_threshold`, `maker_checker_break_glass_enabled`, and `aml_engine_mode` (enum, default `off`, request permission `aml.rules.request`; the engine itself ships in a later PR). A limit change takes effect for customers **within about one minute** of approval (the app caches settings for 60 seconds). The per-transfer limit cannot be above the daily one for the same tier.
+
+### 9.7 UX instructions for the console
+1. Every 202 means "waiting for a second person": show a banner with the request and a link, never "saved". The old value stays in force; show it as current and the new one as "pending" (`pending_approval_id` on the settings list marks the key).
+2. The approver screen shows `summary` and `reason` and the requester; hide Approve when `you_can_approve` is false and explain why (own request, or role).
+3. Ask for a step-up code before the first approve or setting change; on `STEP_UP_REQUIRED` open the code prompt, then retry once (see section 7).
+4. Break-glass is a separate, red, confirm-twice action with a mandatory reason field of at least 20 characters. Never offer it unless the viewer is a super admin and the request is theirs.
+5. Show a refund as "sent for approval" when the response has `approval_required`; do not show a success toast.
+6. An expired request shows as `expired`; the requester must ask again (a new request, not a reopen).
+7. After approving a role change or a 2FA reset, tell the approver the admin's current sessions may stay open until they expire (a 2FA reset ends them at once: `sessions_revoked`).
+
+## 10. Verification table
+| Behaviour | Status |
+|---|---|
+| List, filters, bad filter, 401, verify ok, verify broken then restored, login ok/failed, logout, `user.view`, `user.update` with reason | **verified live** (local app, scratch Postgres, 2026-12-09) |
+| Database refuses UPDATE, DELETE, TRUNCATE (`16-db-guard-trigger.txt`) | **verified live** with psql on the scratch Postgres |
+| `admin.login_blocked`, `user.resend_verification`, `refund.trigger`, `transaction.requery` and `_result`, `anchor.book_transfer_retry`, `anchor.drift_acknowledge`, `transfer_report.resolve` rows | **not exercised live** (needs Anchor, providers and seeded money rows); verified by `tests/api/test_admin_audit_log.py` only. Row shapes for these are not captured |
+| 500 when the audit write fails | **not exercised live**; verified by tests that force the failure. The exact 500 body is the app's generic server-error envelope, not captured |
+| 429 on `/audit-log/verify` | **not exercised live**; limit declared in code (6 per minute) |
+| Anything on staging | **not run** (needs Adebayo's typed permission and a staging test admin) |
+| `/me` for all four roles, 403 `ADMIN_FORBIDDEN` (support, finance), admin create (201), duplicate email, short password, bad role, superadmin refused, list, role change, unknown admin, self change, missing reason, deactivate, support sees only own audit rows, compliance verify, finance contact details hidden, support sees them | **verified live** (local app, scratch Postgres, 2026-12-09; `rbac/` captures) |
+| `NO_FIELDS`, `LAST_SUPERADMIN`, promote or reactivate to super admin refused, denial audit throttling, case-insensitive email clash, `ADMIN_DISABLED` after deactivation | **not captured live**; verified by `tests/api/test_admin_permissions.py` and `tests/pg/test_admin_management_race.py` only |
+| Which routes need which permission | verified by the pinned route table in `tests/api/test_admin_permissions.py` (every route in the app is walked) |
+| Enrol required, enrol start, wrong code, enrol confirm, enrol token spent, `/me` `mfa_enrolled: true`, CSRF refused, `mfa_required`, wrong code, sign-in ok, step-up ok and wrong, spent challenge, replayed code refused, recovery code ok and reused, unknown challenge, lock at fifth wrong code and during lock, deactivation ends sessions | **verified live** (local app, scratch Postgres, 2026-12-09; `2fa/` captures) |
+| Escalating lock durations (30 min, 1 h, ...), idle 30 min and absolute 12 h expiry, 3-session cap, wrong-password lock, parallel guess cap, `STEP_UP_REQUIRED`, `ADMIN_2FA_UNAVAILABLE`, 429 on the sign-in steps | **not captured live** (long timers or no live route yet); verified by `tests/api/test_admin_login_2fa.py`, `tests/services/test_admin_totp_service.py`, `tests/services/test_admin_session_store.py` |
+| Anything on staging | **not run** (needs Adebayo's typed permission and a staging test admin) |
+| Setting change request (202), bad value, below minimum, ordering, unknown key, support denied, inbox and mine, finance cannot approve, same request twice, approve (200), approve again, reject (short reason, ok), approve after reject, small refund direct, large refund request, repeat refund no-op, support refund denied, refund approve, role change request, support admin created directly, privileged admin request, requester cannot approve, role change approved, 2FA reset request and approval (`sessions_revoked`), unknown action type, finance break-glass refused, self-approve refused, break-glass reason, break-glass ok, `self_approved` filter, break-glass switched off, expired request, `STEP_UP_REQUIRED` | **verified live** (local app, scratch Postgres and Redis, 2026-12-09; `approvals/` captures; script `capture_approvals.py`) |
+| The expired-request capture (`39`) | live, but **prepared** by moving that request's `expires_at` into the past in the scratch database (a real expiry takes 24 h) |
+| The `STEP_UP_REQUIRED` capture (`41`) | live, but **prepared** by ageing the session's `mfa_at` in the scratch Redis (the window is 5 minutes) |
+| Limits and threshold actually applied to customer transfers and refunds, cache within 60 s, fallback to defaults on a bad stored value, per-action approve permissions, executor failure rollback, requester deactivated, race of two approvers, identical requests at once | **not captured live**; verified by `tests/services/test_admin_approval_service.py`, `tests/services/test_outbound_limits_from_settings.py`, `tests/api/test_admin_settings.py` and the Postgres race tests in `tests/pg/test_admin_approval_race.py` |
+| `GET /approvals/{id}` unknown id (404), `INVALID_STATUS`, reject by the requester (withdraw) | **not captured live**; tests only |
+| `aml_engine_mode` | listed live (default `off`); nothing reads it yet |
+| Anything on staging | **not run** (needs Adebayo's typed permission and a staging test admin) |

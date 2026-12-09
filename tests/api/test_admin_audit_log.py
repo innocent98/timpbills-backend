@@ -1,0 +1,542 @@
+"""Admin audit log wiring (AML plan Task 1, Review Focus 4).
+
+Every admin write route, login, logout and failed login writes a chained audit
+row in the same transaction as the action; if the audit insert fails the action
+must not have happened; user-detail views are recorded; the log is readable and
+verifiable through GET /admin/audit-log and /verify.
+"""
+import uuid
+from decimal import Decimal
+from unittest.mock import patch
+
+import pytest
+
+from app.api.deps import get_email_provider
+from app.core.security import hash_password
+from app.db.models._enums import TransactionStatus, TransactionType
+from app.db.models.admin_audit_log import AdminAuditLog
+from app.db.models.admin_user import AdminUser
+from app.db.models.transaction import Transaction
+from app.db.models.user import User
+from app.integrations.email.fake import FakeEmailClient
+from app.main import app
+from app.services.admin_audit_service import AdminAuditService
+from app.utils.references import new_transaction_reference
+from tests.api.test_admin_anchor_book_transfers import _row as _book_row
+from tests.api.test_admin_anchor_book_transfers import _user as _book_user
+from tests.api.test_admin_anchor_drifts import _drift
+from tests.api.test_admin_anchor_drifts import _user as _drift_user
+from tests.api.test_admin_refunds import _seed_failed_bill_tx, _seed_target_user
+from tests.api.test_admin_transfer_reports import _seed as _seed_reports
+
+API = "/api/v1/admin"
+
+
+def _rows(db):
+    db.expire_all()
+    return db.query(AdminAuditLog).order_by(AdminAuditLog.id).all()
+
+
+def _plain_user(db, *, verified=False):
+    u = User(
+        email=f"t{uuid.uuid4().hex[:6]}@x.com",
+        phone=f"+23480{uuid.uuid4().int % 10**8:08d}",
+        full_name="Target Person",
+        password_hash=hash_password("x" * 16),
+        email_verified=verified,
+    )
+    db.add(u)
+    db.commit()
+    db.refresh(u)
+    return u
+
+
+# --- fixture table: one valid call per write route -------------------------
+# (method, route template as registered, action, builder(db) -> (url, json))
+
+
+def _case_refund(db):
+    u = _seed_target_user(db)
+    tx = _seed_failed_bill_tx(db, u.id)
+    return f"{API}/refunds/{tx.reference}/trigger", {"reason": "stuck on provider"}
+
+
+def _case_resend(db):
+    u = _plain_user(db, verified=False)
+    return f"{API}/users/{u.id}/resend-verification-email", None
+
+
+def _case_requery(db):
+    u = _plain_user(db)
+    tx = Transaction(
+        user_id=u.id, reference=new_transaction_reference(user_id=str(u.id)),
+        type=TransactionType.airtime, status=TransactionStatus.success,
+        amount=Decimal("100.00"), fee=Decimal("0.00"), meta={},
+    )
+    db.add(tx)
+    db.commit()
+    return f"{API}/transactions/{tx.reference}/requery", None
+
+
+def _case_retry(db):
+    row = _book_row(db, _book_user(db))
+    return f"{API}/anchor/book-transfers/{row.id}/retry", None
+
+
+def _case_drift(db):
+    d = _drift(db, _drift_user(db))
+    return f"{API}/anchor/drifts/{d.id}/acknowledge", {"note": "checked with anchor"}
+
+
+def _case_report(db):
+    _a, _b, r1, _r2 = _seed_reports(db)
+    return f"{API}/transfer-reports/{r1.id}/resolve", {"resolution_note": "sorted out"}
+
+
+def _case_update_user(db):
+    u = _plain_user(db)
+    return f"{API}/users/{u.id}", {"full_name": "Renamed Person"}
+
+
+def _case_admin_create(db):
+    return f"{API}/admins", {"email": "fresh.admin@example.com", "full_name": "Fresh Admin",
+                             "role": "support", "password": ("x" * 16)}
+
+
+def _case_admin_update(db):
+    t = AdminUser(email="tgt@x.com", password_hash="h", full_name="Tgt")
+    db.add(t)
+    db.commit()
+    return f"{API}/admins/{t.id}", {"role": "finance", "reason": "moved teams"}
+
+
+def _pending_setting_request(db):
+    from app.db.models.admin_user import AdminRole
+    from app.services.admin_approval_service import AdminApprovalService
+
+    maker = AdminUser(email="maker@x.com", password_hash="h", full_name="Maker",
+                      role=AdminRole.finance)
+    db.add(maker)
+    db.commit()
+    return AdminApprovalService.request(
+        db, actor=maker, action_type="setting.change",
+        payload={"key": "refund_approval_threshold", "value": "60000.00"}, reason="finance asked",
+    )
+
+
+def _case_approval_create(db):
+    return f"{API}/approvals", {
+        "action_type": "setting.change",
+        "payload": {"key": "refund_approval_threshold", "value": "60000"}, "reason": "raise it",
+    }
+
+
+def _case_approval_approve(db):
+    a = _pending_setting_request(db)
+    return f"{API}/approvals/{a.id}/approve", {"reason": "checked with finance"}
+
+
+def _case_approval_reject(db):
+    a = _pending_setting_request(db)
+    return f"{API}/approvals/{a.id}/reject", {"reason": "not now"}
+
+
+def _case_setting_put(db):
+    return f"{API}/settings/refund_approval_threshold", {"value": "70000", "reason": "raise it"}
+
+
+WRITE_CASES = {
+    ("POST", "/api/v1/admin/admins"): ("admin.create", _case_admin_create),
+    ("PATCH", "/api/v1/admin/admins/{admin_id}"): ("approval.requested", _case_admin_update),
+    ("POST", "/api/v1/admin/approvals"): ("approval.requested", _case_approval_create),
+    ("POST", "/api/v1/admin/approvals/{approval_id}/approve"): (
+        ("approval.approved", "setting.change"), _case_approval_approve),
+    ("POST", "/api/v1/admin/approvals/{approval_id}/reject"): (
+        "approval.rejected", _case_approval_reject),
+    ("PUT", "/api/v1/admin/settings/{key}"): ("approval.requested", _case_setting_put),
+    ("POST", "/api/v1/admin/refunds/{reference}/trigger"): ("refund.trigger", _case_refund),
+    ("POST", "/api/v1/admin/users/{user_id}/resend-verification-email"): (
+        "user.resend_verification", _case_resend),
+    ("POST", "/api/v1/admin/transactions/{reference}/requery"): ("transaction.requery", _case_requery),
+    ("POST", "/api/v1/admin/anchor/book-transfers/{transfer_id}/retry"): (
+        "anchor.book_transfer_retry", _case_retry),
+    ("POST", "/api/v1/admin/anchor/drifts/{drift_id}/acknowledge"): (
+        "anchor.drift_acknowledge", _case_drift),
+    ("POST", "/api/v1/admin/transfer-reports/{report_id}/resolve"): (
+        "transfer_report.resolve", _case_report),
+    ("PATCH", "/api/v1/admin/users/{user_id}"): ("user.update", _case_update_user),
+}
+
+# Auth routes audit themselves in dedicated tests (below and in test_admin_login_2fa.py).
+AUTH_WRITE_ROUTES = {
+    ("POST", "/api/v1/admin/login"),
+    ("POST", "/api/v1/admin/logout"),
+    ("POST", "/api/v1/admin/login/2fa"),
+    ("POST", "/api/v1/admin/2fa/enrol/start"),
+    ("POST", "/api/v1/admin/2fa/enrol/confirm"),
+    ("POST", "/api/v1/admin/2fa/step-up"),
+}
+
+
+def _admin_write_routes():
+    out = set()
+    for r in app.routes:
+        path = getattr(r, "path", "")
+        if not path.startswith("/api/v1/admin"):
+            continue
+        for m in getattr(r, "methods", None) or ():
+            if m in ("POST", "PUT", "PATCH", "DELETE"):
+                out.add((m, path))
+    return out
+
+
+def test_fixture_table_covers_every_admin_write_route():
+    """A new admin write route without an audit case fails here."""
+    assert _admin_write_routes() - AUTH_WRITE_ROUTES == set(WRITE_CASES)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("key", sorted(WRITE_CASES))
+async def test_every_admin_write_route_writes_audit_row(admin_ctx, login_admin, key):
+    client, db, _ = admin_ctx
+    app.dependency_overrides[get_email_provider] = lambda: FakeEmailClient()
+    csrf = await login_admin()
+    action, builder = WRITE_CASES[key]
+    url, body = builder(db)
+    before_ids = {r.id for r in _rows(db)}
+
+    r = await client.request(key[0], url, json=body, headers={"X-CSRF-Token": csrf})
+    assert r.status_code in (200, 201, 202), r.text
+
+    new = [x for x in _rows(db) if x.id not in before_ids]
+    assert [x.action for x in new] == ([action] if isinstance(action, str) else list(action))
+    row = new[0]
+    admin = db.query(AdminUser).filter_by(email="ops@x.com").one()
+    assert row.actor_admin_id == admin.id and row.actor_email == "ops@x.com"
+    assert row.actor_role == "superadmin"
+    assert row.target_type and row.target_id
+    assert AdminAuditService.verify_chain(db).ok is True
+
+
+@pytest.mark.asyncio
+async def test_audit_failure_rolls_back_action(admin_ctx, login_admin):
+    client, db, _ = admin_ctx
+    csrf = await login_admin()
+    u = _plain_user(db)
+    with patch.object(AdminAuditService, "record", side_effect=RuntimeError("audit down")):
+        with pytest.raises(RuntimeError):
+            await client.patch(
+                f"{API}/users/{u.id}", json={"full_name": "Should Not Stick"},
+                headers={"X-CSRF-Token": csrf},
+            )
+    db.expire_all()
+    assert db.get(User, u.id).full_name == "Target Person"
+
+
+@pytest.mark.asyncio
+async def test_audit_failure_rolls_back_drift_acknowledge(admin_ctx, login_admin):
+    from app.db.models.anchor_balance_drift import AnchorBalanceDrift, DriftStatus
+
+    client, db, _ = admin_ctx
+    csrf = await login_admin()
+    d = _drift(db, _drift_user(db))
+    with patch.object(AdminAuditService, "record", side_effect=RuntimeError("audit down")):
+        with pytest.raises(RuntimeError):
+            await client.post(
+                f"{API}/anchor/drifts/{d.id}/acknowledge", json={"note": "checked it"},
+                headers={"X-CSRF-Token": csrf},
+            )
+    db.expire_all()
+    assert db.get(AnchorBalanceDrift, d.id).status is DriftStatus.open
+
+
+@pytest.mark.asyncio
+async def test_audit_failure_blocks_refund(admin_ctx, login_admin):
+    client, db, _ = admin_ctx
+    csrf = await login_admin()
+    u = _seed_target_user(db)
+    tx = _seed_failed_bill_tx(db, u.id)
+    with patch.object(AdminAuditService, "record", side_effect=RuntimeError("audit down")):
+        with pytest.raises(RuntimeError):
+            await client.post(
+                f"{API}/refunds/{tx.reference}/trigger", json={"reason": "stuck on provider"},
+                headers={"X-CSRF-Token": csrf},
+            )
+    db.expire_all()
+    refunds = db.query(Transaction).filter(Transaction.type == TransactionType.refund).count()
+    assert refunds == 0
+    assert db.get(Transaction, tx.id).status is TransactionStatus.failed
+
+
+@pytest.mark.asyncio
+async def test_user_update_audit_masks_pii_and_stores_reason(admin_ctx, login_admin):
+    client, db, _ = admin_ctx
+    csrf = await login_admin()
+    u = _plain_user(db)
+    old_email = u.email
+    r = await client.patch(
+        f"{API}/users/{u.id}",
+        json={"email": "brand.new@example.com", "reason": "customer asked by phone"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert r.status_code == 200, r.text
+    row = [x for x in _rows(db) if x.action == "user.update"][0]
+    blob = str(row.before) + str(row.after)
+    assert old_email not in blob and "brand.new@example.com" not in blob
+    assert row.before["email"].count("***") >= 1 and "~" in row.after["email"]
+    assert row.reason == "customer asked by phone"
+
+
+@pytest.mark.asyncio
+async def test_login_success_logout_and_failure_recorded(admin_ctx, monkeypatch):
+    from app.core.config import settings
+
+    # the session cookie is Secure; let the plain-http test client send it back
+    monkeypatch.setattr(settings, "ADMIN_COOKIE_SECURE", False)
+    client, db, _ = admin_ctx
+    admin = AdminUser(email="ops@x.com", password_hash=hash_password("x" * 16), full_name="Ops")
+    db.add(admin)
+    db.commit()
+
+    bad = await client.post(f"{API}/login", json={"email": "ops@x.com", "password": "wrong"})
+    assert bad.status_code == 401
+    ghost = await client.post(f"{API}/login", json={"email": "ghost@x.com", "password": "wrong"})
+    assert ghost.status_code == 401
+    ok = await client.post(f"{API}/login", json={"email": "ops@x.com", "password": ("x" * 16)})
+    assert ok.status_code == 200
+    out = await client.post(f"{API}/logout", headers={"X-CSRF-Token": ok.json()["data"]["csrf_token"]})
+    assert out.status_code == 200
+
+    rows = _rows(db)
+    assert [x.action for x in rows] == [
+        "admin.login_failed", "admin.login_failed", "admin.login", "admin.logout",
+    ]
+    known, unknown, login, logout = rows
+    # failures never store the typed password; the email is masked
+    assert "wrong" not in str(known.after) + str(unknown.after) + str(known.reason)
+    assert "ghost@x.com" not in str(unknown.after) and "ops@x.com" not in str(known.after)
+    # the actor of a failed login is unauthenticated; a known email is the target
+    assert known.actor_admin_id is None and known.target_id == str(admin.id)
+    assert unknown.actor_admin_id is None and unknown.target_id is None
+    assert login.actor_admin_id == admin.id and logout.actor_admin_id == admin.id
+    assert AdminAuditService.verify_chain(db).ok is True
+
+
+@pytest.mark.asyncio
+async def test_disabled_admin_login_recorded(admin_ctx):
+    client, db, _ = admin_ctx
+    a = AdminUser(email="off@x.com", password_hash=hash_password("x" * 16),
+                  full_name="Off", is_active=False)
+    db.add(a)
+    db.commit()
+    r = await client.post(f"{API}/login", json={"email": "off@x.com", "password": ("x" * 16)})
+    assert r.status_code == 403
+    assert [x.action for x in _rows(db)] == ["admin.login_blocked"]
+
+
+@pytest.mark.asyncio
+async def test_logout_without_session_writes_nothing(admin_ctx):
+    client, db, _ = admin_ctx
+    r = await client.post(f"{API}/logout")
+    assert r.status_code == 200
+    assert _rows(db) == []
+
+
+@pytest.mark.asyncio
+async def test_user_detail_view_is_audited_but_not_the_list(admin_ctx, login_admin):
+    client, db, _ = admin_ctx
+    await login_admin()
+    u = _plain_user(db)
+    assert (await client.get(f"{API}/users")).status_code == 200
+    assert _rows(db) == []
+    assert (await client.get(f"{API}/users/{u.id}")).status_code == 200
+    rows = _rows(db)
+    assert [x.action for x in rows] == ["user.view"]
+    assert rows[0].target_type == "user" and rows[0].target_id == str(u.id)
+    # an unknown user is not audited
+    assert (await client.get(f"{API}/users/{uuid.uuid4()}")).status_code == 404
+    assert len(_rows(db)) == 1
+
+
+@pytest.mark.asyncio
+async def test_audit_log_list_filters_and_shape(admin_ctx, login_admin):
+    client, db, _ = admin_ctx
+    csrf = await login_admin()
+    u = _plain_user(db)
+    await client.get(f"{API}/users/{u.id}")
+    await client.patch(f"{API}/users/{u.id}", json={"full_name": "Renamed Person"},
+                       headers={"X-CSRF-Token": csrf})
+
+    r = await client.get(f"{API}/audit-log")
+    assert r.status_code == 200
+    data = r.json()["data"]
+    assert data["total"] == 2 and data["limit"] == 50 and data["offset"] == 0
+    first = data["items"][0]
+    assert first["action"] == "user.update"  # newest first
+    assert {"id", "occurred_at", "actor", "action", "target_type", "target_id", "before", "after",
+            "reason", "ip_address", "request_id", "prev_hash", "row_hash"} <= set(first)
+    assert first["actor"]["email"] == "ops@x.com" and first["actor"]["role"] == "superadmin"
+
+    r = await client.get(f"{API}/audit-log", params={"action": "user.view"})
+    assert [i["action"] for i in r.json()["data"]["items"]] == ["user.view"]
+    r = await client.get(f"{API}/audit-log", params={"target_type": "user", "target_id": str(u.id)})
+    assert r.json()["data"]["total"] == 2
+    admin = db.query(AdminUser).one()
+    r = await client.get(f"{API}/audit-log", params={"actor": str(admin.id), "limit": 1, "offset": 1})
+    assert len(r.json()["data"]["items"]) == 1 and r.json()["data"]["total"] == 2
+    r = await client.get(f"{API}/audit-log", params={"from": "2999-01-01T00:00:00Z"})
+    assert r.json()["data"]["total"] == 0
+    r = await client.get(f"{API}/audit-log", params={"actor": "not-a-uuid"})
+    assert r.status_code == 400 and r.json()["error"]["code"] == "INVALID_FILTER"
+
+
+@pytest.mark.asyncio
+async def test_audit_log_verify_endpoint_reports_chain_and_break(admin_ctx, login_admin):
+    from sqlalchemy import text
+
+    client, db, _ = admin_ctx
+    csrf = await login_admin()
+    u = _plain_user(db)
+    for n in ("A One", "B Two", "C Three"):
+        await client.patch(f"{API}/users/{u.id}", json={"full_name": n},
+                           headers={"X-CSRF-Token": csrf})
+    r = await client.get(f"{API}/audit-log/verify")
+    assert r.status_code == 200
+    assert r.json()["data"] == {"ok": True, "first_break_id": None, "checked": 3}
+
+    victim = _rows(db)[1]
+    db.execute(text("UPDATE admin_audit_log SET action = 'tampered' WHERE id = :i"), {"i": victim.id})
+    db.commit()
+    r = await client.get(f"{API}/audit-log/verify")
+    assert r.json()["data"] == {"ok": False, "first_break_id": victim.id, "checked": 2}  # rows examined up to the break
+
+
+@pytest.mark.asyncio
+async def test_audit_log_endpoints_require_admin(admin_ctx):
+    client, _, _ = admin_ctx
+    assert (await client.get(f"{API}/audit-log")).status_code == 401
+    assert (await client.get(f"{API}/audit-log/verify")).status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_logout_revokes_session_even_if_audit_write_fails(admin_ctx, login_admin):
+    from app.core.config import settings
+
+    client, db, redis = admin_ctx
+    await login_admin()
+    sid = client.cookies.get(settings.ADMIN_SESSION_COOKIE_NAME)
+    assert await redis.get(f"admin_session:{sid}") is not None
+    with patch.object(AdminAuditService, "record", side_effect=RuntimeError("audit down")):
+        r = await client.post(f"{API}/logout")
+    assert r.status_code == 200
+    assert await redis.get(f"admin_session:{sid}") is None  # session is gone
+    assert _rows(db) == []  # and nothing was half-written
+
+
+# --- requery: audit first, outcome second -----------------------------------
+
+
+@pytest.mark.asyncio
+async def test_requery_in_flight_writes_start_and_result_rows(admin_ctx, login_admin):
+    from tests.api.test_admin_requery import (
+        _delivered,
+        _override_vtpass,
+        _seed_bill_tx,
+        _seed_user,
+        _seed_wallet,
+        _StubVTPass,
+    )
+
+    client, db, _ = admin_ctx
+    csrf = await login_admin()
+    u = _seed_user(db)
+    _seed_wallet(db, u.id, balance=Decimal("0.00"))
+    tx = _seed_bill_tx(db, u.id)
+    stub = _StubVTPass()
+    stub.set_response(tx.reference, _delivered(tx.reference, tx.amount))
+    _override_vtpass(stub)
+    r = await client.post(f"{API}/transactions/{tx.reference}/requery", headers={"X-CSRF-Token": csrf})
+    assert r.status_code == 200, r.text
+    assert [x.action for x in _rows(db)] == ["transaction.requery", "transaction.requery_result"]
+    assert _rows(db)[1].after["status"] == "success"
+    assert AdminAuditService.verify_chain(db).ok is True
+
+
+@pytest.mark.asyncio
+async def test_requery_audit_failure_means_provider_never_called(admin_ctx, login_admin):
+    from tests.api.test_admin_requery import (
+        _override_vtpass,
+        _seed_bill_tx,
+        _seed_user,
+        _seed_wallet,
+        _StubVTPass,
+    )
+
+    client, db, _ = admin_ctx
+    csrf = await login_admin()
+    u = _seed_user(db)
+    _seed_wallet(db, u.id, balance=Decimal("0.00"))
+    tx = _seed_bill_tx(db, u.id)
+    _override_vtpass(_StubVTPass())  # raises AssertionError if requery() is reached
+    with patch.object(AdminAuditService, "record", side_effect=RuntimeError("audit down")):
+        with pytest.raises(RuntimeError):
+            await client.post(
+                f"{API}/transactions/{tx.reference}/requery", headers={"X-CSRF-Token": csrf}
+            )
+    db.expire_all()
+    assert db.get(Transaction, tx.id).status is TransactionStatus.processing
+
+
+# --- the remaining write routes roll back when the audit insert fails --------
+
+
+@pytest.mark.asyncio
+async def test_audit_failure_rolls_back_retry_and_report_resolve(admin_ctx, login_admin):
+    from app.db.models._enums import TransferReportStatus
+    from app.db.models.transfer_report import TransferReport
+
+    client, db, _ = admin_ctx
+    csrf = await login_admin()
+    row = _book_row(db, _book_user(db))
+    before_next = row.next_attempt_at
+    _a, _b, r1, _r2 = _seed_reports(db)
+    with patch.object(AdminAuditService, "record", side_effect=RuntimeError("audit down")):
+        with pytest.raises(RuntimeError):
+            await client.post(f"{API}/anchor/book-transfers/{row.id}/retry",
+                              headers={"X-CSRF-Token": csrf})
+        with pytest.raises(RuntimeError):
+            await client.post(f"{API}/transfer-reports/{r1.id}/resolve",
+                              json={"resolution_note": "should not stick"},
+                              headers={"X-CSRF-Token": csrf})
+    db.expire_all()
+    assert db.get(TransferReport, r1.id).status is TransferReportStatus.open
+    assert db.get(type(row), row.id).next_attempt_at == before_next
+
+
+@pytest.mark.asyncio
+async def test_login_audit_failure_means_no_session(admin_ctx, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "ADMIN_COOKIE_SECURE", False)
+    client, db, redis = admin_ctx
+    db.add(AdminUser(email="ops@x.com", password_hash=hash_password("x" * 16), full_name="Ops"))
+    db.commit()
+    with patch.object(AdminAuditService, "record", side_effect=RuntimeError("audit down")):
+        with pytest.raises(RuntimeError):
+            await client.post(f"{API}/login", json={"email": "ops@x.com", "password": ("x" * 16)})
+    assert [k async for k in redis.scan_iter("admin_session:*")] == []
+    assert settings.ADMIN_SESSION_COOKIE_NAME not in client.cookies
+
+
+@pytest.mark.asyncio
+async def test_verify_endpoint_default_window_and_rate_limit_declared(admin_ctx, login_admin):
+    client, db, _ = admin_ctx
+    csrf = await login_admin()
+    u = _plain_user(db)
+    for n in ("A One", "B Two", "C Three"):
+        await client.patch(f"{API}/users/{u.id}", json={"full_name": n},
+                           headers={"X-CSRF-Token": csrf})
+    r = await client.get(f"{API}/audit-log/verify", params={"limit": 2})
+    assert r.json()["data"] == {"ok": True, "first_break_id": None, "checked": 2}
+    r = await client.get(f"{API}/audit-log/verify", params={"limit": 0})
+    assert r.status_code == 422

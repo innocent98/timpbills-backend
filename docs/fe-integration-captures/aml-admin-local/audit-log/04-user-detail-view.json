@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/users/fd1ddad9-73ef-4eb4-a7a8-27f99e6ebb72",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "fd1ddad9-73ef-4eb4-a7a8-27f99e6ebb72",
+        "full_name": "Capture User",
+        "email": "capture.user@example.com",
+        "phone": "+2348000000001",
+        "anchor": null,
+        "migration": null,
+        "kyc_tier": 0,
+        "email_verified": false,
+        "phone_verified": false,
+        "status": "active",
+        "created_at": "2026-12-09T17:04:45.614667+00:00",
+        "wallet_balance": "0.00",
+        "wallet_cap": "0.00",
+        "referral": {
+          "code": "SENQB7",
+          "referred_count": 0
+        },
+        "recent_transactions": []
+      },
+      "error": null,
+      "request_id": "76da74ae45b5495cbb1a58f91773b0f3"
+    }
+  }
+}

@@ -56,10 +56,10 @@ Why: Anchor requires AML controls and a real admin back-office before approving 
 - [x] Adebayo approval of the plan and N1 to N21 ("approve with defaults", 2026-12-09 17:38 WAT, confirmed again 18:00 WAT)
 - [ ] Anchor answers Q1 to Q11 and the AML requirement list pasted into the plan
 - [x] Task 0 manual refund guards (PR #93 `fix/admin-refund-guards`, merged 2026-12-09)
-- [ ] Task 1 admin audit log, hash chained, append only (`feature/aml-audit-log`)
-- [ ] Task 2 admin roles and permissions, default deny (`feature/aml-admin-rbac`)
-- [ ] Task 3 two-factor login and session rules (`feature/aml-admin-2fa-sessions`)
-- [ ] Task 4 settings write path and two-person approvals (`feature/aml-approvals-settings`)
+- [ ] Task 1 admin audit log, hash chained, append only (`feature/aml-admin-audit-log`): built, PR #104 open (replaces closed #96), not merged; ticks when merged and CI green
+- [ ] Task 2 admin roles and permissions, default deny (`feature/aml-admin-roles`): built, PR #105 open (replaces closed #101), stacked on #104, not merged
+- [ ] Task 3 two-factor login and session rules (`feature/aml-admin-2fa`): built, PR open, stacked on #105, not merged
+- [ ] Task 4 settings write path and two-person approvals (`feature/aml-approvals-settings`): built, PR open (stacked on #106), not merged; maker-checker with break-glass, settings registry, limits and refund threshold from settings, expiry sweep, FE guide section 9 with 42 live captures, Opus reviewed (SOP `2026-12-10-aml-approvals-settings.md`)
 - [ ] Task 5a user access states: restrict, suspend, reactivate, close (`feature/aml-user-access-state`)
 - [ ] Task 5b Anchor freeze and unfreeze, frozen-state reconcile (`feature/aml-anchor-freeze`)
 - [ ] Task 6a transaction facts, device capture, extended search (`feature/aml-transaction-facts`)
@@ -542,7 +542,47 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
 
 ## 🟨 UI redesign backend gaps, account limits (`feature/ui-account-limits`, 2026-12-09; ledger `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`)
 
-- [ ] Gap 8: `GET /account/limits` (SOP `docs/sop/2026-12-09-ui-account-limits.md`)
+- [x] Gap 8: `GET /account/limits` (SOP `docs/sop/2026-12-09-ui-account-limits.md`)
   - [x] Tier, per-transfer and daily limits, usage today, balance max (live from the tier), next tier, tiers table, built on the enforced tables
   - [x] Tests, local captures, FE guide, SOP
+  - [x] CI green, merged (#113, 2026-12-09)
+
+## 🟨 UI redesign backend gaps, statements (`feature/ui-statements`, 2026-12-09; ledger `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`)
+
+- [x] Gap 7: account statements as CSV or PDF (SOP `docs/sop/2026-12-09-ui-statements.md`)
+  - [x] `GET /statements` month list and `GET /statements/download` (366 day and 5000 row caps, owner only, 10 per hour)
+  - [x] Dependency free PDF writer (`app/utils/simple_pdf.py`), CSV with formula injection guard, meta whitelist
+  - [x] Tests, local captures, FE guide, SOP
+  - [x] CI green, merged (#112, 2026-12-09)
+
+## 🟨 Bank `logo_url` (`feature/bank-logo-url`, 2026-12-09)
+
+- [x] Logos served from our own files, `logo_url` at read time (SOP `docs/sop/2026-12-09-bank-logo-url.md`)
+  - [x] Registry (files named by NIP code, `?v=` content hash), file route with nosniff and sandbox CSP
+  - [x] `logo_url` on `GET /transfers/banks` and the resolve bank route; `meta.bank_logo_url` on transactions
+  - [x] Tests, local captures, FE guide, SOP
+  - [x] CI green, merged (#119, 2026-12-09)
+  - [x] Same field on frequent banks (#115)
+  - [ ] Same field on recents/favourites (#109) after it merges
+  - [x] Logo files (`feature/bank-logo-files`, 2026-12-09): official logos from bank sites and Wikimedia, re-encoded 256x256 PNG, `SOURCES.md`
+    - [x] 38 files for 27 banks and fintechs (+ wallet and legacy codes); test guards format, size and a source row
+    - [x] Captures and FE guide refreshed with the real files
+    - [x] CI green, merged (#120)
+    - [ ] Union Bank `000018` and Titan Trust `000025` (Union site blocks automated download; Titan Trust merged into Union)
+
+## ✅ Own bank code setting (`fix/own-bank-code-setting`, 2026-12-09)
+
+- [x] `ANCHOR_OWN_BANK_CODE` replaces the Providus constant in the free route and the NIP guard (SOP `docs/sop/2026-12-09-own-bank-code-setting.md`)
+  - [x] Required outside dev/test (boot refuses), six digits; row-stored bank code also counts as ours
+  - [x] Tests, SOP; codes from Anchor's bank list: staging `000023` (Providus), production `120001` (9PSB)
+  - [x] Env values in the encrypted env files (lead, #116), merged before this PR
+  - [x] Opus review (HIGH + 2 MEDIUM + LOW fixed)
+  - [x] CI green, merged (#117, 19933a6, live on staging 2026-12-09)
+  - [x] #109 favourites purge switched to the setting (pushed to #109)
+
+## 🟨 UI redesign backend gaps, frequent banks (`feature/ui-frequent-banks`, 2026-12-09; ledger `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`)
+
+- [ ] Gap 3: `GET /transfers/banks/frequent` from the user's own bank transfers (SOP `docs/sop/2026-12-09-ui-frequent-banks.md`)
+  - [x] Route, service, tests, local captures, FE guide, SOP
   - [ ] CI green, merged
+- [ ] Gap 4 (bank health) deliberately not built: no real per-bank measure; needs a product decision

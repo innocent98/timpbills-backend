@@ -1,0 +1,27 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_statements.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. The seeded row carried account_number and provider_ref in meta: neither appears.",
+  "request": {
+    "method": "GET",
+    "path": "/statements/download?from=2026-10-01&to=2026-10-31&format=csv",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-disposition": "attachment; filename=\"timpbills-statement-2026-10-01-to-2026-10-31.csv\"",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+      "content-type": "text/csv; charset=utf-8"
+    },
+    "body": [
+      "Date,Reference,Type,Description,Status,Credit,Debit",
+      "2026-10-12 10:00,TMPST000000011,Transfer sent,To Chi Ade,success,,1500.00",
+      "",
+      "Total credits,0.00",
+      "Total debits,1500.00"
+    ]
+  }
+}
