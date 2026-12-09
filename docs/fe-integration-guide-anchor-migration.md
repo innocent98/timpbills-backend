@@ -20,7 +20,7 @@ X-App-Version: 1.2.8+11
 X-App-Platform: ios        (or android)
 ```
 
-These are the R1 headers. A call without them passes while `min_app_build_<platform>` is `0` [P7-07], [P7-08]. See section 8 for the 426.
+These are the R1 headers. A call without them passes while `min_app_build_<platform>` is `0` [P7-07], [P7-08], and gets 426 on money routes once the minimum is above the app's build [P7-71], [P7-73]. See section 8.
 
 ## 3. Endpoints
 
@@ -411,13 +411,41 @@ Spend from a frozen Paystack wallet (bills, gift cards, P2P lookup, send) [P7-05
 
 A transfer into a user's old Paystack account number after the move is forwarded to their Anchor account through the Master account. In history the credit shows `processing` first, then `success`. **Treat `processing` as "on its way", not as a failure, and do not add it to the balance yet.**
 
-**NOT verified live:** the DVA replay on staging was declined, so this comes from the phase 7 plan (L11) and the code. Also not verified: the effect on senders of the real Paystack DVA deactivation (`deactivate_paystack_dvas.py`; dry run only [P7-62]).
+**NOT verified live:** the DVA replay on staging was not approved in session, so this comes from the phase 7 plan (L11) and the code. Also not verified: the effect on senders of the real Paystack DVA deactivation (`deactivate_paystack_dvas.py`; dry run only [P7-62]).
 
 ## 8. 426 `APP_UPDATE_REQUIRED`
 
 It can come from **any** money or account route (bills, gift cards, P2P, bank send, fund, activate), never from auth, profile, catalog, history or admin. It appears when `X-App-Version` is missing or below `min_app_build_<platform>`. Show the full-screen update page on any 426, wherever it comes from.
 
-**NOT verified live:** `min_app_build_*` stayed 0 on staging (the change was declined), so no 426 was captured. The shape below comes from code (`app/api/deps.py`, `app/services/app_version_gate.py`), with the standard envelope around it: status 426, `code` `APP_UPDATE_REQUIRED`, `message` "Please update Timpbills to continue." Old-build rendering on Android is also NOT verified.
+Verified live with `min_app_build_ios = 11` and no version headers, `POST /bills/airtime` [P7-71]:
+
+```json
+{
+  "success": false,
+  "data": null,
+  "error": {
+    "code": "APP_UPDATE_REQUIRED",
+    "message": "Please update Timpbills to continue.",
+    "details": null
+  },
+  "request_id": "af827bab67e74e77a60395ef6232fa20"
+}
+```
+
+- Same body on `GET /account/bank` [P7-73], and with `X-App-Version: 1.2.7+10` [P7-72], [P7-77]. The R1 header `1.2.8+11` passes [P7-76].
+- Not gated, verified live: `GET /wallet`, `/transactions`, `/auth/me` stay 200 [P7-70], [P7-74], [P7-75].
+- The minimum is cached for up to 60 s on the server, so a change takes up to a minute to apply.
+- **The 426 comes before the purchase:** no transaction row, no debit. **Never show it as a payment in doubt.** The store build 1.2.7+10 does exactly that ("We are confirming your payment ... do not pay again") and then blocks retries, because it predates this code (sim pass finding h). R1 and later must route every 426 to the update page.
+- Old-build rendering on Android: NOT verified.
+
+### Staff mode (`anchor_rollout = staff`)
+
+Verified live for 43 s on staging [P7-80] to [P7-93]:
+
+- Staff user: unchanged (account card, `bank_transfers_enabled: true`) [P7-86], [P7-87].
+- Non-staff user who already has an active Anchor account: `GET /account/bank` returns `{"enabled": false}` [P7-81]; the wallet still says `provider: "anchor"` with `bank_transfers_enabled: false` [P7-80]; P2P lookup and `/transfers/banks` return 503 `PAYMENTS_UNAVAILABLE` "Payments are paused for a moment. No money left your account. Please try again shortly." [P7-90], [P7-91].
+- A staff user looking up a non-staff user gets 404 `RECIPIENT_NOT_FOUND` [P7-89].
+- FE: treat `{"enabled": false}` as "no account card", without a frozen notice, and show the 503 message as is. It is a temporary state.
 
 ## 9. UX the FE must surface
 
@@ -449,9 +477,12 @@ It can come from **any** money or account route (bills, gift cards, P2P, bank se
 | 409 BALANCE_MOVING / `spend_locked_reason: "migrating"` | **NOT verified live** (window not observed) |
 | 423 WALLET_SPEND_LOCKED | **NOT verified live** in this run |
 | 409 BVN_IN_USE (our index), 429 ACTIVATION_ATTEMPTS_EXCEEDED | **NOT verified live** (from code) |
-| 426 APP_UPDATE_REQUIRED, old-build rendering on iOS and Android | **NOT verified live** (min build stayed 0) |
-| Staff mode (`anchor_rollout = staff`) | **NOT verified live** (switch declined) |
-| Late DVA credit forwarded, `processing` then `success` | **NOT verified live** (replay declined) |
+| 426 APP_UPDATE_REQUIRED body and gated/ungated routes | Verified live [P7-70] to [P7-78] |
+| Old build 1.2.7+10 rendering of 426 on iOS | Seen on the simulator: shows "confirming your payment", not an update screen (finding h) |
+| Old-build rendering on Android | **NOT verified** |
+| Staff mode (`anchor_rollout = staff`), API | Verified live [P7-80] to [P7-93] |
+| Staff mode in the R1 app | **NOT verified** (not rebuilt, to keep staff mode short) |
+| Late DVA credit forwarded, `processing` then `success` | **NOT verified live** (replay not approved in session) |
 | Real Paystack DVA deactivation and its effect on senders | **NOT verified live** (dry run only [P7-62]) |
 | Notices script sends | **NOT verified live** (dry run only [P7-61]; no user filter) |
 | Real Anchor Master funding by NIP; live migration volume | **NOT verified live** (production only) |

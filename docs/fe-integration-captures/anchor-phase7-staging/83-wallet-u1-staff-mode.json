@@ -1,0 +1,35 @@
+{
+  "step": "83-wallet-u1-staff-mode",
+  "user": "test user 1",
+  "note": "anchor_rollout=staff, anchor_staff_user_ids = test user 2 only; u1 is non-staff, Paystack wallet",
+  "elapsed_s": 0.53,
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/wallet",
+    "headers": {
+      "X-App-Version": "1.2.8+11",
+      "X-App-Platform": "ios",
+      "Authorization": "PLACEHOLDER_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "balance": "0.00",
+        "balance_cap": "500000.00",
+        "currency": "NGN",
+        "provider": "anchor",
+        "card_funding_enabled": false,
+        "frozen_until_bvn": false,
+        "bank_transfers_enabled": false,
+        "spend_locked": false,
+        "spend_locked_reason": null
+      },
+      "error": null,
+      "request_id": "e22b865a84ad486ab0da433078118fae"
+    }
+  }
+}

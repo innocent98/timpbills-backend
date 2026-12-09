@@ -1,0 +1,33 @@
+{
+  "step": "89-p2p-lookup-u2-to-u3-staff-mode",
+  "user": "test user 2",
+  "note": "anchor_rollout=staff, anchor_staff_user_ids = test user 2 only; staff sender looks up a non-staff recipient",
+  "elapsed_s": 0.57,
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transfers/p2p/lookup",
+    "headers": {
+      "X-App-Version": "1.2.8+11",
+      "X-App-Platform": "ios",
+      "Content-Type": "application/json",
+      "Authorization": "PLACEHOLDER_TOKEN"
+    },
+    "body": {
+      "type": "phone",
+      "value": "PLACEHOLDER_PHONE_U3"
+    }
+  },
+  "response": {
+    "status": 404,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "RECIPIENT_NOT_FOUND",
+        "message": "We could not find a Timpbills account that can receive money with these details.",
+        "details": null
+      },
+      "request_id": "eabd16db023b41bcb81f8cab4ba31a83"
+    }
+  }
+}

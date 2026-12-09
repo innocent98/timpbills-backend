@@ -3,7 +3,9 @@
 The FE guide `docs/fe-integration-guide-anchor-migration.md` cites these files as `[P7-NN]`, where NN is the file number.
 
 - **App:** staging (`https://staging-api.timpbills.com`), image `dbd9a5a` (PR #80 and PR #81 merged to `develop`, deployed by CD). `ANCHOR_ENABLED=true`, with the real Anchor sandbox behind it.
-- **Settings:** `anchor_rollout = public` and `anchor_bank_out_enabled = true`, both already set before this pass. `min_app_build_ios` / `min_app_build_android` are `0` (the default). **No staging setting was changed in this pass.** Adebayo declined the min-build change, so the 426 was not exercised.
+- **Settings:** `anchor_rollout = public` and `anchor_bank_out_enabled = true`, both already set before this pass. `min_app_build_ios` / `min_app_build_android` are `0` (the default). **No staging setting was changed in the first pass.** The min-build change and staff mode were not approved in that session. A follow-up run the same day, approved by Adebayo in session, changed two settings briefly and restored both:
+  - `min_app_build_ios` / `min_app_build_android` = `11` from 08:57:50Z to 09:03:17Z (rows deleted again), captures 70 to 78;
+  - `anchor_rollout = staff` with `anchor_staff_user_ids` = test user 2 only, from 09:04:26Z to 09:05:09Z (back to `public`, the staff row deleted), captures 80 to 93.
 - **Headers:** every call sends the R1 headers `X-App-Version: 1.2.8+11` and `X-App-Platform: ios`. The exceptions are 07 and 08, which send none.
 - **Users** (sign-in through the real `/auth/login` and `/auth/pin/verify`, approved by Adebayo in the session):
   - **Test user 3** (id `...143c`, tier 2) is the journey user. It was seeded on staging for this pass, with Adebayo's approval, as a Paystack-provider wallet with a DB-seeded ₦1,000, a fake Paystack DVA row and a passed BVN KYC record. It had no stored BVN and no Anchor account. That is the "existing verified user" the L5 activation is for.
@@ -77,3 +79,18 @@ The FE guide `docs/fe-integration-guide-anchor-migration.md` cites these files a
 | 61 | notices script dry runs: switch and frozen_reminder would reach 4 users. **NOT applied**: no user filter, and 3 of the 4 are not test accounts |
 | 62 | `deactivate_paystack_dvas.py` dry run: 2 active DVAs. **NOT applied** |
 | 63 | migrate dry run and `--apply --user-id <user 3>` after the move: `already_done=1`, nothing written |
+| 70 | min build 11, no headers: `GET /wallet` 200 (not gated) |
+| 71 | min build 11, no headers: `POST /bills/airtime` **426 `APP_UPDATE_REQUIRED`**, refused before any purchase |
+| 72 | min build 11, `X-App-Version: 1.2.7+10`: airtime 426 |
+| 73 | min build 11, no headers: `GET /account/bank` 426 |
+| 74, 75 | min build 11, no headers: `/transactions` and `/auth/me` 200 (not gated) |
+| 76 | min build 11, R1 header `1.2.8+11`: `/account/bank` 200 |
+| 77 | min build 11, build 10: `/transfers/banks` 426 |
+| 78 | after the min-build rows were deleted (and the 60 s cache ran out): no headers, `/account/bank` 200 |
+| 80 to 82 | staff mode, user 3 (non-staff, **already has an active Anchor account**): wallet 200 with `bank_transfers_enabled: false`; `/account/bank` `{"enabled": false}`; KYC status 200 |
+| 83 to 85 | staff mode, user 1 (non-staff, Anchor wallet): same as user 3 |
+| 86 to 88 | staff mode, user 2 (staff): wallet `bank_transfers_enabled: true`; `/account/bank` active with the Providus number |
+| 89 | staff mode, staff user 2 looks up non-staff user 3: 404 `RECIPIENT_NOT_FOUND` |
+| 90 | staff mode, non-staff user 3 looks up user 2: **503 `PAYMENTS_UNAVAILABLE`** "Payments are paused for a moment..." |
+| 91 | staff mode, non-staff user 3: `/transfers/banks` 503 `PAYMENTS_UNAVAILABLE` |
+| 92, 93 | back in public mode: user 3 `/account/bank` and `/transfers/banks` 200 |

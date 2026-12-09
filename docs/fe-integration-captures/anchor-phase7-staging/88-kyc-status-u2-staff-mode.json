@@ -1,0 +1,28 @@
+{
+  "step": "88-kyc-status-u2-staff-mode",
+  "user": "test user 2",
+  "note": "anchor_rollout=staff, anchor_staff_user_ids = test user 2 only; u2 is staff",
+  "elapsed_s": 0.59,
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/kyc/status",
+    "headers": {
+      "X-App-Version": "1.2.8+11",
+      "X-App-Platform": "ios",
+      "Authorization": "PLACEHOLDER_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "tier": 1,
+        "records": []
+      },
+      "error": null,
+      "request_id": "95f927a0f9d24a2fb2d2484d071be662"
+    }
+  }
+}

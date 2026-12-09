@@ -1,0 +1,37 @@
+{
+  "step": "87-bank-u2-staff-mode",
+  "user": "test user 2",
+  "note": "anchor_rollout=staff, anchor_staff_user_ids = test user 2 only; u2 is staff",
+  "elapsed_s": 0.57,
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/account/bank",
+    "headers": {
+      "X-App-Version": "1.2.8+11",
+      "X-App-Platform": "ios",
+      "Authorization": "PLACEHOLDER_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "enabled": true,
+        "status": "active",
+        "account_number": "PLACEHOLDER_10_DIGITS",
+        "account_name": "PLACEHOLDER_NAME",
+        "bank_name": "PROVIDUS BANK",
+        "bvn_phone_masked": null,
+        "needs_phone_input": false,
+        "message": null,
+        "bvn_step_available": true,
+        "activation_available": false,
+        "receiving_enabled": true
+      },
+      "error": null,
+      "request_id": "b8624ad5343147f9890d1d22911c6c36"
+    }
+  }
+}
