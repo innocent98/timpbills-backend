@@ -7,6 +7,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.services.spend_categories import TransferCategory
+
 _ACCOUNT_NUMBER = re.compile(r"[0-9]{10}")
 _BANK_CODE = re.compile(r"[A-Za-z0-9]{1,10}")  # anchor_counterparties.bank_code is String(10)
 
@@ -83,6 +85,8 @@ class BankSendRequest(BaseModel):
     # No raw cap here: a schema error would echo the text. The 100 character
     # rule is enforced after cleaning, as NARRATION_TOO_LONG.
     narration: str | None = None
+    # What the money is for; kept on the transaction, never part of the idempotency hash.
+    category: TransferCategory | None = None
 
     _amount_not_float = field_validator("amount", "expected_fee", mode="before")(_no_floats)
 

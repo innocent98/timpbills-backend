@@ -1,4 +1,5 @@
-from datetime import datetime
+from datetime import date, datetime
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
@@ -9,6 +10,7 @@ from app.db.models._enums import TransactionStatus, TransactionType
 from app.db.models.transaction import Transaction
 from app.db.models.user import User
 from app.schemas.transaction import (
+    SpendSummaryResponse,
     TransactionEventsResponse,
     TransactionEventView,
     TransactionListResponse,
@@ -16,6 +18,8 @@ from app.schemas.transaction import (
 )
 from app.schemas.transfer_reports import ReportRequest, ReportResponse
 from app.services.narration import NoteTooLong
+from app.services.spend_categories import category_for
+from app.services.spend_summary_service import MAX_DAYS, RangeInvalid, SpendSummaryService
 from app.services.transaction_service import TransactionService
 from app.services.transfer_report_service import (
     ReportAlreadyOpen,
@@ -106,12 +110,39 @@ async def list_transactions(
             fee=t.fee,
             currency=t.currency,
             created_at=t.created_at,
+            category=category_for(t.type, t.category),
             meta=without_internal_meta(without_delivered_items(t.meta)),
         )
         for t in rows
     ]
     body = TransactionListResponse(items=items, total=total)
     return success(body.model_dump(mode="json"), request_id=getattr(request.state, "request_id", None))
+
+
+@router.get("/summary", response_model=None)
+@limiter.limit("60/minute", key_func=per_user_or_ip)
+async def spend_summary(
+    request: Request,
+    user: User = Depends(require_full_auth_gates),
+    db: Session = Depends(get_db),
+    from_: date = Query(alias="from", description="First day, YYYY-MM-DD (Africa/Lagos)"),
+    to: date = Query(description="Last day, inclusive, YYYY-MM-DD (Africa/Lagos)"),
+    group: Literal["day", "none"] = Query(default="day"),
+):
+    """Money in and out for the caller over whole local days, computed over the
+    whole range (not a page). Failed and refunded transactions are excluded."""
+    try:
+        data = SpendSummaryService(db).summarise(user.id, from_, to, with_days=group == "day")
+    except RangeInvalid:
+        raise HTTPException(status_code=422, detail={
+            "code": "INVALID_RANGE",
+            "message": f"Choose a range of 1 to {MAX_DAYS} days, with the end date on or after the start.",
+        }) from None
+    body = SpendSummaryResponse.model_validate(data)
+    return success(
+        body.model_dump(mode="json", by_alias=True),
+        request_id=getattr(request.state, "request_id", None),
+    )
 
 
 @router.get("/{reference}", response_model=None)
@@ -137,7 +168,8 @@ async def get_transaction(
     view = TransactionView(
         reference=t.reference, type=t.type.value, status=t.status.value,
         amount=t.amount, fee=t.fee, currency=t.currency,
-        created_at=t.created_at, meta=without_internal_meta(t.meta),
+        created_at=t.created_at, category=category_for(t.type, t.category),
+        meta=without_internal_meta(t.meta),
     )
     return success(view.model_dump(mode="json"), request_id=getattr(request.state, "request_id", None))
 

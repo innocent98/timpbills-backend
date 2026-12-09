@@ -16,6 +16,14 @@ GitHub task lists so progress is visible at a glance. Complements the SOPs
   the admin surface and grows as areas are worked. Treat unlisted modules as
   "not yet mapped here", not "not built".
 
+## 🟨 UI redesign backend gaps, spend summary (`feature/ui-spend-summary`, 2026-12-09; ledger `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`)
+
+- [ ] Gap 6 and the stored part of gap 5: spend summary and transfer category (SOP `docs/sop/2026-12-09-ui-spend-summary.md`)
+  - [x] `GET /transactions/summary` over the whole range, Lagos days, 93 day cap, zero-filled days, by_category
+  - [x] `transactions.category` + migration `202612140002`; `category` on send bodies and transaction views
+  - [x] Tests, local captures, FE guide, SOP
+  - [ ] CI green, merged
+
 ## 🟦 Post-Anchor products on staging (approved 2026-12-09 with defaults N1 to N14; betting backend in review, rest not built): betting funding, ePIN, cashback, savings pockets, virtual cards
 
 Plan: `docs/superpowers/plans/2026-12-10-sogo-betting-epin.md` (betting, ePIN, cashback note; approved with defaults N1 to N14, 2026-12-09). Anchor study: `docs/specs/2026-12-10-anchor-cards-savings-feasibility.md`. Escrow plan: `docs/superpowers/plans/2026-12-10-escrow-scope.md` (delivered by the Weysure partner link in the in-app browser, no API, no native escrow; decided 2026-12-10). Bills (airtime, data, electricity, cable, education) stay on VTPass.
