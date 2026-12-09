@@ -1,7 +1,7 @@
 """notifications inbox: one row per user-facing event, with read state
 
 Revision ID: 202612180004
-Revises: 202612160001
+Revises: 202612180003
 Create Date: 2026-12-09 22:30:00.000000
 
 """
@@ -12,7 +12,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision = "202612180004"
-down_revision = "202612160001"
+down_revision = "202612180003"
 branch_labels = None
 depends_on = None
 

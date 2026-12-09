@@ -61,3 +61,6 @@ Rejected:
 - Retention: no cap yet. Suggest pruning read rows older than 180 days in a nightly job once volume is known.
 - Amount formatting differs between events' push copy (`₦5000.00` for wallet funded vs `₦2,500.00` for P2P). This is existing copy and now visible side by side in the inbox; worth one pass.
 - Broadcast events (app update reminders) write one row per user; fine at today's scale.
+
+## Migration chain
+`202612180004` revises `202612180003` (#118). Migration chain agreed with the lead (2026-12-09): `202612170001 -> 202612200001 (#122) -> 202612200002 (#128) -> 202612180003 (#118) -> 202612180004 (#124) -> 202612180001 (#109) -> 202612180002 (#110) -> 202612180005 (#130)`, merged in that order.
