@@ -683,10 +683,21 @@ class NotificationService:
         if copy is None:
             return
         try:
+            from app.db.models.user import User  # noqa: PLC0415
             from app.services.inbox_service import InboxService  # noqa: PLC0415
 
+            uid = UUID(str(user_id))
+            # Erasure runs once per user: a late webhook, retry or broadcast
+            # must not write PII back for an anonymised account. Users inside
+            # the deletion grace still get rows (they can cancel; the purge
+            # removes them when the account is anonymised).
+            anonymized = (
+                self._db.query(User.anonymized_at).filter(User.id == uid).scalar()
+            )
+            if anonymized is not None:
+                return
             InboxService(self._db).record(
-                user_id=UUID(str(user_id)),
+                user_id=uid,
                 event=event.value,
                 title=copy.title,
                 body=copy.body,

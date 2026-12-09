@@ -386,7 +386,7 @@ Unknown id (capture `11-mark-read-unknown`):
 ## 5. Privacy and lifecycle
 
 - A user only ever sees their own rows; a foreign id answers the same 404 as a missing one.
-- When an account is deleted, its inbox rows are deleted by the anonymisation job (the bodies hold names and amounts).
+- When an account is deleted, its inbox rows are deleted by the anonymisation job (the bodies hold names and amounts). Nothing is written for an account that has already been anonymised.
 - No retention cap yet: the inbox keeps everything (see the SOP follow-ups).
 
 ## 6. Verification
@@ -403,6 +403,6 @@ Unknown id (capture `11-mark-read-unknown`):
 | Rows written by the real dispatcher with the push title and body | live (rows in 03 came from `NotificationService.dispatch`); equality with the push: automated test `test_dispatch_writes_one_inbox_row_with_the_push_copy` |
 | Row written even when the push category is off | automated test only, **NOT LIVE** |
 | Inbox failure never blocks the push | automated test only, **NOT LIVE** |
-| Deleted account's rows purged | automated test only, **NOT LIVE** |
+| Deleted account's rows purged; no new rows after anonymisation | automated tests only, **NOT LIVE** |
 | 429 rate limit | **NOT LIVE** (shared limiter, existing tests) |
 | Staging | **NOT LIVE** until the PR merges and deploys |

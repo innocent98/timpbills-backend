@@ -24,6 +24,7 @@ The redesigned app has a bell and a Notifications page (ledger `timp/docs/ledger
   - `POST /notifications/read-all` returns `{marked, unread_count}`.
   - All four sit behind `require_full_auth_gates` and per-user rate limits.
 - **Row shape.** `type` is the event value, which is the push payload's `data.event`. `reference` is the push's `data.reference`. The app reuses its push tap routing.
+- **Never for anonymised accounts.** `_record_inbox` skips users with `anonymized_at` set. Erasure runs once per user, so a late webhook, a retry or a broadcast (app update reminders) must not write PII back after the purge. Users inside the deletion grace still get rows; they can cancel, and the purge removes the rows at anonymisation. Raised by the automated security review on the first push.
 - **Lifecycle.** FK `ON DELETE CASCADE`. The account-deletion anonymisation keeps the user row, so `app/workers/tasks/account_tasks.py` deletes the user's inbox rows explicitly (the bodies hold names, account names and amounts).
 
 Rejected:
@@ -45,7 +46,7 @@ Rejected:
 
 ## Verification
 - TDD, red before green:
-  - 13 service and dispatch tests: row equals the push copy; no copy means no row; recorded with the push category off; inbox failure keeps the push; no DB means no row; empty reference becomes null; paging; same-timestamp rows; bad cursors; per-user read state.
+  - 15 service and dispatch tests (incl. no row for an anonymised user, rows still written in the deletion grace): row equals the push copy; no copy means no row; recorded with the push category off; inbox failure keeps the push; no DB means no row; empty reference becomes null; paging; same-timestamp rows; bad cursors; per-user read state.
   - 9 API tests.
   - 1 purge test.
 - The existing 14 notification test files (120 tests) pass with the hook in place.

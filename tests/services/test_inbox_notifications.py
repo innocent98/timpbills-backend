@@ -203,3 +203,23 @@ def test_unread_count_mark_read_and_read_all_are_per_user(db_session):
     assert svc.mark_all_read(me.id) == 2
     assert svc.unread_count(me.id) == 0
     assert svc.unread_count(other.id) == 2
+
+
+def test_no_inbox_row_for_an_anonymized_user(db_session):
+    # Erasure runs once; a late webhook or a broadcast must not write PII back.
+    user = _user(db_session, 11)
+    user.anonymized_at = datetime.now(UTC)
+    db_session.commit()
+    push = FakePushClient()
+    _dispatch(db_session, user, NotificationEvent.bill_success, _bill_ctx(), push)
+    assert db_session.query(InboxNotification).filter_by(user_id=user.id).count() == 0
+
+
+def test_user_inside_the_deletion_grace_still_gets_rows(db_session):
+    # Still able to cancel the deletion; the purge removes these at anonymisation.
+    user = _user(db_session, 12)
+    user.deleted_at = datetime.now(UTC)
+    user.is_active = False
+    db_session.commit()
+    _dispatch(db_session, user, NotificationEvent.bill_success, _bill_ctx())
+    assert db_session.query(InboxNotification).filter_by(user_id=user.id).count() == 1
