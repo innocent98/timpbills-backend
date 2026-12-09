@@ -17,6 +17,7 @@ _BASE = {
     "FORCE_FAKE_PROVIDERS": False,
     "DOJAH_API_KEY": "real-key",
     "ANCHOR_WEBHOOK_ALLOWED_IPS": "203.0.113.7",
+    "ITEM_ENCRYPTION_KEYS": "k1:QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE=",  # placeholder test key, not a secret
 }
 
 
