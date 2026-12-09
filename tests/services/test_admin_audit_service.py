@@ -1,0 +1,181 @@
+"""AdminAuditService: hash chain, tamper detection, PII masking (Task 1)."""
+
+import uuid
+
+import pytest
+from sqlalchemy import text
+
+from app.core.security import hash_password
+from app.db.models.admin_audit_log import AdminAuditLog
+from app.db.models.admin_user import AdminUser
+from app.services.admin_audit_service import (
+    GENESIS_HASH,
+    AdminAuditService,
+    AuditPiiError,
+    mask_for_audit,
+)
+
+
+def _admin(db, email="ops@x.com"):
+    a = AdminUser(email=email, password_hash=hash_password("pw"), full_name="Ops")
+    db.add(a)
+    db.commit()
+    db.refresh(a)
+    return a
+
+
+def _record(db, admin, n=1, **kw):
+    kw.setdefault("target_type", "user")
+    kw.setdefault("target_id", str(uuid.uuid4()))
+    kw.setdefault("before", {"status": "a"})
+    kw.setdefault("after", {"status": "b"})
+    rows = []
+    for _ in range(n):
+        rows.append(AdminAuditService.record(db, actor=admin, action="user.update", **kw))
+    db.commit()
+    return rows
+
+
+def test_first_row_chains_from_genesis_and_next_links_to_it(db_session):
+    admin = _admin(db_session)
+    r1, r2 = _record(db_session, admin, n=2)
+    assert r1.prev_hash == GENESIS_HASH
+    assert r2.prev_hash == r1.row_hash
+    assert len(r1.row_hash) == 64 and r1.row_hash != r2.row_hash
+
+
+def test_record_adds_to_session_without_committing(db_session):
+    admin = _admin(db_session)
+    AdminAuditService.record(db_session, actor=admin, action="x.y", target_type=None, target_id=None)
+    db_session.rollback()
+    assert db_session.query(AdminAuditLog).count() == 0
+
+
+def test_record_snapshots_actor_role_email_and_request_context(db_session):
+    admin = _admin(db_session)
+
+    class _C:
+        host = "203.0.113.9"
+
+    class _S:
+        request_id = "req-123"
+
+    class _R:
+        client = _C()
+        headers = {"user-agent": "pytest-agent"}
+        state = _S()
+
+    row = AdminAuditService.record(
+        db_session, actor=admin, action="user.update", target_type="user",
+        target_id="u1", reason="because", request=_R(),
+    )
+    db_session.commit()
+    assert row.actor_admin_id == admin.id
+    assert row.actor_email == "ops@x.com"
+    assert row.actor_role == "superadmin"
+    assert row.ip_address == "203.0.113.9"
+    assert row.user_agent == "pytest-agent"
+    assert row.request_id == "req-123"
+    assert row.reason == "because"
+
+
+def test_actor_none_is_allowed_for_failed_logins(db_session):
+    row = AdminAuditService.record(
+        db_session, actor=None, action="admin.login_failed", target_type="admin_login", target_id=None
+    )
+    db_session.commit()
+    assert row.actor_admin_id is None and row.actor_role is None
+
+
+def test_verify_chain_ok_on_untouched_log(db_session):
+    admin = _admin(db_session)
+    _record(db_session, admin, n=5)
+    rep = AdminAuditService.verify_chain(db_session)
+    assert rep.ok is True and rep.checked == 5 and rep.first_break_id is None
+
+
+def test_verify_chain_empty_log_is_ok(db_session):
+    rep = AdminAuditService.verify_chain(db_session)
+    assert rep.ok is True and rep.checked == 0
+
+
+def test_chain_detects_tamper(db_session):
+    admin = _admin(db_session)
+    rows = _record(db_session, admin, n=4)
+    # SQLite has no trigger, so a raw UPDATE succeeds; verify must catch it.
+    db_session.execute(
+        text("UPDATE admin_audit_log SET reason = 'edited' WHERE id = :i"), {"i": rows[2].id}
+    )
+    db_session.commit()
+    rep = AdminAuditService.verify_chain(db_session)
+    assert rep.ok is False
+    assert rep.first_break_id == rows[2].id
+
+
+def test_chain_detects_deleted_row(db_session):
+    admin = _admin(db_session)
+    rows = _record(db_session, admin, n=4)
+    db_session.execute(text("DELETE FROM admin_audit_log WHERE id = :i"), {"i": rows[1].id})
+    db_session.commit()
+    rep = AdminAuditService.verify_chain(db_session)
+    assert rep.ok is False
+    assert rep.first_break_id == rows[2].id  # its prev_hash no longer matches
+
+
+def test_verify_chain_limit_checks_most_recent_window_only(db_session):
+    admin = _admin(db_session)
+    _record(db_session, admin, n=6)
+    rep = AdminAuditService.verify_chain(db_session, limit=3)
+    assert rep.ok is True and rep.checked == 3
+
+
+def test_before_after_masks_pii(db_session):
+    admin = _admin(db_session)
+    row = AdminAuditService.record(
+        db_session, actor=admin, action="user.update", target_type="user", target_id="u1",
+        before={"email": "ada.obi@example.com", "phone": "+2348031234567", "full_name": "Ada Obi"},
+        after={"email": "new.name@example.com", "phone": "+2348039999999"},
+    )
+    db_session.commit()
+    blob = str(row.before) + str(row.after)
+    for raw in ("ada.obi@example.com", "+2348031234567", "Ada Obi", "new.name@example.com", "+2348039999999"):
+        assert raw not in blob
+    assert row.before["email"].startswith("a***@e***.com~")
+    assert row.before["phone"].startswith("***567~")
+    assert row.after["phone"].startswith("***999~")
+    assert row.before["full_name"].startswith("A** O**~")
+
+
+@pytest.mark.parametrize("key", ["bvn", "nin", "BVN", "password", "pin", "totp_secret", "recovery_code", "account_number"])
+def test_forbidden_fields_are_never_accepted(db_session, key):
+    admin = _admin(db_session)
+    with pytest.raises(AuditPiiError):
+        AdminAuditService.record(
+            db_session, actor=admin, action="user.update", target_type="user", target_id="u1",
+            before=None, after={key: "12345678901"},
+        )
+
+
+def test_forbidden_field_nested_is_rejected(db_session):
+    admin = _admin(db_session)
+    with pytest.raises(AuditPiiError):
+        AdminAuditService.record(
+            db_session, actor=admin, action="x", target_type=None, target_id=None,
+            after={"kyc": {"bvn": "12345678901"}},
+        )
+
+
+def test_mask_for_audit_formats():
+    assert mask_for_audit("email", "Ada.Obi@Example.com").startswith("a***@e***.com~")
+    assert mask_for_audit("phone", "+2348031234567").startswith("***567~")
+    # Same value, same hash suffix (an auditor holding the value can verify).
+    assert mask_for_audit("email", "ada.obi@example.com") == mask_for_audit("email", "ADA.OBI@example.com")
+    assert mask_for_audit("email", "a@b.com") != mask_for_audit("email", "c@d.com")
+    suffix = mask_for_audit("phone", "+2348031234567").split("~")[1]
+    assert len(suffix) == 6
+
+
+def test_mask_for_audit_rejects_bvn_and_nin():
+    for f in ("bvn", "nin"):
+        with pytest.raises(AuditPiiError):
+            mask_for_audit(f, "12345678901")

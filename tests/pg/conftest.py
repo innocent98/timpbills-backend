@@ -82,7 +82,11 @@ def pg_engine():
 @pytest.fixture
 def pg(pg_engine):
     """Clean tables per test; hands back a session factory like the app's."""
-    names = ", ".join(f'"{t.name}"' for t in Base.metadata.sorted_tables)
+    # admin_audit_log is append-only (a trigger rejects TRUNCATE for every role),
+    # so it is the one table never truncated; audit tests assert on id deltas.
+    names = ", ".join(
+        f'"{t.name}"' for t in Base.metadata.sorted_tables if t.name != "admin_audit_log"
+    )
     with pg_engine.begin() as conn:
         conn.execute(text(f"TRUNCATE {names} RESTART IDENTITY CASCADE"))
     maker = sessionmaker(bind=pg_engine, autoflush=False, autocommit=False)
