@@ -219,6 +219,13 @@ class Settings(BaseSettings):
     # sandbox issues Providus accounts, live Anchor issues 9PSB. Unset means
     # null before the account exists (the app hides it).
     ANCHOR_PARTNER_BANK_NAME: str | None = None
+
+    # NIP code of the bank that issues OUR Anchor accounts. A typed account at
+    # this bank may be a Timpbills account: it routes free (P2P) and is never
+    # sent over NIP. Differs per environment (sandbox issues Providus, live
+    # Anchor issues 9PSB), so there is no code default: required wherever the
+    # real Anchor client runs (see _require_own_bank_code), six digits if set.
+    ANCHOR_OWN_BANK_CODE: str | None = None
     # Comma-separated source IPs allowed to POST /webhooks/anchor (checked
     # against the proxy-resolved client address, before the signature).
     # Default is Anchor's published webhook egress IP.
@@ -441,6 +448,21 @@ class Settings(BaseSettings):
     ADMIN_CSRF_COOKIE_NAME: str = "admin_csrf"
     ADMIN_COOKIE_SECURE: bool = True
     ADMIN_COOKIE_DOMAIN: str | None = None  # set to ".timpbills.com" in staging/prod
+    # Session limits (AML plan 4.8): idle, absolute lifetime, concurrent sessions.
+    ADMIN_SESSION_IDLE_SECONDS: int = 30 * 60
+    ADMIN_SESSION_ABSOLUTE_SECONDS: int = 12 * 3600
+    ADMIN_MAX_SESSIONS: int = 3
+    # Two-factor sign-in. Always enforced outside dev/test: see
+    # ``admin_mfa_enforced`` in app/services/admin_totp_service.py. This flag can
+    # only RELAX it when ENVIRONMENT is test/testing (the unit-test suite).
+    ADMIN_MFA_REQUIRED: bool = True
+    ADMIN_MFA_LOCKOUT_ATTEMPTS: int = 5
+    ADMIN_MFA_LOCKOUT_SECONDS: int = 15 * 60
+    ADMIN_MFA_CHALLENGE_SECONDS: int = 5 * 60
+    ADMIN_MFA_ENROL_SECONDS: int = 15 * 60
+    ADMIN_PASSWORD_LOCKOUT_ATTEMPTS: int = 5
+    ADMIN_PASSWORD_LOCKOUT_SECONDS: int = 15 * 60
+    ADMIN_MFA_ISSUER: str = "Timpbills Admin"
 
     @model_validator(mode="after")
     def _require_item_keys_outside_dev(self) -> "Settings":
@@ -465,6 +487,28 @@ class Settings(BaseSettings):
             raise ValueError(f"ITEM_ENCRYPTION_KEYS invalid: {exc}") from None
         if self.ITEM_ACTIVE_KEY_ID not in ring:
             raise ValueError("ITEM_ACTIVE_KEY_ID is not in ITEM_ENCRYPTION_KEYS")
+        return self
+
+    @model_validator(mode="after")
+    def _require_own_bank_code(self) -> "Settings":
+        """Money routing depends on knowing which bank our own accounts live
+        at (free P2P route, and the guard that stops a NIP send to one of our
+        own accounts). Wherever the real Anchor client would run a missing
+        code refuses to boot; a malformed one refuses everywhere."""
+        raw = (self.ANCHOR_OWN_BANK_CODE or "").strip()
+        if raw and not re.fullmatch(r"[0-9]{6}", raw):
+            raise ValueError("ANCHOR_OWN_BANK_CODE must be a six digit NIP bank code.")
+        fake_anchor = self.ENVIRONMENT.strip().lower() in FAKE_ELIGIBLE_ENVS and (
+            self.FORCE_FAKE_PROVIDERS or not self.ANCHOR_API_KEY
+        )
+        if not raw and not fake_anchor:
+            raise ValueError(
+                "ANCHOR_OWN_BANK_CODE required wherever the real Anchor client "
+                "runs (any ENVIRONMENT outside dev/test, or a dev env with "
+                "ANCHOR_API_KEY set). Refusing to start: transfers to Timpbills "
+                "accounts could leave over NIP."
+            )
+        self.ANCHOR_OWN_BANK_CODE = raw or None
         return self
 
     @model_validator(mode="after")

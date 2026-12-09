@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/login",
+    "body": {
+      "email": "boss@twofa.example.com",
+      "password": "<generated per run>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "status": "mfa_required",
+        "challenge_token": "<challenge-token>"
+      },
+      "error": null,
+      "request_id": "176a0ff0e500451ab9cb237789d611b4"
+    }
+  }
+}

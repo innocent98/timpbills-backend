@@ -52,9 +52,9 @@ Why: Anchor requires AML controls and a real admin back-office before approving 
 - [x] Adebayo approval of the plan and N1 to N21 ("approve with defaults", 2026-12-09 17:38 WAT, confirmed again 18:00 WAT)
 - [ ] Anchor answers Q1 to Q11 and the AML requirement list pasted into the plan
 - [x] Task 0 manual refund guards (PR #93 `fix/admin-refund-guards`, merged 2026-12-09)
-- [ ] Task 1 admin audit log, hash chained, append only (`feature/aml-audit-log`)
-- [ ] Task 2 admin roles and permissions, default deny (`feature/aml-admin-rbac`)
-- [ ] Task 3 two-factor login and session rules (`feature/aml-admin-2fa-sessions`)
+- [ ] Task 1 admin audit log, hash chained, append only (`feature/aml-admin-audit-log`): built, PR #104 open (replaces closed #96), not merged; ticks when merged and CI green
+- [ ] Task 2 admin roles and permissions, default deny (`feature/aml-admin-roles`): built, PR #105 open (replaces closed #101), stacked on #104, not merged
+- [ ] Task 3 two-factor login and session rules (`feature/aml-admin-2fa`): built, PR open, stacked on #105, not merged
 - [ ] Task 4 settings write path and two-person approvals (`feature/aml-approvals-settings`)
 - [ ] Task 5a user access states: restrict, suspend, reactivate, close (`feature/aml-user-access-state`)
 - [ ] Task 5b Anchor freeze and unfreeze, frozen-state reconcile (`feature/aml-anchor-freeze`)
@@ -560,6 +560,16 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
   - [x] CI green, merged (#119, 2026-12-09)
   - [ ] Same field on frequent banks (#115) and recents/favourites (#109) after they merge
   - [ ] Logo files from design
+
+## ✅ Own bank code setting (`fix/own-bank-code-setting`, 2026-12-09)
+
+- [x] `ANCHOR_OWN_BANK_CODE` replaces the Providus constant in the free route and the NIP guard (SOP `docs/sop/2026-12-09-own-bank-code-setting.md`)
+  - [x] Required outside dev/test (boot refuses), six digits; row-stored bank code also counts as ours
+  - [x] Tests, SOP; codes from Anchor's bank list: staging `000023` (Providus), production `120001` (9PSB)
+  - [x] Env values in the encrypted env files (lead, #116), merged before this PR
+  - [x] Opus review (HIGH + 2 MEDIUM + LOW fixed)
+  - [x] CI green, merged (#117, 19933a6, live on staging 2026-12-09)
+  - [x] #109 favourites purge switched to the setting (pushed to #109)
 
 ## 🟨 UI redesign backend gaps, account bank intro fields (`feature/ui-account-bank-fields`, 2026-12-09; ledger `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`)
 
