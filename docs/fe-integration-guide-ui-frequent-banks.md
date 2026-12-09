@@ -27,7 +27,7 @@ Body:
     "message": "Missing credentials",
     "details": null
   },
-  "request_id": "b64716283046404f840a40bfee9dea13"
+  "request_id": "d97a1cad0bee46188573b4c702647b85"
 }
 ```
 
@@ -41,7 +41,7 @@ Body:
     "banks": []
   },
   "error": null,
-  "request_id": "3f7456184c5d46968ce330770b26c532"
+  "request_id": "872871c45e6b4f5188721185f079bac3"
 }
 ```
 
@@ -56,17 +56,17 @@ Body:
       {
         "code": "000013",
         "name": "GTBANK PLC",
-        "logo_url": null
+        "logo_url": "http://127.0.0.1:8020/static/bank-logos/000013.png?v=60fc091911"
       },
       {
         "code": "000014",
         "name": "ACCESS BANK",
-        "logo_url": null
+        "logo_url": "http://127.0.0.1:8020/static/bank-logos/000014.png?v=8dfb27c112"
       }
     ]
   },
   "error": null,
-  "request_id": "d0e9c31bb2cc42ed9187386759aa5288"
+  "request_id": "09917e118d8446bea74f9a943a232252"
 }
 ```
 
@@ -81,12 +81,12 @@ Body:
       {
         "code": "000013",
         "name": "GTBANK PLC",
-        "logo_url": null
+        "logo_url": "http://127.0.0.1:8020/static/bank-logos/000013.png?v=60fc091911"
       }
     ]
   },
   "error": null,
-  "request_id": "b8818e490f1d493e868ddc426babf6c7"
+  "request_id": "8828993619a74154883bd29c053e7cc4"
 }
 ```
 
@@ -115,7 +115,7 @@ Body:
       }
     ]
   },
-  "request_id": "91cf44dfad9c44fca15bfe59bf2970d7"
+  "request_id": "db3e0bc38b0a4fa89589e177f6d2e6e2"
 }
 ```
 
@@ -133,7 +133,7 @@ Body:
     "message": "Payments are paused for a moment. No money left your account. Please try again shortly.",
     "details": null
   },
-  "request_id": "722491fc66544c9295223988ff9a143b"
+  "request_id": "fab399a2e6544485959791f7afc2014a"
 }
 ```
 
@@ -149,5 +149,5 @@ Body:
 | Ranking, ignoring failed sends and names from the live list, dropped unknown code, `limit`, 401, 422, 503 switch off | live (local, captures 01 to 07) and automated tests |
 | Ties go to the most recent; in-flight sends count; other users' sends never count | automated tests only (`tests/api/test_frequent_banks.py`), **NOT LIVE** |
 | 409 `ACCOUNT_NOT_READY` (account not open) | follows the shared gate; covered for the bank list in `tests/api/test_bank_resolve.py`, **NOT LIVE** here |
-| `logo_url` with a real URL on this endpoint | automated test (`test_logo_url_from_our_files_or_null`); the URL shape is captured live in the bank logo guide. Here every capture shows `null` (no files shipped) |
+| `logo_url` on this endpoint: real URL when we have the file, `null` when not | live: captures 03 and 04 show real URLs (GTBank, Access) from the logo files merged in #120; capture 06 (bank list) shows the same URLs and a `null` for a bank without a file. Null path also in automated test `test_logo_url_from_our_files_or_null` |
 | Real bank list size (292 banks on Anchor sandbox) | **NOT LIVE**: the fake list has five banks |

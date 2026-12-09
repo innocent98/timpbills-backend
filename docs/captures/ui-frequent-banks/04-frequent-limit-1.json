@@ -17,12 +17,12 @@
           {
             "code": "000013",
             "name": "GTBANK PLC",
-            "logo_url": null
+            "logo_url": "http://127.0.0.1:8020/static/bank-logos/000013.png?v=60fc091911"
           }
         ]
       },
       "error": null,
-      "request_id": "b8818e490f1d493e868ddc426babf6c7"
+      "request_id": "8828993619a74154883bd29c053e7cc4"
     }
   }
 }

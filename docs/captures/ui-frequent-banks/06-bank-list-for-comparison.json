@@ -16,7 +16,7 @@
         {
           "code": "000014",
           "name": "ACCESS BANK",
-          "logo_url": null
+          "logo_url": "http://127.0.0.1:8020/static/bank-logos/000014.png?v=8dfb27c112"
         },
         {
           "code": "090365",
@@ -26,21 +26,21 @@
         {
           "code": "000013",
           "name": "GTBANK PLC",
-          "logo_url": null
+          "logo_url": "http://127.0.0.1:8020/static/bank-logos/000013.png?v=60fc091911"
         },
         {
           "code": "000023",
           "name": "PROVIDUS BANK",
-          "logo_url": null
+          "logo_url": "http://127.0.0.1:8020/static/bank-logos/000023.png?v=3c54c43208"
         },
         {
           "code": "000004",
           "name": "UNITED BANK FOR AFRICA",
-          "logo_url": null
+          "logo_url": "http://127.0.0.1:8020/static/bank-logos/000004.png?v=e00a9547af"
         }
       ],
       "error": null,
-      "request_id": "882b95ee11e443bd9e9a2242689d7161"
+      "request_id": "8e8f8ed1af834a2eaf8d32e0a3a18193"
     }
   }
 }
