@@ -22,6 +22,7 @@ from app.integrations.sogo.errors import (
 from app.integrations.sogo.schemas import (
     SogoBetAccount,
     SogoCountry,
+    SogoEpinStock,
     SogoProduct,
     SogoQuote,
     SogoTransaction,
@@ -230,6 +231,76 @@ def _parse_transaction(body: Any) -> SogoTransaction:
     )
 
 
+_EPIN_NETWORKS = {"mtn", "glo", "airtel", "t2mobile"}
+_MAX_IMAGE_BYTES = 8 * 1024 * 1024
+_IMAGE_TYPES = frozenset({"image/webp", "image/png", "image/jpeg"})  # never svg: active content
+_DATA_URI = re.compile(r"^data:(image/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$", re.IGNORECASE)
+
+
+def _parse_epin_stock(body: Any) -> SogoEpinStock:
+    """``stock`` is ``{NETWORK: {"100": 45, ...}}``; the OpenAPI file also shows a
+    list form (``[{"denomination": 100, "available": 45}]``): accept both."""
+    raw = _unwrap(body, "stock")
+    meta = (
+        body.get("data") if isinstance(body, dict) and isinstance(body.get("data"), dict) else body
+    )
+    if isinstance(raw, dict) and isinstance(raw.get("stock"), dict):
+        raw = raw["stock"]
+    if not isinstance(raw, dict):
+        raise SogoTemporaryError("unreadable_response", 200)
+    stock: dict[str, dict[int, int]] = {}
+    for network, rows in raw.items():
+        per: dict[int, int] = {}
+        if isinstance(rows, dict):
+            pairs = rows.items()
+        elif isinstance(rows, list):
+            pairs = (
+                (
+                    r.get("denomination") or r.get("value"),
+                    _first(r, "available", "count", "quantity", "stock"),
+                )
+                for r in rows
+                if isinstance(r, dict)
+            )
+        else:
+            continue
+        for denom, count in pairs:
+            try:
+                per[int(denom)] = max(int(count), 0)
+            except (TypeError, ValueError):
+                continue
+        stock[str(network).upper()] = per
+    if not stock:
+        # Nothing parsed: that proves nothing about stock, so do not report "empty".
+        raise SogoTemporaryError("unreadable_response", 200)
+    size = meta.get("pack_size") if isinstance(meta, dict) else None
+    cap = meta.get("max_packs_per_transaction") if isinstance(meta, dict) else None
+    return SogoEpinStock(
+        stock=stock,
+        pack_size=int(size) if isinstance(size, int) else 10,
+        max_packs=int(cap) if isinstance(cap, int) else 5,
+    )
+
+
+def decode_data_uri(uri: str) -> tuple[str, bytes] | None:
+    """``data:image/webp;base64,...`` to ``(content_type, bytes)``; None if it is
+    not an inline image or is too large. Never logs the payload."""
+    import base64
+    import binascii
+
+    m = _DATA_URI.match(uri.strip()) if isinstance(uri, str) else None
+    if m is None:
+        return None
+    try:
+        data = base64.b64decode(re.sub(r"\s", "", m.group(2)), validate=True)
+    except (binascii.Error, ValueError):
+        return None
+    if not data or len(data) > _MAX_IMAGE_BYTES:
+        return None
+    ctype = m.group(1).lower()
+    return (ctype, data) if ctype in _IMAGE_TYPES else None
+
+
 def _parse_bet_account(body: Any) -> SogoBetAccount:
     """Two documented verify shapes: ``validation{name, username,
     account_identifier, provider, provider_label, min_payable_amount}`` and a
@@ -362,6 +433,67 @@ class SogoClient:
             bills=True,
         )
         return _parse_transaction(body)
+
+    async def epin_stock(self) -> SogoEpinStock:
+        body = await self._get("/bills/epin-stock", timeout=_READ_TIMEOUT, bills=True)
+        return _parse_epin_stock(body)
+
+    async def epin_buy(
+        self, *, network: str, denomination: int, quantity: int, idempotency_key: str
+    ) -> SogoTransaction:
+        if network not in _EPIN_NETWORKS:
+            raise SogoPermanentError("invalid_network", 422)
+        body = await self._post(
+            "/bills/epin",
+            {"network": network, "denomination": denomination, "quantity": quantity},
+            timeout=_BUY_TIMEOUT,
+            idempotency_key=idempotency_key,
+            bills=True,
+        )
+        return _parse_transaction(body)
+
+    async def epin_image(self, card: dict) -> tuple[str, bytes] | None:
+        """The image bytes of one pack: the inline data URI when Sogo sent one,
+        otherwise ``download_url`` fetched with our key. The key only ever goes
+        to the Sogo host. None when neither works (the caller retries later)."""
+        inline = card.get("image_url")
+        if isinstance(inline, str):
+            decoded = decode_data_uri(inline)
+            if decoded is not None:
+                return decoded
+        url = self._own_url(card.get("download_url"))
+        if url is None:
+            return None
+        try:
+            r = await _http().get(url, headers=self._headers(bills=True), timeout=_BUY_TIMEOUT)
+        except httpx.TransportError as exc:
+            raise SogoTemporaryError(type(exc).__name__, 0) from None
+        if r.status_code == 404:
+            raise SogoNotFound(None, 404)
+        if not (200 <= r.status_code < 300):
+            raise SogoTemporaryError(None, r.status_code)
+        data = r.content
+        ctype = r.headers.get("content-type", "image/webp").split(";")[0].strip().lower()
+        if not data or len(data) > _MAX_IMAGE_BYTES or ctype not in _IMAGE_TYPES:
+            return None
+        return ctype, data
+
+    def _own_url(self, value: Any) -> str | None:
+        """Absolute urls must be on the configured Sogo host; a relative path
+        (with or without the ``/v1`` prefix) is joined to the base url."""
+        from urllib.parse import urlparse
+
+        if not isinstance(value, str) or not value:
+            return None
+        base = urlparse(self._base)
+        if value.startswith(("http://", "https://")):
+            u = urlparse(value)
+            return value if (u.scheme, u.netloc) == (base.scheme, base.netloc) else None
+        if not value.startswith("/") or value.startswith("//"):
+            return None
+        prefix = base.path.rstrip("/")
+        path = value[len(prefix) :] if prefix and value.startswith(prefix + "/") else value
+        return f"{self._base}{path}"
 
     async def discount_rates(self) -> dict:
         body = await self._get("/bills/discount-rates", timeout=_READ_TIMEOUT, bills=True)

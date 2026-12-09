@@ -47,6 +47,18 @@ class SogoTransaction(_Frozen):
     epin_cards: list[dict] = []
 
 
+class SogoEpinStock(_Frozen):
+    """Packs in stock per network and denomination (``stock["MTN"][100] == 45``).
+    Network keys are upper case; Sogo calls 9mobile ``T2MOBILE``."""
+
+    stock: dict[str, dict[int, int]]
+    pack_size: int = 10
+    max_packs: int = 5
+
+    def available(self, network: str, denomination: int) -> int:
+        return self.stock.get(network.upper(), {}).get(denomination, 0)
+
+
 class SogoBetAccount(_Frozen):
     """A betting account as Sogo's verify step reports it."""
 

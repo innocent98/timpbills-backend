@@ -1,9 +1,11 @@
 """Deterministic in-memory Sogo client for dev and tests."""
 
+import base64
 import secrets
 import string
 from decimal import Decimal
 
+from app.integrations.sogo.client import decode_data_uri
 from app.integrations.sogo.errors import (
     SogoNotFound,
     SogoPermanentError,
@@ -12,6 +14,7 @@ from app.integrations.sogo.errors import (
 from app.integrations.sogo.schemas import (
     SogoBetAccount,
     SogoCountry,
+    SogoEpinStock,
     SogoProduct,
     SogoQuote,
     SogoTransaction,
@@ -68,6 +71,20 @@ def bet_outcome_for(account_id: str) -> str:
     return "completed"
 
 
+# A real 1x1 WebP, so decoders in tests and captures accept it.
+TINY_WEBP = bytes.fromhex(
+    "524946463c000000574542505650382030000000d001009d012a0100010001402625a00274ba01f800"
+    "03b000fef2eb7ffcd815cd73eff7ffd2e0fd2e0fd2e0ffd2900000"
+)
+TINY_WEBP_DATA_URI = "data:image/webp;base64," + base64.b64encode(TINY_WEBP).decode()
+EPIN_STOCK = {
+    "MTN": {100: 45, 200: 40, 500: 30, 1000: 20},
+    "GLO": {100: 30, 200: 25, 500: 20, 1000: 10},
+    "AIRTEL": {100: 35, 200: 30, 500: 25, 1000: 15},
+    "T2MOBILE": {100: 20, 200: 15, 500: 10, 1000: 0},
+}
+
+
 def _new_bill_reference() -> str:
     alphabet = string.ascii_uppercase + string.digits
     return "BILL" + "".join(secrets.choice(alphabet) for _ in range(10))
@@ -87,6 +104,11 @@ class FakeSogoClient:
         self.bet_fund_calls: list[dict] = []
         self.bet_verify_calls: list[dict] = []
         self.bet_fund_raises: Exception | None = None
+        self.epin_buy_calls: list[dict] = []
+        self.epin_buy_raises: Exception | None = None
+        self.epin_stock_override: dict[str, dict[int, int]] | None = None
+        self.epin_with_cards = True  # False: the answer omits epin_cards (as the webhook does)
+        self.epin_images_raise: Exception | None = None
 
     # ── test hooks ───────────────────────────────────────────────────────
     def will_fail_buy(self, key: str, code: str) -> None:
@@ -216,6 +238,61 @@ class FakeSogoClient:
         if tx is None:
             raise SogoNotFound("not_found")
         return tx
+
+    async def epin_stock(self) -> SogoEpinStock:
+        return SogoEpinStock(
+            stock=self.epin_stock_override or EPIN_STOCK, pack_size=10, max_packs=5
+        )
+
+    async def epin_buy(
+        self, *, network: str, denomination: int, quantity: int, idempotency_key: str
+    ) -> SogoTransaction:
+        self.epin_buy_calls.append(
+            {
+                "network": network,
+                "denomination": denomination,
+                "quantity": quantity,
+                "idempotency_key": idempotency_key,
+            }
+        )
+        if self.epin_buy_raises is not None:
+            raise self.epin_buy_raises
+        if idempotency_key in self._timeout:
+            raise SogoTemporaryError(None, 0)
+        existing = self._transactions.get(idempotency_key)
+        if existing is not None:
+            return existing
+        cards = (
+            [
+                {
+                    "id": f"PACK{secrets.token_hex(4).upper()}",
+                    "network": network,
+                    "denomination": denomination,
+                    "pieces_count": 10,
+                    "image_url": TINY_WEBP_DATA_URI,
+                    "download_url": "/v1/bills/epin/vouchers/x/image",
+                }
+                for _ in range(quantity)
+            ]
+            if self.epin_with_cards
+            else []
+        )
+        tx = SogoTransaction(
+            reference=_new_bill_reference(),
+            idempotency_key=idempotency_key,
+            status="processing",
+            amount_ngn=Decimal(denomination * 10 * quantity),
+            epin_cards=cards,
+        )
+        self._transactions[idempotency_key] = tx
+        self._transactions[tx.reference] = tx
+        return tx
+
+    async def epin_image(self, card: dict) -> tuple[str, bytes] | None:
+        if self.epin_images_raise is not None:
+            raise self.epin_images_raise
+        decoded = decode_data_uri(card.get("image_url") or "")
+        return decoded if decoded is not None else ("image/webp", TINY_WEBP)
 
     async def discount_rates(self) -> dict:
         return {"tier": "silver", "rates": {}}

@@ -1,0 +1,35 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Sogo client) by scripts/capture_epin.py. Not a Sogo sandbox or live capture. Tokens, PINs, signatures, pack images and seeded identity data are replaced by placeholders. Sogo returned the cards with the order: they are sealed already, but the response never carries card data.",
+  "request": {
+    "method": "POST",
+    "path": "/bills/epin",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN",
+      "X-Pin-Token": "PLACEHOLDER-PIN-TOKEN",
+      "Idempotency-Key": "capture-ep-0006",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "tab": "airtime",
+      "network": "mtn",
+      "value": 500,
+      "quantity": 2,
+      "expected_amount": "10000"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "202612091851TMPa0fed5EX35WJ2Y6V",
+        "status": "processing",
+        "total": "10000.00",
+        "title": "MTN airtime PIN x2",
+        "quantity": 2
+      },
+      "error": null,
+      "request_id": "a4660c9c0df342b199424ca3b089c44c"
+    }
+  }
+}

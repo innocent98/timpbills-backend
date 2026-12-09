@@ -1,0 +1,33 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Sogo client) by scripts/capture_epin.py. Not a Sogo sandbox or live capture. Tokens, PINs, signatures, pack images and seeded identity data are replaced by placeholders. Same key, different body.",
+  "request": {
+    "method": "POST",
+    "path": "/bills/epin",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN",
+      "X-Pin-Token": "PLACEHOLDER-PIN-TOKEN",
+      "Idempotency-Key": "capture-ep-0006",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "tab": "airtime",
+      "network": "mtn",
+      "value": 500,
+      "quantity": 1,
+      "expected_amount": "5000"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "IDEMPOTENCY_CONFLICT",
+        "message": "Idempotency key reused with different request",
+        "details": null
+      },
+      "request_id": "a32473268c124b2d877dc65be685e11a"
+    }
+  }
+}

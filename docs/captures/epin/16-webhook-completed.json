@@ -1,0 +1,36 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Sogo client) by scripts/capture_epin.py. Not a Sogo sandbox or live capture. Tokens, PINs, signatures, pack images and seeded identity data are replaced by placeholders. Signed with a scratch SOGO_WEBHOOK_SECRET. Body shape taken from Sogo's OpenAPI, NOT a captured Sogo bills webhook.",
+  "request": {
+    "method": "POST",
+    "path": "/webhooks/sogo",
+    "headers": {
+      "X-Sogo-Signature-256": "sha256=PLACEHOLDER-HMAC-HEX",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "id": "evt_ep_0001",
+      "event": "transaction.completed",
+      "created_at": "2026-11-27T10:00:00Z",
+      "data": {
+        "object": "transaction",
+        "id": 9001,
+        "reference": "BILLIU282QJMTM",
+        "idempotency_key": "ec18a492-4f26-524e-bc58-bb9182d24f5c",
+        "type": "bill_payment",
+        "status": "completed"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "ok": true,
+        "outcome": "completed"
+      },
+      "error": null,
+      "request_id": null
+    }
+  }
+}

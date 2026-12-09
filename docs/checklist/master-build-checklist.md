@@ -28,7 +28,11 @@ Plan: `docs/superpowers/plans/2026-12-10-sogo-betting-epin.md` (betting, ePIN, c
   - [x] Opus adversarial review done (no critical or high; DOB lock after KYC and verify account-age fixed, rest in SOP follow-ups)
   - [ ] PR open to `develop`, CI green
   - [ ] Staging: flag `BILL_BETTING_ENABLED` on, live captures against the Sogo sandbox, FE guide `docs/fe-integration-guide-sogo-betting-epin.md`
-- [ ] PR4 ePIN (recharge card packs) backend and image endpoint (Task 5, Opus review)
+- [x] PR4 ePIN (recharge card packs) built on `feature/sogo-epin` (2026-12-09, stacked on `feature/sogo-betting` #100 and the encryption PR #95): catalogue (airtime tab from Sogo stock, exam tab WAEC from VTPass), buy, sealed packs (AES-GCM, `epin_packs`), owner-only image endpoint, pack fetch and 24 h ops give-up, 2-minute sweep, N9 limits, `epin_ready` push. SOP `docs/sop/2026-12-09-epin-recharge-cards-sogo.md`, FE guide Part 2, captures `docs/captures/epin/`
+  - [x] Task 5b: NECO and NABTEB are not in the VTPass catalogue (sandbox and production, 2026-12-09), so the exam tab is WAEC only
+  - [x] Opus adversarial review of the secret storage done (no critical or high; pack identity, SVG allow-list, exam 422, index range fixed)
+  - [ ] PR open to `develop`, CI green, merge order #95, #100, then this
+  - [ ] Staging: `BILL_EPIN_ENABLED` on with item encryption keys set, captures against the Sogo sandbox, first live purchase to confirm real card images and retention
 - [ ] PR5 staging captures, FE guide `docs/fe-integration-guide-sogo-betting-epin.md`, SOP (Task 6)
 - [ ] Mobile M1 betting, M2 ePIN, M3 history and pay again (after backend on staging)
 - [ ] Cashback and Earn tab: C1 store VTPass commission rate per bill (ship first), C2 rules and accrual, C3 move to balance and void on refund, C4 referral milestones, weekly tasks, `GET /earn`, C5 app Earn tab at handoff parity
