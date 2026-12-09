@@ -174,7 +174,7 @@ Plan: `docs/superpowers/plans/2026-12-08-anchor-phase5-p2p.md`. SOP: `docs/sop/2
 - [ ] L15 production gate
 - Follow-ups from phase 5 (not blocking staging; the first two gate prod):
   - [ ] Postgres two-session concurrency test (opposite-direction lock order, two-session request pay) (F10)
-  - [ ] Ops email for new transfer reports (R10)
+  - [x] Ops email for new transfer reports (R10), PR 3 `fix/ops-notifications-and-config` (2026-12-09), SOP `docs/sop/2026-12-09-ops-notifications-and-config.md`
   - [ ] App: sign in applies the sign up password rules (`login_page.dart:174`); check "not empty" only
   - [ ] App: dead end after "Send request" (`context.go` at `money_request_create_page.dart:103`, also push deep links); use `pushReplacement` or a Home fallback
   - [ ] App: two report buttons on P2P tx detail; make the footer open the real report sheet and drop the in-card row
@@ -464,7 +464,8 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
       defaults (unrelated to feature work; confirmed red before the edit-user change).
 - [x] CI latent break fixed: pinned `sqlalchemy <2.1` (2.1 defaults `postgresql://` to
       psycopg 3, not installed). Follow-up: commit `poetry.lock` (currently gitignored).
-- [ ] Termii delivery reports (store `message_id`, consume DLR) so `notification_logs.sent` means delivered; ask Termii about `C-Alert` route rejections.
+- [x] Termii delivery reports (store `message_id`, consume DLR) so `notification_logs.sent` means delivered (PR 3, 2026-12-09; real report shape and signing key still to confirm on staging).
+  - [ ] Ask Termii about `C-Alert` route rejections.
 - [ ] Forgot-password: constant-time / background send (timing enumeration); check `is_phone_verified` before SMS; block grace-window (soft-deleted) accounts.
-- [ ] Boot-time "missing key" validation for `TERMII_API_KEY` / `RESEND_API_KEY`;
+- [x] Boot-time "missing key" validation for `TERMII_API_KEY` / `RESEND_API_KEY` (PR 3, 2026-12-09; prod `.env` must have both before release);
       consolidate per-factory `_FAKE_ELIGIBLE_ENVS` onto `app.core.config.FAKE_ELIGIBLE_ENVS`.
