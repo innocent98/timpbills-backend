@@ -22,6 +22,7 @@ from app.integrations.email import factory as _email_factory
 from app.integrations.email.base import EmailProvider
 from app.integrations.termii import factory as _termii_factory
 from app.services.admin_session_store import AdminSessionStore
+from app.services.app_build_tracker import record_last_seen
 from app.services.auth_service import AuthService
 from app.services.bank_transfer_lookup_service import BankTransferLookupService
 from app.services.gift_card_service import GiftCardService
@@ -181,6 +182,8 @@ async def get_current_token_claims(
 async def get_current_user(
     payload: dict = Depends(get_current_token_claims),
     db: Session = Depends(get_db),
+    x_app_version: str | None = Header(default=None),
+    x_app_platform: str | None = Header(default=None),
 ) -> User:
     user_id = payload.get("sub")
     if not user_id:
@@ -222,6 +225,9 @@ async def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": "ACCOUNT_DISABLED", "message": "Account is disabled"},
         )
+    # Finding (h): remember which app build this user is on (at most hourly,
+    # best effort, never fails the request).
+    record_last_seen(db, user, x_app_version, x_app_platform)
     return user
 
 

@@ -8,6 +8,10 @@ Run INSIDE the api container, dry run first:
         --window-end 2027-01-12 --apply
     docker compose exec -T api python scripts/send_anchor_notices.py switch \\
         --user-id <user uuid> --apply          # one user only (staging probes)
+    docker compose exec -T api python scripts/send_anchor_notices.py app_update \\
+        --target-build 11 --raise-date 2027-01-14 --apply
+    docker compose exec -T api python scripts/send_anchor_notices.py app_update \\
+        --target-build 11 --raise-date 2027-01-14 --reminder --apply
 
 Kinds:
   switch           ``anchor_bvn_needed`` to users with no BVN who hold a balance on
@@ -22,6 +26,14 @@ Kinds:
                    stops by itself once the user verifies.
   moved_backfill   ``anchor_account_moved`` to completed migrations that were never
                    notified (``anchor_wallet_migrations.notified_at`` is null).
+  app_update       ``app_update_required`` (finding h): users seen in the last 30 days
+                   whose last app build is NULL (a pre-R1 store build, no version
+                   header) or below ``--target-build``. Users already on the target
+                   or newer are skipped. Needs ``--target-build N`` and
+                   ``--raise-date YYYY-MM-DD`` (the day ``min_app_build_*`` goes up).
+                   One notice per user for the first send, and one more with
+                   ``--reminder`` (3 days before the raise date). The first send
+                   needs a raise date at least 7 days out, never the same day.
 
 Safety:
 * Dry run by default: counts only, nothing is written or sent. ``--apply`` sends.
@@ -54,6 +66,7 @@ from uuid import UUID
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from sqlalchemy import or_  # noqa: E402
 from sqlalchemy.exc import IntegrityError  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
@@ -74,6 +87,7 @@ from app.db.models.virtual_account import VirtualAccount  # noqa: E402
 from app.db.models.wallet import Wallet  # noqa: E402
 from app.services.notification_service import (  # noqa: E402
     NotificationEvent,
+    build_app_update_context,
     build_bvn_needed_context,
     build_dva_retiring_context,
     build_frozen_reminder_context,
@@ -83,8 +97,10 @@ from app.services.wallet_migration_service import notify_account_moved  # noqa: 
 EXIT_OK = 0
 EXIT_BAD_ARGS = 2
 
-KINDS = ("switch", "dva_reminder", "frozen_reminder", "moved_backfill")
+KINDS = ("switch", "dva_reminder", "frozen_reminder", "moved_backfill", "app_update")
 DVA_CREDIT_WINDOW = timedelta(days=90)
+APP_UPDATE_ACTIVE_WINDOW = timedelta(days=30)
+APP_UPDATE_MIN_LEAD_DAYS = 7
 
 Send = Callable[..., None]
 
@@ -108,7 +124,9 @@ def _default_send(**kwargs: Any) -> None:
     dispatch_delay(**kwargs)
 
 
-def _period(kind: str, now: datetime) -> str:
+def _period(kind: str, now: datetime, reminder: bool = False) -> str:
+    if kind == "app_update":
+        return "reminder" if reminder else "first"
     return f"{now:%Y-%m}" if kind == "frozen_reminder" else ""
 
 
@@ -223,15 +241,38 @@ def _targets_dva(
     return out, {"skipped_no_new_account": skipped}
 
 
+def _targets_app_update(
+    db: Session, now: datetime, args: Any
+) -> tuple[list[_Target], dict[str, int]]:
+    rows = (
+        db.query(User.id, User.email)
+        .filter(
+            *_live_users(),
+            User.last_seen_at >= now - APP_UPDATE_ACTIVE_WINDOW,
+            or_(
+                User.last_seen_app_build.is_(None),
+                User.last_seen_app_build < args.target_build,
+            ),
+        )
+        .order_by(User.id)
+        .all()
+    )
+    date_text = f"{args.raise_date.day} {args.raise_date:%B %Y}"
+    context = build_app_update_context(date_text=date_text, reminder=args.reminder)
+    return [_Target(uid, email, dict(context)) for uid, email in rows], {}
+
+
 _EVENTS = {
     "switch": NotificationEvent.anchor_bvn_needed,
     "dva_reminder": NotificationEvent.dva_retiring_reminder,
     "frozen_reminder": NotificationEvent.frozen_balance_reminder,
+    "app_update": NotificationEvent.app_update_required,
 }
 _TARGETS = {
     "switch": _targets_switch,
     "dva_reminder": _targets_dva,
     "frozen_reminder": _targets_frozen,
+    "app_update": _targets_app_update,
 }
 
 
@@ -283,6 +324,24 @@ def _run_moved_backfill(
     return EXIT_OK
 
 
+def _app_update_refusal(
+    target_build: int | None, raise_date: date | None, reminder: bool, now: datetime
+) -> str | None:
+    """Why an app_update run is refused, or None. The lead time rule is the point
+    of the notice: nobody is locked out the day they first hear about it."""
+    if target_build is None or target_build < 1:
+        return "app_update needs --target-build N (a build number of at least 1)"
+    if raise_date is None:
+        return "app_update needs --raise-date YYYY-MM-DD (the day the minimum build goes up)"
+    days = (raise_date - now.date()).days
+    if reminder:
+        if days < 1:
+            return "--raise-date must be in the future"
+    elif days < APP_UPDATE_MIN_LEAD_DAYS:
+        return f"the first notice needs --raise-date at least {APP_UPDATE_MIN_LEAD_DAYS} days out"
+    return None
+
+
 def run(
     db: Session,
     kind: str,
@@ -292,6 +351,9 @@ def run(
     pause_seconds: float = 2.0,
     window_end: date | None = None,
     user_id: UUID | None = None,
+    target_build: int | None = None,
+    raise_date: date | None = None,
+    reminder: bool = False,
     now: datetime | None = None,
     send: Send | None = None,
     sleep: Callable[[float], None] = time.sleep,
@@ -315,8 +377,18 @@ def run(
         )
 
     now = now or datetime.now(UTC)
-    period = _period(kind, now)
-    args = argparse.Namespace(window_end=window_end)
+    if kind == "app_update":
+        refusal = _app_update_refusal(target_build, raise_date, reminder, now)
+        if refusal:
+            out(f"REFUSED: {refusal}")
+            return EXIT_BAD_ARGS
+    period = _period(kind, now, reminder)
+    args = argparse.Namespace(
+        window_end=window_end,
+        target_build=target_build,
+        raise_date=raise_date,
+        reminder=reminder,
+    )
     targets, extra = _TARGETS[kind](db, now, args)
     if user_id is not None:
         targets = [t for t in targets if t.user_id == user_id]
@@ -409,6 +481,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--user-id", type=_parse_uuid, help="limit the run to this one user (default: everyone)"
     )
+    parser.add_argument("--target-build", type=int, help="app_update: the build being required")
+    parser.add_argument(
+        "--raise-date", type=_parse_date, help="app_update: day the minimum goes up, YYYY-MM-DD"
+    )
+    parser.add_argument(
+        "--reminder", action="store_true", help="app_update: send the reminder (3 days before)"
+    )
     args = parser.parse_args(argv)
     if args.batch < 1:
         parser.error("--batch must be at least 1")
@@ -427,6 +506,9 @@ def main(argv: list[str] | None = None) -> int:
             pause_seconds=args.pause_seconds,
             window_end=args.window_end,
             user_id=args.user_id,
+            target_build=args.target_build,
+            raise_date=args.raise_date,
+            reminder=args.reminder,
         )
     finally:
         db.close()

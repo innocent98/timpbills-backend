@@ -36,6 +36,12 @@ Plan: `docs/superpowers/plans/2026-12-10-anchor-phase7-cutover.md` (approved 202
 - [x] PR #80 and #81 CI green, merged on Adebayo's word (staging `anchor_rollout = public` row first, L3); staging image `dbd9a5a`
 - [x] Task 12 old-build behaviour check (2026-12-09): with min build 0 a header-less call passes [P7-07]/[P7-08]; follow-up run (approved in session, restored): 426 verified live [P7-70] to [P7-78]; old iOS build 1.2.7+10 shows the 426 as "confirming your payment" (finding h); Android NOT verified. Staff mode verified at API level [P7-80] to [P7-93] (finding i)
 - [x] Task 13 staging journey (2026-12-09): captures `docs/fe-integration-captures/anchor-phase7-staging/`, FE guide `docs/fe-integration-guide-anchor-migration.md`, sim pass `sim-pass-2026-12-09.md` (steps 2 to 4 PASS, 5 partial, 1 and 6 not run). L5 activation, auto-migration (₦1,000 in 2 s) and a bill from the moved balance verified live; BALANCE_MOVING, 426, staff mode, DVA forward, notices and DVA deactivation applies NOT verified live
+- [ ] Finding (h): warn old store builds before the minimum is raised (plan `timp/docs/ledgers/2026-12-10-anchor-phase7-cutover/finding-h-plan.md`, SOP `docs/sop/2026-12-09-app-build-last-seen-adoption.md`)
+  - [x] 1. Last seen build recorded by the auth gate (`users.last_seen_app_build`, `last_seen_app_platform`, `last_seen_at`; hourly, best effort; migration `202612110001`) (PR open, branch `feature/app-build-last-seen`)
+  - [x] 2. `scripts/app_build_adoption.py` (read only totals, go/no-go against 5%)
+  - [x] 3. `app_update` notice kind in `send_anchor_notices.py` (`--target-build`, `--raise-date`, `--reminder`; first notice refused under 7 days lead) (PR #88; not yet sent live to a staging user)
+  - [x] 4. Runbook Stage 2b (sequence) and draft R1 store release note
+  - [ ] Adebayo: upload R1 to both stores with the release note; pick the raise date (at least 7 days after the first notice, reminder at 3 days)
 - [ ] Task 14 production readiness
 - [ ] Task 15 live proof, staff only
 - [ ] Task 16 public cut-over

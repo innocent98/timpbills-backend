@@ -126,6 +126,8 @@ class NotificationEvent(str, Enum):
     anchor_bvn_needed               = "anchor_bvn_needed"
     dva_retiring_reminder           = "dva_retiring_reminder"
     frozen_balance_reminder         = "frozen_balance_reminder"
+    # Finding (h): warn old store builds before min_app_build_* is raised.
+    app_update_required             = "app_update_required"
 
 
 # ─── Notification categories (Sprint 5c · Task 5.2) ─────────────────────────
@@ -192,6 +194,7 @@ EVENT_CATEGORY: dict[NotificationEvent, NotificationCategory] = {
     NotificationEvent.anchor_bvn_needed:           NotificationCategory.security,
     NotificationEvent.dva_retiring_reminder:       NotificationCategory.security,
     NotificationEvent.frozen_balance_reminder:     NotificationCategory.security,
+    NotificationEvent.app_update_required:         NotificationCategory.security,
 }
 
 
@@ -308,6 +311,7 @@ _EMAIL_TEMPLATES: dict[NotificationEvent, str | None] = {
     NotificationEvent.anchor_bvn_needed:           "anchor_bvn_needed",
     NotificationEvent.dva_retiring_reminder:       "dva_retiring_reminder",
     NotificationEvent.frozen_balance_reminder:     "frozen_balance_reminder",
+    NotificationEvent.app_update_required:         "app_update_required",
 }
 
 
@@ -322,6 +326,24 @@ def _balance_or_upgrade(ctx: dict[str, Any]) -> str:
 def _note_sentence(ctx: dict[str, Any]) -> str:
     note = (ctx.get("narration") or "").strip()
     return f" Note: {note}" if note else ""
+
+
+def _app_update_push(ctx: dict[str, Any]) -> "_PushCopy":
+    """Plain words, no dashes. The first notice says what happens after the
+    date; the reminder keeps it short. Both say the money is safe."""
+    date = ctx["date"]
+    if ctx.get("reminder"):
+        return _PushCopy(
+            title=f"Reminder: update Timpbills by {date}",
+            body=f"A required update is coming on {date}. Update Timpbills from the "
+                 "store now so your money actions do not pause. Your money is safe.",
+        )
+    return _PushCopy(
+        title=f"Update Timpbills before {date}",
+        body=f"A required update is coming on {date}. Update Timpbills from the "
+             "store now. After that day, money actions will pause until you update. "
+             "Your money is safe.",
+    )
 
 
 def _bvn_needed_body(ctx: dict[str, Any]) -> str:
@@ -495,6 +517,8 @@ def _push_copy(event: NotificationEvent, ctx: dict[str, Any]) -> _PushCopy | Non
             body=f"Your balance of ₦{ctx['amount']} is safe. Verify your BVN in the app "
                  "to use it.",
         )
+    if event is NotificationEvent.app_update_required:
+        return _app_update_push(ctx)
     if event is NotificationEvent.bank_transfer_successful:
         return _PushCopy(
             title="Transfer successful",
@@ -881,6 +905,10 @@ def _email_subject(event: NotificationEvent, ctx: dict[str, Any]) -> str:
         return "Your old Timpbills account number stops soon"
     if event is NotificationEvent.frozen_balance_reminder:
         return "Your Timpbills balance is waiting for you"
+    if event is NotificationEvent.app_update_required:
+        if ctx.get("reminder"):
+            return f"Reminder: please update Timpbills before {ctx['date']}"
+        return f"Please update Timpbills before {ctx['date']}"
     if event is NotificationEvent.bank_transfer_successful:
         return "Transfer successful"
     if event is NotificationEvent.bank_transfer_failed:
@@ -976,6 +1004,12 @@ def build_bvn_needed_context(*, amount: Decimal | None) -> dict[str, Any]:
     """Context for anchor_bvn_needed. ``amount`` is the frozen balance, or
     None/zero when the user only holds an old account number."""
     return {"amount": _naira(amount) if amount else None}
+
+
+def build_app_update_context(*, date_text: str, reminder: bool) -> dict[str, Any]:
+    """Context for app_update_required. ``date_text`` is the pre-formatted day the
+    minimum build is raised, e.g. "14 January 2027". ``reminder`` picks the copy."""
+    return {"date": date_text, "reminder": reminder}
 
 
 def build_frozen_reminder_context(*, amount: Decimal) -> dict[str, Any]:
