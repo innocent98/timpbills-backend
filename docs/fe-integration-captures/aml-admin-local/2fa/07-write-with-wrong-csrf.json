@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/admins",
+    "body": {
+      "email": "x@twofa.example.com",
+      "full_name": "Xx Xx",
+      "role": "support",
+      "password": "<generated per run>"
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "26136f25421a41ea87baf5c79b928e7b",
+      "error": {
+        "code": "CSRF_FAILED",
+        "message": "CSRF check failed",
+        "details": null
+      }
+    }
+  }
+}

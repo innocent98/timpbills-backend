@@ -17,8 +17,19 @@ ROLES = list(AdminRole)
 # Routes that need an admin session but no specific permission (everyone signed in
 # may call them), and the unauthenticated auth routes. Anything else must declare
 # a permission with require_permission.
-AUTHENTICATED_ONLY = {("GET", "/api/v1/admin/me")}
-PUBLIC = {("POST", "/api/v1/admin/login"), ("POST", "/api/v1/admin/logout")}
+AUTHENTICATED_ONLY = {
+    ("GET", "/api/v1/admin/me"),
+    ("POST", "/api/v1/admin/2fa/step-up"),  # any signed-in admin re-proves their own code
+}
+# Reachable without a session: password step, second step, and 2FA enrolment (which
+# is authorised by the single-purpose enrol token, not by a session).
+PUBLIC = {
+    ("POST", "/api/v1/admin/login"),
+    ("POST", "/api/v1/admin/logout"),
+    ("POST", "/api/v1/admin/login/2fa"),
+    ("POST", "/api/v1/admin/2fa/enrol/start"),
+    ("POST", "/api/v1/admin/2fa/enrol/confirm"),
+}
 
 
 def _permission_of(route: APIRoute) -> set[str]:

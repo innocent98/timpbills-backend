@@ -52,9 +52,9 @@ Why: Anchor requires AML controls and a real admin back-office before approving 
 - [x] Adebayo approval of the plan and N1 to N21 ("approve with defaults", 2026-12-09 17:38 WAT, confirmed again 18:00 WAT)
 - [ ] Anchor answers Q1 to Q11 and the AML requirement list pasted into the plan
 - [x] Task 0 manual refund guards (PR #93 `fix/admin-refund-guards`, merged 2026-12-09)
-- [ ] Task 1 admin audit log, hash chained, append only (`feature/aml-audit-log`)
-- [ ] Task 2 admin roles and permissions, default deny (`feature/aml-admin-rbac`)
-- [ ] Task 3 two-factor login and session rules (`feature/aml-admin-2fa-sessions`)
+- [ ] Task 1 admin audit log, hash chained, append only (`feature/aml-admin-audit-log`): built, PR #104 open (replaces closed #96), not merged; ticks when merged and CI green
+- [ ] Task 2 admin roles and permissions, default deny (`feature/aml-admin-roles`): built, PR #105 open (replaces closed #101), stacked on #104, not merged
+- [ ] Task 3 two-factor login and session rules (`feature/aml-admin-2fa`): built, PR open, stacked on #105, not merged
 - [ ] Task 4 settings write path and two-person approvals (`feature/aml-approvals-settings`)
 - [ ] Task 5a user access states: restrict, suspend, reactivate, close (`feature/aml-user-access-state`)
 - [ ] Task 5b Anchor freeze and unfreeze, frozen-state reconcile (`feature/aml-anchor-freeze`)
