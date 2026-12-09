@@ -23,6 +23,7 @@ celery_app = Celery(
         "app.workers.tasks.sogo_bill_tasks",
         "app.workers.tasks.anchor_tasks",
         "app.workers.tasks.ops_tasks",
+        "app.workers.tasks.admin_tasks",
     ],
 )
 
@@ -42,6 +43,11 @@ celery_app.conf.update(
 # "clever" and the one place that toggles eager behavior obvious.
 
 celery_app.conf.beat_schedule = {
+    # Two-person approvals older than 24 h are marked expired (and audited).
+    "expire-admin-approvals-hourly": {
+        "task": "app.workers.tasks.admin_tasks.expire_admin_approvals",
+        "schedule": crontab(minute=7),
+    },
     "reconcile-pending-payments-every-2min": {
         "task": "app.workers.tasks.reconcile_tasks.reconcile_pending_payments",
         "schedule": crontab(minute="*/2"),

@@ -116,6 +116,14 @@ GOLDEN = {
     ("GET", "/api/v1/admin/admins"): "admins.manage",
     ("POST", "/api/v1/admin/admins"): "admins.manage",
     ("PATCH", "/api/v1/admin/admins/{admin_id}"): "admins.manage",
+    ("GET", "/api/v1/admin/approvals"): "approvals.view",
+    ("GET", "/api/v1/admin/approvals/mine"): "approvals.view_own",
+    ("GET", "/api/v1/admin/approvals/{approval_id}"): "approvals.view",
+    ("POST", "/api/v1/admin/approvals"): "approvals.view",
+    ("POST", "/api/v1/admin/approvals/{approval_id}/approve"): "approvals.view",
+    ("POST", "/api/v1/admin/approvals/{approval_id}/reject"): "approvals.view",
+    ("GET", "/api/v1/admin/settings"): "settings.view",
+    ("PUT", "/api/v1/admin/settings/{key}"): "settings.view",
 }
 
 
@@ -154,6 +162,9 @@ REPRESENTATIVE = {
     "audit.view": ("GET", f"{API}/audit-log/verify", None),
     "audit.view_own": ("GET", f"{API}/audit-log", None),
     "admins.manage": ("GET", f"{API}/admins", None),
+    "approvals.view": ("GET", f"{API}/approvals", None),
+    "approvals.view_own": ("GET", f"{API}/approvals/mine", None),
+    "settings.view": ("GET", f"{API}/settings", None),
 }
 
 
@@ -280,13 +291,13 @@ async def test_create_admin_and_list(admin_ctx, login_admin):
     csrf = await login_admin(role=AdminRole.superadmin)
     r = await client.post(
         f"{API}/admins",
-        json={"email": "New.Person@Example.com", "full_name": "New Person", "role": "compliance",
+        json={"email": "New.Person@Example.com", "full_name": "New Person", "role": "support",
               "password": ("x" * 16)},
         headers={"X-CSRF-Token": csrf},
     )
     assert r.status_code == 201, r.text
     data = r.json()["data"]
-    assert data["email"] == "new.person@example.com" and data["role"] == "compliance"
+    assert data["email"] == "new.person@example.com" and data["role"] == "support"
     assert data["is_active"] is True
     assert "password" not in str(data) and "hash" not in str(data)
     new = db.query(AdminUser).filter_by(email="new.person@example.com").one()
@@ -295,7 +306,7 @@ async def test_create_admin_and_list(admin_ctx, login_admin):
     row = db.query(AdminAuditLog).filter(AdminAuditLog.action == "admin.create").one()
     blob = str(row.before) + str(row.after) + str(row.reason)
     assert ("x" * 16) not in blob and "new.person@example.com" not in blob
-    assert row.after["role"] == "compliance" and row.target_id == str(new.id)
+    assert row.after["role"] == "support" and row.target_id == str(new.id)
 
     r = await client.get(f"{API}/admins")
     assert r.status_code == 200
@@ -326,15 +337,26 @@ async def test_role_change_is_audited_and_effective_immediately(admin_ctx, login
                        role=AdminRole.support)
     db.add(target)
     db.commit()
+    # A role change is a request now; a second super admin approves it.
     r = await client.patch(f"{API}/admins/{target.id}", json={"role": "finance", "reason": "moved teams"},
                            headers={"X-CSRF-Token": csrf})
-    assert r.status_code == 200, r.text
-    assert r.json()["data"]["role"] == "finance"
+    assert r.status_code == 202, r.text
+    approval_id = r.json()["data"]["approval"]["id"]
+    db.expire_all()
+    assert db.get(AdminUser, target.id).role is AdminRole.support  # nothing changed yet
+    checker = AdminUser(email="checker@x.com", password_hash=hash_password("pw"), full_name="C",
+                        role=AdminRole.superadmin)
+    db.add(checker)
+    db.commit()
+    from app.services.admin_approval_service import AdminApprovalService
+
+    AdminApprovalService.approve(db, approver=checker, approval_id=uuid.UUID(approval_id))
     db.expire_all()
     assert db.get(AdminUser, target.id).role is AdminRole.finance
     row = db.query(AdminAuditLog).filter(AdminAuditLog.action == "admin.role_change").one()
     assert row.before == {"role": "support"} and row.after == {"role": "finance"}
-    assert row.reason == "moved teams" and row.target_id == str(target.id)
+    assert row.target_id == str(target.id) and row.approval_id == uuid.UUID(approval_id)
+    assert row.actor_email == "checker@x.com"
 
 
 @pytest.mark.asyncio
@@ -457,15 +479,25 @@ async def test_superadmin_cannot_be_created_or_promoted_by_one_person(admin_ctx,
               "password": ("x" * 16)},
         headers=h,
     )
-    assert r.status_code == 409 and r.json()["error"]["code"] == "SUPERADMIN_NEEDS_APPROVAL"
+    assert r.status_code == 202 and r.json()["data"]["approval_required"] is True
+    assert db.query(AdminUser).filter_by(email="n@example.com").first() is None  # not created yet
     target = AdminUser(email="t@x.com", password_hash="h", full_name="T", role=AdminRole.support)
     db.add(target)
     db.commit()
     r = await client.patch(
         f"{API}/admins/{target.id}", json={"role": "superadmin", "reason": "promote me"}, headers=h
     )
-    assert r.status_code == 409 and r.json()["error"]["code"] == "SUPERADMIN_NEEDS_APPROVAL"
+    assert r.status_code == 202  # a request, not a promotion
     assert db.get(AdminUser, target.id).role is AdminRole.support
+    # the service itself still refuses a promotion that did not come through approval
+    from app.services.admin_management_service import AdminManagementError, AdminManagementService
+
+    boss = db.query(AdminUser).filter_by(email="boss@x.com").one()
+    with pytest.raises(AdminManagementError) as ei:
+        AdminManagementService(db).update(
+            actor=boss, admin_id=target.id, role=AdminRole.superadmin, is_active=None, reason="x"
+        )
+    assert ei.value.code == "SUPERADMIN_NEEDS_APPROVAL"
     # switching a deactivated super admin back on is the same escalation
     old = AdminUser(email="old@x.com", password_hash="h", full_name="Old",
                     role=AdminRole.superadmin, is_active=False)
@@ -505,3 +537,13 @@ async def test_too_short_password_is_not_echoed_in_the_422(admin_ctx, login_admi
     )
     assert r.status_code == 422
     assert ("x" * 9) not in r.text
+
+
+def test_roles_that_see_all_approvals_also_see_their_own():
+    """``GET /approvals/mine`` must work for everyone who can open the inbox (a
+    finance admin who requests a change has to find it again)."""
+    from app.services.admin_permissions import PERMISSIONS
+
+    for role, perms in PERMISSIONS.items():
+        if "approvals.view" in perms:
+            assert "approvals.view_own" in perms, role
