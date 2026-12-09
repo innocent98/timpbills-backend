@@ -12,13 +12,12 @@ import pytest_asyncio
 from fakeredis.aioredis import FakeRedis
 from httpx import ASGITransport, AsyncClient
 
-from app.api.deps import get_db, get_redis
+from app.api.deps import get_db, get_redis, make_admin_session_store
 from app.core.config import settings
 from app.core.limiter import limiter
 from app.core.security import hash_password
 from app.db.models.admin_user import AdminRole, AdminUser
 from app.main import app
-from app.services.admin_session_store import AdminSessionStore
 
 
 @pytest_asyncio.fixture
@@ -81,11 +80,11 @@ async def login_admin(admin_ctx):
         db.add(admin)
         db.commit()
         db.refresh(admin)
-        store = AdminSessionStore(
-            redis=fake_redis, ttl_seconds=settings.ADMIN_SESSION_TTL_SECONDS
-        )
-        sid = await store.create(admin_id=str(admin.id), role=admin.role.value)
+        store = make_admin_session_store(fake_redis)
         csrf = "csrf-test-token"
+        sid = await store.create(
+            admin_id=str(admin.id), role=admin.role.value, mfa_at=store.now(), csrf=csrf
+        )
         c.cookies.set(settings.ADMIN_SESSION_COOKIE_NAME, sid)
         c.cookies.set(settings.ADMIN_CSRF_COOKIE_NAME, csrf)
         return csrf

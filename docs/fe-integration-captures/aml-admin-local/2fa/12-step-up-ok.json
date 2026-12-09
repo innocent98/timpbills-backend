@@ -1,0 +1,20 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/2fa/step-up",
+    "body": {
+      "code": "<6-digit-code>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "step_up_valid_seconds": 300
+      },
+      "error": null,
+      "request_id": "2cc15d033bd24894a7ba7142ac3d1258"
+    }
+  }
+}
