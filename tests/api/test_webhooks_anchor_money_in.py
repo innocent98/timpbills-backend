@@ -325,6 +325,7 @@ def test_prod_with_empty_allowlist_refuses_start():
         "TERMII_API_KEY": "tm-key",
         "RESEND_API_KEY": "re-key",
         "ENVIRONMENT": "production",
+        "ANCHOR_OWN_BANK_CODE": "999999",  # placeholder, not a real bank
         "ITEM_ENCRYPTION_KEYS": "k1:QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE=",  # placeholder test key, not a secret
     }
     with pytest.raises(ValidationError, match="ANCHOR_WEBHOOK_ALLOWED_IPS"):
