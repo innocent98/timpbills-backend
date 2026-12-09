@@ -2,8 +2,14 @@ from fastapi import APIRouter
 
 from app.api.v1.endpoints import (
     account,
+    account_limits,
     admin,
+    admin_2fa,
+    admin_approvals,
+    admin_audit,
     admin_auth,
+    admin_security,
+    admin_settings,
     anchor_account,
     auth,
     betting,
@@ -15,6 +21,7 @@ from app.api.v1.endpoints import (
     kyc,
     push_tokens,
     referrals,
+    statements,
     transactions,
     transfers,
     users,
@@ -26,12 +33,14 @@ api_router = APIRouter()
 
 api_router.include_router(health.router, prefix="/health", tags=["health"])
 api_router.include_router(account.router)
+api_router.include_router(account_limits.router)
 api_router.include_router(anchor_account.router)
 api_router.include_router(auth.router)
 api_router.include_router(biometric.router)
 api_router.include_router(wallet.router)
 api_router.include_router(webhooks.router)
 api_router.include_router(transactions.router)
+api_router.include_router(statements.router)
 api_router.include_router(bills.router)
 api_router.include_router(gift_cards.router)
 api_router.include_router(betting.router)
@@ -41,5 +50,10 @@ api_router.include_router(push_tokens.router)
 api_router.include_router(referrals.router)
 api_router.include_router(users.router)
 api_router.include_router(admin.router)
+api_router.include_router(admin_audit.router)
 api_router.include_router(admin_auth.router)
+api_router.include_router(admin_2fa.router)
+api_router.include_router(admin_security.router)
+api_router.include_router(admin_approvals.router)
+api_router.include_router(admin_settings.router)
 api_router.include_router(kyc.router)

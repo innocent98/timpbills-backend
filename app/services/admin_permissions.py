@@ -1,0 +1,95 @@
+"""Admin roles and permissions (AML plan 4.8). Default deny.
+
+Permissions are strings enforced by ``require_permission`` (``app/api/deps.py``)
+on every admin route. A permission that ends in ``.request`` lets a role ask for
+an action that needs a second person's approval (``.approve`` is the other half);
+approvals land in the approvals PR, the strings are defined here so the matrix
+reads as one table.
+"""
+from __future__ import annotations
+
+from app.db.models.admin_user import AdminRole
+
+# Every permission that exists, with the plan's matrix row it comes from.
+ALL_PERMISSIONS: frozenset[str] = frozenset({
+    "users.view",                 # view users (masked PII) and full PII (never BVN)
+    "users.edit",                 # edit name, email, phone; resend verification
+    "users.restrict",             # restrict, suspend
+    "users.reactivate.request",   # ask to reactivate or close (needs a second approver)
+    "users.reactivate.approve",
+    "tx.view",                    # transactions, refunds list, overview, notes, flags
+    "tx.requery",
+    "tx.export",
+    "payments.hold",              # hold, release, block a payment
+    "funds.hold",                 # hold funds in a wallet
+    "refund.trigger",             # manual refund up to the threshold
+    "refund.request",             # ask for a refund (support)
+    "refund.large.request",       # refund above the threshold (needs approval)
+    "refund.large.approve",
+    "aml.work",                   # alerts, cases, attachments
+    "aml.export",                 # STR / CTR data
+    "aml.rules.request",
+    "aml.rules.approve",
+    "reports.view",               # transfer reports, notes, contact
+    "reports.resolve",
+    "recall.decide",              # hold funds or decide a recall
+    "settings.view",
+    "settings.limits.request",
+    "settings.limits.approve",
+    "anchor.view",
+    "anchor.retry",               # retry transfer, acknowledge drift
+    "admins.manage",              # create, role, deactivate, reset 2FA (ask for it)
+    "admins.approve",             # approve a role change, super-admin creation, 2FA reset
+    "audit.view",                 # whole audit log
+    "audit.view_own",             # only your own actions
+    "approvals.view",
+    "approvals.view_own",
+    "approvals.break_glass",      # approve your own request with a written reason (N2)
+})
+
+_S, _C, _U, _F = AdminRole.superadmin, AdminRole.compliance, AdminRole.support, AdminRole.finance
+
+PERMISSIONS: dict[AdminRole, frozenset[str]] = {
+    _S: frozenset({
+        "users.view", "users.edit", "users.restrict", "users.reactivate.approve",
+        "tx.view", "tx.requery", "tx.export", "payments.hold", "funds.hold",
+        "refund.trigger", "refund.large.request", "refund.large.approve",
+        "aml.work", "aml.export", "aml.rules.request", "aml.rules.approve",
+        "reports.view", "reports.resolve", "recall.decide",
+        "settings.view", "settings.limits.request", "settings.limits.approve",
+        "anchor.view", "anchor.retry", "admins.manage", "admins.approve",
+        "audit.view", "audit.view_own", "approvals.view", "approvals.view_own",
+        "approvals.break_glass",
+    }),
+    _C: frozenset({
+        "users.view", "users.restrict", "users.reactivate.request", "users.reactivate.approve",
+        "tx.view", "payments.hold", "funds.hold",
+        "aml.work", "aml.export", "aml.rules.request",
+        "reports.view", "reports.resolve", "recall.decide",
+        "settings.view", "settings.limits.request",
+        "anchor.view", "audit.view", "audit.view_own", "approvals.view", "approvals.view_own",
+    }),
+    _U: frozenset({
+        "users.view", "users.edit",
+        "tx.view", "tx.requery", "refund.request",
+        "reports.view", "reports.resolve",
+        "anchor.view", "audit.view_own", "approvals.view_own",
+    }),
+    _F: frozenset({
+        "tx.view", "tx.requery", "tx.export",
+        "refund.trigger", "refund.large.request", "refund.large.approve",
+        "settings.view", "settings.limits.request",
+        "anchor.view", "anchor.retry", "audit.view_own", "approvals.view", "approvals.view_own",
+    }),
+}
+
+
+def holds_approve_permission(role: AdminRole) -> bool:
+    """True for a role that can approve other people's requests. Creating such an
+    account is itself approval-gated: otherwise one admin could mint a second
+    identity and approve their own requests with it."""
+    return any(p.endswith(".approve") for p in PERMISSIONS.get(role, frozenset()))
+
+
+def has_permission(role: AdminRole, permission: str) -> bool:
+    return permission in PERMISSIONS.get(role, frozenset())

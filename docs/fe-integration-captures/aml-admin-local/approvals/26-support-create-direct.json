@@ -1,0 +1,29 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/admins",
+    "body": {
+      "email": "desk@approvals.example.com",
+      "full_name": "Desk Agent",
+      "role": "support",
+      "password": "<generated per run>"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "71ac23e1-d14c-4562-ab92-5bde8e051c42",
+        "email": "desk@approvals.example.com",
+        "full_name": "Desk Agent",
+        "role": "support",
+        "is_active": true,
+        "last_login_at": null,
+        "created_at": "2026-12-09T18:33:26.805630+00:00"
+      },
+      "error": null,
+      "request_id": "b990e548fb654a78b65f8b7cd9c7318b"
+    }
+  }
+}

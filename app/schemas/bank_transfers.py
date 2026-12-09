@@ -16,6 +16,8 @@ _BANK_CODE = re.compile(r"[A-Za-z0-9]{1,10}")  # anchor_counterparties.bank_code
 class BankOut(BaseModel):
     code: str
     name: str
+    # Our own hosted logo for this NIP code, or null (the app shows initials).
+    logo_url: str | None = None
 
 
 class BankResolveRequest(BaseModel):
@@ -44,6 +46,7 @@ class BankRouteResponse(BaseModel):
     beneficiary_ref: str
     account_name: str
     bank_name: str
+    logo_url: str | None = None
     expires_in: int
 
 

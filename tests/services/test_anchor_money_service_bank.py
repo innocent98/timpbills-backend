@@ -812,3 +812,61 @@ async def test_never_logs_account_number_name_narration(env, logs):
     assert logs.text  # something was logged
     for needle in (secret, ACCT_NO, "ZZTESTNAME", "ZZSURNAME", DEP_A, "5500000001"):
         assert needle not in logs.text
+
+
+# ── own bank code from settings: the NIP guard follows ANCHOR_OWN_BANK_CODE ──
+
+
+async def test_guard_uses_the_configured_own_bank_code(env, monkeypatch):
+    monkeypatch.setattr(settings, "ANCHOR_OWN_BANK_CODE", "000014")
+    with pytest.raises(SelfTransfer):
+        await _send(
+            env, "100.00", ben=BeneficiaryRef("000014", "5500000001", "ADA OBI", "ACCESS BANK")
+        )
+    with pytest.raises(BeneficiaryExpired):
+        await _send(
+            env, "100.00", ben=BeneficiaryRef("000014", "5500000002", "BOLA ADE", "ACCESS BANK")
+        )
+    assert env.fake._transfers == {} and _txs(env, TransactionType.bank_transfer) == []
+
+
+async def test_guard_honours_the_code_stored_on_our_rows(env, monkeypatch):
+    monkeypatch.setattr(settings, "ANCHOR_OWN_BANK_CODE", "000014")
+    env.db.query(AnchorAccount).filter(AnchorAccount.account_number == "5500000002").update(
+        {"bank_code": "000023"}
+    )
+    env.db.commit()
+    with pytest.raises(BeneficiaryExpired):
+        await _send(
+            env, "100.00", ben=BeneficiaryRef("000023", "5500000002", "BOLA ADE", "PROVIDUS BANK")
+        )
+    assert env.fake._transfers == {}
+
+
+async def test_guard_lets_a_real_account_at_another_bank_through(env, monkeypatch):
+    # Our bank is 000014; the same ten digits at Providus belong to someone else.
+    monkeypatch.setattr(settings, "ANCHOR_OWN_BANK_CODE", "000014")
+    ben = BeneficiaryRef("000023", "5500000002", "SOMEONE ELSE", "PROVIDUS BANK")
+    assert (await _send(env, "100.00", ben=ben)).outcome is BankOutcome.processing
+
+
+async def test_guard_refuses_an_unreachable_timpbills_account(env):
+    # Frozen (or otherwise unreachable) is still ours: never a paid NIP send.
+    env.db.query(AnchorAccount).filter(AnchorAccount.account_number == "5500000002").update(
+        {"status": AnchorAccountStatus.frozen}
+    )
+    env.db.commit()
+    ben = BeneficiaryRef("000023", "5500000002", "BOLA ADE", "PROVIDUS BANK")
+    with pytest.raises(BeneficiaryExpired):
+        await _send(env, "100.00", ben=ben)
+    assert env.fake._transfers == {} and _txs(env, TransactionType.bank_transfer) == []
+
+
+async def test_guard_setting_match_ignores_a_row_issued_at_another_bank(env, monkeypatch):
+    monkeypatch.setattr(settings, "ANCHOR_OWN_BANK_CODE", "000023")
+    env.db.query(AnchorAccount).filter(AnchorAccount.account_number == "5500000002").update(
+        {"bank_code": "120001"}
+    )
+    env.db.commit()
+    ben = BeneficiaryRef("000023", "5500000002", "PROVIDUS OWNER", "PROVIDUS BANK")
+    assert (await _send(env, "100.00", ben=ben)).outcome is BankOutcome.processing

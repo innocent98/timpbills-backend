@@ -17,7 +17,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -31,6 +31,8 @@ from app.api.deps import (
     get_vtpass_provider,
     require_admin,
     require_admin_csrf,
+    require_permission,
+    require_step_up,
 )
 from app.db.models._enums import (
     BookStatus,
@@ -47,18 +49,22 @@ from app.db.models.notification_log import (
     NotificationChannel,
     NotificationLogStatus,
 )
-from app.db.models.transaction import Transaction
-from app.db.models.transaction_event import TransactionEvent
 from app.db.models.user import KycLevel, User
 from app.integrations.paystack.base import PaymentProvider
 from app.integrations.vtpass.base import BillProvider
 from app.schemas.admin_user_update import AdminUserUpdateRequest
 from app.schemas.transfer_reports import ResolveReportRequest
+from app.services.admin_approval_service import AdminApprovalError, AdminApprovalService
+from app.services.admin_audit_service import AdminAuditService
+from app.services.admin_manual_refund_service import (
+    check_refundable,
+    execute_manual_refund,
+    refund_threshold,
+)
+from app.services.admin_permissions import has_permission
 from app.services.admin_service import AdminService
 from app.services.auth_service import AuthService
 from app.services.bill_service import BillService
-from app.services.gift_card_service import SOGO_TX_TYPES
-from app.services.refund_router import credit_refund_ex
 from app.services.token_store import TokenStore
 from app.utils.responses import success
 
@@ -114,16 +120,29 @@ class ManualRefundRequest(BaseModel):
     allow_non_failed: bool = False
 
 
-# Statuses where a manual refund needs the explicit override. Statuses that
-# already belong to a refund (refund_pending, refunded, refund_failed) and
-# `failed` pass through; a repeat trigger stays an idempotent no-op.
-_REFUND_NEEDS_OVERRIDE = (
-    TransactionStatus.success,
-    TransactionStatus.pending,
-    TransactionStatus.processing,
-)
-_NON_FAILED_REASON_MIN = 20
 
+
+_CONTACT_KEYS = frozenset({"email", "phone", "user_email"})
+
+
+def _hide_contact_details(admin: AdminUser, data):
+    """Null the customer's email and phone for roles that lack ``users.view``.
+
+    ``tx.view`` and ``anchor.view`` are broader than ``users.view`` (finance
+    holds the first two only), so the payloads they unlock must not carry
+    contact details the role is not allowed to see on the user pages. Keys
+    stay in the body, set to null, so the response shape never changes.
+    """
+    if has_permission(admin.role, "users.view"):
+        return data
+    if isinstance(data, dict):
+        return {
+            k: (None if k in _CONTACT_KEYS else _hide_contact_details(admin, v))
+            for k, v in data.items()
+        }
+    if isinstance(data, list):
+        return [_hide_contact_details(admin, v) for v in data]
+    return data
 
 @router.post(
     "/refunds/{reference}/trigger",
@@ -140,7 +159,9 @@ async def admin_trigger_refund(
     reference: str,
     body: ManualRefundRequest,
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    response: Response,
+    admin: Annotated[AdminUser, Depends(require_permission("refund.trigger"))],
+    _step_up: Annotated[AdminUser, Depends(require_step_up())],
     db: Annotated[Session, Depends(get_db)],
     bill_svc: Annotated[BillService, Depends(get_bill_service)],
 ):
@@ -158,191 +179,47 @@ async def admin_trigger_refund(
     sprint (wallet refunds → S2 webhook reconciliation, not this
     endpoint).
     """
-    tx = (
-        db.query(Transaction)
-        .filter(Transaction.reference == reference)
-        .first()
+    tx = check_refundable(
+        db, reference=reference, reason=body.reason, allow_non_failed=body.allow_non_failed
     )
-    if tx is None:
-        raise HTTPException(
-            status_code=404,
-            detail={"code": "TRANSACTION_NOT_FOUND", "message": "Transaction not found"},
-        )
-
-    # Refunds and wallet-funding don't flow through BillService refund
-    # path. Be explicit; "trying to refund a refund" is operator error
-    # and silent success would obscure it.
-    if tx.type in (TransactionType.refund, TransactionType.wallet_funding):
-        raise HTTPException(
-            status_code=400,
-            detail={
-                "code": "UNREFUNDABLE_TX_TYPE",
-                "message": f"Cannot manually refund tx of type {tx.type.value}",
-            },
-        )
-
-    # Bank transfers settle only through Anchor (settle_nip, the NIP sweep and
-    # the orphan-fee sweep own every refund of the amount, the fee and the
-    # stamp duty). A manual refund would stack on Anchor's own outcome: a
-    # payout plus a refund, or a second refund of a failed transfer.
-    if tx.type in (
-        TransactionType.bank_transfer,
-        TransactionType.transfer_fee,
-        TransactionType.levy,
-    ):
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "code": "SETTLED_BY_ANCHOR",
-                "message": (
-                    "Bank transfers, their fees and stamp duty are refunded only from "
-                    "Anchor's outcome. Check the NIP transfer list instead."
-                ),
-            },
-        )
-
-    # P2P moves money between two wallets; a manual refund would credit the
-    # sender while the receiver keeps the money. The recall workflow (AML plan
-    # Task 11) is the only path that can reverse one.
-    if tx.type in (TransactionType.p2p_sent, TransactionType.p2p_received):
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "code": "USE_RECALL_FLOW",
-                "message": (
-                    "Wallet-to-wallet transfers cannot be refunded here. "
-                    "Use the transfer recall process instead."
-                ),
-            },
-        )
-
-    # A gift card that Sogo may still deliver must not be refunded by hand:
-    # the refund would stack on a later `completed` (card AND money).
-    if tx.type in SOGO_TX_TYPES and tx.status in (
-        TransactionStatus.pending,
-        TransactionStatus.processing,
-    ):
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "code": "GIFT_CARD_IN_FLIGHT",
-                "message": (
-                    "This Sogo order is still in flight. Requery it first; "
-                    "refund only after Sogo reports it failed."
-                ),
-            },
-        )
-
-    # Only a failed transaction is refunded by default. Anything else (a
-    # success, or still in flight) needs the explicit override plus a real
-    # reason, so a mis-click cannot pay out an order that was delivered.
-    if tx.status in _REFUND_NEEDS_OVERRIDE:
-        if not body.allow_non_failed:
+    # An already-refunded transaction is an idempotent no-op whatever its amount, so
+    # it never opens a second approval.
+    if tx.amount > refund_threshold(db) and tx.status is not TransactionStatus.refunded:
+        # Above the threshold a second person decides (N8). The request freezes the
+        # reference, reason and override; the guards run again when it is approved.
+        if not has_permission(admin.role, "refund.large.request"):
             raise HTTPException(
-                status_code=409,
+                status_code=403,
                 detail={
-                    "code": "TRANSACTION_NOT_FAILED",
-                    "message": (
-                        f"This transaction is {tx.status.value}, not failed. Refund it "
-                        "only if you have confirmed it was not delivered, and send "
-                        "allow_non_failed with a reason of at least "
-                        f"{_NON_FAILED_REASON_MIN} characters."
-                    ),
+                    "code": "ADMIN_FORBIDDEN",
+                    "message": "Your role does not allow this action",
+                    "details": {"permission": "refund.large.request"},
                 },
             )
-        if len(body.reason.strip()) < _NON_FAILED_REASON_MIN:
-            raise HTTPException(
-                status_code=422,
-                detail={
-                    "code": "REASON_TOO_SHORT",
-                    "message": (
-                        f"Refunding a non-failed transaction needs a reason of at least "
-                        f"{_NON_FAILED_REASON_MIN} characters."
-                    ),
+        try:
+            approval = AdminApprovalService.request(
+                db, actor=admin, action_type="refund.large",
+                payload={
+                    "reference": tx.reference,
+                    "reason": body.reason,
+                    "allow_non_failed": body.allow_non_failed,
+                    "amount": str(tx.amount),
                 },
+                reason=body.reason, request=request,
             )
-
-    # Use TransactionService.create_refund directly so we can read
-    # back `was_created` — the BillService wrapper drops it. Same
-    # idempotency-by-original_reference semantics as the live failure
-    # path; a second admin trigger after a webhook refund is a no-op.
-    # An Anchor wallet gets a ``processing`` refund + a staged Master -> user
-    # book transfer here (``refund_router``); the money, the refund's success and
-    # the original's walk to ``refunded`` all happen when Anchor confirms.
-    credit = credit_refund_ex(
-        db,
-        original_tx=tx,
-        amount=tx.amount,
-        reason=f"admin_manual_refund: {body.reason}",
-        tx_svc=bill_svc._tx,  # noqa: SLF001
-        wallet_svc=bill_svc._wallet,  # noqa: SLF001
-        commit=False,  # one commit below carries refund, outbox row, audit and walk
-    )
-    refund, was_created = credit.refund, credit.was_created
-
-    # Audit row on the original tx — every admin action gets one, even
-    # the no-op idempotent path. context records the admin actor + the
-    # refund row's reference so the audit trail is self-contained.
-    audit_event = TransactionEvent(
-        transaction_id=tx.id,
-        from_status=tx.status,
-        to_status=tx.status,  # placeholder; the real transition (if any)
-                              # writes its own event below via TransactionService.transition
-        reason=f"admin_manual_refund_attempt: {body.reason}",
-        context={
-            "actor_admin_user_id": str(admin.id),
-            "actor_admin_email":   admin.email,
-            "refund_reference":    refund.reference,
-            "refund_was_created":  was_created,
-        },
-    )
-    db.add(audit_event)
-    if (
-        credit.deferred
-        and was_created
-        and tx.status in (TransactionStatus.success, TransactionStatus.failed)
-    ):
-        # Anchor wallet: the original must be ``refund_pending`` in the SAME
-        # commit that stages the transfer. Otherwise a fast worker could settle
-        # (and find nothing to walk) before this endpoint's transition lands.
-        bill_svc._tx.transition(  # noqa: SLF001
-            tx, to_status=TransactionStatus.refund_pending,
-            reason=f"admin_manual_refund: {body.reason}",
-            context={"actor_admin_user_id": str(admin.id)},
-            commit=False,
+        except AdminApprovalError as exc:
+            raise HTTPException(
+                status_code=exc.status, detail={"code": exc.code, "message": exc.message}
+            ) from exc
+        response.status_code = 202
+        return success(
+            {"approval_required": True, "approval": AdminApprovalService.serialize(db, approval)},
+            request_id=getattr(request.state, "request_id", None),
         )
-    db.commit()
-
-    # If we just created the refund row AND the original tx isn't yet
-    # in a refund-related state, walk it through success/failed →
-    # refund_pending → refunded so the user-facing history reads right.
-    # The state machine in TransactionService rejects illegal transitions,
-    # so we gate the call site rather than try/excepting after the fact.
-    if was_created and tx.status in (TransactionStatus.success, TransactionStatus.failed):
-        bill_svc._tx.transition(  # noqa: SLF001
-            tx, to_status=TransactionStatus.refund_pending,
-            reason=f"admin_manual_refund: {body.reason}",
-            context={"actor_admin_user_id": str(admin.id)},
-        )
-        # Anchor wallet: the money has not landed yet, so the original stays
-        # ``refund_pending`` and settle walks it to ``refunded`` on COMPLETED.
-        if not credit.deferred:
-            bill_svc._tx.transition(  # noqa: SLF001
-                tx, to_status=TransactionStatus.refunded,
-                reason=f"admin_manual_refund: {body.reason}",
-                context={"actor_admin_user_id": str(admin.id)},
-            )
-
-    return success(
-        {
-            "transaction_reference": tx.reference,
-            "transaction_status":    tx.status.value,
-            "refund_reference":      refund.reference,
-            "refund_amount":         str(refund.amount),
-            "was_created":           was_created,
-        },
-        request_id=getattr(request.state, "request_id", None),
+    data = execute_manual_refund(
+        db, admin=admin, tx=tx, reason=body.reason, request=request, bill_svc=bill_svc
     )
+    return success(data, request_id=getattr(request.state, "request_id", None))
 
 
 @router.post(
@@ -356,7 +233,7 @@ async def admin_trigger_refund(
 async def admin_resend_verification_email(
     user_id: str,
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("users.edit"))],
     db: Annotated[Session, Depends(get_db)],
     auth_svc: Annotated[AuthService, Depends(get_auth_service)],
 ):
@@ -389,6 +266,23 @@ async def admin_resend_verification_email(
             status_code=404,
             detail={"code": "USER_NOT_FOUND", "message": "User not found"},
         )
+
+    # Audit first and commit: sending an email cannot be rolled back, so the
+    # record must exist before the side effect happens.
+    try:
+        AdminAuditService.record(
+            db,
+            actor=admin,
+            action="user.resend_verification",
+            target_type="user",
+            target_id=str(user.id),
+            after={"already_verified": bool(user.email_verified)},
+            request=request,
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
 
     if user.email_verified:
         return success(
@@ -423,7 +317,7 @@ async def admin_resend_verification_email(
 @router.get("/refunds", response_model=None)
 async def admin_list_refunds(
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("tx.view"))],
     db: Annotated[Session, Depends(get_db)],
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
@@ -447,7 +341,7 @@ async def admin_list_refunds(
 @router.get("/overview", response_model=None)
 async def admin_overview(
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("tx.view"))],
     db: Annotated[Session, Depends(get_db)],
     days: int = 7,
 ):
@@ -459,7 +353,7 @@ async def admin_overview(
 @router.get("/transactions", response_model=None)
 async def admin_list_transactions(
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("tx.view"))],
     db: Annotated[Session, Depends(get_db)],
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
@@ -496,7 +390,7 @@ async def admin_list_transactions(
 async def admin_transaction_detail(
     reference: str,
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("tx.view"))],
     db: Annotated[Session, Depends(get_db)],
 ):
     """Full investigation payload for one transaction — tx + user summary
@@ -507,7 +401,9 @@ async def admin_transaction_detail(
             status_code=404,
             detail={"code": "TRANSACTION_NOT_FOUND", "message": "Transaction not found"},
         )
-    return success(data, request_id=getattr(request.state, "request_id", None))
+    return success(
+        _hide_contact_details(admin, data), request_id=getattr(request.state, "request_id", None)
+    )
 
 
 @router.post(
@@ -521,7 +417,7 @@ async def admin_transaction_detail(
 async def admin_requery_transaction(
     reference: str,
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("tx.requery"))],
     db: Annotated[Session, Depends(get_db)],
     vtpass: Annotated[BillProvider, Depends(get_vtpass_provider)],
     paystack: Annotated[PaymentProvider, Depends(get_paystack_provider)],
@@ -546,6 +442,8 @@ async def admin_requery_transaction(
         actor_admin_id=admin.id,
         bill_provider=vtpass,
         payment_provider=paystack,
+        actor=admin,
+        request=request,
     )
     if result is None:
         raise HTTPException(
@@ -558,7 +456,7 @@ async def admin_requery_transaction(
 @router.get("/users", response_model=None)
 async def admin_list_users(
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("users.view"))],
     db: Annotated[Session, Depends(get_db)],
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
@@ -584,7 +482,7 @@ async def admin_list_users(
 @router.get("/notifications", response_model=None)
 async def admin_list_notifications(
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("users.view"))],
     db: Annotated[Session, Depends(get_db)],
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
@@ -612,7 +510,7 @@ async def admin_list_notifications(
 @router.get("/anchor/accounts", response_model=None)
 async def admin_anchor_review_list(
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("anchor.view"))],
     db: Annotated[Session, Depends(get_db)],
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
@@ -647,7 +545,7 @@ class DriftAcknowledgeRequest(BaseModel):
 @router.get("/anchor/drifts", response_model=None)
 async def admin_anchor_drift_list(
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("anchor.view"))],
     db: Annotated[Session, Depends(get_db)],
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
@@ -659,13 +557,15 @@ async def admin_anchor_drift_list(
     data = AdminService(db=db).list_anchor_drifts(
         limit=limit, offset=offset, status=status_enum
     )
-    return success(data, request_id=getattr(request.state, "request_id", None))
+    return success(
+        _hide_contact_details(admin, data), request_id=getattr(request.state, "request_id", None)
+    )
 
 
 @router.get("/anchor/book-transfers", response_model=None)
 async def admin_anchor_book_transfer_list(
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("anchor.view"))],
     db: Annotated[Session, Depends(get_db)],
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
@@ -679,13 +579,15 @@ async def admin_anchor_book_transfer_list(
     data = AdminService(db=db).list_anchor_book_transfers(
         limit=limit, offset=offset, status=status_enum, min_attempts=min_attempts
     )
-    return success(data, request_id=getattr(request.state, "request_id", None))
+    return success(
+        _hide_contact_details(admin, data), request_id=getattr(request.state, "request_id", None)
+    )
 
 
 @router.get("/anchor/nip-transfers", response_model=None)
 async def admin_anchor_nip_transfer_list(
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("anchor.view"))],
     db: Annotated[Session, Depends(get_db)],
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
@@ -704,7 +606,7 @@ async def admin_anchor_nip_transfer_list(
 @router.get("/anchor/migrations", response_model=None)
 async def admin_anchor_migration_list(
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("anchor.view"))],
     db: Annotated[Session, Depends(get_db)],
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
@@ -728,14 +630,14 @@ async def admin_anchor_migration_list(
 async def admin_anchor_book_transfer_retry(
     transfer_id: str,
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("anchor.retry"))],
     db: Annotated[Session, Depends(get_db)],
 ):
     """Make a queued or sending credit row due now. Moves no money itself; the
     outbox sweep sends it on its next tick."""
     try:
         data = AdminService(db=db).retry_anchor_book_transfer(
-            transfer_id=transfer_id, admin=admin
+            transfer_id=transfer_id, admin=admin, request=request
         )
     except ValueError as exc:
         code = str(exc)
@@ -765,14 +667,14 @@ async def admin_anchor_drift_acknowledge(
     drift_id: str,
     body: DriftAcknowledgeRequest,
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("anchor.retry"))],
     db: Annotated[Session, Depends(get_db)],
 ):
     """Acknowledge an open drift with a note. Moves no money; a later pass
     that still mismatches opens a fresh suspect row."""
     try:
         data = AdminService(db=db).acknowledge_anchor_drift(
-            drift_id=drift_id, note=body.note.strip(), admin=admin
+            drift_id=drift_id, note=body.note.strip(), admin=admin, request=request
         )
     except ValueError as exc:
         code = str(exc)
@@ -793,7 +695,7 @@ async def admin_anchor_drift_acknowledge(
 @router.get("/transfer-reports", response_model=None)
 async def admin_transfer_report_list(
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("reports.view"))],
     db: Annotated[Session, Depends(get_db)],
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
@@ -817,13 +719,16 @@ async def admin_transfer_report_resolve(
     report_id: str,
     body: ResolveReportRequest,
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("reports.resolve"))],
     db: Annotated[Session, Depends(get_db)],
 ):
     """Resolve an open report with a note. Moves no money."""
     try:
         data = AdminService(db=db).resolve_transfer_report(
-            report_id=report_id, resolution_note=body.resolution_note.strip(), admin=admin
+            report_id=report_id,
+            resolution_note=body.resolution_note.strip(),
+            admin=admin,
+            request=request,
         )
     except ValueError as exc:
         code = str(exc)
@@ -845,7 +750,7 @@ async def admin_transfer_report_resolve(
 async def admin_user_detail(
     user_id: str,
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("users.view"))],
     db: Annotated[Session, Depends(get_db)],
 ):
     """Full profile payload for one user — profile + wallet + referral +
@@ -856,6 +761,21 @@ async def admin_user_detail(
             status_code=404,
             detail={"code": "USER_NOT_FOUND", "message": "User not found"},
         )
+    # Reading a profile exposes PII, so the view itself is an audited event
+    # (list pages are not). The audit write is a commit of its own.
+    try:
+        AdminAuditService.record(
+            db,
+            actor=admin,
+            action="user.view",
+            target_type="user",
+            target_id=data["id"] if isinstance(data, dict) and "id" in data else user_id,
+            request=request,
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
     return success(data, request_id=getattr(request.state, "request_id", None))
 
 
@@ -872,7 +792,7 @@ async def admin_update_user(
     user_id: str,
     body: AdminUserUpdateRequest,
     request: Request,
-    admin: Annotated[AdminUser, Depends(require_admin)],
+    admin: Annotated[AdminUser, Depends(require_permission("users.edit"))],
     db: Annotated[Session, Depends(get_db)],
     token_store: Annotated[TokenStore, Depends(get_token_store)],
 ):
@@ -893,6 +813,7 @@ async def admin_update_user(
             patch=body.model_dump(exclude_unset=True),
             actor=admin,
             token_store=token_store,
+            request=request,
         )
     except ValueError as exc:
         code = str(exc)

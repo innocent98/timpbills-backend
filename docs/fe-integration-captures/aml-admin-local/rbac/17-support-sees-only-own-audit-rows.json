@@ -1,0 +1,91 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/audit-log",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "id": 224,
+            "occurred_at": "2026-12-09T17:23:11.487095+00:00",
+            "actor": {
+              "id": "345883d4-c23b-4077-8444-df7565bbdfb1",
+              "email": "support@rbac.example.com",
+              "role": "support"
+            },
+            "action": "admin.permission_denied",
+            "target_type": "permission",
+            "target_id": "admins.manage",
+            "before": null,
+            "after": {
+              "path": "/api/v1/admin/admins",
+              "method": "GET"
+            },
+            "reason": null,
+            "approval_id": null,
+            "ip_address": "127.0.0.1",
+            "user_agent": "python-httpx/0.27.2",
+            "request_id": "6093c44f4f6f4ec0a2004ec094c5076c",
+            "prev_hash": "c8b5fe998a7e8cb43e50dd228d30d2f5325e86180a89fc1257e0ece0e4321eab",
+            "row_hash": "b07acc8b4750b9c5e5ccb7946d4087bba6d8f23ae83862e2cb20610aac5b9b13"
+          },
+          {
+            "id": 223,
+            "occurred_at": "2026-12-09T17:23:11.481206+00:00",
+            "actor": {
+              "id": "345883d4-c23b-4077-8444-df7565bbdfb1",
+              "email": "support@rbac.example.com",
+              "role": "support"
+            },
+            "action": "admin.permission_denied",
+            "target_type": "permission",
+            "target_id": "refund.trigger",
+            "before": null,
+            "after": {
+              "path": "/api/v1/admin/refunds/ANY-REF/trigger",
+              "method": "POST"
+            },
+            "reason": null,
+            "approval_id": null,
+            "ip_address": "127.0.0.1",
+            "user_agent": "python-httpx/0.27.2",
+            "request_id": "09b3dc8e36db49239998d9d78111f753",
+            "prev_hash": "55a494289cc295faa52c54acc5a52399af329ba008de798d8e03a762a27140d8",
+            "row_hash": "c8b5fe998a7e8cb43e50dd228d30d2f5325e86180a89fc1257e0ece0e4321eab"
+          },
+          {
+            "id": 222,
+            "occurred_at": "2026-12-09T17:23:11.466224+00:00",
+            "actor": {
+              "id": "345883d4-c23b-4077-8444-df7565bbdfb1",
+              "email": "support@rbac.example.com",
+              "role": "support"
+            },
+            "action": "admin.login",
+            "target_type": "admin",
+            "target_id": "345883d4-c23b-4077-8444-df7565bbdfb1",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": "127.0.0.1",
+            "user_agent": "python-httpx/0.27.2",
+            "request_id": "022ea5420b794b8da199cbc398624b3f",
+            "prev_hash": "22a4fdae2260363de0eff8584ec5a00bde32985b0b10ba55fdab3e23f6c568be",
+            "row_hash": "55a494289cc295faa52c54acc5a52399af329ba008de798d8e03a762a27140d8"
+          }
+        ],
+        "total": 3,
+        "limit": 3,
+        "offset": 0
+      },
+      "error": null,
+      "request_id": "884c9c29301b49148d9e777826b82bab"
+    }
+  }
+}

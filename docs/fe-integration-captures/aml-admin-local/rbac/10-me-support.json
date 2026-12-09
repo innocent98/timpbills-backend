@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/me",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "admin": {
+          "id": "345883d4-c23b-4077-8444-df7565bbdfb1",
+          "email": "support@rbac.example.com",
+          "full_name": "Support Person",
+          "role": "support"
+        },
+        "permissions": [
+          "anchor.view",
+          "approvals.view_own",
+          "audit.view_own",
+          "refund.request",
+          "reports.resolve",
+          "reports.view",
+          "tx.requery",
+          "tx.view",
+          "users.edit",
+          "users.view"
+        ],
+        "mfa_enrolled": false
+      },
+      "error": null,
+      "request_id": "5e8969383ad34ae1bcf7cd33398108b8"
+    }
+  }
+}

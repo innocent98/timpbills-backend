@@ -10,6 +10,7 @@ import jwt
 from loguru import logger
 
 from app.core.config import settings
+from app.db.models.anchor_account import AnchorAccountStatus
 from app.core.security import create_access_token
 from app.integrations.anchor.errors import AnchorUnavailable
 from app.integrations.anchor.fake import FakeAnchorClient
@@ -204,3 +205,73 @@ async def test_banks_unreachable_anchor_error_type(svc, anchor):
     with pytest.raises(PaymentsUnavailable):
         await svc.banks()
     assert issubclass(AnchorUnavailable, Exception)
+
+
+# ── own bank code from settings (ANCHOR_OWN_BANK_CODE), not a Providus constant ──
+# These pretend our accounts live at ACCESS ("000014", in the fake bank list) so
+# the configured code is visibly different from Providus.
+
+
+async def test_resolve_uses_the_configured_own_bank_code(svc, db_session, monkeypatch):
+    monkeypatch.setattr(settings, "ANCHOR_OWN_BANK_CODE", ACCESS)
+    me = make_user(db_session)
+    target = make_user(db_session, first="ada", last="obi")
+    out = await svc.resolve(me, ACCESS, target.anchor_account.account_number)
+    assert out["route"] == "timpbills" and out["recipient_ref"]
+    with pytest.raises(SelfTransfer):
+        await svc.resolve(me, ACCESS, me.anchor_account.account_number)
+
+
+async def test_providus_is_not_special_when_our_bank_is_another(
+    svc, db_session, anchor, monkeypatch
+):
+    monkeypatch.setattr(settings, "ANCHOR_OWN_BANK_CODE", ACCESS)
+    me = make_user(db_session)
+    target = make_user(db_session)  # row has no stored bank_code: it is at the configured bank
+    number = target.anchor_account.account_number
+    anchor.set_account_name(PROVIDUS, number, "SOMEONE AT PROVIDUS")
+    out = await svc.resolve(me, PROVIDUS, number)
+    assert out["route"] == "bank" and out["account_name"] == "SOMEONE AT PROVIDUS"
+
+
+async def test_a_code_stored_on_our_row_still_routes_free_after_the_setting_drifts(
+    svc, db_session, monkeypatch
+):
+    monkeypatch.setattr(settings, "ANCHOR_OWN_BANK_CODE", ACCESS)
+    me = make_user(db_session)
+    target = make_user(db_session, first="ada", last="obi")
+    target.anchor_account.bank_code = PROVIDUS  # issued at Providus (sandbox era)
+    me.anchor_account.bank_code = PROVIDUS
+    db_session.commit()
+    out = await svc.resolve(me, PROVIDUS, target.anchor_account.account_number)
+    assert out["route"] == "timpbills"
+    with pytest.raises(SelfTransfer):
+        await svc.resolve(me, PROVIDUS, me.anchor_account.account_number)
+
+
+async def test_setting_match_ignores_a_row_issued_at_another_bank(
+    svc, db_session, anchor, monkeypatch
+):
+    # The setting says Providus, but this row's stored code says 9PSB: the same ten
+    # digits typed under Providus are someone else's account and go over NIP.
+    monkeypatch.setattr(settings, "ANCHOR_OWN_BANK_CODE", PROVIDUS)
+    me = make_user(db_session)
+    target = make_user(db_session)
+    target.anchor_account.bank_code = "120001"
+    db_session.commit()
+    number = target.anchor_account.account_number
+    anchor.set_account_name(PROVIDUS, number, "PROVIDUS OWNER")
+    out = await svc.resolve(me, PROVIDUS, number)
+    assert out["route"] == "bank" and out["account_name"] == "PROVIDUS OWNER"
+
+
+@pytest.mark.parametrize("status", ["frozen", "number_pending"])
+async def test_unreachable_timpbills_account_is_not_found_never_a_name_enquiry(
+    svc, db_session, anchor, status
+):
+    me = make_user(db_session)
+    target = make_user(db_session, status=AnchorAccountStatus(status))
+    number = target.anchor_account.account_number
+    anchor.set_account_name(PROVIDUS, number, "WOULD BE NIP")
+    with pytest.raises(BankAccountNotFound):
+        await svc.resolve(me, PROVIDUS, number)
