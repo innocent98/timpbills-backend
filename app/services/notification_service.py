@@ -130,6 +130,11 @@ class NotificationEvent(str, Enum):
     frozen_balance_reminder         = "frozen_balance_reminder"
     # Finding (h): warn old store builds before min_app_build_* is raised.
     app_update_required             = "app_update_required"
+    # AML Task 5a: admin access changes (push + email, category security).
+    # Copy never says why (no tipping off).
+    account_restricted              = "account_restricted"
+    account_suspended               = "account_suspended"
+    account_reactivated             = "account_reactivated"
 
 
 # ─── Notification categories (Sprint 5c · Task 5.2) ─────────────────────────
@@ -198,6 +203,9 @@ EVENT_CATEGORY: dict[NotificationEvent, NotificationCategory] = {
     NotificationEvent.dva_retiring_reminder:       NotificationCategory.security,
     NotificationEvent.frozen_balance_reminder:     NotificationCategory.security,
     NotificationEvent.app_update_required:         NotificationCategory.security,
+    NotificationEvent.account_restricted:          NotificationCategory.security,
+    NotificationEvent.account_suspended:           NotificationCategory.security,
+    NotificationEvent.account_reactivated:         NotificationCategory.security,
 }
 
 
@@ -231,6 +239,25 @@ class _ResolvedPrefs:
 
 
 _DEFAULT_PREFS = _ResolvedPrefs()
+
+
+# AML Task 5a, plan 4.9: (title, body) for push and email. Neutral on purpose:
+# never AML, alert, case, review, suspicion or investigation, and no dashes.
+ACCESS_COPY: dict[NotificationEvent, tuple[str, str]] = {
+    NotificationEvent.account_restricted: (
+        "Some actions on your account are limited",
+        "We have limited some actions on your account. You can still receive money. "
+        "Please contact support to continue.",
+    ),
+    NotificationEvent.account_suspended: (
+        "Your account is on hold",
+        "Your account is on hold. Please contact support.",
+    ),
+    NotificationEvent.account_reactivated: (
+        "Your account is active again",
+        "Your account is active again. Thank you for your patience.",
+    ),
+}
 
 
 def _resolve_prefs(db: "Session | None", user_id: str) -> _ResolvedPrefs:
@@ -316,6 +343,9 @@ _EMAIL_TEMPLATES: dict[NotificationEvent, str | None] = {
     NotificationEvent.dva_retiring_reminder:       "dva_retiring_reminder",
     NotificationEvent.frozen_balance_reminder:     "frozen_balance_reminder",
     NotificationEvent.app_update_required:         "app_update_required",
+    NotificationEvent.account_restricted:          "account_restricted",
+    NotificationEvent.account_suspended:           "account_suspended",
+    NotificationEvent.account_reactivated:         "account_reactivated",
 }
 
 
@@ -527,6 +557,9 @@ def _push_copy(event: NotificationEvent, ctx: dict[str, Any]) -> _PushCopy | Non
         )
     if event is NotificationEvent.app_update_required:
         return _app_update_push(ctx)
+    if event in ACCESS_COPY:
+        title, body = ACCESS_COPY[event]
+        return _PushCopy(title=title, body=body)
     if event is NotificationEvent.bank_transfer_successful:
         return _PushCopy(
             title="Transfer successful",
@@ -958,6 +991,8 @@ def _email_subject(event: NotificationEvent, ctx: dict[str, Any]) -> str:
         return "Your old Timpbills account number stops soon"
     if event is NotificationEvent.frozen_balance_reminder:
         return "Your Timpbills balance is waiting for you"
+    if event in ACCESS_COPY:
+        return ACCESS_COPY[event][0]
     if event is NotificationEvent.app_update_required:
         if ctx.get("reminder"):
             return f"Reminder: please update Timpbills before {ctx['date']}"

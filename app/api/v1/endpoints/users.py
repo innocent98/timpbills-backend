@@ -218,6 +218,16 @@ async def soft_delete_me(
     try:
         await svc.request_deletion(user=current_user)
     except ValueError as e:
+        if str(e) == "ACCOUNT_RESTRICTED":
+            from app.services.user_access_errors import (  # noqa: PLC0415
+                ACCOUNT_RESTRICTED_CODE,
+                ACCOUNT_RESTRICTED_MESSAGE,
+            )
+
+            raise HTTPException(
+                status_code=423,
+                detail={"code": ACCOUNT_RESTRICTED_CODE, "message": ACCOUNT_RESTRICTED_MESSAGE},
+            ) from e
         if str(e) == "WALLET_NOT_EMPTY":
             raise HTTPException(
                 status_code=409,

@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/users/ca32c9d0-9f08-4c75-b558-4950d52bab61/restrict",
+    "body": {
+      "reason_code": "customer_request",
+      "note": "Customer asked to pause payments"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "user_id": "ca32c9d0-9f08-4c75-b558-4950d52bab61",
+        "access_state": "restricted",
+        "access_changed_at": "2026-12-09T20:44:52.784565+00:00",
+        "access_reason_code": "customer_request",
+        "access_changed_by": "108e4fc4-d437-4455-bb68-ee0702305c72"
+      },
+      "error": null,
+      "request_id": "cc60cd45005e4142b58c13cf9c46d5de"
+    }
+  }
+}
