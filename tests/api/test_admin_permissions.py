@@ -1,0 +1,338 @@
+"""RBAC for the admin API (AML plan Task 2, Review Focus 1: default deny)."""
+import uuid
+
+import pytest
+from fastapi.routing import APIRoute
+
+from app.api.deps import require_admin
+from app.core.security import hash_password
+from app.db.models.admin_audit_log import AdminAuditLog
+from app.db.models.admin_user import AdminRole, AdminUser
+from app.main import app
+from app.services.admin_permissions import PERMISSIONS
+
+API = "/api/v1/admin"
+ROLES = list(AdminRole)
+
+# Routes that need an admin session but no specific permission (everyone signed in
+# may call them), and the unauthenticated auth routes. Anything else must declare
+# a permission with require_permission.
+AUTHENTICATED_ONLY = {("GET", "/api/v1/admin/me")}
+PUBLIC = {("POST", "/api/v1/admin/login"), ("POST", "/api/v1/admin/logout")}
+
+
+def _permission_of(route: APIRoute) -> set[str]:
+    found: set[str] = set()
+
+    def walk(dep):
+        perm = getattr(dep.call, "required_permission", None)
+        if perm:
+            found.add(perm)
+        for sub in dep.dependencies:
+            walk(sub)
+
+    walk(route.dependant)
+    return found
+
+
+def _needs_admin(route: APIRoute) -> bool:
+    def walk(dep):
+        if dep.call is require_admin:
+            return True
+        return any(walk(s) for s in dep.dependencies)
+
+    return walk(route.dependant)
+
+
+def _admin_routes():
+    for r in app.routes:
+        if isinstance(r, APIRoute) and r.path.startswith(API):
+            for m in sorted(r.methods - {"HEAD", "OPTIONS"}):
+                yield m, r
+
+
+def test_every_admin_route_declares_a_permission():
+    """Review Focus 1: a route added without a permission is open to every admin.
+    Walks every route under /admin."""
+    missing = []
+    for method, r in _admin_routes():
+        key = (method, r.path)
+        if key in PUBLIC:
+            continue
+        if key in AUTHENTICATED_ONLY:
+            assert _needs_admin(r), f"{key} must at least require an admin session"
+            continue
+        if not _permission_of(r):
+            missing.append(key)
+    assert missing == [], f"admin routes without require_permission: {missing}"
+
+
+def test_declared_permissions_are_all_known_and_have_a_role_test():
+    declared = set()
+    for _m, r in _admin_routes():
+        declared |= _permission_of(r)
+    known = set().union(*PERMISSIONS.values())
+    assert declared <= known | {"admins.manage"}
+    assert declared <= set(REPRESENTATIVE), (
+        f"add a representative call for: {sorted(declared - set(REPRESENTATIVE))}"
+    )
+
+
+U = uuid.UUID("00000000-0000-0000-0000-0000000000aa")
+# permission -> (method, path, json) that resolves to 404/400/422 when allowed
+REPRESENTATIVE = {
+    "users.view": ("GET", f"{API}/users", None),
+    "users.edit": ("PATCH", f"{API}/users/{U}", {"full_name": "Zed Zed"}),
+    "tx.view": ("GET", f"{API}/transactions", None),
+    "tx.requery": ("POST", f"{API}/transactions/NOPE/requery", None),
+    "refund.trigger": ("POST", f"{API}/refunds/NOPE/trigger", {"reason": "abc"}),
+    "anchor.view": ("GET", f"{API}/anchor/drifts", None),
+    "anchor.retry": ("POST", f"{API}/anchor/drifts/{U}/acknowledge", {"note": "abc"}),
+    "reports.view": ("GET", f"{API}/transfer-reports", None),
+    "reports.resolve": ("POST", f"{API}/transfer-reports/{U}/resolve", {"resolution_note": "abc"}),
+    "audit.view": ("GET", f"{API}/audit-log/verify", None),
+    "audit.view_own": ("GET", f"{API}/audit-log", None),
+    "admins.manage": ("GET", f"{API}/admins", None),
+}
+
+
+async def _as(client, db, login_admin, role, email="actor@x.com"):
+    return await login_admin(email=email, role=role)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("permission", sorted(REPRESENTATIVE))
+@pytest.mark.parametrize("role", ROLES)
+async def test_role_matrix(admin_ctx, login_admin, permission, role):
+    client, db, _ = admin_ctx
+    csrf = await _as(client, db, login_admin, role)
+    method, path, body = REPRESENTATIVE[permission]
+    r = await client.request(method, path, json=body, headers={"X-CSRF-Token": csrf})
+    allowed = permission in PERMISSIONS[role]
+    if allowed:
+        assert r.status_code != 403 or r.json()["error"]["code"] != "ADMIN_FORBIDDEN", r.text
+    else:
+        assert r.status_code == 403, r.text
+        err = r.json()["error"]
+        assert err["code"] == "ADMIN_FORBIDDEN"
+        assert err["details"] == {"permission": permission}
+
+
+@pytest.mark.asyncio
+async def test_support_cannot_trigger_refund(admin_ctx, login_admin):
+    client, db, _ = admin_ctx
+    csrf = await login_admin(role=AdminRole.support)
+    r = await client.post(f"{API}/refunds/NOPE/trigger", json={"reason": "abc"},
+                          headers={"X-CSRF-Token": csrf})
+    assert r.status_code == 403
+    assert r.json()["error"]["code"] == "ADMIN_FORBIDDEN"
+    assert r.json()["error"]["details"]["permission"] == "refund.trigger"
+
+
+@pytest.mark.asyncio
+async def test_unauthenticated_is_401_not_403(admin_ctx):
+    client, _, _ = admin_ctx
+    for _perm, (m, p, b) in REPRESENTATIVE.items():
+        r = await client.request(m, p, json=b)
+        assert r.status_code == 401, (m, p, r.text)
+
+
+@pytest.mark.asyncio
+async def test_denial_is_recorded_in_the_audit_log(admin_ctx, login_admin):
+    client, db, _ = admin_ctx
+    csrf = await login_admin(role=AdminRole.finance)
+    r = await client.get(f"{API}/users")
+    assert r.status_code == 403
+    db.expire_all()
+    rows = db.query(AdminAuditLog).filter(AdminAuditLog.action == "admin.permission_denied").all()
+    assert len(rows) == 1
+    row = rows[0]
+    assert row.actor_role == "finance" and row.target_type == "permission"
+    assert row.target_id == "users.view"
+    assert row.after == {"method": "GET", "path": f"{API}/users"}
+    assert csrf  # session was valid; only the permission was missing
+
+
+@pytest.mark.asyncio
+async def test_me_returns_role_and_permissions(admin_ctx, login_admin):
+    client, db, _ = admin_ctx
+    for role in ROLES:
+        client.cookies.clear()
+        await login_admin(email=f"{role.value}@x.com", role=role)
+        r = await client.get(f"{API}/me")
+        assert r.status_code == 200, r.text
+        data = r.json()["data"]
+        assert data["admin"]["role"] == role.value
+        assert data["admin"]["email"] == f"{role.value}@x.com"
+        assert set(data["admin"]) == {"id", "email", "full_name", "role"}
+        assert data["permissions"] == sorted(PERMISSIONS[role])
+        assert data["mfa_enrolled"] is False  # 2FA lands in the next PR
+    client.cookies.clear()
+    assert (await client.get(f"{API}/me")).status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_audit_log_view_own_for_roles_without_audit_view(admin_ctx, login_admin):
+    client, db, _ = admin_ctx
+    sup_csrf = await login_admin(email="sup@x.com", role=AdminRole.support)
+    # make support create two audit rows of their own (a denial and a user.view-like action)
+    await client.get(f"{API}/audit-log")  # allowed (view_own): not audited
+    await client.get(f"{API}/admins")  # denied: audited as support
+    other = AdminUser(email="boss@x.com", password_hash=hash_password("pw"), full_name="Boss")
+    db.add(other)
+    db.commit()
+    from app.services.admin_audit_service import AdminAuditService
+
+    AdminAuditService.record(db, actor=other, action="user.update", target_type="user", target_id="x")
+    db.commit()
+    r = await client.get(f"{API}/audit-log")
+    assert r.status_code == 200
+    items = r.json()["data"]["items"]
+    assert items and all(i["actor"]["email"] == "sup@x.com" for i in items)
+    # asking for someone else's rows is ignored for view_own roles (still only their own)
+    r = await client.get(f"{API}/audit-log", params={"actor": str(other.id)})
+    assert all(i["actor"]["email"] == "sup@x.com" for i in r.json()["data"]["items"])
+    assert sup_csrf
+
+
+@pytest.mark.asyncio
+async def test_compliance_sees_all_audit_rows(admin_ctx, login_admin):
+    client, db, _ = admin_ctx
+    await login_admin(email="c@x.com", role=AdminRole.compliance)
+    from app.services.admin_audit_service import AdminAuditService
+
+    other = AdminUser(email="boss@x.com", password_hash=hash_password("pw"), full_name="Boss")
+    db.add(other)
+    db.commit()
+    AdminAuditService.record(db, actor=other, action="user.update", target_type="user", target_id="x")
+    db.commit()
+    r = await client.get(f"{API}/audit-log")
+    assert {i["actor"]["email"] for i in r.json()["data"]["items"]} == {"boss@x.com"}
+
+
+# --- admin management ------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_create_admin_and_list(admin_ctx, login_admin):
+    client, db, _ = admin_ctx
+    csrf = await login_admin(role=AdminRole.superadmin)
+    r = await client.post(
+        f"{API}/admins",
+        json={"email": "New.Person@Example.com", "full_name": "New Person", "role": "compliance",
+              "password": "a-long-initial-secret"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert r.status_code == 201, r.text
+    data = r.json()["data"]
+    assert data["email"] == "new.person@example.com" and data["role"] == "compliance"
+    assert data["is_active"] is True
+    assert "password" not in str(data) and "hash" not in str(data)
+    new = db.query(AdminUser).filter_by(email="new.person@example.com").one()
+    assert new.password_hash != "a-long-initial-secret"
+
+    row = db.query(AdminAuditLog).filter(AdminAuditLog.action == "admin.create").one()
+    blob = str(row.before) + str(row.after) + str(row.reason)
+    assert "a-long-initial-secret" not in blob and "new.person@example.com" not in blob
+    assert row.after["role"] == "compliance" and row.target_id == str(new.id)
+
+    r = await client.get(f"{API}/admins")
+    assert r.status_code == 200
+    emails = [a["email"] for a in r.json()["data"]["items"]]
+    assert set(emails) == {"ops@x.com", "new.person@example.com"}
+    item = r.json()["data"]["items"][0]
+    assert set(item) == {"id", "email", "full_name", "role", "is_active", "last_login_at", "created_at"}
+
+
+@pytest.mark.asyncio
+async def test_create_admin_validation(admin_ctx, login_admin):
+    client, db, _ = admin_ctx
+    csrf = await login_admin()
+    h = {"X-CSRF-Token": csrf}
+    ok = {"email": "a@example.com", "full_name": "Aa Bb", "role": "support", "password": "long-enough-secret"}
+    assert (await client.post(f"{API}/admins", json={**ok, "password": "short"}, headers=h)).status_code == 422
+    assert (await client.post(f"{API}/admins", json={**ok, "role": "root"}, headers=h)).status_code == 422
+    assert (await client.post(f"{API}/admins", json=ok, headers=h)).status_code == 201
+    r = await client.post(f"{API}/admins", json=ok, headers=h)
+    assert r.status_code == 409 and r.json()["error"]["code"] == "ADMIN_EMAIL_IN_USE"
+
+
+@pytest.mark.asyncio
+async def test_role_change_is_audited_and_effective_immediately(admin_ctx, login_admin):
+    client, db, _ = admin_ctx
+    csrf = await login_admin(email="boss@x.com", role=AdminRole.superadmin)
+    target = AdminUser(email="t@x.com", password_hash=hash_password("pw"), full_name="T",
+                       role=AdminRole.support)
+    db.add(target)
+    db.commit()
+    r = await client.patch(f"{API}/admins/{target.id}", json={"role": "finance", "reason": "moved teams"},
+                           headers={"X-CSRF-Token": csrf})
+    assert r.status_code == 200, r.text
+    assert r.json()["data"]["role"] == "finance"
+    db.expire_all()
+    assert db.get(AdminUser, target.id).role is AdminRole.finance
+    row = db.query(AdminAuditLog).filter(AdminAuditLog.action == "admin.role_change").one()
+    assert row.before == {"role": "support"} and row.after == {"role": "finance"}
+    assert row.reason == "moved teams" and row.target_id == str(target.id)
+
+
+@pytest.mark.asyncio
+async def test_demoted_admin_loses_access_on_next_call(admin_ctx, login_admin):
+    client, db, _ = admin_ctx
+    await login_admin(email="x@x.com", role=AdminRole.superadmin)
+    me = db.query(AdminUser).filter_by(email="x@x.com").one()
+    assert (await client.get(f"{API}/admins")).status_code == 200
+    me.role = AdminRole.support  # as if another super admin demoted them
+    db.commit()
+    assert (await client.get(f"{API}/admins")).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_admins_cannot_change_themselves(admin_ctx, login_admin):
+    """Only super admins can manage admins, so the 'last super admin' can only be
+    reached through a self change: refused outright (see the service-level test
+    below for the guard itself)."""
+    client, db, _ = admin_ctx
+    csrf = await login_admin(email="only@x.com", role=AdminRole.superadmin)
+    only = db.query(AdminUser).filter_by(email="only@x.com").one()
+    for body in ({"is_active": False, "reason": "abc"}, {"role": "support", "reason": "abc"}):
+        r = await client.patch(f"{API}/admins/{only.id}", json=body, headers={"X-CSRF-Token": csrf})
+        assert r.status_code == 409, r.text
+        assert r.json()["error"]["code"] == "CANNOT_MODIFY_SELF"
+    db.expire_all()
+    assert db.get(AdminUser, only.id).role is AdminRole.superadmin and db.get(AdminUser, only.id).is_active
+
+
+@pytest.mark.asyncio
+async def test_patch_unknown_admin_and_empty_body(admin_ctx, login_admin):
+    client, db, _ = admin_ctx
+    csrf = await login_admin()
+    h = {"X-CSRF-Token": csrf}
+    r = await client.patch(f"{API}/admins/{uuid.uuid4()}", json={"role": "support", "reason": "abc"}, headers=h)
+    assert r.status_code == 404 and r.json()["error"]["code"] == "ADMIN_NOT_FOUND"
+    t = AdminUser(email="t@x.com", password_hash="h", full_name="T", role=AdminRole.support)
+    db.add(t)
+    db.commit()
+    r = await client.patch(f"{API}/admins/{t.id}", json={"reason": "abc"}, headers=h)
+    assert r.status_code == 400 and r.json()["error"]["code"] == "NO_FIELDS"
+
+
+@pytest.mark.asyncio
+async def test_last_super_admin_guard_when_another_actor_acts(admin_ctx):
+    """A pure service-level pin of the guard, independent of who is acting."""
+    from app.services.admin_management_service import AdminManagementError, AdminManagementService
+
+    _client, db, _ = admin_ctx
+    a = AdminUser(email="a@x.com", password_hash="h", full_name="A", role=AdminRole.superadmin)
+    b = AdminUser(email="b@x.com", password_hash="h", full_name="B", role=AdminRole.superadmin)
+    actor = AdminUser(email="actor@x.com", password_hash="h", full_name="Act", role=AdminRole.compliance)
+    db.add_all([a, b, actor])
+    db.commit()
+    svc = AdminManagementService(db)
+    svc.update(actor=actor, admin_id=a.id, role=AdminRole.support, is_active=None, reason="r")  # b remains
+    with pytest.raises(AdminManagementError) as ei:
+        svc.update(actor=actor, admin_id=b.id, role=None, is_active=False, reason="r")
+    assert ei.value.code == "LAST_SUPERADMIN"
+    with pytest.raises(AdminManagementError) as ei:
+        svc.update(actor=actor, admin_id=b.id, role=AdminRole.finance, is_active=None, reason="r")
+    assert ei.value.code == "LAST_SUPERADMIN"

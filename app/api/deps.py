@@ -21,6 +21,8 @@ from app.integrations.base import SmsProvider
 from app.integrations.email import factory as _email_factory
 from app.integrations.email.base import EmailProvider
 from app.integrations.termii import factory as _termii_factory
+from app.services.admin_audit_service import AdminAuditService
+from app.services.admin_permissions import ALL_PERMISSIONS, has_permission
 from app.services.admin_session_store import AdminSessionStore
 from app.services.app_build_tracker import record_last_seen
 from app.services.auth_service import AuthService
@@ -276,6 +278,52 @@ async def require_admin(
         )
     await store.refresh(admin_session)
     return admin
+
+
+def require_permission(name: str):
+    """Dependency factory: the signed-in admin must hold permission ``name``.
+
+    Default deny: ``tests/api/test_admin_permissions.py`` walks every route under
+    ``/admin`` and fails if one has no ``require_permission`` (or is on the short
+    allow-list). The role is read from the database row on every call, so a role
+    change or deactivation takes effect on the next request. A denial is recorded
+    in the audit log and answered 403 ``ADMIN_FORBIDDEN`` naming the permission.
+    """
+    if name not in ALL_PERMISSIONS:
+        raise ValueError(f"unknown admin permission: {name!r}")
+
+    async def _require(
+        request: Request,
+        admin: AdminUser = Depends(require_admin),
+        db: Session = Depends(get_db),
+    ) -> AdminUser:
+        if has_permission(admin.role, name):
+            return admin
+        try:
+            AdminAuditService.record(
+                db,
+                actor=admin,
+                action="admin.permission_denied",
+                target_type="permission",
+                target_id=name,
+                after={"method": request.method, "path": request.url.path},
+                request=request,
+            )
+            db.commit()
+        except Exception:  # never let an audit failure turn a denial into an allow
+            db.rollback()
+            log.error("admin permission denial audit failed admin_id=%s", admin.id)
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "ADMIN_FORBIDDEN",
+                "message": "Your role does not allow this action",
+                "details": {"permission": name},
+            },
+        )
+
+    _require.required_permission = name  # read by the route-walking test
+    return _require
 
 
 def require_admin_csrf(
