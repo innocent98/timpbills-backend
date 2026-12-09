@@ -1,0 +1,68 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/audit-log",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "id": 185,
+            "occurred_at": "2026-12-09T17:04:46.631231+00:00",
+            "actor": {
+              "id": "37002c27-e112-462f-8249-d2ba3dbc2dd2",
+              "email": "capture.admin@example.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "fd1ddad9-73ef-4eb4-a7a8-27f99e6ebb72",
+            "before": {
+              "full_name": "C** U**~dc6e02"
+            },
+            "after": {
+              "full_name": "C** R**~195ead"
+            },
+            "reason": "customer asked via support ticket",
+            "approval_id": null,
+            "ip_address": "127.0.0.1",
+            "user_agent": "python-httpx/0.27.2",
+            "request_id": "5986b27b4c9549a099c4b4e0fbf2831f",
+            "prev_hash": "f308aa4f4d8e22c5bcdae7e78783cbccce9e9474dd118648261a853776851d27",
+            "row_hash": "d774ff3779da4e48a8bf58bd019c2675a00273107ef450669e32cf2aa154086d"
+          },
+          {
+            "id": 184,
+            "occurred_at": "2026-12-09T17:04:46.577665+00:00",
+            "actor": {
+              "id": "37002c27-e112-462f-8249-d2ba3dbc2dd2",
+              "email": "capture.admin@example.com",
+              "role": "superadmin"
+            },
+            "action": "user.view",
+            "target_type": "user",
+            "target_id": "fd1ddad9-73ef-4eb4-a7a8-27f99e6ebb72",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": "127.0.0.1",
+            "user_agent": "python-httpx/0.27.2",
+            "request_id": "76da74ae45b5495cbb1a58f91773b0f3",
+            "prev_hash": "d7724446c051064713942491fc42d93d0661be86e4b7ae1c2538c71c6ae7ffd3",
+            "row_hash": "f308aa4f4d8e22c5bcdae7e78783cbccce9e9474dd118648261a853776851d27"
+          }
+        ],
+        "total": 2,
+        "limit": 50,
+        "offset": 0
+      },
+      "error": null,
+      "request_id": "f06a6e749bc248f285abc17a1887ae36"
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/admins",
+    "body": null
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "ADMIN_FORBIDDEN",
+        "message": "Your role does not allow this action",
+        "details": {
+          "permission": "admins.manage"
+        }
+      },
+      "request_id": "6093c44f4f6f4ec0a2004ec094c5076c"
+    }
+  }
+}

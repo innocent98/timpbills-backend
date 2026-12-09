@@ -543,6 +543,24 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
   - [x] Tests, local captures, FE guide, SOP
   - [x] CI green, merged (#113, 2026-12-09)
 
+## 🟨 UI redesign backend gaps, statements (`feature/ui-statements`, 2026-12-09; ledger `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`)
+
+- [x] Gap 7: account statements as CSV or PDF (SOP `docs/sop/2026-12-09-ui-statements.md`)
+  - [x] `GET /statements` month list and `GET /statements/download` (366 day and 5000 row caps, owner only, 10 per hour)
+  - [x] Dependency free PDF writer (`app/utils/simple_pdf.py`), CSV with formula injection guard, meta whitelist
+  - [x] Tests, local captures, FE guide, SOP
+  - [x] CI green, merged (#112, 2026-12-09)
+
+## 🟨 Bank `logo_url` (`feature/bank-logo-url`, 2026-12-09)
+
+- [x] Logos served from our own files, `logo_url` at read time (SOP `docs/sop/2026-12-09-bank-logo-url.md`)
+  - [x] Registry (files named by NIP code, `?v=` content hash), file route with nosniff and sandbox CSP
+  - [x] `logo_url` on `GET /transfers/banks` and the resolve bank route; `meta.bank_logo_url` on transactions
+  - [x] Tests, local captures, FE guide, SOP
+  - [x] CI green, merged (#119, 2026-12-09)
+  - [ ] Same field on frequent banks (#115) and recents/favourites (#109) after they merge
+  - [ ] Logo files from design
+
 ## 🟨 UI redesign backend gaps, frequent banks (`feature/ui-frequent-banks`, 2026-12-09; ledger `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`)
 
 - [ ] Gap 3: `GET /transfers/banks/frequent` from the user's own bank transfers (SOP `docs/sop/2026-12-09-ui-frequent-banks.md`)
