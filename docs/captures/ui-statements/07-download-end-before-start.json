@@ -1,0 +1,27 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_statements.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/statements/download?from=2026-11-30&to=2026-11-01&format=csv",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "INVALID_RANGE",
+        "message": "Choose a range of 1 to 366 days, with the end date on or after the start.",
+        "details": null
+      },
+      "request_id": "73bb990327fc4bde93dd5e0e5f87b8c5"
+    }
+  }
+}
