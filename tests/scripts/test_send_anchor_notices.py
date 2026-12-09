@@ -344,3 +344,161 @@ def test_cli_rejects_a_malformed_user_id(capsys):
 def test_unknown_kind_is_refused(env):
     code, _ = _run(env, "nonsense")
     assert code == script.EXIT_BAD_ARGS
+
+
+# ── app_update (finding h): warn old builds before the minimum is raised ─────
+
+TARGET = 11
+RAISE = date(2027, 1, 14)  # 9 days after NOW
+
+
+def _seen(db, user, *, build, days_ago=1, platform="ios"):
+    user.last_seen_app_build = build
+    user.last_seen_app_platform = platform if build is not None else None
+    user.last_seen_at = NOW - timedelta(days=days_ago)
+    db.commit()
+    return user
+
+
+def _notice(env, **kw):
+    return _run(env, "app_update", target_build=TARGET, raise_date=RAISE, **kw)
+
+
+def test_app_update_audience_is_active_users_on_old_or_unknown_builds(env):
+    pre_r1 = _seen(env.db, _user(env.db), build=None)
+    below = _seen(env.db, _user(env.db), build=10)
+    _seen(env.db, _user(env.db), build=11)  # already on R1
+    _seen(env.db, _user(env.db), build=12)
+    _seen(env.db, _user(env.db), build=None, days_ago=31)  # not active
+    _user(env.db)  # never seen since recording began
+    gone = _seen(env.db, _user(env.db), build=None)
+    gone.deleted_at = NOW - timedelta(days=1)
+    off = _seen(env.db, _user(env.db), build=None)
+    off.is_active = False
+    env.db.commit()
+    _, out = _notice(env, apply=True)
+    assert out["candidates"] == "2" and out["sent"] == "2"
+    assert _recipients(env) == {str(pre_r1.id), str(below.id)}
+
+
+def test_app_update_payload_and_dry_run_prints_counts_only(env):
+    u = _seen(env.db, _user(env.db), build=None)
+    _, out = _notice(env)  # dry run
+    assert env.lines[0] == "DRY RUN" and out["eligible"] == "1" and env.sent == []
+    text = "\n".join(env.lines)
+    assert str(u.id) not in text and u.email not in text
+    _notice(env, apply=True)
+    (call,) = env.sent
+    assert call["event"] is NotificationEvent.app_update_required
+    assert call["user_email"] == u.email
+    assert call["context"] == {"date": "14 January 2027", "reminder": False}
+
+
+def test_app_update_is_one_time_per_user(env):
+    _seen(env.db, _user(env.db), build=None)
+    _notice(env, apply=True)
+    _, out = _notice(env, apply=True)
+    assert out["already_sent"] == "1" and out["eligible"] == "0" and out["sent"] == "0"
+    assert len(env.sent) == 1
+
+
+def test_app_update_reminder_is_its_own_period_and_also_one_time(env):
+    u = _seen(env.db, _user(env.db), build=None)
+    _notice(env, apply=True)
+    _, out = _notice(env, apply=True, reminder=True)
+    assert out["sent"] == "1"
+    assert env.sent[-1]["context"]["reminder"] is True
+    _, out = _notice(env, apply=True, reminder=True)
+    assert out["sent"] == "0" and out["already_sent"] == "1"
+    kinds = {(r.kind, r.period) for r in env.db.query(AnchorNoticeSend).filter_by(user_id=u.id)}
+    assert kinds == {("app_update", "first"), ("app_update", "reminder")}
+
+
+def test_app_update_reminder_skips_users_who_updated_since(env):
+    u = _seen(env.db, _user(env.db), build=None)
+    _notice(env, apply=True)
+    _seen(env.db, u, build=11)  # opened R1 after the first notice
+    _, out = _notice(env, apply=True, reminder=True)
+    assert out["eligible"] == "0" and out["sent"] == "0" and len(env.sent) == 1
+
+
+def test_app_update_needs_target_build_and_raise_date(env):
+    _seen(env.db, _user(env.db), build=None)
+    code, _ = _run(env, "app_update", raise_date=RAISE)
+    assert code == script.EXIT_BAD_ARGS and "--target-build" in env.lines[0]
+    code, _ = _run(env, "app_update", target_build=TARGET)
+    assert code == script.EXIT_BAD_ARGS and "--raise-date" in env.lines[0]
+    code, _ = _run(env, "app_update", target_build=0, raise_date=RAISE)
+    assert code == script.EXIT_BAD_ARGS
+    assert env.sent == []
+
+
+def test_app_update_first_notice_needs_at_least_seven_days_lead(env):
+    _seen(env.db, _user(env.db), build=None)
+    for days in (-1, 0, 1, 6):
+        code, _ = _run(
+            env,
+            "app_update",
+            target_build=TARGET,
+            raise_date=NOW.date() + timedelta(days=days),
+            apply=True,
+        )
+        assert code == script.EXIT_BAD_ARGS, days
+        assert "at least 7 days" in env.lines[0]
+    assert env.sent == []
+    code, _ = _run(
+        env, "app_update", target_build=TARGET, raise_date=NOW.date() + timedelta(days=7)
+    )
+    assert code == script.EXIT_OK
+
+
+def test_app_update_reminder_only_needs_a_future_date(env):
+    _seen(env.db, _user(env.db), build=None)
+    for days in (-1, 0):
+        code, _ = _run(
+            env,
+            "app_update",
+            target_build=TARGET,
+            raise_date=NOW.date() + timedelta(days=days),
+            reminder=True,
+        )
+        assert code == script.EXIT_BAD_ARGS, days
+        assert "future" in env.lines[0]
+    code, _ = _run(
+        env,
+        "app_update",
+        target_build=TARGET,
+        raise_date=NOW.date() + timedelta(days=3),
+        reminder=True,
+    )
+    assert code == script.EXIT_OK
+
+
+def test_app_update_user_filter_and_batch_pauses(env):
+    mine = _seen(env.db, _user(env.db), build=None)
+    for _ in range(4):
+        _seen(env.db, _user(env.db), build=None)
+    _, out = _notice(env, apply=True, user_id=mine.id)
+    assert out["scope"] == "one_user" and out["sent"] == "1"
+    assert _recipients(env) == {str(mine.id)}
+    _, out = _notice(env, apply=True, batch=2, pause_seconds=2.0)
+    assert out["sent"] == "4" and env.sleeps == [2.0]
+
+
+def test_app_update_failed_enqueue_releases_the_claim(env):
+    _seen(env.db, _user(env.db), build=None)
+
+    def down(**_kw):
+        raise RuntimeError("broker down")
+
+    _, out = _notice(env, apply=True, send=down)
+    assert out["failed"] == "1" and env.db.query(AnchorNoticeSend).count() == 0
+    _, out = _notice(env, apply=True)
+    assert out["sent"] == "1"
+
+
+def test_cli_app_update_rejects_a_bad_raise_date(capsys):
+    with pytest.raises(SystemExit) as exc:
+        script.main(["app_update", "--target-build", "11", "--raise-date", "soon"])
+    assert exc.value.code == 2
+    assert "use YYYY-MM-DD" in capsys.readouterr().err
