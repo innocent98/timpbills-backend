@@ -1,0 +1,21 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_statements.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. The real PDF is saved next to this file as download-pdf.sample.pdf.",
+  "request": {
+    "method": "GET",
+    "path": "/statements/download?from=2026-11-01&to=2026-11-30&format=pdf",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-disposition": "attachment; filename=\"timpbills-statement-2026-11-01-to-2026-11-30.pdf\"",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+      "content-type": "application/pdf"
+    },
+    "body": "<2473 bytes of application/pdf, starts b'%PDF-1.4'>"
+  }
+}

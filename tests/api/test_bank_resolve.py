@@ -170,8 +170,9 @@ async def test_banks_endpoint_sorted_list(client, db_session):
     assert r.status_code == 200, r.text
     banks = r.json()["data"]
     assert banks == sorted(banks, key=lambda b: b["name"])
-    assert {"code": "000023", "name": "PROVIDUS BANK"} in banks
-    assert set(banks[0]) == {"code", "name"}
+    providus = next(b for b in banks if b["code"] == "000023")
+    assert providus["name"] == "PROVIDUS BANK"
+    assert set(banks[0]) == {"code", "name", "logo_url"}
 
 
 async def test_requires_auth(client):
