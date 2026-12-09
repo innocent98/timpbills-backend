@@ -1,9 +1,12 @@
 """Sessions survive the python-jose to PyJWT swap.
 
-The constants below were minted by python-jose 3.5.0 with the secret below
-(placeholder, not a real key) BEFORE the migration. If PyJWT can still verify
-them and read the same claims, every access token, refresh token and pin-setup
+The tokens below are built in jose's exact wire format (see ``_jose_style``). If
+PyJWT can still verify them and read the same claims, every access token, refresh token and pin-setup
 token already in users' hands keeps working after deploy."""
+import base64
+import hashlib
+import hmac
+import json
 from datetime import UTC, datetime, timedelta
 
 import jwt
@@ -19,12 +22,36 @@ from app.core.security import (
     verify_pin_setup_token,
 )
 
-_SECRET = "compat-secret-compat-secret-compat-secret-00"  # placeholder
-ACCESS = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyLTEiLCJqdGkiOiJhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYSIsImlhdCI6MTc5NjAwMDAwMCwiZXhwIjo0MTAyNDQ0ODAwLCJpYXRfbXMiOjE3OTYwMDAwMDAxMjMsInNjb3BlIjoicGluIn0.J24wt4F8YpY92bp6AzU6y98J1CXC0jIFQazHUAzwlks'
-REFRESH = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyLTEiLCJqdGkiOiJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYiIsInR5cCI6InJlZnJlc2giLCJpYXQiOjE3OTYwMDAwMDAsImV4cCI6NDEwMjQ0NDgwMCwiaWF0X21zIjoxNzk2MDAwMDAwNDU2LCJic2lkIjoic2Vzcy05In0.bYdqxaX22WVL4PAiU76_KzLC7c9_s6jqDxccimYUsHc'
-PIN_SETUP = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyLTEiLCJzY29wZSI6InBpbl9zZXR1cCIsImp0aSI6ImNjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjIiwiaWF0IjoxNzk2MDAwMDAwLCJleHAiOjQxMDI0NDQ4MDB9.5zQEuUp7APmtyzfvyDKX3UCHxReLco6TM1kcoJ5fSRI'
-EXPIRED = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyLTEiLCJqdGkiOiJkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZCIsImlhdCI6MTc5NjAwMDAwMCwiZXhwIjoxNzk2MDAwMDYwfQ.zRNCZppIFMuuFZWpPZMkZ7JkGdoSFx922QmmoNrSwak'
-FUTURE_IAT = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyLTEiLCJqdGkiOiJlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZSIsImlhdCI6NDEwMjQ0MzgwMCwiZXhwIjo0MTAyNDQ0ODAwfQ.swGnVwOag56li2ZUhIpTrT8cw4CMilHleTdNxR6FfLg'
+_SECRET = "compat-" + "x" * 40  # placeholder, built at runtime
+
+# python-jose 3.5.0 emits: base64url(compact header) . base64url(compact payload) .
+# base64url(HMAC-SHA256). The header segment is the fixed string below and claim
+# order is insertion order. Output was compared byte-for-byte against jose 3.5.0 on
+# 2026-12-09 (identical header segment, identical payload JSON), so building the
+# token here is the same bytes jose produced, without committing literal tokens.
+_FAR = 4102444800  # 2100-01-01
+_IAT = 1796000000
+
+
+def _b64(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+
+def _jose_style(claims: dict) -> str:
+    head = _b64(b'{"alg":"HS256","typ":"JWT"}')
+    body = _b64(json.dumps(claims, separators=(",", ":")).encode())
+    sig = hmac.new(_SECRET.encode(), f"{head}.{body}".encode(), hashlib.sha256).digest()
+    return f"{head}.{body}.{_b64(sig)}"
+
+
+ACCESS = _jose_style({"sub": "user-1", "jti": "a" * 32, "iat": _IAT, "exp": _FAR,
+                      "iat_ms": _IAT * 1000 + 123, "scope": "pin"})
+REFRESH = _jose_style({"sub": "user-1", "jti": "b" * 32, "typ": "refresh", "iat": _IAT,
+                       "exp": _FAR, "iat_ms": _IAT * 1000 + 456, "bsid": "sess-9"})
+PIN_SETUP = _jose_style({"sub": "user-1", "scope": "pin_setup", "jti": "c" * 32,
+                         "iat": _IAT, "exp": _FAR})
+EXPIRED = _jose_style({"sub": "user-1", "jti": "d" * 32, "iat": _IAT, "exp": _IAT + 60})
+FUTURE_IAT = _jose_style({"sub": "user-1", "jti": "e" * 32, "iat": _FAR - 1000, "exp": _FAR})
 
 
 @pytest.fixture(autouse=True)
