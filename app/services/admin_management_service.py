@@ -109,10 +109,14 @@ class AdminManagementService:
             raise AdminManagementError(
                 "CANNOT_MODIFY_SELF", 409, "You cannot change your own role or access."
             )
-        if role is not None and role is not target.role:
-            self._refuse_superadmin(role)
         new_role = role if role is not None else target.role
         new_active = is_active if is_active is not None else bool(target.is_active)
+        # Anything that would leave an active super admin who was not one before
+        # (a promotion, or switching a deactivated super admin back on) needs a
+        # second person; that arrives with the approvals flow.
+        was_active_super = target.role is AdminRole.superadmin and bool(target.is_active)
+        if new_role is AdminRole.superadmin and new_active and not was_active_super:
+            self._refuse_superadmin(AdminRole.superadmin)
         loses_super = target.role is AdminRole.superadmin and target.is_active and (
             new_role is not AdminRole.superadmin or not new_active
         )

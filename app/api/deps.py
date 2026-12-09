@@ -284,11 +284,11 @@ async def require_admin(
 _DENIAL_AUDIT_PER_MINUTE = 5
 
 
-async def _denials_this_minute(redis: Redis, admin_id: UUID) -> int:
-    """Count this admin's denials in the current minute (0 if Redis is down, so
+async def _denials_this_minute(redis: Redis, admin_id: UUID, permission: str) -> int:
+    """Count this admin's denials of one permission in the current minute (0 if Redis is down, so
     the denial is still audited rather than silently dropped)."""
     try:
-        key = f"admin:deny:{admin_id}:{int(time.time() // 60)}"
+        key = f"admin:deny:{admin_id}:{permission}:{int(time.time() // 60)}"
         count = await redis.incr(key)
         if count == 1:
             await redis.expire(key, 120)
@@ -330,10 +330,11 @@ def require_permission(name: str):
             return admin
         # Each audit row takes the global chain lock, so an admin looping on a
         # forbidden call must not be able to queue up everyone else's writes:
-        # the first few denials per minute are logged, then one "throttled"
-        # row, then nothing until the window rolls over. The call is denied
-        # either way.
-        seen = await _denials_this_minute(redis, admin.id)
+        # per admin and permission, the first few denials a minute are logged,
+        # then one "throttled" row, then nothing until the window rolls over.
+        # Every distinct permission an admin probes is therefore always on
+        # record; only the repeats are dropped. The call is denied either way.
+        seen = await _denials_this_minute(redis, admin.id, name)
         if seen > _DENIAL_AUDIT_PER_MINUTE + 1:
             raise _forbidden(name)
         throttled = seen == _DENIAL_AUDIT_PER_MINUTE + 1

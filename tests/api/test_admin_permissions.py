@@ -430,6 +430,9 @@ async def test_denial_audit_rows_are_throttled_per_admin(admin_ctx, login_admin)
     # 5 normal rows plus one "throttled" marker; the other 6 calls wrote nothing
     assert len(rows) == 6
     assert sum(1 for r in rows if (r.after or {}).get("throttled")) == 1
+    # a different permission is a new key: its first denial is always on record
+    assert (await client.get(f"{API}/audit-log/verify")).status_code == 403
+    assert db.query(AdminAuditLog).filter(AdminAuditLog.target_id == "audit.view").count() == 1
 
 
 @pytest.mark.asyncio
@@ -452,6 +455,16 @@ async def test_superadmin_cannot_be_created_or_promoted_by_one_person(admin_ctx,
     )
     assert r.status_code == 409 and r.json()["error"]["code"] == "SUPERADMIN_NEEDS_APPROVAL"
     assert db.get(AdminUser, target.id).role is AdminRole.support
+    # switching a deactivated super admin back on is the same escalation
+    old = AdminUser(email="old@x.com", password_hash="h", full_name="Old",
+                    role=AdminRole.superadmin, is_active=False)
+    db.add(old)
+    db.commit()
+    r = await client.patch(
+        f"{API}/admins/{old.id}", json={"is_active": True, "reason": "bring back"}, headers=h
+    )
+    assert r.status_code == 409 and r.json()["error"]["code"] == "SUPERADMIN_NEEDS_APPROVAL"
+    assert db.get(AdminUser, old.id).is_active is False
 
 
 @pytest.mark.asyncio
