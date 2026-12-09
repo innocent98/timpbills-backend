@@ -29,6 +29,7 @@ Since #117, every bank resolve and every NIP send asks "is this typed (bank code
 | `alembic/versions/202612180003_anchor_account_number_unique.py` | migration with the duplicate guard |
 | `app/db/models/anchor_account.py` | `__table_args__` with the three indexes |
 | `tests/db/test_anchor_account_number_unique.py` | same bank refused, other bank allowed, two no-bank rows refused, rows without a number free |
+| `tests/api/limits_fixtures.py`, `tests/scripts/test_migrate_wallets_script.py`, `tests/scripts/test_send_anchor_notices.py`, `tests/services/test_account_deletion_anchor.py` | fixtures gave every user the same hard-coded account number; now unique placeholders per user (CI caught 14 tests). No production path writes duplicates |
 
 ## Verification
 
