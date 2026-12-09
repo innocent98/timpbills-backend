@@ -217,8 +217,8 @@ class Settings(BaseSettings):
     # NIP code of the bank that issues OUR Anchor accounts. A typed account at
     # this bank may be a Timpbills account: it routes free (P2P) and is never
     # sent over NIP. Differs per environment (sandbox issues Providus, live
-    # Anchor issues 9PSB), so there is no code default: required outside dev
-    # and test (see _require_own_bank_code), six digits wherever set.
+    # Anchor issues 9PSB), so there is no code default: required wherever the
+    # real Anchor client runs (see _require_own_bank_code), six digits if set.
     ANCHOR_OWN_BANK_CODE: str | None = None
     # Comma-separated source IPs allowed to POST /webhooks/anchor (checked
     # against the proxy-resolved client address, before the signature).
@@ -472,16 +472,20 @@ class Settings(BaseSettings):
     def _require_own_bank_code(self) -> "Settings":
         """Money routing depends on knowing which bank our own accounts live
         at (free P2P route, and the guard that stops a NIP send to one of our
-        own accounts). Outside dev/test a missing code refuses to boot; a
-        malformed one refuses everywhere."""
+        own accounts). Wherever the real Anchor client would run a missing
+        code refuses to boot; a malformed one refuses everywhere."""
         raw = (self.ANCHOR_OWN_BANK_CODE or "").strip()
-        if raw and not re.fullmatch(r"\d{6}", raw):
+        if raw and not re.fullmatch(r"[0-9]{6}", raw):
             raise ValueError("ANCHOR_OWN_BANK_CODE must be a six digit NIP bank code.")
-        if not raw and self.ENVIRONMENT.strip().lower() not in FAKE_ELIGIBLE_ENVS:
+        fake_anchor = self.ENVIRONMENT.strip().lower() in FAKE_ELIGIBLE_ENVS and (
+            self.FORCE_FAKE_PROVIDERS or not self.ANCHOR_API_KEY
+        )
+        if not raw and not fake_anchor:
             raise ValueError(
-                f"ANCHOR_OWN_BANK_CODE required outside ENVIRONMENT in "
-                f"{sorted(FAKE_ELIGIBLE_ENVS)}. Refusing to start: transfers to "
-                f"Timpbills accounts could leave over NIP."
+                "ANCHOR_OWN_BANK_CODE required wherever the real Anchor client "
+                "runs (any ENVIRONMENT outside dev/test, or a dev env with "
+                "ANCHOR_API_KEY set). Refusing to start: transfers to Timpbills "
+                "accounts could leave over NIP."
             )
         self.ANCHOR_OWN_BANK_CODE = raw or None
         return self

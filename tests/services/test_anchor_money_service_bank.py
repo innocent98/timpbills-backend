@@ -848,3 +848,25 @@ async def test_guard_lets_a_real_account_at_another_bank_through(env, monkeypatc
     monkeypatch.setattr(settings, "ANCHOR_OWN_BANK_CODE", "000014")
     ben = BeneficiaryRef("000023", "5500000002", "SOMEONE ELSE", "PROVIDUS BANK")
     assert (await _send(env, "100.00", ben=ben)).outcome is BankOutcome.processing
+
+
+async def test_guard_refuses_an_unreachable_timpbills_account(env):
+    # Frozen (or otherwise unreachable) is still ours: never a paid NIP send.
+    env.db.query(AnchorAccount).filter(AnchorAccount.account_number == "5500000002").update(
+        {"status": AnchorAccountStatus.frozen}
+    )
+    env.db.commit()
+    ben = BeneficiaryRef("000023", "5500000002", "BOLA ADE", "PROVIDUS BANK")
+    with pytest.raises(BeneficiaryExpired):
+        await _send(env, "100.00", ben=ben)
+    assert env.fake._transfers == {} and _txs(env, TransactionType.bank_transfer) == []
+
+
+async def test_guard_setting_match_ignores_a_row_issued_at_another_bank(env, monkeypatch):
+    monkeypatch.setattr(settings, "ANCHOR_OWN_BANK_CODE", "000023")
+    env.db.query(AnchorAccount).filter(AnchorAccount.account_number == "5500000002").update(
+        {"bank_code": "120001"}
+    )
+    env.db.commit()
+    ben = BeneficiaryRef("000023", "5500000002", "PROVIDUS OWNER", "PROVIDUS BANK")
+    assert (await _send(env, "100.00", ben=ben)).outcome is BankOutcome.processing

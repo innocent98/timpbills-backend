@@ -79,14 +79,13 @@ from app.services.bank_transfer_fee_service import BankTransferFeeService, Quote
 from app.services.bank_transfer_lookup_service import BeneficiaryRef
 from app.services.narration import clean_narration
 from app.services.outbound_limit_service import MIN_TRANSFER, OutboundLimitService
-from app.services.own_bank import is_own_bank_account
+from app.services.own_bank import find_own_account
 from app.services.p2p_errors import (
     AccountNotReady,
     BankAccountNotFound,
     BankUnavailable,
     BeneficiaryExpired,
     FeeChanged,
-    RecipientNotFound,
     http_error,
     p2p_failed_error,
 )
@@ -259,17 +258,15 @@ class AnchorBankTransferService:
     def _guard_destination(
         self, lookup: P2PRecipientService, sender: User, beneficiary: BeneficiaryRef
     ) -> None:
-        """Defence in depth for review focus 5: a number at our own bank that
-        is (or has since become) a Timpbills account never goes over NIP."""
-        if not is_own_bank_account(self._db, beneficiary.bank_code, beneficiary.account_number):
+        """Defence in depth for review focus 5: a number that is one of our
+        accounts at that bank never goes over NIP, whatever its status (a
+        frozen or out-of-rollout account included). Bank aware: the same ten
+        digits at another bank are someone else's and go out as normal."""
+        row = find_own_account(self._db, beneficiary.bank_code, beneficiary.account_number)
+        if row is None:
             return
-        own = sender.anchor_account
-        if own is not None and own.account_number == beneficiary.account_number:
+        if row.user_id == sender.id:
             raise SelfTransfer()
-        try:
-            lookup.resolve_by_account_number(beneficiary.account_number, sender.id)
-        except RecipientNotFound:
-            return
         raise BeneficiaryExpired()
 
     # ── the locked part ─────────────────────────────────────────────────────

@@ -542,3 +542,12 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
   - [x] Tier, per-transfer and daily limits, usage today, balance max (live from the tier), next tier, tiers table, built on the enforced tables
   - [x] Tests, local captures, FE guide, SOP
   - [ ] CI green, merged
+
+## 🟨 Own bank code setting (`fix/own-bank-code-setting`, 2026-12-09)
+
+- [ ] `ANCHOR_OWN_BANK_CODE` replaces the Providus constant in the free route and the NIP guard (SOP `docs/sop/2026-12-09-own-bank-code-setting.md`)
+  - [x] Required outside dev/test (boot refuses), six digits; row-stored bank code also counts as ours
+  - [x] Tests, SOP; codes from Anchor's bank list: staging `000023` (Providus), production `120001` (9PSB)
+  - [ ] Env values in the encrypted env files (lead), merged before this PR
+  - [ ] Opus review, CI green, merged
+  - [ ] #109 favourites purge switched to the setting after this lands
