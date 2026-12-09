@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/approvals/eb9d5409-b13c-4c8a-b295-70fa2df8f56e/approve",
+    "body": {
+      "break_glass": true
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "4e0133d4bed042a69cd8722f27390f71",
+      "error": {
+        "code": "BREAK_GLASS_REASON_REQUIRED",
+        "message": "Self-approval needs a written reason of at least 20 characters.",
+        "details": null
+      }
+    }
+  }
+}

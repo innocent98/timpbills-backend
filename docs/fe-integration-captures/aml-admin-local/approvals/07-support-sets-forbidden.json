@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/api/v1/admin/settings/refund_approval_threshold",
+    "body": {
+      "value": "70000.00",
+      "reason": "should not be allowed"
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "ff1d7b90de904639909d6c777d53077b",
+      "error": {
+        "code": "ADMIN_FORBIDDEN",
+        "message": "Your role does not allow this action",
+        "details": {
+          "permission": "settings.view"
+        }
+      }
+    }
+  }
+}

@@ -120,10 +120,13 @@ def test_refund_threshold_follows_the_setting(db_session):
     assert refund_threshold(db_session) == Decimal("20000.00")
 
 
-def test_an_unreadable_stored_value_is_not_silently_accepted(db_session):
-    """If someone writes a bad value straight into the table the readers fail loudly
-    instead of guessing (the write path never produces one)."""
-    db_session.add(AppSetting(key="outbound_limit_per_tx_tier0_2", value="not-a-number"))
+@pytest.mark.parametrize("garbage", ["not-a-number", "0", "-5", "999999999999", "NaN"])
+def test_a_bad_stored_value_falls_back_to_the_default(db_session, garbage):
+    """A row edited behind the admin API (script, migration) must not 500 every
+    transfer or switch a limit off: the reader re-checks and uses the default."""
+    for key in ("outbound_limit_per_tx_tier0_2", "refund_approval_threshold"):
+        db_session.add(AppSetting(key=key, value=garbage))
     db_session.commit()
-    with pytest.raises(Exception):  # noqa: B017,PT011 - AppSettingMissing wraps the Decimal error
-        OutboundLimitService(db_session).limits_for(_user(db_session, KycLevel.tier_1))
+    user = _user(db_session, KycLevel.tier_1)
+    assert OutboundLimitService(db_session).limits_for(user)[0] == Decimal("100000.00")
+    assert refund_threshold(db_session) == Decimal("50000.00")

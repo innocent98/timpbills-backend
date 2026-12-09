@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/approvals",
+    "body": {
+      "action_type": "refund.manual",
+      "payload": {},
+      "reason": "should be refused"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "52409ef96c4f40b184fa49a4e6141683",
+      "error": {
+        "code": "APPROVAL_UNKNOWN_ACTION",
+        "message": "action_type must be one of admin.reset_2fa, admin.role_change, setting.change",
+        "details": null
+      }
+    }
+  }
+}

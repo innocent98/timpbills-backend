@@ -25,6 +25,7 @@ from app.services.admin_audit_service import AdminAuditService
 from app.services.admin_manage_errors import wrap_management_errors
 from app.services.admin_management_service import AdminManagementService
 from app.services.admin_manual_refund_service import check_refundable, execute_manual_refund
+from app.services.admin_permissions import holds_approve_permission
 from app.services.admin_totp_service import AdminTotpService
 from app.services.app_setting_admin_service import (
     EDITABLE_SETTINGS,
@@ -142,11 +143,17 @@ def _role_execute(db: Session, approval: AdminApproval, approver: AdminUser, ctx
         )
 
 
-# ----- admin.create_superadmin ----------------------------------------------
+# ----- admin.create_privileged (a role that can approve: super admin, finance, compliance)
 def _super_validate(db: Session, payload: dict, actor: AdminUser) -> dict:
     _only(payload, {"email", "full_name", "role", "password_hash"})
-    if payload["role"] != AdminRole.superadmin.value:
-        raise AdminApprovalError("APPROVAL_PAYLOAD_INVALID", 422, "Only super admin creation needs this.")
+    try:
+        role = AdminRole(payload["role"])
+    except ValueError:
+        raise AdminApprovalError("APPROVAL_PAYLOAD_INVALID", 422, "Unknown role.") from None
+    if not holds_approve_permission(role):
+        raise AdminApprovalError(
+            "APPROVAL_PAYLOAD_INVALID", 422, "Only a role that can approve requests needs this."
+        )
     email = str(payload["email"]).strip().lower()
     if db.query(AdminUser).filter(func.lower(AdminUser.email) == email).first() is not None:
         raise AdminApprovalError("ADMIN_EMAIL_IN_USE", 409, "An admin with that email already exists.")
@@ -158,7 +165,7 @@ def _super_execute(db: Session, approval: AdminApproval, approver: AdminUser, ct
     p = approval.payload
     with wrap_management_errors():
         AdminManagementService(db).create(
-            actor=approver, email=p["email"], full_name=p["full_name"], role=AdminRole.superadmin,
+            actor=approver, email=p["email"], full_name=p["full_name"], role=AdminRole(p["role"]),
             password_hash=p["password_hash"], approved=True, approval_id=approval.id,
             request=ctx.request,
         )
@@ -206,7 +213,7 @@ ACTIONS: dict[str, ActionSpec] = {
         target=lambda p: ("admin", p["admin_id"]),
         subject_admin=lambda p: p["admin_id"],
     ),
-    "admin.create_superadmin": ActionSpec(
+    "admin.create_privileged": ActionSpec(
         request_permission=_p("admins.manage"), approve_permission=_p("admins.approve"),
         validate=_super_validate, execute=_super_execute,
         summarize=lambda p: {"email": p["email"], "full_name": p["full_name"], "role": p["role"]},

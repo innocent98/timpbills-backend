@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/api/v1/admin/settings/refund_approval_threshold",
+    "body": {
+      "value": "10.00",
+      "reason": "too low check"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "12afeb7219c449f3ad9784d164b70cc6",
+      "error": {
+        "code": "SETTING_INVALID",
+        "message": "Must be at least 1000.",
+        "details": {
+          "key": "refund_approval_threshold"
+        }
+      }
+    }
+  }
+}

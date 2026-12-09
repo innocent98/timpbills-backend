@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/approvals/e024725f-53a4-43e3-be2c-016c8d14429e/approve",
+    "body": {}
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "26e44cd8649f4509ba49c5af9dafa797",
+      "error": {
+        "code": "APPROVAL_NOT_PENDING",
+        "message": "This request is already rejected.",
+        "details": {
+          "status": "rejected"
+        }
+      }
+    }
+  }
+}

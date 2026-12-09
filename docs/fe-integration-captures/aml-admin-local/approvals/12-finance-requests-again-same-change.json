@@ -1,0 +1,23 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/api/v1/admin/settings/refund_approval_threshold",
+    "body": {
+      "value": "60000.00",
+      "reason": "asking twice"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "8838fcdec1134b82801f104bf6e3c464",
+      "error": {
+        "code": "APPROVAL_ALREADY_PENDING",
+        "message": "The same request is already waiting for approval.",
+        "details": null
+      }
+    }
+  }
+}

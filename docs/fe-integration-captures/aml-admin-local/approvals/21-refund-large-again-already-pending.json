@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/refunds/APR-DEMO-BIG/trigger",
+    "body": {
+      "reason": "Provider failed, customer charged"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "e4c32e10229946e5ba801c835e5c98c3",
+      "error": {
+        "code": "APPROVAL_ALREADY_PENDING",
+        "message": "The same request is already waiting for approval.",
+        "details": null
+      }
+    }
+  }
+}

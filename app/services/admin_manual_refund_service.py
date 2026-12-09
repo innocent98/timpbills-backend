@@ -21,6 +21,7 @@ from app.services.admin_audit_service import AdminAuditService
 from app.services.app_setting_service import AppSettingService
 from app.services.gift_card_service import SOGO_TX_TYPES
 from app.services.refund_router import credit_refund_ex
+from app.services.setting_bounds import read_bounded_decimal
 
 # Statuses where a manual refund needs the explicit override. Statuses that
 # already belong to a refund (refund_pending, refunded, refund_failed) and
@@ -39,8 +40,9 @@ REFUND_THRESHOLD_DEFAULT = Decimal("50000.00")
 def refund_threshold(db: Session) -> Decimal:
     """Refunds above this amount need a second person's approval (N8). Read from
     ``app_settings`` (cached 60 s); the default is the plan's NGN 50,000."""
-    return AppSettingService(db=db, ttl_seconds=60).get_decimal(
-        REFUND_THRESHOLD_KEY, default=REFUND_THRESHOLD_DEFAULT
+    return read_bounded_decimal(
+        AppSettingService(db=db, ttl_seconds=60), REFUND_THRESHOLD_KEY,
+        default=REFUND_THRESHOLD_DEFAULT, lo=Decimal("1000"), hi=Decimal("10000000"),
     )
 
 

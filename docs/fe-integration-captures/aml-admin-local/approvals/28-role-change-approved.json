@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/approvals/226b83b7-ff07-47a7-89f6-38ade249e86d/approve",
+    "body": {
+      "reason": "Confirmed with the team lead"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "226b83b7-ff07-47a7-89f6-38ade249e86d",
+        "action_type": "admin.role_change",
+        "summary": {
+          "admin": "victim@approvals.example.com",
+          "from_role": "support",
+          "to_role": "compliance"
+        },
+        "status": "executed",
+        "reason": "Moved to the compliance desk",
+        "requested_by": {
+          "id": "1433a071-653c-4d78-84b3-140c201666d3",
+          "email": "boss@approvals.example.com",
+          "full_name": "Boss Capture"
+        },
+        "requested_at": "2026-12-09T18:27:08.423106+00:00",
+        "expires_at": "2026-12-10T18:27:08.423106+00:00",
+        "decided_by": {
+          "id": "a9afbcb2-3084-45aa-ae4a-5ddd1d7c7bfc",
+          "email": "second@approvals.example.com",
+          "full_name": "Second Capture"
+        },
+        "decided_at": "2026-12-09T18:27:08.497361+00:00",
+        "decision_reason": "Confirmed with the team lead",
+        "self_approved": false,
+        "executed_at": "2026-12-09T18:27:08.497361+00:00",
+        "you_can_approve": false,
+        "you_can_reject": false
+      },
+      "error": null,
+      "request_id": "61eec0a2739740eb9ad4510dd6f13e07"
+    }
+  }
+}

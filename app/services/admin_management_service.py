@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from app.core.security import hash_password
 from app.db.models.admin_user import AdminRole, AdminUser
 from app.services.admin_audit_service import AdminAuditService
+from app.services.admin_permissions import holds_approve_permission
 
 
 class AdminManagementError(Exception):
@@ -84,12 +85,12 @@ class AdminManagementService:
 
     @staticmethod
     def _refuse_superadmin(role: AdminRole | None) -> None:
-        # One super admin must not be able to mint another alone. This opens up
-        # when role changes go through two-person approval (approvals PR).
-        if role is AdminRole.superadmin:
+        # No admin may mint an approver alone (a super admin, finance or compliance).
+        # The approval executor passes ``approved=True`` once a second person agrees.
+        if role is not None and holds_approve_permission(role):
             raise AdminManagementError(
                 "SUPERADMIN_NEEDS_APPROVAL", 409,
-                "Making someone a super admin needs a second person's approval.",
+                "Creating an admin who can approve requests needs a second person's approval.",
             )
 
     def update(

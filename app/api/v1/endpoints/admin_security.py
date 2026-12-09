@@ -24,7 +24,7 @@ from app.core.security import hash_password
 from app.db.models.admin_user import AdminRole, AdminUser
 from app.services.admin_approval_service import AdminApprovalError, AdminApprovalService
 from app.services.admin_management_service import AdminManagementError, AdminManagementService
-from app.services.admin_permissions import PERMISSIONS
+from app.services.admin_permissions import PERMISSIONS, holds_approve_permission
 from app.services.admin_session_store import AdminSessionStore
 from app.services.admin_totp_service import AdminTotpService
 from app.utils.responses import success
@@ -118,16 +118,16 @@ async def admin_create_admin(
     _step_up: Annotated[AdminUser, Depends(require_step_up())],
     db: Annotated[Session, Depends(get_db)],
 ):
-    """Creates the admin now, except a **super admin**, which needs a second
-    person's approval: that returns **202** with the approval request (the
+    """Creates the admin now, except a role that can approve requests (**super admin,
+    finance, compliance**), which needs a second person's approval: that returns **202** with the approval request (the
     password is stored only as a hash inside it)."""
-    if body.role is AdminRole.superadmin:
+    if holds_approve_permission(body.role):
         try:
             approval = AdminApprovalService.request(
-                db, actor=admin, action_type="admin.create_superadmin",
+                db, actor=admin, action_type="admin.create_privileged",
                 payload={"email": body.email, "full_name": body.full_name,
                          "role": body.role.value, "password_hash": hash_password(body.password)},
-                reason=f"Create super admin {body.email.strip().lower()}", request=request,
+                reason=f"Create {body.role.value} admin {body.email.strip().lower()}", request=request,
             )
         except AdminApprovalError as exc:
             raise HTTPException(

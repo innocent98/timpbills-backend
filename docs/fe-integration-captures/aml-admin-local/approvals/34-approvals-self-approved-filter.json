@@ -1,0 +1,50 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/approvals",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "id": "eb9d5409-b13c-4c8a-b295-70fa2df8f56e",
+            "action_type": "setting.change",
+            "summary": {
+              "setting": "refund_approval_threshold",
+              "new_value": "65000.00"
+            },
+            "status": "executed",
+            "reason": "Urgent, second approver unavailable",
+            "requested_by": {
+              "id": "1433a071-653c-4d78-84b3-140c201666d3",
+              "email": "boss@approvals.example.com",
+              "full_name": "Boss Capture"
+            },
+            "requested_at": "2026-12-09T18:27:08.533254+00:00",
+            "expires_at": "2026-12-10T18:27:08.533254+00:00",
+            "decided_by": {
+              "id": "1433a071-653c-4d78-84b3-140c201666d3",
+              "email": "boss@approvals.example.com",
+              "full_name": "Boss Capture"
+            },
+            "decided_at": "2026-12-09T18:27:08.555076+00:00",
+            "decision_reason": "Out of hours: second approver unreachable, ticket 1042",
+            "self_approved": true,
+            "executed_at": "2026-12-09T18:27:08.555076+00:00",
+            "you_can_approve": false,
+            "you_can_reject": false
+          }
+        ],
+        "total": 1,
+        "limit": 50,
+        "offset": 0
+      },
+      "error": null,
+      "request_id": "ddbe0a0c05bf4c3da69feb734d12fc38"
+    }
+  }
+}

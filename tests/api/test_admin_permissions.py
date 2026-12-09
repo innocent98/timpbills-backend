@@ -291,13 +291,13 @@ async def test_create_admin_and_list(admin_ctx, login_admin):
     csrf = await login_admin(role=AdminRole.superadmin)
     r = await client.post(
         f"{API}/admins",
-        json={"email": "New.Person@Example.com", "full_name": "New Person", "role": "compliance",
+        json={"email": "New.Person@Example.com", "full_name": "New Person", "role": "support",
               "password": ("x" * 16)},
         headers={"X-CSRF-Token": csrf},
     )
     assert r.status_code == 201, r.text
     data = r.json()["data"]
-    assert data["email"] == "new.person@example.com" and data["role"] == "compliance"
+    assert data["email"] == "new.person@example.com" and data["role"] == "support"
     assert data["is_active"] is True
     assert "password" not in str(data) and "hash" not in str(data)
     new = db.query(AdminUser).filter_by(email="new.person@example.com").one()
@@ -306,7 +306,7 @@ async def test_create_admin_and_list(admin_ctx, login_admin):
     row = db.query(AdminAuditLog).filter(AdminAuditLog.action == "admin.create").one()
     blob = str(row.before) + str(row.after) + str(row.reason)
     assert ("x" * 16) not in blob and "new.person@example.com" not in blob
-    assert row.after["role"] == "compliance" and row.target_id == str(new.id)
+    assert row.after["role"] == "support" and row.target_id == str(new.id)
 
     r = await client.get(f"{API}/admins")
     assert r.status_code == 200
@@ -537,3 +537,13 @@ async def test_too_short_password_is_not_echoed_in_the_422(admin_ctx, login_admi
     )
     assert r.status_code == 422
     assert ("x" * 9) not in r.text
+
+
+def test_roles_that_see_all_approvals_also_see_their_own():
+    """``GET /approvals/mine`` must work for everyone who can open the inbox (a
+    finance admin who requests a change has to find it again)."""
+    from app.services.admin_permissions import PERMISSIONS
+
+    for role, perms in PERMISSIONS.items():
+        if "approvals.view" in perms:
+            assert "approvals.view_own" in perms, role

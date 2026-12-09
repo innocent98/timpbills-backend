@@ -166,6 +166,16 @@ class AdminApprovalService:
                 raise AdminApprovalError(
                     "APPROVER_IS_TARGET", 403, "You cannot approve a change to your own account."
                 )
+            requester = db.get(AdminUser, approval.requested_by)
+            if (
+                requester is None
+                or not requester.is_active
+                or not has_permission(requester.role, spec.request_permission(approval.payload))
+            ):
+                raise AdminApprovalError(
+                    "APPROVAL_REQUESTER_INVALID", 409,
+                    "The person who made this request is no longer allowed to make it. Ask again.",
+                )
             own = approval.requested_by == approver.id
             if own and not break_glass:
                 raise AdminApprovalError(
@@ -193,9 +203,14 @@ class AdminApprovalService:
                        "requested_by": str(approval.requested_by)},
                 reason=approval.decision_reason, approval_id=approval.id, request=ctx.request,
             )
-            spec.execute(db, approval, approver, ctx)
+            # Mark it executed BEFORE the executor runs, in the same transaction: some
+            # executors commit internally, and that single commit must carry the
+            # state too. If the executor raises, the rollback below puts the
+            # request back to pending, so a row can never be stranded as "approved".
             approval.status = "executed"
             approval.executed_at = now
+            db.flush()
+            spec.execute(db, approval, approver, ctx)
             db.commit()
         except AdminApprovalError:
             db.rollback()

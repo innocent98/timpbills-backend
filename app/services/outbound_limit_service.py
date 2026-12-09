@@ -21,6 +21,7 @@ from app.db.models.transaction import Transaction
 from app.db.models.user import KycLevel, User
 from app.services.anchor_money_errors import LimitExceeded
 from app.services.app_setting_service import AppSettingService
+from app.services.setting_bounds import read_bounded_decimal
 
 _LAGOS = ZoneInfo("Africa/Lagos")
 
@@ -64,7 +65,9 @@ class OutboundLimitService:
         default = TIER_LIMITS.get(user.kyc_level, _LOW_TIER)
         keys = _TIER_3_KEYS if default is _TIER_3 else _LOW_KEYS
         per_tx, per_day = (
-            self._settings.get_decimal(key, default=fallback)
+            read_bounded_decimal(
+                self._settings, key, default=fallback, lo=Decimal("1000"), hi=Decimal("20000000")
+            )
             for key, fallback in zip(keys, default, strict=True)
         )
         return per_tx, per_day

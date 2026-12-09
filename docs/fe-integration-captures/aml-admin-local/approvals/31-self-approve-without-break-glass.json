@@ -1,0 +1,20 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/approvals/eb9d5409-b13c-4c8a-b295-70fa2df8f56e/approve",
+    "body": {}
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "6a7bcab14be745e1a607e39b0ba9244f",
+      "error": {
+        "code": "APPROVAL_SELF_APPROVE",
+        "message": "A different admin must approve your request.",
+        "details": null
+      }
+    }
+  }
+}

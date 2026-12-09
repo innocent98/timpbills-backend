@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/api/v1/admin/settings/refund_approval_threshold",
+    "body": {
+      "value": "lots",
+      "reason": "typo check"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "c4cf3719b820498abcc9261590662573",
+      "error": {
+        "code": "SETTING_INVALID",
+        "message": "Must be a number.",
+        "details": {
+          "key": "refund_approval_threshold"
+        }
+      }
+    }
+  }
+}

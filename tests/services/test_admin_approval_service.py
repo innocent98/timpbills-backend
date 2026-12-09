@@ -292,7 +292,7 @@ def test_nobody_requests_a_change_to_their_own_role(db_session, boss):
 
 def test_superadmin_creation_stores_a_hash_and_never_shows_it(db_session, boss, boss2):
     ask = AdminApprovalService.request(
-        db_session, actor=boss, action_type="admin.create_superadmin",
+        db_session, actor=boss, action_type="admin.create_privileged",
         payload={"email": "New.Super@Example.com", "full_name": "New Super", "role": "superadmin",
                  "password_hash": hash_password(PW)},
         reason="Create super admin new.super@example.com",
@@ -335,3 +335,124 @@ def test_expiry_sweep_is_scheduled():
 
     entry = celery_app.conf.beat_schedule["expire-admin-approvals-hourly"]
     assert entry["task"] == "app.workers.tasks.admin_tasks.expire_admin_approvals"
+
+
+# ----- Opus review follow-ups ------------------------------------------------
+def test_every_action_checks_its_approve_permission(db_session, finance, boss, compliance, support):
+    """The approve permission is looked up per action; a wrong mapping would let the
+    wrong role through (``compliance`` holds none of these)."""
+    victim = _admin(db_session, "victim@example.com", AdminRole.support)
+    cases = [
+        ("refund.large", None),  # created by the refund endpoint, checked in test_admin_settings
+        ("admin.role_change", {"admin_id": str(victim.id), "role": "compliance"}),
+        ("admin.reset_2fa", {"admin_id": str(victim.id)}),
+    ]
+    for action, payload in cases:
+        if payload is None:
+            continue
+        a = AdminApprovalService.request(
+            db_session, actor=boss, action_type=action, payload=payload, reason="needed for the desk"
+        )
+        for who in (finance, compliance, support):
+            with pytest.raises(AdminApprovalError) as ei:
+                AdminApprovalService.approve(db_session, approver=who, approval_id=a.id)
+            assert ei.value.code == "ADMIN_FORBIDDEN", (action, who.role)
+            assert ei.value.details == {"permission": "admins.approve"}
+        assert db_session.get(AdminApproval, a.id).status == "pending"
+
+
+def test_executor_crash_is_rolled_back_never_stranded_approved(db_session, finance, boss, monkeypatch):
+    """No row is ever stranded as ``approved``: a failing executor rolls everything
+    back, including the decision, and the request can be approved again."""
+    from app.services import admin_approval_actions as actions
+
+    a = _ask(db_session, finance)
+    spec = actions.ACTIONS["setting.change"]
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("executor failed")
+
+    monkeypatch.setitem(actions.ACTIONS, "setting.change", spec.__class__(**{**spec.__dict__, "execute": boom}))
+    with pytest.raises(RuntimeError):
+        AdminApprovalService.approve(db_session, approver=boss, approval_id=a.id)
+    db_session.expire_all()
+    row = db_session.get(AdminApproval, a.id)
+    assert row.status == "pending" and row.decided_by is None and row.executed_at is None
+    assert "approval.approved" not in _actions(db_session)
+    monkeypatch.setitem(actions.ACTIONS, "setting.change", spec)
+    done = AdminApprovalService.approve(db_session, approver=boss, approval_id=a.id)
+    assert done.status == "executed" and _setting(db_session) == "60000.00"
+
+
+def test_request_from_a_since_deactivated_admin_cannot_be_approved(db_session, finance, boss):
+    a = _ask(db_session, finance)
+    finance.is_active = False
+    db_session.commit()
+    with pytest.raises(AdminApprovalError) as ei:
+        AdminApprovalService.approve(db_session, approver=boss, approval_id=a.id)
+    assert ei.value.code == "APPROVAL_REQUESTER_INVALID"
+    assert _setting(db_session) is None
+
+
+def test_creating_any_approver_role_needs_approval(db_session, boss, boss2):
+    """Finance and compliance can approve requests, so creating one is gated too;
+    a support account is not (it holds no approve permission)."""
+    from app.services.admin_management_service import AdminManagementError, AdminManagementService
+    from app.services.admin_permissions import holds_approve_permission
+
+    assert [holds_approve_permission(r) for r in (AdminRole.superadmin, AdminRole.finance,
+            AdminRole.compliance, AdminRole.support)] == [True, True, True, False]
+    for role in (AdminRole.finance, AdminRole.compliance):
+        with pytest.raises(AdminManagementError) as ei:
+            AdminManagementService(db_session).create(
+                actor=boss, email=f"{role.value}@example.com", full_name="New Person", role=role, password=PW
+            )
+        assert ei.value.code == "SUPERADMIN_NEEDS_APPROVAL"
+    a = AdminApprovalService.request(
+        db_session, actor=boss, action_type="admin.create_privileged",
+        payload={"email": "newfin@example.com", "full_name": "New Fin", "role": "finance",
+                 "password_hash": hash_password(PW)},
+        reason="Create finance admin newfin@example.com",
+    )
+    AdminApprovalService.approve(db_session, approver=boss2, approval_id=a.id)
+    assert db_session.query(AdminUser).filter_by(email="newfin@example.com").one().role is AdminRole.finance
+    with pytest.raises(AdminApprovalError) as ei:
+        AdminApprovalService.request(
+            db_session, actor=boss, action_type="admin.create_privileged",
+            payload={"email": "newsup@example.com", "full_name": "New Sup", "role": "support",
+                     "password_hash": hash_password(PW)},
+            reason="Create support admin newsup@example.com",
+        )
+    assert ei.value.code == "APPROVAL_PAYLOAD_INVALID"
+
+
+def test_a_failure_after_the_executors_own_commit_does_not_strand_the_row(db_session, finance, boss, monkeypatch):
+    """The refund and admin executors commit internally. The decision must ride on
+    that same commit, so a failure afterwards cannot leave the row at ``approved``."""
+    from app.services import admin_approval_actions as actions
+
+    a = _ask(db_session, finance)
+    spec = actions.ACTIONS["setting.change"]
+    real_commit = db_session.commit
+    calls = {"n": 0}
+
+    def commit_once_then_fail():
+        calls["n"] += 1
+        if calls["n"] > 1:
+            raise RuntimeError("connection lost after the executor committed")
+        real_commit()
+
+    def executor_that_commits(db, approval, approver, ctx):
+        spec.execute(db, approval, approver, ctx)
+        db.commit()
+
+    monkeypatch.setitem(
+        actions.ACTIONS, "setting.change", spec.__class__(**{**spec.__dict__, "execute": executor_that_commits})
+    )
+    monkeypatch.setattr(db_session, "commit", commit_once_then_fail)
+    with pytest.raises(RuntimeError):
+        AdminApprovalService.approve(db_session, approver=boss, approval_id=a.id)
+    monkeypatch.undo()
+    db_session.expire_all()
+    assert db_session.get(AdminApproval, a.id).status == "executed"
+    assert _setting(db_session) == "60000.00"

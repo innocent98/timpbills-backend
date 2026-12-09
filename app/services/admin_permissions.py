@@ -67,7 +67,7 @@ PERMISSIONS: dict[AdminRole, frozenset[str]] = {
         "aml.work", "aml.export", "aml.rules.request",
         "reports.view", "reports.resolve", "recall.decide",
         "settings.view", "settings.limits.request",
-        "anchor.view", "audit.view", "audit.view_own", "approvals.view",
+        "anchor.view", "audit.view", "audit.view_own", "approvals.view", "approvals.view_own",
     }),
     _U: frozenset({
         "users.view", "users.edit",
@@ -79,9 +79,16 @@ PERMISSIONS: dict[AdminRole, frozenset[str]] = {
         "tx.view", "tx.requery", "tx.export",
         "refund.trigger", "refund.large.request", "refund.large.approve",
         "settings.view", "settings.limits.request",
-        "anchor.view", "anchor.retry", "audit.view_own", "approvals.view",
+        "anchor.view", "anchor.retry", "audit.view_own", "approvals.view", "approvals.view_own",
     }),
 }
+
+
+def holds_approve_permission(role: AdminRole) -> bool:
+    """True for a role that can approve other people's requests. Creating such an
+    account is itself approval-gated: otherwise one admin could mint a second
+    identity and approve their own requests with it."""
+    return any(p.endswith(".approve") for p in PERMISSIONS.get(role, frozenset()))
 
 
 def has_permission(role: AdminRole, permission: str) -> bool:

@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/api/v1/admin/settings/refund_approval_threshold",
+    "body": {
+      "value": "52000.00",
+      "reason": "after the window"
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "7b1025c457ec4d1183491547608a3622",
+      "error": {
+        "code": "STEP_UP_REQUIRED",
+        "message": "Confirm with your authenticator code to continue",
+        "details": {
+          "max_age_seconds": 300
+        }
+      }
+    }
+  }
+}

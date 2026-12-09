@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/api/v1/admin/settings/outbound_limit_per_tx_tier0_2",
+    "body": {
+      "value": "900000.00",
+      "reason": "ordering check"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "5f99697f24f841399b90b5001111e38d",
+      "error": {
+        "code": "SETTING_INVALID",
+        "message": "Cannot be above outbound_limit_per_day_tier0_2 (currently 200000.00).",
+        "details": {
+          "key": "outbound_limit_per_tx_tier0_2"
+        }
+      }
+    }
+  }
+}

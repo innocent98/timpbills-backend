@@ -230,7 +230,7 @@ async def test_create_approval_for_2fa_reset_and_sessions_end(admin_ctx, login_a
 async def test_direct_creation_is_limited_to_registered_actions(admin_ctx, login_admin):
     client, db, _ = admin_ctx
     csrf = await login_admin(email="boss@x.com", role=AdminRole.superadmin)
-    for action in ("refund.large", "admin.create_superadmin", "nonsense"):
+    for action in ("refund.large", "admin.create_privileged", "nonsense"):
         r = await client.post(
             f"{API}/approvals", json={"action_type": action, "payload": {}, "reason": "abc"}, headers=_h(csrf)
         )
@@ -247,8 +247,9 @@ async def test_reject_and_my_requests(admin_ctx, login_admin):
     client, db, _ = admin_ctx
     csrf = await login_admin(email="fin@x.com", role=AdminRole.finance)
     aid = (await _put(client, csrf, KEY, "60000")).json()["data"]["approval"]["id"]
-    # finance holds approvals.view, not view_own
-    assert (await client.get(f"{API}/approvals/mine")).status_code == 403
+    # the requester finds their own request again
+    own = await client.get(f"{API}/approvals/mine")
+    assert own.status_code == 200 and own.json()["data"]["total"] == 1
     csrf = await login_admin(email="boss@x.com", role=AdminRole.superadmin)
     mine = (await client.get(f"{API}/approvals/mine")).json()["data"]
     assert mine["total"] == 0
@@ -366,3 +367,24 @@ async def test_a_refund_whose_transaction_changed_is_not_executed(admin_ctx, log
     assert r.status_code == 409 and r.json()["error"]["code"] == "USE_RECALL_FLOW"
     assert db.get(AdminApproval, uuid.UUID(a["id"])).status == "pending"
     assert db.query(Wallet).filter_by(user_id=user.id).one().balance == Decimal("0.00")
+
+
+@pytest.mark.asyncio
+async def test_repeat_refund_after_execution_opens_no_new_approval(admin_ctx, login_admin):
+    """Once a large refund has run, asking again is an idempotent no-op (as it was
+    before approvals), not a second request for a second person to approve."""
+    client, db, _ = admin_ctx
+    fin_csrf = await login_admin(email="fin@x.com", role=AdminRole.finance)
+    user, tx = _failed_tx(db, "60000.00")
+    body = {"reason": "customer never received it"}
+    a = (await client.post(f"{API}/refunds/{tx.reference}/trigger", json=body, headers=_h(fin_csrf))).json()
+    boss_csrf = await login_admin(email="boss@x.com", role=AdminRole.superadmin)
+    done = await client.post(
+        f"{API}/approvals/{a['data']['approval']['id']}/approve", json={}, headers=_h(boss_csrf)
+    )
+    assert done.status_code == 200
+    again = await client.post(f"{API}/refunds/{tx.reference}/trigger", json=body, headers=_h(fin_csrf))
+    assert again.status_code == 200, again.text
+    assert again.json()["data"]["was_created"] is False
+    assert db.query(AdminApproval).filter(AdminApproval.action_type == "refund.large").count() == 1
+    assert db.query(Wallet).filter_by(user_id=user.id).one().balance == Decimal("60000.00")

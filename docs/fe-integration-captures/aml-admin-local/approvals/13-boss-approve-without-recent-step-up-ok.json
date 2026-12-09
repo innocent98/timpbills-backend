@@ -1,0 +1,45 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/approvals/4ad792c6-8ee8-4bc4-a4da-dc8cc5149218/approve",
+    "body": {
+      "reason": "agreed"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "4ad792c6-8ee8-4bc4-a4da-dc8cc5149218",
+        "action_type": "setting.change",
+        "summary": {
+          "setting": "refund_approval_threshold",
+          "new_value": "60000.00"
+        },
+        "status": "executed",
+        "reason": "Volume grew, raise the review line",
+        "requested_by": {
+          "id": "dde7c6de-13d7-4726-9297-31dbf2d63fa1",
+          "email": "finance@approvals.example.com",
+          "full_name": "Finance Capture"
+        },
+        "requested_at": "2026-12-09T18:27:07.634260+00:00",
+        "expires_at": "2026-12-10T18:27:07.634260+00:00",
+        "decided_by": {
+          "id": "1433a071-653c-4d78-84b3-140c201666d3",
+          "email": "boss@approvals.example.com",
+          "full_name": "Boss Capture"
+        },
+        "decided_at": "2026-12-09T18:27:07.927614+00:00",
+        "decision_reason": "agreed",
+        "self_approved": false,
+        "executed_at": "2026-12-09T18:27:07.927614+00:00",
+        "you_can_approve": false,
+        "you_can_reject": false
+      },
+      "error": null,
+      "request_id": "5c0ac6b0ae1f4f13a658d15ff15294bc"
+    }
+  }
+}

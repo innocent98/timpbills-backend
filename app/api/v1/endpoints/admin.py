@@ -182,7 +182,9 @@ async def admin_trigger_refund(
     tx = check_refundable(
         db, reference=reference, reason=body.reason, allow_non_failed=body.allow_non_failed
     )
-    if tx.amount > refund_threshold(db):
+    # An already-refunded transaction is an idempotent no-op whatever its amount, so
+    # it never opens a second approval.
+    if tx.amount > refund_threshold(db) and tx.status is not TransactionStatus.refunded:
         # Above the threshold a second person decides (N8). The request freezes the
         # reference, reason and override; the guards run again when it is approved.
         if not has_permission(admin.role, "refund.large.request"):

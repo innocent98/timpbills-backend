@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/refunds/APR-DEMO-BIG/trigger",
+    "body": {
+      "reason": "Provider failed, charged"
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "f3adf26d20684baaa4223db43294544f",
+      "error": {
+        "code": "ADMIN_FORBIDDEN",
+        "message": "Your role does not allow this action",
+        "details": {
+          "permission": "refund.trigger"
+        }
+      }
+    }
+  }
+}

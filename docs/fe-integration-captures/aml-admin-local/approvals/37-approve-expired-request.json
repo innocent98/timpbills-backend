@@ -1,0 +1,20 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/approvals/e9b57dc8-f76a-4108-b269-afcdcde81ca2/approve",
+    "body": {}
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "5a50c54633f64579b7557e6282920a70",
+      "error": {
+        "code": "APPROVAL_EXPIRED",
+        "message": "This request has expired. Ask again.",
+        "details": null
+      }
+    }
+  }
+}
