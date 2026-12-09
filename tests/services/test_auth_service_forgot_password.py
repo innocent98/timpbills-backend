@@ -5,6 +5,7 @@ from app.schemas.auth import RegisterRequest, VerifyEmailOtpRequest
 from app.integrations.termii.fake import FakeTermiiClient
 from app.integrations.email.fake import FakeEmailClient
 from app.db.models.otp import OtpCode, OtpPurpose
+from app.db.models.user import User
 from app.services.token_store import NullTokenStore
 
 
@@ -14,6 +15,9 @@ async def _register(svc, sms, em, phone="+2348011111111"):
     await svc.register(req)
     code = em.sent[-1].code_or_body
     await svc.verify_email_otp(VerifyEmailOtpRequest(email=email, code=code))
+    # A fully signed-up user: reset SMS goes only to a verified phone.
+    svc._db.query(User).filter_by(phone=phone).update({"is_phone_verified": True})
+    svc._db.commit()
 
 
 @pytest.mark.asyncio
@@ -133,6 +137,8 @@ async def test_unverified_email_identifier_falls_back_to_sms(db_session):
     await svc.register(RegisterRequest(
         full_name="Unverified", phone=phone, email="unverified_2003@test.co", password="Secret1!",
     ))
+    db_session.query(User).filter_by(phone=phone).update({"is_phone_verified": True})
+    db_session.commit()
     sms.sent.clear()
     em.sent.clear()
 
@@ -150,6 +156,8 @@ async def test_phone_identifier_skips_unverified_email(db_session):
     await svc.register(RegisterRequest(
         full_name="Unverified", phone=phone, email="unverified_2004@test.co", password="Secret1!",
     ))
+    db_session.query(User).filter_by(phone=phone).update({"is_phone_verified": True})
+    db_session.commit()
     sms.sent.clear()
     em.sent.clear()
 
@@ -229,3 +237,81 @@ async def test_email_identifier_falls_back_to_sms_when_email_send_fails(db_sessi
     await svc.forgot_password(email)  # must not raise
 
     assert len(sms.sent) == 1
+
+
+# ---------------------------------------------------------------------------
+# 2026-12-09 hardening: no SMS to an unverified phone, nothing for accounts in
+# the deletion grace window.
+# ---------------------------------------------------------------------------
+
+from datetime import UTC, datetime  # noqa: E402
+
+
+
+def _no_code_sent(db, sms, em):
+    assert sms.sent == []
+    assert _reset_emails(em) == []
+    assert db.query(OtpCode).filter_by(purpose=OtpPurpose.password_reset).count() == 0
+
+
+@pytest.mark.asyncio
+async def test_soft_deleted_account_gets_no_code(db_session):
+    svc, sms, em = _svc(db_session)
+    email = await _verified_user(svc, sms, em, "+2348011113001")
+    user = db_session.query(User).filter_by(email=email).one()
+    user.is_active = False
+    user.deleted_at = datetime.now(UTC)
+    db_session.commit()
+
+    await svc.forgot_password("08011113001")
+    await svc.forgot_password(email)
+
+    _no_code_sent(db_session, sms, em)
+
+
+@pytest.mark.asyncio
+async def test_unverified_phone_never_receives_an_sms(db_session):
+    """Anyone can register with a phone number they do not own; a reset code to
+    that number would hand the account to its real owner's neighbour."""
+    svc, sms, em = _svc(db_session)
+    email = await _verified_user(svc, sms, em, "+2348011113002")
+    db_session.query(User).filter_by(email=email).update({"is_phone_verified": False})
+    db_session.commit()
+
+    await svc.forgot_password("08011113002")
+
+    assert sms.sent == []
+    assert len(_reset_emails(em)) == 1  # the verified email is still a route
+
+
+@pytest.mark.asyncio
+async def test_unverified_phone_and_unverified_email_gets_nothing(db_session):
+    svc, sms, em = _svc(db_session)
+    phone = "+2348011113003"
+    await svc.register(RegisterRequest(
+        full_name="Unverified", phone=phone, email="unverified_3003@test.co", password="Secret1!",
+    ))
+    sms.sent.clear()
+    em.sent.clear()
+    db_session.query(User).filter_by(phone=phone).update({"is_phone_verified": False})
+    db_session.commit()
+
+    await svc.forgot_password(phone)
+    await svc.forgot_password("unverified_3003@test.co")
+
+    _no_code_sent(db_session, sms, em)
+
+
+@pytest.mark.asyncio
+async def test_reset_password_refuses_a_soft_deleted_account(db_session):
+    svc, sms, em = _svc(db_session)
+    email = await _verified_user(svc, sms, em, "+2348011113004")
+    await svc.forgot_password(email)
+    code = _reset_emails(em)[0].code_or_body
+    user = db_session.query(User).filter_by(email=email).one()
+    user.is_active = False
+    user.deleted_at = datetime.now(UTC)
+    db_session.commit()
+
+    with pytest.raises(ValueError, match="USER_NOT_FOUND"):
+        await svc.reset_password(email, code.strip()[-6:], "NewSecret1!")

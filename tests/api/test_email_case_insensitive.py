@@ -127,9 +127,14 @@ async def test_email_resend_finds_user_regardless_of_case(client):
 
 
 @pytest.mark.asyncio
-async def test_forgot_password_finds_user_by_email_regardless_of_case(client):
+async def test_forgot_password_finds_user_by_email_regardless_of_case(client, db_session):
+    from app.db.models.user import User
+
     r = await _register(client, phone="+2348133333335", email="Forgot@Case.co")
     assert r.status_code == 201, r.text
+    # A reset SMS only goes to a phone the owner has verified.
+    db_session.query(User).filter_by(phone="+2348133333335").update({"is_phone_verified": True})
+    db_session.commit()
 
     sms_before = len(_fake_sms_singleton.sent)
     r_f = await client.post(

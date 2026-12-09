@@ -488,6 +488,7 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
 - [x] CI latent break fixed: pinned `sqlalchemy <2.1` (2.1 defaults `postgresql://` to
       psycopg 3, not installed). Follow-up: commit `poetry.lock` (currently gitignored).
 - [ ] Termii delivery reports (store `message_id`, consume DLR) so `notification_logs.sent` means delivered; ask Termii about `C-Alert` route rejections.
-- [ ] Forgot-password: constant-time / background send (timing enumeration); check `is_phone_verified` before SMS; block grace-window (soft-deleted) accounts.
+- [x] Forgot-password: background send (timing enumeration); `is_phone_verified` checked before SMS; grace-window (soft-deleted) accounts blocked (PR `fix/auth-hardening`, SOP `2026-12-09-auth-hardening.md`)
+- [x] Stamp `tokens_revoked_at` in the refresh-token-replay paths (same PR)
 - [ ] Boot-time "missing key" validation for `TERMII_API_KEY` / `RESEND_API_KEY`;
       consolidate per-factory `_FAKE_ELIGIBLE_ENVS` onto `app.core.config.FAKE_ELIGIBLE_ENVS`.
