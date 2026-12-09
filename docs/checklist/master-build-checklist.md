@@ -46,7 +46,8 @@ Plan: `docs/superpowers/plans/2026-12-10-anchor-phase7-cutover.md` (approved 202
   - [ ] Paystack `DELETE /dedicated_account/{id}` unverified (try on staging)
   - [ ] Inbound stamp duty on ₦10,000 credits vs the migration balance check (live proof)
   - [ ] Store builds unconfirmed; iOS `APP_STORE_URL` define for "Update now"
-  - [ ] Pre-existing dependency CVEs in `poetry.lock`
+  - [x] Pre-existing dependency CVEs: starlette, python-multipart, black bumped (PR `chore/deps-security-bump`, SOP `docs/sop/2026-12-09-deps-security-bump.md`)
+  - [ ] python-jose (CVE-2024-33663 / GHSA-3qf3-8w2g-rqmx) and ecdsa (CVE-2024-23342): no fixed release exists; decide on migrating JWT to PyJWT
   - [ ] Mobile (sim pass 2026-12-09): Home "Opening your account" card never refreshes after a rejection (needs polling); rejected state shows the retry banner and "team will review" together; "+ Fund" shown on a frozen wallet; PROFILE_INCOMPLETE error stays after the fields are filled; failed airtime page says "Amount delivered"
   - [ ] Notices and DVA deactivation scripts need a `--user-id` filter so staging runs cannot reach real users
   - [ ] Staging: the fixed Anchor sandbox BVN is spent; L5 probes need a fresh BVN and KYC tail
