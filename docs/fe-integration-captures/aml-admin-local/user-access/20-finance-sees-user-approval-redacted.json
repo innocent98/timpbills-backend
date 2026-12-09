@@ -1,0 +1,44 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/approvals",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "id": "bbe947f9-78d6-4ede-9708-2be9efa292e6",
+            "action_type": "user.reactivate",
+            "summary": null,
+            "redacted": true,
+            "status": "pending",
+            "reason": null,
+            "requested_by": {
+              "id": "108e4fc4-d437-4455-bb68-ee0702305c72",
+              "email": "compliance@access.example.com",
+              "full_name": "Compliance Capture"
+            },
+            "requested_at": "2026-12-09T20:44:52.677866+00:00",
+            "expires_at": "2026-12-10T20:44:52.677866+00:00",
+            "decided_by": null,
+            "decided_at": null,
+            "decision_reason": null,
+            "self_approved": false,
+            "executed_at": null,
+            "you_can_approve": false,
+            "you_can_reject": false
+          }
+        ],
+        "total": 1,
+        "limit": 50,
+        "offset": 0
+      },
+      "error": null,
+      "request_id": "2519a0be19094b17a52da35bb5797c23"
+    }
+  }
+}

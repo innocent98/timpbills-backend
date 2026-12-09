@@ -21,7 +21,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -29,6 +29,7 @@ from uuid import UUID
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.logger import log
 from app.db.models.admin_approval import AdminApproval
 from app.db.models.admin_user import AdminUser
 from app.services.admin_audit_service import AdminAuditService
@@ -51,6 +52,9 @@ class ExecContext:
 
     request: Any = None
     bill_svc: Any = None
+    # Side effects that must not run unless the approval commits (customer
+    # notifications). Run in order after the commit; a failure is logged only.
+    after_commit: list = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -63,6 +67,12 @@ class ActionSpec:
     target: Callable[[dict], tuple[str, str]]
     # The admin the action is about (the approver may not be them), if any.
     subject_admin: Callable[[dict], str | None] = lambda payload: None  # noqa: E731
+    # Need to know: a viewer without this permission sees the request with its
+    # summary and free text redacted (e.g. a user's access reason, AML Task 5a).
+    view_permission: str | None = None
+    # False where two people must always decide (lifting or closing a held
+    # account, AML Task 5a): a superadmin cannot approve their own request.
+    allow_break_glass: bool = True
 
 
 def _actions() -> dict[str, ActionSpec]:
@@ -186,6 +196,11 @@ class AdminApprovalService:
                     "BREAK_GLASS_NOT_NEEDED", 409,
                     "Break-glass is only for approving your own request.",
                 )
+            if break_glass and not spec.allow_break_glass:
+                raise AdminApprovalError(
+                    "BREAK_GLASS_NOT_ALLOWED", 403,
+                    "This request always needs a different admin to approve it.",
+                )
             if break_glass:
                 cls._check_break_glass(db, approver, reason)
             approval.status = "approved"
@@ -218,6 +233,11 @@ class AdminApprovalService:
         except Exception:
             db.rollback()
             raise
+        for hook in ctx.after_commit:
+            try:
+                hook()
+            except Exception as exc:  # noqa: BLE001 - the approval already committed
+                log.warning("approval after-commit hook failed err=%s", type(exc).__name__)
         db.refresh(approval)
         return approval
 
@@ -360,18 +380,23 @@ class AdminApprovalService:
             subject = spec.subject_admin(approval.payload) == str(viewer.id)
             can_approve = holds and not subject and viewer.id != approval.requested_by
             can_reject = holds or viewer.id == approval.requested_by
+        redacted = (
+            spec.view_permission is not None
+            and (viewer is None or not has_permission(viewer.role, spec.view_permission))
+        )
         return {
             "id": str(approval.id),
             "action_type": approval.action_type,
-            "summary": spec.summarize(approval.payload),
+            "summary": None if redacted else spec.summarize(approval.payload),
+            "redacted": redacted,
             "status": approval.status,
-            "reason": approval.reason,
+            "reason": None if redacted else approval.reason,
             "requested_by": people.get(approval.requested_by),
             "requested_at": _aware(approval.requested_at).isoformat(),
             "expires_at": _aware(approval.expires_at).isoformat(),
             "decided_by": people.get(approval.decided_by) if approval.decided_by else None,
             "decided_at": _aware(approval.decided_at).isoformat() if approval.decided_at else None,
-            "decision_reason": approval.decision_reason,
+            "decision_reason": None if redacted else approval.decision_reason,
             "self_approved": bool(approval.self_approved),
             "executed_at": _aware(approval.executed_at).isoformat() if approval.executed_at else None,
             "you_can_approve": can_approve,

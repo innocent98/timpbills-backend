@@ -125,3 +125,27 @@ async def test_airtime_while_migration_credit_outstanding_is_balance_moving(db_s
     assert "KYC" not in r.text
     db_session.expire_all()
     assert db_session.query(Wallet).filter(Wallet.user_id == user_row.id).one().balance == Decimal("5000.00")
+
+
+@pytest.mark.asyncio
+async def test_restricted_user_cannot_buy_bill(db_session, client):
+    """AML Task 5a: an admin restriction blocks a bill on an UNLOCKED wallet,
+    with the neutral 423 ACCOUNT_RESTRICTED; the balance is untouched."""
+    from app.db.models._enums import UserAccessState
+
+    _tokens, headers = await _seed_logged_in_user(client)
+    user_row = db_session.query(User).filter(User.email == "e@e.co").one()
+    db_session.add(Wallet(user_id=user_row.id, balance=Decimal("5000.00"),
+                          balance_cap=Decimal("50000.00")))
+    user_row.access_state = UserAccessState.restricted
+    db_session.commit()
+    pin = await _pin_token(client, headers)
+    r = await client.post(
+        "/api/v1/bills/airtime",
+        json={"network": "mtn", "phone": "08012345678", "amount": "1000.00"},
+        headers={**headers, "X-Pin-Token": pin, "Idempotency-Key": str(uuid4())},
+    )
+    assert r.status_code == 423, r.text
+    assert r.json()["error"]["code"] == "ACCOUNT_RESTRICTED"
+    db_session.expire_all()
+    assert db_session.query(Wallet).filter(Wallet.user_id == user_row.id).one().balance == Decimal("5000.00")
