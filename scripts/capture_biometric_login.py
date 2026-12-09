@@ -669,9 +669,10 @@ def main() -> None:
 
     # ---- Group 3: "This was not me" -----------------------------------------
     start_server(); reset_limiter()
+    import jwt
+
     from app.core.config import settings
     from app.core.security import create_bio_not_me_token
-    from jose import jwt as jose_jwt
 
     # A fresh biometric session with a known access token.
     c = login_challenge("notme-login-challenge", b.key_id, b.device_id)
@@ -681,7 +682,7 @@ def main() -> None:
     me("notme-me-before")
     good = create_bio_not_me_token(user_id=_user_id)
     expired = create_bio_not_me_token(user_id=_user_id, expires_in=timedelta(seconds=-60))
-    wrong_scope = jose_jwt.encode({"sub": _user_id, "scope": "other", "jti": "x",
+    wrong_scope = jwt.encode({"sub": _user_id, "scope": "other", "jti": "x",
                                    "exp": datetime.now(UTC) + timedelta(days=7)},
                                   settings.SECRET_KEY, algorithm="HS256")
     call("error-notme-garbage-token-410", "POST", "/auth/biometric/not-me", body={"token": "not-a-token"})
