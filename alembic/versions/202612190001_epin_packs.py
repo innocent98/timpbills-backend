@@ -1,7 +1,7 @@
 """epin_packs: sealed ePIN pack images
 
 Revision ID: 202612190001
-Revises: 202612110004
+Revises: 202612180005
 Create Date: 2026-12-19 00:01:00.000000
 
 """
@@ -11,7 +11,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision = "202612190001"
-down_revision = "202612110004"
+down_revision = "202612180005"
 branch_labels = None
 depends_on = None
 
