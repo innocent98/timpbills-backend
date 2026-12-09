@@ -18,7 +18,7 @@ GitHub task lists so progress is visible at a glance. Complements the SOPs
 
 ## 🟦 Post-Anchor products on staging (planned 2026-12-10, nothing built): betting funding, ePIN, cashback, savings pockets, virtual cards
 
-Plan: `docs/superpowers/plans/2026-12-10-sogo-betting-epin.md` (betting, ePIN, cashback note; awaiting "approve with defaults"). Anchor study: `docs/specs/2026-12-10-anchor-cards-savings-feasibility.md`. Escrow scope: `docs/superpowers/plans/2026-12-10-escrow-scope.md` (new product from the 2026-12-09 UI handoff, decision needed). Bills (airtime, data, electricity, cable, education) stay on VTPass.
+Plan: `docs/superpowers/plans/2026-12-10-sogo-betting-epin.md` (betting, ePIN, cashback note; awaiting "approve with defaults"). Anchor study: `docs/specs/2026-12-10-anchor-cards-savings-feasibility.md`. Escrow plan: `docs/superpowers/plans/2026-12-10-escrow-scope.md` (delivered by the Weysure partner link in the in-app browser, no API, no native escrow; decided 2026-12-10). Bills (airtime, data, electricity, cable, education) stay on VTPass.
 
 - [ ] Sogo bills key with bills read and write scopes in the staging env (Adebayo, N7); probe run (Task 1)
 - [ ] PR1 Sogo bills client, fake, probe, real sandbox webhook shape captured (Tasks 1 and 2)
@@ -29,7 +29,12 @@ Plan: `docs/superpowers/plans/2026-12-10-sogo-betting-epin.md` (betting, ePIN, c
 - [ ] Mobile M1 betting, M2 ePIN, M3 history and pay again (after backend on staging)
 - [ ] Cashback and Earn tab: C1 store VTPass commission rate per bill (ship first), C2 rules and accrual, C3 move to balance and void on refund, C4 referral milestones, weekly tasks, `GET /earn`, C5 app Earn tab at handoff parity
 - [ ] Savings pockets as our own ledger on staging (option A in the feasibility note), needs its own plan
-- [ ] Escrow: decide partner (Weysure) or native, then plan
+- [x] Escrow: decided 2026-12-10, Weysure partner link only (no API, no native escrow, no Timpbills money)
+  - [ ] W-0 Adebayo asks Weysure: live date, return URL, commission terms, web view check
+  - [ ] W-1 Escrow intro screen opening the Weysure link (mobile only, no fee number, "Weysure holds the money")
+  - [ ] W-2 "Back to Timpbills" return URL (optional)
+  - [ ] W-3 Record partner commission terms
+  - [ ] W-4 SOP and checklist entry; production release waits for Weysure to confirm it is live
 - [ ] Virtual cards: Anchor answers (naira or USD, sandbox, fees, disputes) first; our side can be built against a fake client
 - [ ] Live later, on Adebayo's word only: Sogo Agent Tier and live keys, live webhook, Anchor card programme
 

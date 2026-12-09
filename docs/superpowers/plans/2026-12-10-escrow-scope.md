@@ -1,101 +1,91 @@
-# Escrow ("Buy from anyone, safely"): scope for Adebayo's decision
+# Escrow through the Weysure partner link: integration plan
 
-> **STATUS: SCOPE ONLY, not a build plan.** Escrow is a new product that appeared in the UI handoff of 2026-12-09 (`docs/UI-handoff/Timpbills App.html`, screens "Escrow" and "Escrow details") and is in no earlier plan. This file says what it is, how it would work, who holds the money, what can go wrong, and what needs deciding before anyone builds it.
+> **STATUS: PLAN, nothing built.** Adebayo's decision (2026-12-10, relayed by the lead, restated by him directly): Escrow is delivered by the **Weysure partner link** (`https://weysure.com/p/wg9fxd2v`, already in the app, opened in our in-app browser). **We are not integrating Weysure's API, and not building native escrow.** This file replaces the earlier native-escrow scope. It says what Weysure does for the user once the link is opened (read from Weysure's code and docs, **read-only**, nothing run, no key used), what the handoff Escrow screens need, where they do not match what Weysure does, and the small set of tasks. Decisions W1 to W6 (section 5) each have a default.
+>
+> **Sources read** (`/Users/adebayovictor/Documents/Beyric/projects/weysure/`): `Weysure-API/app/api/v1/endpoints/{escrow,dispute,users}.py`, `Weysure-API/docs/fe-integration-guide-{partners,disputes,escrow-timers,deal-invites,wallet-origins,dva}.md`, `Weysure-API/docs/superpowers/specs/2026-11-16-partner-program-design.md`, `docs/handbook/{partners-and-roadmap,trust-and-safety}.html`. Weysure main was at `fcf303c6`. **(code)** = read in code, **(doc)** = from Weysure's own docs, **(unverified)** = not confirmed.
 
-## 1. The decision first
+## 1. Short answer
 
-We already have an escrow partner. On 2026-11-27 Adebayo agreed to list **Weysure** (weysure.com, a Lagos escrow service, 2% buyer fee with a ₦100 minimum, Paystack-backed, has a developer API) under "More", and a real partner link is live in the app (`https://weysure.com/p/wg9fxd2v`, since 2026-12-02). Weysure's own roadmap said it was still in test phase with no real money moving as of 2026-11-17.
+1. **The whole escrow journey happens on weysure.com inside our in-app browser.** Sign-up, BVN and selfie check, wallet top-up, creating a deal, delivery, release and disputes are all Weysure's screens and Weysure's rules. No Timpbills money moves, so **Timpbills has no custody, no ledger rows and no new AML exposure** from this feature.
+2. **Our part is small:** the Home "Escrow" tile, an intro screen, the link and a "Back to Timpbills" return. Weysure already tags people who sign up through our link and pays us a share of its fee when their deals are released (rate not stated in what I read).
+3. **The handoff's New escrow and Escrow details screens cannot be built natively** under this decision. They describe a wallet-funded flow with Timpbills' own fee, seller phone and "Money on hold" list. Those belong to Weysure's screens now. Section 3 lists each mismatch so Adebayo can rule on the handoff copy.
+4. **Weysure is not live.** Its own handbook says test phase, no customer money has moved, and launch gates are open (real Paystack and Dojah keys, a real ₦100 test, a legal decision on where escrowed money sits, a penetration test). We must not promote the tile in a production release before Weysure confirms it is live (W5).
 
-The handoff Escrow is a **native** version of the same idea inside Timpbills (1% fee, max ₦2,000).
+## 2. What the user gets inside Weysure (code, doc)
 
-| | A. Keep the partner (Weysure) | B. Build escrow natively |
+| Topic | What Weysure does |
+|---|---|
+| Account | Own sign-up through our link, tagged to us first-touch. Email, then phone (Tier 1), then BVN and selfie (Tier 2). Withdrawing needs Tier 2. **A second KYC**: a Timpbills user has to verify again |
+| Finding the seller | By **exact username**, not phone number (an email invite exists for someone without an account) |
+| Paying | From a **Weysure wallet**: card top-up (₦50,000 per card payment, spend-only) or a bank transfer to the user's own Weysure virtual account (Tier 2, switched off at last record). Top-up money cannot be withdrawn |
+| **Fee** | **2% of the deal, minimum ₦100, maximum ₦50,000**, paid by the buyer on top. The handoff says 1%, max ₦2,000 |
+| States | `INVITED`, `PENDING_ACCEPTANCE`, `IN_ESCROW`, `DELIVERED`, `CONFIRMED`, `DISPUTED`, `RELEASED`, `CANCELLED` |
+| Delivery clock | Buyer has 24 hours after "delivered" to confirm or dispute; **no action means automatic release to the seller**, with reminders at 6 hours and 1 hour. Digital or service deals use a deadline set per deal (1 to 2160 hours); other delivery methods use platform deadlines. An overdue delivery cancels after 7 days |
+| Release | Buyer confirms receipt, or the timer |
+| Disputes | Buyer or seller, only while `IN_ESCROW` or `DELIVERED`, one at a time. Money freezes. **A Weysure admin decides** (buyer, seller or split). Private evidence uploads |
+| Seller payout | Into the seller's Weysure wallet, then a withdrawal to a bank account **in the seller's own name** (Tier 2). This can be their Timpbills account number, but it is a bank transfer, not an instant wallet credit |
+| Limits by tier | Per deal: Tier 0 ₦50,000, Tier 1 ₦200,000, Tier 2 ₦3,000,000, Tier 3 ₦50,000,000. Weysure's target deals are ₦150,000 to ₦3,000,000 |
+| Partner link | `/p/<code>` sets the tag. Weysure supports an approved return page so its site can show a "Back to <partner>" button: `GET /partners/public/{code}/return?url=` approves a URL only if the partner registered that host and path. **No iframe** (the site refuses framing), so a full-screen web view only. Passkey sign-in can fail inside some web views; email and authenticator codes still work |
+| Partner commission | Share of Weysure's fee, earned when a deal is released, reversed on a refund or lost dispute, payable after a 14-day wait, paid by hand monthly, with a read-only partner portal (2FA). Rate, cap and attribution period are set per partner by Weysure |
+
+## 3. The handoff screens against the link-out
+
+| Handoff element | Under the link-out | Verdict |
 |---|---|---|
-| Who holds the money | Weysure | **Timpbills (through Anchor)** |
-| Our legal exposure | Referral only | We hold third-party money: a regulated-looking activity |
-| Effort | Done (a link) | A full backend and app feature, plus an ops team for disputes |
-| Fee to the user | Weysure's 2% | 1%, max ₦2,000 (the handoff) |
-| Time to value | Now | Weeks, and counsel and Anchor must agree first |
+| Home "Escrow" tile, headline "Buy from anyone, safely", 3 steps (You pay, We hold it, Seller gets paid) | Can be our intro screen with one button that opens Weysure | **Ship (W-1)**, with the wording fix in W3 |
+| New escrow: seller phone, item, amount, delivery chips 1, 3, 7, 14 days, 1% fee (max ₦2,000), "Pay and hold" with PIN | Weysure's own new-deal screen: seller **username**, its own delivery methods, **2% fee**, pays from its own wallet | **Not built by us.** The handoff screen is dropped (W1) |
+| Escrow details: timeline, "I got it, pay the seller", "Report a problem" | Weysure's deal page and its dispute flow | Not built by us (W1) |
+| "Money on hold" total and escrow list on our screen | We have no data (no API, by decision) | **Not shown** (W2) |
+| The seller paid into the Timpbills wallet | Paid into the Weysure wallet, withdrawn to a bank account | Say it on the intro (W4) |
+| PIN prompt before paying | Weysure has its own sign-in and step-up | No Timpbills PIN is involved |
 
-**Recommended default: A for now.** Keep the Weysure tile. Do not build native escrow until counsel says we may hold the money and Anchor agrees in writing. If Adebayo wants the handoff screens anyway, section 3 onward is the design. Either way the Home tile "Escrow" in the handoff should not ship as a native screen before that decision.
+## 4. Our side of the work
 
-## 2. What the handoff shows
+**Existing, no change needed:** `kWeysureEntry` under SHOPPING (`lib/features/dashboard/presentation/widgets/services_catalog.dart:261`), route `Routes.weysure` (`/partners/weysure`), `PartnerWebPage` (`lib/features/partners/presentation/pages/partner_web_page.dart`), and the link in `lib/core/config/env.dart:30-33` for every flavor (since 2026-12-02).
 
-Taken from the prototype's own code (`createEscrow`, `releaseEscrow`, `esFee`, `esDaysChips`).
+**New and small:** the intro screen (W-1) and an optional return URL (W-2). **No backend change, no migration, no webhook, no money, no new endpoint.** Nothing here needs the Sogo or Anchor work and it can ship on its own.
 
-- **Home tile "Escrow"**, then the screen: "Buy from anyone, safely. We hold your money until you get what you paid for. Then the seller gets paid." Three steps: You pay, We hold it, Seller gets paid. "Money on hold" total and a list of your escrows (item, seller, amount, status).
-- **New escrow:** seller phone number (11 digits; the screen then shows the seller's name, so the seller is expected to be a Timpbills user), "What are you buying?" (at least 3 characters), amount (₦1,000 or more), "Delivery within" chips 1, 3, 7, 14 days (default 3), **Escrow fee (1%, max ₦2,000)** and "You pay" (amount plus fee), button "Pay and hold", then the PIN.
-- **Escrow details:** status, amount, item, seller, a 3-step timeline, delivery window, fee. While holding: **"I got it, pay the seller"** and **"Report a problem"**. After release: "The seller has been paid. Thank you for using Escrow."
-- The prototype only has the states **holding** and **released**. Everything else below is missing from the handoff and must be designed.
-
-## 3. Flow and states (if built natively)
-
-| State | Meaning | Who moves it |
-|---|---|---|
-| `pending_seller` | Created, buyer's money is already held, seller not yet told or has not accepted. **Not in the handoff; recommended.** | Seller accepts or declines; auto-cancel after 48 hours |
-| `holding` | Seller accepted. Money held. Delivery clock runs. | Buyer releases, buyer disputes, or the clock ends |
-| `released` | Seller paid. Final. | Buyer taps release, or auto-release (see below) |
-| `disputed` | Buyer or seller reported a problem. Money frozen. | Ops resolves |
-| `refunded` | Buyer got the item amount back. Final. | Ops, seller (cancels), or seller declined |
-| `cancelled` | Never started (seller declined or timed out). Buyer refunded in full, fee included. Final. | System |
-
-Rules to settle (recommended defaults in brackets):
-- **Seller must be an active Timpbills user** with a BVN-verified account [yes]; a phone that is not a user gets an invite and the escrow waits in `pending_seller`.
-- **Seller acceptance** before the delivery clock starts [yes]. Without it a buyer can lock money against a stranger who never agreed.
-- **At the end of the delivery window** with no action: [auto-release to the seller after 48 hours of grace, with a push and SMS to the buyer at 24 hours and at 2 hours]. Auto-refund instead is the other option; both punish one side, so ask Adebayo.
-- **Fee:** charged to the buyer on top (the handoff), kept when the escrow completes, **refunded when it is cancelled before the seller accepts** [recommended], kept on a dispute either way until ops decides.
-- **Limits** [₦1,000 minimum; maximum follows the buyer's tier: tier 0 to 2 ₦100,000, tier 3 ₦1,000,000; the handoff's demo shows ₦350,000, so tier 3 only]. Escrow money in hold counts toward the shared daily sending limit.
-
-## 4. Who holds the money
-
-Three ways, in order of how much risk we carry:
-
-1. **Partner holds it (Weysure).** No risk to us. This is option A above.
-2. **A segregated Anchor account.** A dedicated "escrow" account at Anchor (a sub-account of the FBO account or a separate deposit account, depending on what Anchor enables). Buyer pay-in is a book transfer user to the escrow account, release is escrow to seller, refund is escrow to buyer, fee goes to Master. Needs Anchor to enable the account type and to accept the use (their programme terms must allow us to hold third-party money). Sub-accounts are Live-only (see the feasibility note), so this cannot be proven on staging.
-3. **Master with a ledger (the easy and the worst option).** Escrowed money sits in the shared Master account, tracked only in our database. Cheap to build and testable on staging, but customers' escrowed money then mixes with company money. **Not recommended**; counsel will likely refuse.
-
-Whatever the choice, the ledger side in our database is: `escrows(id, buyer_id, seller_id, item, amount, fee, delivery_days, status, held_until, created_at, released_at)`, `escrow_events` (append-only history with actor and reason), `escrow_evidence` (dispute notes and uploads), and new transaction types `escrow_hold`, `escrow_release`, `escrow_refund`, `escrow_fee`. Every move uses the existing outbox and `AnchorMoneyService` pattern so a crash never loses or duplicates money.
-
-## 5. Disputes
-
-- **Report a problem** moves the escrow to `disputed` and freezes release. Either side can add a note and a photo or screenshot (stored like KYC documents, not in the transaction).
-- Ops resolves from the admin console: release to the seller, refund the buyer, or split. Every decision is logged with the admin's id and a reason. Target time to a decision [3 working days], shown to both users.
-- The handoff has no dispute outcome screens. They need designing: "We are reviewing this", "Decision: refunded", "Decision: released".
-- Needs a staffed support process before launch. Without it the feature will generate complaints we cannot answer.
-
-## 6. Money and AML risk (why this needs its own review)
-
-| Risk | What it looks like | Control |
-|---|---|---|
-| **Layering and limit bypass** | A sends to B through escrow to avoid P2P or daily limits, or two linked accounts shuttle money | Count holds toward the daily sending limit; flag repeated escrows between the same two users and between users who share a device, BVN-linked family of accounts or phone contacts |
-| **Mule sellers** | New accounts collect many escrows and cash out | Seller tier and age rules (24 hours or more, BVN verified), a hold of the first payout for new sellers [24 hours], per-seller weekly receive cap |
-| **Scam sellers (victims lose money)** | A fake listing; the buyer releases or the window auto-releases | Auto-release only after warnings; a "Report a problem" that stays open for 7 days after release for fraud reports; seller rating later |
-| **Fake disputes** | Buyer disputes after receiving the goods | Evidence rule, repeat-dispute limits, ops review |
-| **Referral and cashback farming** | Two accounts transact to trigger rewards | Escrow does not count for referral, cashback, tasks (decide: exclude) |
-| **Sanctions and illicit goods** | Escrow used to pay for prohibited goods | Item text screening against a block list; ops flag |
-| **Regulatory** | Holding funds for a transaction between two parties may need a licence or a licensed partner | **Counsel opinion before any build.** We do not claim a legal conclusion here |
-
-AML tooling: the AML admin work (`tb-aml-admin`) should treat `escrow_*` types as a flaggable category and expose hold, release and dispute to the same case queue. A rule set for the section above should be agreed with that session before building.
-
-## 7. If Adebayo says "build it": the smallest safe version
-
-1. Counsel opinion and Anchor's written agreement (blocking, not a task).
-2. Staging build against Anchor's normal sandbox using option 2's ledger split for tests, with the account type swapped for the segregated account when Anchor enables it. Backend: tables above, state machine, auto-release job, dispute endpoints, admin resolution, limits and AML flags. Opus review (money held for third parties).
-3. FE guide from live staging captures, SOP, checklist.
-4. App screens at 100% parity with the handoff plus the missing states (seller accept, disputed, refunded, cancelled).
-5. Ops runbook: who resolves disputes, how fast, what proof counts.
-
-## 8. Questions for Adebayo (answer "approve with defaults" to keep partner-only)
+## 5. Decisions (answer "approve with defaults")
 
 | ID | Question | Recommended default |
 |---|---|---|
-| E1 | Build native escrow, or keep the Weysure partner link? | **Keep Weysure. Do not build native yet.** |
-| E2 | If native: who holds the money? | A segregated Anchor account, only after Anchor agrees; never the shared Master account. |
-| E3 | Seller must accept before the clock starts? | Yes. |
-| E4 | End of window with no action: release or refund? | Auto-release after 48 hours of grace and warnings. |
-| E5 | Fee when cancelled before the seller accepts? | Refunded. |
-| E6 | Limits | ₦1,000 minimum; tier 0 to 2 up to ₦100,000, tier 3 up to ₦1,000,000. |
+| **W1** | The handoff's New escrow and Escrow details screens | **Not built.** Escrow is Weysure's screens inside our browser. Tell the design owner so the handoff is not held to parity on those two screens |
+| **W2** | "Money on hold" card and escrow list | **Hidden.** We hold no escrow data |
+| **W3** | Wording, including the handoff's "We hold your money" and the 1% fee line | Say "**Weysure** holds your money until you get what you paid for". Do **not** show a fee number (Weysure's is 2%, min ₦100, max ₦50,000). Counsel should read the wording, because Weysure itself says escrowed money sits in its Paystack account pending a legal decision |
+| **W4** | What the intro tells users up front | Four short lines: you will sign up on Weysure (a separate quick ID check), sellers are found by username, Weysure's fee applies and is shown before you pay, and the seller is paid into their Weysure wallet |
+| **W5** | When does the tile go to production? | **Not until Weysure confirms it is live with real money.** While Weysure is in its test phase, show it on staging only or with a "Launching soon" state. Adebayo asks Weysure |
+| **W6** | Should the "Escrow" tile on Home and the SHOPPING "Weysure" entry both exist? | **One entry:** the Home tile opens the intro and the SHOPPING entry stays. Both lead to the same Weysure link |
 
-## 9. Questions for Anchor and counsel
+## 6. Tasks
 
-- **Anchor:** may we hold customers' money for escrow under our programme? Can you enable a segregated account for it? How are disputes and returns handled if a payment is reversed after release?
-- **Counsel:** does holding buyer funds for a seller need a licence or must it go through a licensed escrow partner? What wording may we use ("we hold your money") in the app and marketing?
+| # | Task | Where | Notes |
+|---|---|---|---|
+| **W-0** | Adebayo asks Weysure the questions in section 7 | No code | W5 depends on the answer |
+| **W-1** | Escrow intro screen: headline, 3 steps, "Powered by Weysure" line, the W4 notes and one button "Open Weysure" that pushes `Routes.weysure`; Home "Escrow" tile points to it; design-system components only; no fee number; no em or en dashes; widget tests | Mobile `main` | The only task safe to start now. No backend |
+| **W-2** | Register our return page with Weysure and show "Back to Timpbills" from the web view | Mobile, plus Weysure admin | Only if Weysure registers our `return_url`. Optional |
+| **W-3** | Write down the partner commission terms (rate, cap, attribution period, payout schedule, reversal rule) | Adebayo with Weysure | Revenue only. Never promised in app copy. Not a cashback source (Earn section of the Sogo plan) |
+| **W-4** | SOP and master checklist entry | Docs | A guide for the FE is not needed: there is no new API |
+
+## 7. Questions for Weysure
+
+1. Is the partner link live for real money, and when? Which launch gates are still open?
+2. Can you register our app's return page for the "Back to Timpbills" button?
+3. Commission terms for our tag: rate, cap, attribution period, payout schedule.
+4. Does the sign-up page work in our in-app browser on Android and iOS (the passkey caveat above)?
+5. Can a Timpbills user who is already BVN-verified skip or shorten your identity check? (If not, we tell users they will verify twice.)
+6. Is a lower partner fee possible? (Not required; only if Adebayo wants parity with the handoff's 1%.)
+
+## 8. AML and limits
+
+- **Not our money, not our rules.** Escrowed funds, KYC tiers, per-deal and 30-day limits, own-name withdrawals, risk holds and dispute handling are all Weysure's. Nothing passes through the Timpbills wallet or Anchor, so `OutboundLimitService.COUNTED_TYPES` (today `p2p_sent` and `bank_transfer`) is unaffected, and there is nothing for the Timpbills AML admin queue to see beyond the user's own bank transfers.
+- **Our exposure is reputational and referral-based:** the tile tells users Weysure is safe. Weysure's own handbook lists the holding of funds in its Paystack account, an open licence question for a distribution partnership, and the pending penetration test as unresolved. This is why W5 holds the production release and W3 limits the wording. Counsel should see our listing text.
+- **A user withdrawing from Weysure into their Timpbills account** arrives as a normal inbound bank transfer. Nothing special is needed.
+
+## 9. Verification status
+
+| Claim | Basis |
+|---|---|
+| Weysure's flow, fees, limits, states, delivery clocks, dispute rules | Weysure's own docs and code. **Nothing was run.** No Weysure endpoint was called and no key was used |
+| Link, tile and route already exist in the app | Read in `../timpbills` (`env.dart`, `routes.dart`, `app_router.dart`, `services_catalog.dart`) |
+| Weysure is in a test phase | Its handbook (files last edited before 2026-12-01). **Re-check before any release** (W5) |
+| Whether Weysure's sign-up works in our web view on a real device | **Unverified**; question 4 |
