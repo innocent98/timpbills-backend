@@ -222,6 +222,12 @@ class Settings(BaseSettings):
     ANCHOR_API_KEY: str | None = None
     ANCHOR_WEBHOOK_SECRET: str | None = None
     ANCHOR_ENABLED: bool = False
+    # Shown on the account intro screen before the account exists (the row's own
+    # bank_name replaces it once Anchor returns one). Set per environment: the
+    # sandbox issues Providus accounts, live Anchor issues 9PSB. Unset means
+    # null before the account exists (the app hides it).
+    ANCHOR_PARTNER_BANK_NAME: str | None = None
+
     # NIP code of the bank that issues OUR Anchor accounts. A typed account at
     # this bank may be a Timpbills account: it routes free (P2P) and is never
     # sent over NIP. Differs per environment (sandbox issues Providus, live
