@@ -55,7 +55,7 @@ Why: Anchor requires AML controls and a real admin back-office before approving 
 - [ ] Task 1 admin audit log, hash chained, append only (`feature/aml-admin-audit-log`): built, PR #104 open (replaces closed #96), not merged; ticks when merged and CI green
 - [ ] Task 2 admin roles and permissions, default deny (`feature/aml-admin-roles`): built, PR #105 open (replaces closed #101), stacked on #104, not merged
 - [ ] Task 3 two-factor login and session rules (`feature/aml-admin-2fa`): built, PR open, stacked on #105, not merged
-- [ ] Task 4 settings write path and two-person approvals (`feature/aml-approvals-settings`)
+- [ ] Task 4 settings write path and two-person approvals (`feature/aml-approvals-settings`): built, PR open (stacked on #106), not merged; maker-checker with break-glass, settings registry, limits and refund threshold from settings, expiry sweep, FE guide section 9 with 42 live captures, Opus reviewed (SOP `2026-12-10-aml-approvals-settings.md`)
 - [ ] Task 5a user access states: restrict, suspend, reactivate, close (`feature/aml-user-access-state`)
 - [ ] Task 5b Anchor freeze and unfreeze, frozen-state reconcile (`feature/aml-anchor-freeze`)
 - [ ] Task 6a transaction facts, device capture, extended search (`feature/aml-transaction-facts`)
@@ -558,11 +558,12 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
   - [x] `logo_url` on `GET /transfers/banks` and the resolve bank route; `meta.bank_logo_url` on transactions
   - [x] Tests, local captures, FE guide, SOP
   - [x] CI green, merged (#119, 2026-12-09)
-  - [ ] Same field on frequent banks (#115) and recents/favourites (#109) after they merge
-  - [ ] Logo files (`feature/bank-logo-files`, 2026-12-09): official logos from bank sites and Wikimedia, re-encoded 256x256 PNG, `SOURCES.md`
+  - [x] Same field on frequent banks (#115)
+  - [ ] Same field on recents/favourites (#109) after it merges
+  - [x] Logo files (`feature/bank-logo-files`, 2026-12-09): official logos from bank sites and Wikimedia, re-encoded 256x256 PNG, `SOURCES.md`
     - [x] 38 files for 27 banks and fintechs (+ wallet and legacy codes); test guards format, size and a source row
     - [x] Captures and FE guide refreshed with the real files
-    - [ ] CI green, merged
+    - [x] CI green, merged (#120)
     - [ ] Union Bank `000018` and Titan Trust `000025` (Union site blocks automated download; Titan Trust merged into Union)
 
 ## ✅ Own bank code setting (`fix/own-bank-code-setting`, 2026-12-09)
@@ -574,6 +575,13 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
   - [x] Opus review (HIGH + 2 MEDIUM + LOW fixed)
   - [x] CI green, merged (#117, 19933a6, live on staging 2026-12-09)
   - [x] #109 favourites purge switched to the setting (pushed to #109)
+
+## 🟨 UI redesign backend gaps, frequent banks (`feature/ui-frequent-banks`, 2026-12-09; ledger `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`)
+
+- [ ] Gap 3: `GET /transfers/banks/frequent` from the user's own bank transfers (SOP `docs/sop/2026-12-09-ui-frequent-banks.md`)
+  - [x] Route, service, tests, local captures, FE guide, SOP
+  - [ ] CI green, merged
+- [ ] Gap 4 (bank health) deliberately not built: no real per-bank measure; needs a product decision
 
 ## 🟨 UI redesign backend gaps, account bank intro fields (`feature/ui-account-bank-fields`, 2026-12-09; ledger `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`)
 
