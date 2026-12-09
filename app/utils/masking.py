@@ -110,6 +110,8 @@ INTERNAL_META_KEYS = frozenset({
     # Betting AML bookkeeping: never shown to the customer (no tipping off).
     "aml_flags",
     "account_fp",
+    # What VTPass pays us on a bill: business data, never the customer's.
+    "provider_commission",
 })
 
 

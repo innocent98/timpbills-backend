@@ -35,7 +35,8 @@ Plan: `docs/superpowers/plans/2026-12-10-sogo-betting-epin.md` (betting, ePIN, c
   - [ ] Staging: `BILL_EPIN_ENABLED` on with item encryption keys set, captures against the Sogo sandbox, first live purchase to confirm real card images and retention
 - [ ] PR5 staging captures, FE guide `docs/fe-integration-guide-sogo-betting-epin.md`, SOP (Task 6)
 - [ ] Mobile M1 betting, M2 ePIN, M3 history and pay again (after backend on staging)
-- [ ] Cashback and Earn tab: C1 store VTPass commission rate per bill (ship first), C2 rules and accrual, C3 move to balance and void on refund, C4 referral milestones, weekly tasks, `GET /earn`, C5 app Earn tab at handoff parity
+- [x] C1 store VTPass commission rate per bill (2026-12-09, `feature/commission-capture`, SOP `docs/sop/2026-12-09-vtpass-commission-capture.md`; no money moves, collects data)
+- [ ] Cashback and Earn tab, remaining: C2 rules and accrual, C3 move to balance and void on refund, C4 referral milestones, weekly tasks, `GET /earn`, C5 app Earn tab at handoff parity
 - [ ] Savings pockets as our own ledger on staging (option A in the feasibility note), needs its own plan
 - [x] Escrow: decided 2026-12-10, Weysure partner link only (no API, no native escrow, no Timpbills money)
   - [ ] W-0 Adebayo asks Weysure: live date, return URL, commission terms, web view check
@@ -530,10 +531,18 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
       and `tests/core/test_config_dojah.py` fail locally on `.env` config
       defaults (unrelated to feature work; confirmed red before the edit-user change).
 - [x] CI latent break fixed: pinned `sqlalchemy <2.1` (2.1 defaults `postgresql://` to
-      psycopg 3, not installed). Follow-up: commit `poetry.lock` (currently gitignored).
+      psycopg 3, not installed). Follow-up: commit `poetry.lock` (currently gitignored): decided NOT yet, CI uses Poetry 1.8.4 vs Docker 2.2.1 (PR 6, SOP `docs/sop/2026-12-09-electricity-rows-backfill.md`); steps: bump CI to 2.2.1, commit lock, `poetry check --lock` in CI.
+- [x] Old electricity rows: script `scripts/backfill_electricity_rows.py` (dry run default, `--apply`, `--requery`), PR 6 2026-12-09; [ ] run on staging, then prod (needs Adebayo's yes)
 - [x] Termii delivery reports (store `message_id`, consume DLR) so `notification_logs.sent` means delivered (PR 3, 2026-12-09; real report shape and signing key still to confirm on staging).
   - [ ] Ask Termii about `C-Alert` route rejections.
 - [x] Forgot-password: background send (timing enumeration); `is_phone_verified` checked before SMS; grace-window (soft-deleted) accounts blocked (PR `fix/auth-hardening`, SOP `2026-12-09-auth-hardening.md`)
 - [x] Stamp `tokens_revoked_at` in the refresh-token-replay paths (same PR)
 - [x] Boot-time "missing key" validation for `TERMII_API_KEY` / `RESEND_API_KEY` (PR 3, 2026-12-09; prod `.env` must have both before release);
       consolidate per-factory `_FAKE_ELIGIBLE_ENVS` onto `app.core.config.FAKE_ELIGIBLE_ENVS`.
+
+## 🟨 UI redesign backend gaps, account limits (`feature/ui-account-limits`, 2026-12-09; ledger `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`)
+
+- [ ] Gap 8: `GET /account/limits` (SOP `docs/sop/2026-12-09-ui-account-limits.md`)
+  - [x] Tier, per-transfer and daily limits, usage today, balance max (live from the tier), next tier, tiers table, built on the enforced tables
+  - [x] Tests, local captures, FE guide, SOP
+  - [ ] CI green, merged
