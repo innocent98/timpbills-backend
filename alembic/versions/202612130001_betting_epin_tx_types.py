@@ -1,7 +1,7 @@
 """add_betting_funding_and_epin_tx_types
 
 Revision ID: 202612130001
-Revises: 202612110001
+Revises: 202612110002
 Create Date: 2026-12-13 00:01:00.000000
 
 """
@@ -10,7 +10,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = '202612130001'
-down_revision = '202612110001'
+down_revision = '202612110002'
 branch_labels = None
 depends_on = None
 
