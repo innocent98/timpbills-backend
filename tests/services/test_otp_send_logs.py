@@ -81,6 +81,10 @@ async def test_forgot_password_writes_otp_sms_log(db_session):
     svc = AuthService(db=db_session, sms=sms, email=em, token_store=NullTokenStore())
 
     phone = await _register(svc, em)
+    # A reset SMS only goes to a verified phone.
+    from app.db.models.user import User
+
+    db_session.query(User).filter_by(phone=phone).update({"is_phone_verified": True})
     # Drop the register-phase SMS rows so we isolate the forgot-password send.
     for r in _sms_rows(db_session):
         db_session.delete(r)

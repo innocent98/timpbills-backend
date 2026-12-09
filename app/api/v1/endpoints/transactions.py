@@ -25,7 +25,7 @@ from app.services.transfer_report_service import (
     note_too_long_error,
     transaction_not_found_error,
 )
-from app.utils.masking import without_delivered_items
+from app.utils.masking import without_delivered_items, without_internal_meta
 from app.utils.responses import success
 
 router = APIRouter(prefix="/transactions", tags=["transactions"])
@@ -106,7 +106,7 @@ async def list_transactions(
             fee=t.fee,
             currency=t.currency,
             created_at=t.created_at,
-            meta=without_delivered_items(t.meta),
+            meta=without_internal_meta(without_delivered_items(t.meta)),
         )
         for t in rows
     ]
@@ -137,7 +137,7 @@ async def get_transaction(
     view = TransactionView(
         reference=t.reference, type=t.type.value, status=t.status.value,
         amount=t.amount, fee=t.fee, currency=t.currency,
-        created_at=t.created_at, meta=t.meta,
+        created_at=t.created_at, meta=without_internal_meta(t.meta),
     )
     return success(view.model_dump(mode="json"), request_id=getattr(request.state, "request_id", None))
 
