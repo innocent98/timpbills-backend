@@ -1,0 +1,88 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_account_limits.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. Same user, kyc_level set to tier_2 in the scratch DB between calls.",
+  "request": {
+    "method": "GET",
+    "path": "/account/limits",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "currency": "NGN",
+        "tier": 2,
+        "tier_name": "Tier 2",
+        "min_transaction": "50.00",
+        "single_transaction": "100000.00",
+        "daily": "200000.00",
+        "daily_used": "15000.00",
+        "daily_remaining": "185000.00",
+        "daily_resets_at": "2026-12-09T23:00:00Z",
+        "wallet_balance_max": "500000.00",
+        "next_tier": {
+          "tier": 3,
+          "tier_name": "Tier 3",
+          "single_transaction": "5000000.00",
+          "daily": "5000000.00",
+          "wallet_balance_max": null,
+          "requirements": [
+            "NIN",
+            "Selfie"
+          ]
+        },
+        "tiers": [
+          {
+            "tier": 0,
+            "tier_name": "Tier 0",
+            "single_transaction": "100000.00",
+            "daily": "200000.00",
+            "wallet_balance_max": "50000.00",
+            "requirements": [],
+            "current": false
+          },
+          {
+            "tier": 1,
+            "tier_name": "Tier 1",
+            "single_transaction": "100000.00",
+            "daily": "200000.00",
+            "wallet_balance_max": "300000.00",
+            "requirements": [
+              "Phone number"
+            ],
+            "current": false
+          },
+          {
+            "tier": 2,
+            "tier_name": "Tier 2",
+            "single_transaction": "100000.00",
+            "daily": "200000.00",
+            "wallet_balance_max": "500000.00",
+            "requirements": [
+              "BVN",
+              "Selfie"
+            ],
+            "current": true
+          },
+          {
+            "tier": 3,
+            "tier_name": "Tier 3",
+            "single_transaction": "5000000.00",
+            "daily": "5000000.00",
+            "wallet_balance_max": null,
+            "requirements": [
+              "NIN",
+              "Selfie"
+            ],
+            "current": false
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "9c91c13b8c124ba489d8e9ee024eaa1a"
+    }
+  }
+}

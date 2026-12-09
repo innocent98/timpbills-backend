@@ -10,7 +10,9 @@ from app.db.mixins import TimestampMixin
 
 class AdminRole(str, enum.Enum):
     superadmin = "superadmin"
-    support = "support"   # reserved for v2 RBAC; unused in v1
+    compliance = "compliance"
+    support = "support"
+    finance = "finance"
 
 
 class AdminUser(TimestampMixin, Base):

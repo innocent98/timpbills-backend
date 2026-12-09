@@ -46,6 +46,7 @@ google-auth = ">=2.30"
 google-auth-oauthlib = ">=1.2"
 cloudinary = "^1.44.2"
 cryptography = ">=44"
+pyotp = "^2.12.4"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.3.0"

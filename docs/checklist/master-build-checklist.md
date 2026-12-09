@@ -46,7 +46,8 @@ Plan: `docs/superpowers/plans/2026-12-10-sogo-betting-epin.md` (betting, ePIN, c
 - [ ] PR4 ePIN (recharge card packs) backend and image endpoint (Task 5, Opus review)
 - [ ] PR5 staging captures, FE guide `docs/fe-integration-guide-sogo-betting-epin.md`, SOP (Task 6)
 - [ ] Mobile M1 betting, M2 ePIN, M3 history and pay again (after backend on staging)
-- [ ] Cashback and Earn tab: C1 store VTPass commission rate per bill (ship first), C2 rules and accrual, C3 move to balance and void on refund, C4 referral milestones, weekly tasks, `GET /earn`, C5 app Earn tab at handoff parity
+- [x] C1 store VTPass commission rate per bill (2026-12-09, `feature/commission-capture`, SOP `docs/sop/2026-12-09-vtpass-commission-capture.md`; no money moves, collects data)
+- [ ] Cashback and Earn tab, remaining: C2 rules and accrual, C3 move to balance and void on refund, C4 referral milestones, weekly tasks, `GET /earn`, C5 app Earn tab at handoff parity
 - [ ] Savings pockets as our own ledger on staging (option A in the feasibility note), needs its own plan
 - [x] Escrow: decided 2026-12-10, Weysure partner link only (no API, no native escrow, no Timpbills money)
   - [ ] W-0 Adebayo asks Weysure: live date, return URL, commission terms, web view check
@@ -66,9 +67,9 @@ Why: Anchor requires AML controls and a real admin back-office before approving 
 - [x] Adebayo approval of the plan and N1 to N21 ("approve with defaults", 2026-12-09 17:38 WAT, confirmed again 18:00 WAT)
 - [ ] Anchor answers Q1 to Q11 and the AML requirement list pasted into the plan
 - [x] Task 0 manual refund guards (PR #93 `fix/admin-refund-guards`, merged 2026-12-09)
-- [ ] Task 1 admin audit log, hash chained, append only (`feature/aml-audit-log`)
-- [ ] Task 2 admin roles and permissions, default deny (`feature/aml-admin-rbac`)
-- [ ] Task 3 two-factor login and session rules (`feature/aml-admin-2fa-sessions`)
+- [ ] Task 1 admin audit log, hash chained, append only (`feature/aml-admin-audit-log`): built, PR #104 open (replaces closed #96), not merged; ticks when merged and CI green
+- [ ] Task 2 admin roles and permissions, default deny (`feature/aml-admin-roles`): built, PR #105 open (replaces closed #101), stacked on #104, not merged
+- [ ] Task 3 two-factor login and session rules (`feature/aml-admin-2fa`): built, PR open, stacked on #105, not merged
 - [ ] Task 4 settings write path and two-person approvals (`feature/aml-approvals-settings`)
 - [ ] Task 5a user access states: restrict, suspend, reactivate, close (`feature/aml-user-access-state`)
 - [ ] Task 5b Anchor freeze and unfreeze, frozen-state reconcile (`feature/aml-anchor-freeze`)
@@ -528,7 +529,10 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
 
 ## Deferred follow-ups
 
-- [ ] Gift cards: encrypt delivered items at rest (all kinds); per-provider uniqueness of `webhook_events.provider_event_id`; card-funded purchase auto-resume
+- [x] Gift cards: encrypt delivered items at rest (all kinds) (PR 4 `feature/gift-card-encryption-at-rest`, 2026-12-09; needs `ITEM_ENCRYPTION_KEYS` in staging/prod `.env` before deploy; SOP `docs/sop/2026-12-09-gift-card-encryption-at-rest.md`)
+  - [x] Per-provider uniqueness of `webhook_events.provider_event_id` (staging had no duplicates)
+  - [ ] Card-funded purchase auto-resume: decided NOT to build (not small; the app can resume client-side); see SOP
+  - [ ] Key-rotation re-seal script; FE `unavailable: true` copy; electricity `token` sealing decision
 - [x] `_reconcile_bills` `.limit(50)` has no ordering; a large held backlog can starve other rows (fixed: least-recently-requeried first, PR `fix/refund-and-requery-gaps`, SOP `2026-12-09-refund-and-requery-gaps.md`)
 - [x] `delivered after tx finalized` and held-tx ERRORs are log lines only; route to an ops alert and admin filter (service `app/services/ops_alerts.py` done; admin console wiring left to the admin plan)
 - [x] Requery 4xx still ends in terminal `failed` with no refund after 5 attempts (now held `processing` + ops alert, never failed or refunded; decision in the SOP)
@@ -546,3 +550,38 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
 - [x] Stamp `tokens_revoked_at` in the refresh-token-replay paths (same PR)
 - [x] Boot-time "missing key" validation for `TERMII_API_KEY` / `RESEND_API_KEY` (PR 3, 2026-12-09; prod `.env` must have both before release);
       consolidate per-factory `_FAKE_ELIGIBLE_ENVS` onto `app.core.config.FAKE_ELIGIBLE_ENVS`.
+
+## 🟨 UI redesign backend gaps, account limits (`feature/ui-account-limits`, 2026-12-09; ledger `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`)
+
+- [x] Gap 8: `GET /account/limits` (SOP `docs/sop/2026-12-09-ui-account-limits.md`)
+  - [x] Tier, per-transfer and daily limits, usage today, balance max (live from the tier), next tier, tiers table, built on the enforced tables
+  - [x] Tests, local captures, FE guide, SOP
+  - [x] CI green, merged (#113, 2026-12-09)
+
+## 🟨 UI redesign backend gaps, statements (`feature/ui-statements`, 2026-12-09; ledger `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`)
+
+- [x] Gap 7: account statements as CSV or PDF (SOP `docs/sop/2026-12-09-ui-statements.md`)
+  - [x] `GET /statements` month list and `GET /statements/download` (366 day and 5000 row caps, owner only, 10 per hour)
+  - [x] Dependency free PDF writer (`app/utils/simple_pdf.py`), CSV with formula injection guard, meta whitelist
+  - [x] Tests, local captures, FE guide, SOP
+  - [x] CI green, merged (#112, 2026-12-09)
+
+## 🟨 Bank `logo_url` (`feature/bank-logo-url`, 2026-12-09)
+
+- [x] Logos served from our own files, `logo_url` at read time (SOP `docs/sop/2026-12-09-bank-logo-url.md`)
+  - [x] Registry (files named by NIP code, `?v=` content hash), file route with nosniff and sandbox CSP
+  - [x] `logo_url` on `GET /transfers/banks` and the resolve bank route; `meta.bank_logo_url` on transactions
+  - [x] Tests, local captures, FE guide, SOP
+  - [x] CI green, merged (#119, 2026-12-09)
+  - [ ] Same field on frequent banks (#115) and recents/favourites (#109) after they merge
+  - [ ] Logo files from design
+
+## 🟨 Own bank code setting (`fix/own-bank-code-setting`, 2026-12-09)
+
+- [ ] `ANCHOR_OWN_BANK_CODE` replaces the Providus constant in the free route and the NIP guard (SOP `docs/sop/2026-12-09-own-bank-code-setting.md`)
+  - [x] Required outside dev/test (boot refuses), six digits; row-stored bank code also counts as ours
+  - [x] Tests, SOP; codes from Anchor's bank list: staging `000023` (Providus), production `120001` (9PSB)
+  - [ ] Env values in the encrypted env files (lead), merged before this PR
+  - [x] Opus review (HIGH + 2 MEDIUM + LOW fixed)
+  - [ ] CI green, merged
+  - [ ] #109 favourites purge switched to the setting after this lands

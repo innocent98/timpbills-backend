@@ -333,3 +333,37 @@ async def test_internal_ops_meta_never_reaches_the_customer(client, db_session):
         ):
             assert key not in meta
         assert meta["network"] == "MTN"  # customer-facing keys stay
+
+
+@pytest.mark.asyncio
+async def test_sealed_items_list_hides_and_detail_decrypts(client, db_session, monkeypatch):
+    import base64
+    import os
+
+    from app.core.config import settings
+    from app.db.models.transaction import Transaction
+    from app.services.delivered_items import seal_items
+
+    monkeypatch.setattr(
+        settings, "ITEM_ENCRYPTION_KEYS", "k1:" + base64.b64encode(os.urandom(32)).decode()
+    )
+    monkeypatch.setattr(settings, "ITEM_ACTIVE_KEY_ID", "k1")
+    _, headers = await _seed_logged_in_user(client)
+    pin_r = await client.post("/api/v1/auth/pin/verify", json={"pin": "8527"}, headers=headers)
+    pin_token = pin_r.json()["data"]["pin_token"]
+    fund_r = await client.post(
+        "/api/v1/wallet/fund",
+        json={"amount": "500.00"},
+        headers={**headers, "X-Pin-Token": pin_token, "Idempotency-Key": str(uuid4())},
+    )
+    ref = fund_r.json()["data"]["reference"]
+    tx = db_session.query(Transaction).filter(Transaction.reference == ref).one()
+    tx.meta = {**(tx.meta or {}), "delivered_items": seal_items(
+        [{"kind": "pin", "value": "3678251321392432", "serial": "WRN1"}])}
+    db_session.commit()
+
+    lst = await client.get("/api/v1/transactions", headers=headers)
+    assert "delivered_items" not in lst.json()["data"]["items"][0]["meta"]
+    detail = await client.get(f"/api/v1/transactions/{ref}", headers=headers)
+    item = detail.json()["data"]["meta"]["delivered_items"][0]
+    assert item == {"kind": "pin", "value": "3678251321392432", "serial": "WRN1"}

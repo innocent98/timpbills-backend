@@ -1,0 +1,29 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/admins",
+    "body": {
+      "email": "support@rbac.example.com",
+      "full_name": "Support Person",
+      "role": "support",
+      "password": "<generated per run>"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "345883d4-c23b-4077-8444-df7565bbdfb1",
+        "email": "support@rbac.example.com",
+        "full_name": "Support Person",
+        "role": "support",
+        "is_active": true,
+        "last_login_at": null,
+        "created_at": "2026-12-09T17:23:11.281944+00:00"
+      },
+      "error": null,
+      "request_id": "4323e7eccf984f8eaccf54758faaf1d5"
+    }
+  }
+}

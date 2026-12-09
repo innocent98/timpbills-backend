@@ -58,6 +58,7 @@ from app.services.anchor_money_errors import (
 )
 from app.services.anchor_money_service import AnchorMoneyService, P2POutcome
 from app.services.anchor_rollout import anchor_enabled_for
+from app.services.bank_logos import bank_logo_url
 from app.services.bank_out_gate import guard_bank_out
 from app.services.bank_transfer_fee_service import BankTransferFeeService
 from app.services.bank_transfer_lookup_service import BankTransferLookupService
@@ -184,7 +185,10 @@ async def list_banks(
         banks = await svc.banks()
     except BANK_LOOKUP_ERRORS as exc:
         raise http_error(exc) from None
-    data = [BankOut(**b).model_dump(mode="json") for b in banks]
+    base = str(request.base_url)
+    data = [
+        BankOut(**b, logo_url=bank_logo_url(b["code"], base)).model_dump(mode="json") for b in banks
+    ]
     return success(data, request_id=getattr(request.state, "request_id", None))
 
 
@@ -208,8 +212,11 @@ async def resolve_bank_account(
         raise p2p_money_http_error(exc) from None
     except BANK_LOOKUP_ERRORS as exc:
         raise http_error(exc) from None
-    model = TimpbillsRouteResponse if result["route"] == "timpbills" else BankRouteResponse
-    data = model(**result).model_dump(mode="json")
+    if result["route"] == "timpbills":
+        data = TimpbillsRouteResponse(**result).model_dump(mode="json")
+    else:
+        logo = bank_logo_url(body.bank_code, str(request.base_url))
+        data = BankRouteResponse(**result, logo_url=logo).model_dump(mode="json")
     return success(data, request_id=getattr(request.state, "request_id", None))
 
 

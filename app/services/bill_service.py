@@ -28,7 +28,7 @@ Invariants this service owns:
 """
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal, InvalidOperation
 from uuid import UUID, uuid4
 
 # 9mobile is referred to as 'etisalat' on VTPass for historical reasons
@@ -115,6 +115,8 @@ from app.services.delivered_items import (
     DELIVERABLE_SERVICES,
     extract_delivered_items,
     extract_electricity_token_units,
+    reveal_items,
+    seal_items,
 )
 from app.services.gift_card_service import (
     SOGO_TX_TYPES,
@@ -1817,6 +1819,7 @@ class BillService:
                 tx, result, partial=result.delivered_amount_ngn < provider_amount,
             )
             _persist_electricity_token(tx, result)
+            _record_provider_commission(tx, result)
             if result.delivered_amount_ngn < provider_amount:
                 # Partial — refund the difference and annotate the tx.
                 shortfall = provider_amount - result.delivered_amount_ngn
@@ -2012,6 +2015,33 @@ def _safe_amount(value: object) -> Decimal | None:
         return None
 
 
+def _record_provider_commission(tx: Transaction, result: BillPurchaseResponse) -> None:
+    """Keep VTPass's commission rate for this bill in ``tx.meta`` so the Earn
+    engine can later cap cashback at a share of what we really earn.
+
+    Stores the rate and rate type and computes our own amount (percent of the
+    delivered amount, or the flat figure), because the amount VTPass reports
+    differs between the pay answer and the requery answer. The first rate wins:
+    a later requery never rewrites it. Bookkeeping only, no money moves."""
+    if result.commission_rate is None or result.commission_rate_type is None:
+        return
+    if (tx.meta or {}).get("provider_commission"):
+        return
+    rate = result.commission_rate
+    if result.commission_rate_type == "percent":
+        amount = result.delivered_amount_ngn * rate / Decimal("100")
+    else:
+        amount = rate
+    tx.meta = {
+        **(tx.meta or {}),
+        "provider_commission": {
+            "rate": str(rate),
+            "rate_type": result.commission_rate_type,
+            "computed_amount": str(amount.quantize(Decimal("0.01"), rounding=ROUND_DOWN)),
+        },
+    }
+
+
 def _persist_electricity_token(tx: Transaction, result: BillPurchaseResponse) -> None:
     """Store the meter token + kWh units on ``tx.meta`` for electricity.
 
@@ -2065,7 +2095,7 @@ def _persist_delivered_items(
         if items:
             tx.meta = {
                 **{k: v for k, v in meta.items() if k != "delivery_issue"},
-                "delivered_items": items,
+                "delivered_items": seal_items(items),
             }
         return
     if tx.status in _TX_FINAL_STATES:
@@ -2079,7 +2109,7 @@ def _persist_delivered_items(
         quantity = 1
     update: dict = {}
     if items:
-        update["delivered_items"] = items
+        update["delivered_items"] = seal_items(items)
     if not items:
         update["delivery_issue"] = "items_missing"
     elif len(items) < quantity and not partial:
@@ -2286,8 +2316,8 @@ def _notify_bill_success(
         voucher = next(
             (
                 i["value"]
-                for i in (meta.get("delivered_items") or [])
-                if i.get("kind") == "voucher"
+                for i in reveal_items(meta.get("delivered_items"))
+                if i.get("kind") == "voucher" and not i.get("unavailable")
             ),
             None,
         )
@@ -2319,7 +2349,9 @@ def _notify_bill_success(
         # email only, and only to a verified address: an empty address makes
         # the dispatcher skip the email, while the push (which never holds
         # the PINs) still says to open the app. No items: generic notice.
-        items = meta.get("delivered_items") or []
+        items = [
+            i for i in reveal_items(meta.get("delivered_items")) if not i.get("unavailable")
+        ]
         if items:
             ctx = build_education_pins_context(
                 items=items,

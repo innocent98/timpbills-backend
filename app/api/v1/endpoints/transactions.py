@@ -15,6 +15,8 @@ from app.schemas.transaction import (
     TransactionView,
 )
 from app.schemas.transfer_reports import ReportRequest, ReportResponse
+from app.services.bank_logos import with_bank_logo
+from app.services.delivered_items import reveal_meta
 from app.services.narration import NoteTooLong
 from app.services.transaction_service import TransactionService
 from app.services.transfer_report_service import (
@@ -97,6 +99,7 @@ async def list_transactions(
         q.order_by(Transaction.created_at.desc())
          .offset(offset).limit(limit).all()
     )
+    base = str(request.base_url)
     items = [
         TransactionView(
             reference=t.reference,
@@ -106,7 +109,7 @@ async def list_transactions(
             fee=t.fee,
             currency=t.currency,
             created_at=t.created_at,
-            meta=without_internal_meta(without_delivered_items(t.meta)),
+            meta=with_bank_logo(without_internal_meta(without_delivered_items(t.meta)), base),
         )
         for t in rows
     ]
@@ -137,7 +140,8 @@ async def get_transaction(
     view = TransactionView(
         reference=t.reference, type=t.type.value, status=t.status.value,
         amount=t.amount, fee=t.fee, currency=t.currency,
-        created_at=t.created_at, meta=without_internal_meta(t.meta),
+        created_at=t.created_at,
+        meta=with_bank_logo(without_internal_meta(reveal_meta(t.meta)), str(request.base_url)),
     )
     return success(view.model_dump(mode="json"), request_id=getattr(request.state, "request_id", None))
 
