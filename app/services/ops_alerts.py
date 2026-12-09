@@ -49,7 +49,9 @@ def flag_tx_for_ops(
     the row lock and commits. Returns True when this call raised the alert."""
     meta = dict(tx.meta or {})
     alerts = list(meta.get("ops_alerts") or [])
-    if any(a.get("kind") == kind.value for a in alerts):
+    # Once per kind while the flag is up; after ops resolves it, the same kind
+    # may raise again (the row is back in play and still undecided).
+    if meta.get("needs_ops_review") and any(a.get("kind") == kind.value for a in alerts):
         return False
     alerts.append(
         {

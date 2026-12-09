@@ -42,12 +42,14 @@ Not wired into any route or template on purpose. Suggested wiring: a "Needs revi
 | `app/api/v1/endpoints/webhooks.py` | late delivery raises `delivered_after_finalized` |
 | `app/workers/tasks/gift_card_tasks.py` | `_flag_ops` via `flag_tx_for_ops` |
 | `app/services/ops_alerts.py` | new |
+| `app/utils/masking.py`, `app/api/v1/endpoints/transactions.py` | `without_internal_meta`: ops-only meta keys (`needs_ops_review`, `ops_alerts`, `ops_review_resolved`, `last_requery_at`, `requery_permanent_attempts`, `requery_not_found_since`) are stripped from the customer transaction list and detail (the detail endpoint returned raw `meta`, so `needs_ops_review` already leaked; resolved records name an admin). Admin views keep them |
 | No migration, no config. `meta` is JSON, so the new keys need no schema change |
 
 ## Verification
 - Tests (CI is the authority for the full suite): `tests/services/test_refund_router.py`, `tests/services/test_ops_alerts.py`, `tests/workers/test_reconcile_bills.py`, `tests/api/test_webhooks_vtpass.py`, `tests/api/test_webhooks_paystack.py`, plus the gift-card, admin requery and spend-lock files: 146 passed locally.
 - The three tests that pinned the old behaviour (VTPass webhook 422, Paystack `charge.failed` 422, reconcile defer on an over-cap refund) were rewritten to assert credit in full, finalised tx and `spend_locked`.
-- Red first: each new test was run and seen failing before the change.
+- Red first for the refund, requery, ordering, late-delivery and meta-leak tests (seen failing before the change).
+- Adversarial Opus review: no blocking findings. Fixed from it: the VTPass webhook re-reads the tx with `populate_existing` under its lock (a stale identity-map row could miss a concurrent finalizer, so the late-delivery alert would not fire); the same alert kind may raise again after `resolve_review` (a resolved gift card must not re-enter the reconciler silently); a failing per-row stamp skips that row, not the batch; added a test that a deferred row does not stop the batch.
 - Staging read (2026-12-09, before deploy): 0 transactions ever escalated to `failed` by the old rule, 1 held bill, 5 rows already flagged `needs_ops_review`, 0 wallets over-cap locked. So the old failure had not bitten yet; this is prevention.
 - After deploy, check (read only): `docker compose exec -T -e PYTHONPATH=/app api python -c "from app.db.session import SessionLocal; from app.services.ops_alerts import list_needs_review; print(list_needs_review(SessionLocal(), limit=5, offset=0)['total'])"`. The over-cap refund and 4xx paths cannot be provoked on staging without VTPass cooperation; they are covered by the tests above.
 

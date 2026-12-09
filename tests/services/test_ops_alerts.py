@@ -136,3 +136,21 @@ def test_a_new_alert_after_resolution_reopens_the_queue_entry(db_session):
     assert flag_tx_for_ops(db_session, tx, OpsAlertKind.delivered_after_finalized, "z") is True
     db_session.commit()
     assert list_needs_review(db_session, limit=50, offset=0)["total"] == 1
+
+
+def test_same_kind_raises_again_after_resolution(db_session):
+    """Resolving puts the row back in play; if it is still undecided the same
+    kind must be able to alert again, or a flagged gift card re-enters the
+    reconciler silently."""
+    tx = _tx(db_session)
+    assert flag_tx_for_ops(db_session, tx, OpsAlertKind.held_unresolved, "1") is True
+    db_session.commit()
+    resolve_review(db_session, tx.reference, actor="a", note="n")
+    errors, sink = _capture_errors()
+    try:
+        assert flag_tx_for_ops(db_session, tx, OpsAlertKind.held_unresolved, "2") is True
+    finally:
+        logger.remove(sink)
+    assert any("ops_alert" in m for m in errors)
+    assert tx.meta["needs_ops_review"] is True
+    assert [a["detail"] for a in tx.meta["ops_alerts"]] == ["1", "2"]

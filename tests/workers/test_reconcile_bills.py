@@ -853,3 +853,29 @@ def test_batch_is_oldest_first_among_never_checked_rows(db_session):
     states = [_state(db_session, t)[0].status for t in rows]
     assert states[:5] == [TransactionStatus.processing] * 5
     assert all(st == TransactionStatus.success for st in states[5:])
+
+
+def test_a_deferred_row_does_not_stop_the_rest_of_the_batch(db_session, monkeypatch):
+    """A row whose apply defers (domain exception) rolls back its own partial
+    state and the batch carries on."""
+    from app.services.bill_service import BillService
+    from app.services.wallet_service import InsufficientBalance
+
+    first = _seed_bill(db_session, age_seconds=600)   # oldest: processed first
+    second = _seed_bill(db_session, age_seconds=300)
+    provider = _FakeRequeryProvider()
+    for t in (first, second):
+        provider.set_response(t.reference, _delivered(t.reference, t.amount))
+
+    real = BillService.apply_provider_result
+
+    def flaky(self, *, tx, amount, result):
+        if tx.reference == first.reference:
+            raise InsufficientBalance("x")
+        return real(self, tx=tx, amount=amount, result=result)
+
+    monkeypatch.setattr(BillService, "apply_provider_result", flaky)
+    out = _run_reconcile_bills(db_session, provider)
+    assert (out["deferred"], out["settled"]) == (1, 1)
+    assert _state(db_session, first)[0].status == TransactionStatus.processing
+    assert _state(db_session, second)[0].status == TransactionStatus.success

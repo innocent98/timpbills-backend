@@ -634,6 +634,9 @@ async def vtpass_webhook(
         db.query(Transaction)
         .filter(Transaction.id == payment.transaction_id)
         .with_for_update()
+        # The gift-card probe above loaded this row unlocked: re-read it under
+        # the lock so a finalizer that committed while we waited is seen.
+        .execution_options(populate_existing=True)
         .one()
     )
     if tx.status in _TX_FINAL_STATES:

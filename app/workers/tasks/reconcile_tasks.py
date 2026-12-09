@@ -377,7 +377,13 @@ async def _reconcile_bills() -> dict:
             # webhook blocked on it stalls the event loop. Runs on every
             # path out of the previous iteration (all `continue`s).
             db.commit()
-            _stamp_requery_attempt(db, tx.id)
+            try:
+                _stamp_requery_attempt(db, tx.id)
+            except Exception as exc:
+                # One row's lock timeout must not kill the batch.
+                db.rollback()
+                log.warning("reconcile_bills: stamp failed for %s: %s", tx.id, exc)
+                continue
             # 1. Ask VTPass what happened to this request_id.
             try:
                 result = await provider.requery(request_id=tx.reference)
