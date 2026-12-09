@@ -41,6 +41,7 @@ from app.db.models.transaction import Transaction
 from app.db.models.transaction_event import TransactionEvent
 from app.db.models.user import KycLevel, User
 from app.db.models.wallet import Wallet
+from app.services.admin_audit_service import AdminAuditService
 from app.services.biometric_revocation import delete_biometric_key
 from app.services.card_funding_guard import (
     flag_card_funding_on_anchor,
@@ -800,7 +801,9 @@ class AdminService:
             "completed_at": completed.isoformat() if completed is not None else None,
         }
 
-    def retry_anchor_book_transfer(self, *, transfer_id: str, admin: "AdminUser") -> dict:
+    def retry_anchor_book_transfer(
+        self, *, transfer_id: str, admin: "AdminUser", request=None
+    ) -> dict:
         """Make a stuck CREDIT row due now so the sweep picks it up on its next
         tick. Moves no money itself. Raises ValueError
         ``BOOK_TRANSFER_NOT_FOUND`` / ``BOOK_TRANSFER_NOT_RETRYABLE``."""
@@ -823,8 +826,23 @@ class AdminService:
             BookStatus.sending,
         ):
             raise ValueError("BOOK_TRANSFER_NOT_RETRYABLE")
+        prior_next = b.next_attempt_at
         b.next_attempt_at = datetime.now(UTC)
-        self._db.commit()
+        try:
+            AdminAuditService.record(
+                self._db,
+                actor=admin,
+                action="anchor.book_transfer_retry",
+                target_type="book_transfer",
+                target_id=str(b.id),
+                before={"status": b.status.value, "next_attempt_at": prior_next},
+                after={"status": b.status.value, "next_attempt_at": b.next_attempt_at},
+                request=request,
+            )
+            self._db.commit()
+        except Exception:
+            self._db.rollback()
+            raise
         log.info("anchor_book_transfer_retry id=%s admin_id=%s", b.id, admin.id)
         return {
             "id": str(b.id),
@@ -832,7 +850,9 @@ class AdminService:
             "next_attempt_at": b.next_attempt_at.isoformat(),
         }
 
-    def acknowledge_anchor_drift(self, *, drift_id: str, note: str, admin: "AdminUser") -> dict:
+    def acknowledge_anchor_drift(
+        self, *, drift_id: str, note: str, admin: "AdminUser", request=None
+    ) -> dict:
         """Mark an ``open`` drift acknowledged. Changes no money. Raises
         ValueError ``DRIFT_NOT_FOUND`` / ``DRIFT_NOT_OPEN``."""
         import uuid
@@ -851,11 +871,27 @@ class AdminService:
             raise ValueError("DRIFT_NOT_FOUND")
         if d.status is not DriftStatus.open:
             raise ValueError("DRIFT_NOT_OPEN")
+        status_before = d.status.value
         d.status = DriftStatus.acknowledged
         d.acknowledged_by = admin.id
         d.acknowledged_at = datetime.now(UTC)
         d.note = note
-        self._db.commit()
+        try:
+            AdminAuditService.record(
+                self._db,
+                actor=admin,
+                action="anchor.drift_acknowledge",
+                target_type="balance_drift",
+                target_id=str(d.id),
+                before={"status": status_before},
+                after={"status": d.status.value},
+                reason=note,
+                request=request,
+            )
+            self._db.commit()
+        except Exception:
+            self._db.rollback()
+            raise
         log.info("anchor_drift_acknowledged drift_id=%s admin_id=%s", d.id, admin.id)
         return {
             "id": str(d.id),
@@ -944,7 +980,7 @@ class AdminService:
         return {"items": items, "total": total, "limit": limit, "offset": offset}
 
     def resolve_transfer_report(
-        self, *, report_id: str, resolution_note: str, admin: "AdminUser"
+        self, *, report_id: str, resolution_note: str, admin: "AdminUser", request=None
     ) -> dict:
         """Close an open report with a note. Moves no money. Raises ValueError
         ``REPORT_NOT_FOUND`` / ``REPORT_NOT_OPEN``."""
@@ -966,11 +1002,27 @@ class AdminService:
             raise ValueError("REPORT_NOT_FOUND")
         if r.status is not TransferReportStatus.open:
             raise ValueError("REPORT_NOT_OPEN")
+        status_before = r.status.value
         r.status = TransferReportStatus.resolved
         r.resolved_by = admin.id
         r.resolved_at = datetime.now(UTC)
         r.resolution_note = resolution_note
-        self._db.commit()
+        try:
+            AdminAuditService.record(
+                self._db,
+                actor=admin,
+                action="transfer_report.resolve",
+                target_type="transfer_report",
+                target_id=str(r.id),
+                before={"status": status_before},
+                after={"status": r.status.value},
+                reason=resolution_note,
+                request=request,
+            )
+            self._db.commit()
+        except Exception:
+            self._db.rollback()
+            raise
         log.info("transfer_report_resolved report_id=%s admin_id=%s", r.id, admin.id)
         return {
             "id": str(r.id),
@@ -1076,6 +1128,7 @@ class AdminService:
         patch: dict,
         actor: "AdminUser",
         token_store: "TokenStore",
+        request=None,
     ) -> dict:
         """Edit a user's basic identity fields (name / email / phone).
 
@@ -1117,10 +1170,13 @@ class AdminService:
 
         changed: list[str] = []
         revoke_tokens = False
+        audit_before: dict = {}
+        audit_after: dict = {}
 
         if patch.get("full_name") is not None:
             new_name = patch["full_name"].strip()
             if new_name != user.full_name:
+                audit_before["full_name"], audit_after["full_name"] = user.full_name, new_name
                 user.full_name = new_name
                 changed.append("full_name")
 
@@ -1132,6 +1188,7 @@ class AdminService:
                 )
                 if collision is not None:
                     raise ValueError("EMAIL_ALREADY_IN_USE")
+                audit_before["email"], audit_after["email"] = user.email, new_email
                 user.email = new_email
                 user.email_verified = False
                 # The email is the account's identity anchor for biometric
@@ -1150,6 +1207,7 @@ class AdminService:
                 )
                 if collision is not None:
                     raise ValueError("PHONE_ALREADY_IN_USE")
+                audit_before["phone"], audit_after["phone"] = user.phone, new_phone
                 user.phone = new_phone
                 user.is_phone_verified = False
                 # Rotating the phone invalidates every live session: stamp the
@@ -1160,7 +1218,23 @@ class AdminService:
                 revoke_tokens = True
                 changed.append("phone")
 
-        self._db.commit()
+        # PII values are masked (plus a short hash) by the audit service.
+        try:
+            AdminAuditService.record(
+                self._db,
+                actor=actor,
+                action="user.update",
+                target_type="user",
+                target_id=str(user.id),
+                before=audit_before,
+                after=audit_after,
+                reason=patch.get("reason"),
+                request=request,
+            )
+            self._db.commit()
+        except Exception:
+            self._db.rollback()
+            raise
 
         # Refresh-token revocation is a Redis side effect — run it AFTER the
         # DB commit so a rollback never leaves tokens killed for an un-applied
@@ -1186,6 +1260,8 @@ class AdminService:
         actor_admin_id,
         bill_provider: "BillProvider",
         payment_provider: "PaymentProvider",
+        actor: "AdminUser | None" = None,
+        request=None,
     ) -> dict | None:
         """On-demand provider re-poll for a STUCK transaction — the ops
         counterpart of the periodic reconcile sweep.
@@ -1247,13 +1323,17 @@ class AdminService:
                     "status": tx.status.value,
                 },
             )
-            self._db.commit()
+            self._audit_requery(
+                actor, request, tx, status_before=tx.status.value,
+                status_after=tx.status.value, requeried=False,
+            )
             return {
                 "reference": tx.reference,
                 "status": tx.status.value,
                 "requeried": False,
             }
 
+        status_before = tx.status.value
         tx_svc = TransactionService(db=self._db)
         wallet_svc = WalletService(db=self._db)
 
@@ -1288,12 +1368,39 @@ class AdminService:
                 "status": new_status,
             },
         )
-        self._db.commit()
+        self._audit_requery(
+            actor, request, tx, status_before=status_before,
+            status_after=new_status, requeried=True,
+        )
         return {
             "reference": tx.reference,
             "status": new_status,
             "requeried": True,
         }
+
+    def _audit_requery(
+        self, actor, request, tx: Transaction, *, status_before: str,
+        status_after: str, requeried: bool,
+    ) -> None:
+        """Final commit of a requery, carrying the admin audit row. The provider
+        outcome itself is applied (and committed) by the shared reconcile path
+        before this point; this row is the record that an admin triggered it."""
+        try:
+            if actor is not None:
+                AdminAuditService.record(
+                    self._db,
+                    actor=actor,
+                    action="transaction.requery",
+                    target_type="transaction",
+                    target_id=tx.reference,
+                    before={"status": status_before},
+                    after={"status": status_after, "requeried": requeried},
+                    request=request,
+                )
+            self._db.commit()
+        except Exception:
+            self._db.rollback()
+            raise
 
     async def _requery_bill(self, *, tx: Transaction, bill_provider, bill_svc) -> str:
         """Mirror of _reconcile_bills for a single tx: requery → re-lock →

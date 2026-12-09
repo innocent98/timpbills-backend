@@ -41,6 +41,8 @@ _FORBIDDEN_KEYS = frozenset({
 _PII_KEYS = frozenset({"email", "phone", "full_name", "address", "date_of_birth", "dob"})
 
 _UA_MAX = 256
+_RID_MAX = 64
+_IP_MAX = 45
 
 
 class AuditPiiError(ValueError):
@@ -181,15 +183,19 @@ class AdminAuditService:
             if ua:
                 ua = ua[:_UA_MAX]
             rid = getattr(getattr(request, "state", None), "request_id", None)
+            # X-Request-Id is a client header: bound what we store so an
+            # oversized value can never make the audit insert fail.
+            rid = str(rid)[:_RID_MAX] if rid else None
+            ip = str(ip)[:_IP_MAX] if ip else None
 
         row = AdminAuditLog(
             occurred_at=datetime.now(UTC),
             actor_admin_id=actor.id if actor is not None else None,
             actor_email=actor.email if actor is not None else None,
             actor_role=role,
-            action=action,
-            target_type=target_type,
-            target_id=target_id,
+            action=action[:64],
+            target_type=target_type[:32] if target_type else None,
+            target_id=target_id[:64] if target_id else None,
             before=_sanitize(before),
             after=_sanitize(after),
             reason=reason,

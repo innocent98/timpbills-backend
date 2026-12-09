@@ -6,7 +6,7 @@ audit rows; concurrent inserts must keep the hash chain linear.
 import uuid
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import func, text
 from sqlalchemy.exc import DBAPIError
 
 from app.core.security import hash_password
@@ -66,6 +66,9 @@ def test_concurrent_inserts_keep_linear_chain(pg, race):
     boot = pg.factory()
     admin = _admin(boot)
     admin_id = admin.id
+    # The audit table is never truncated (and may be the migration-built one in
+    # public), so count only the rows this test adds.
+    start_id = boot.query(func.coalesce(func.max(AdminAuditLog.id), 0)).scalar()
 
     def make_job(tag):
         async def job(r):
@@ -84,12 +87,15 @@ def test_concurrent_inserts_keep_linear_chain(pg, race):
     assert [o.error for o in outcomes] == [None, None, None]
 
     check = pg.factory()
-    rows = check.query(AdminAuditLog).filter(AdminAuditLog.target_id.like("%-%")).count()
+    rows = check.query(AdminAuditLog).filter(AdminAuditLog.id > start_id).count()
     assert rows == 30
     rep = AdminAuditService.verify_chain(check)
     assert rep.ok is True, rep
     # no two rows share a prev_hash (a fork would)
     dup = check.execute(
-        text("SELECT count(*) FROM (SELECT prev_hash FROM admin_audit_log GROUP BY prev_hash HAVING count(*) > 1) d")
+        text(
+            "SELECT count(*) FROM (SELECT prev_hash FROM admin_audit_log "
+            "GROUP BY prev_hash HAVING count(*) > 1) d"
+        )
     ).scalar()
     assert dup == 0

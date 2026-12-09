@@ -179,3 +179,28 @@ def test_mask_for_audit_rejects_bvn_and_nin():
     for f in ("bvn", "nin"):
         with pytest.raises(AuditPiiError):
             mask_for_audit(f, "12345678901")
+
+
+def test_oversized_client_supplied_fields_are_bounded(db_session):
+    """X-Request-Id and friends are attacker-controlled: they must be truncated
+    so an oversized value can never make the audit insert fail (which would
+    both block the action and hide a failed login)."""
+    class _C:
+        host = "2001:0db8:85a3:0000:0000:8a2e:0370:7334" + "9" * 40
+
+    class _S:
+        request_id = "r" * 5000
+
+    class _R:
+        client = _C()
+        headers = {"user-agent": "u" * 5000}
+        state = _S()
+
+    row = AdminAuditService.record(
+        db_session, actor=None, action="admin.login_failed", target_type="t" * 99,
+        target_id="i" * 500, request=_R(),
+    )
+    db_session.commit()
+    assert len(row.request_id) == 64 and len(row.ip_address) == 45
+    assert len(row.user_agent) == 256 and len(row.target_id) == 64 and len(row.target_type) == 32
+    assert AdminAuditService.verify_chain(db_session).ok is True
