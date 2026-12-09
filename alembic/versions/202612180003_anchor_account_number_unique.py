@@ -15,7 +15,7 @@ the unique indexes the upgrade counts duplicates and stops with the counts only
 Downgrade drops the three indexes.
 
 Revision ID: 202612180003
-Revises: 202612110004
+Revises: 202612150001
 Create Date: 2026-12-18 00:03:00.000000
 
 """
@@ -25,7 +25,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "202612180003"
-down_revision = "202612110004"
+down_revision = "202612150001"
 branch_labels = None
 depends_on = None
 

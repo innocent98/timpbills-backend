@@ -1,0 +1,110 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_statements.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. Months newest first; the running month is ready:false (partial).",
+  "request": {
+    "method": "GET",
+    "path": "/statements",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "success": true,
+      "data": {
+        "statements": [
+          {
+            "id": "2026-12",
+            "period": "2026-12",
+            "from": "2026-12-01",
+            "to": "2026-12-31",
+            "ready": false
+          },
+          {
+            "id": "2026-11",
+            "period": "2026-11",
+            "from": "2026-11-01",
+            "to": "2026-11-30",
+            "ready": true
+          },
+          {
+            "id": "2026-10",
+            "period": "2026-10",
+            "from": "2026-10-01",
+            "to": "2026-10-31",
+            "ready": true
+          },
+          {
+            "id": "2026-09",
+            "period": "2026-09",
+            "from": "2026-09-01",
+            "to": "2026-09-30",
+            "ready": true
+          },
+          {
+            "id": "2026-08",
+            "period": "2026-08",
+            "from": "2026-08-01",
+            "to": "2026-08-31",
+            "ready": true
+          },
+          {
+            "id": "2026-07",
+            "period": "2026-07",
+            "from": "2026-07-01",
+            "to": "2026-07-31",
+            "ready": true
+          },
+          {
+            "id": "2026-06",
+            "period": "2026-06",
+            "from": "2026-06-01",
+            "to": "2026-06-30",
+            "ready": true
+          },
+          {
+            "id": "2026-05",
+            "period": "2026-05",
+            "from": "2026-05-01",
+            "to": "2026-05-31",
+            "ready": true
+          },
+          {
+            "id": "2026-04",
+            "period": "2026-04",
+            "from": "2026-04-01",
+            "to": "2026-04-30",
+            "ready": true
+          },
+          {
+            "id": "2026-03",
+            "period": "2026-03",
+            "from": "2026-03-01",
+            "to": "2026-03-31",
+            "ready": true
+          },
+          {
+            "id": "2026-02",
+            "period": "2026-02",
+            "from": "2026-02-01",
+            "to": "2026-02-28",
+            "ready": true
+          },
+          {
+            "id": "2026-01",
+            "period": "2026-01",
+            "from": "2026-01-01",
+            "to": "2026-01-31",
+            "ready": true
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "9dd67c856083471e8fb7263cc9ecdece"
+    }
+  }
+}

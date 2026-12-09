@@ -538,10 +538,28 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
 
 ## 🟨 UI redesign backend gaps, account limits (`feature/ui-account-limits`, 2026-12-09; ledger `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`)
 
-- [ ] Gap 8: `GET /account/limits` (SOP `docs/sop/2026-12-09-ui-account-limits.md`)
+- [x] Gap 8: `GET /account/limits` (SOP `docs/sop/2026-12-09-ui-account-limits.md`)
   - [x] Tier, per-transfer and daily limits, usage today, balance max (live from the tier), next tier, tiers table, built on the enforced tables
   - [x] Tests, local captures, FE guide, SOP
+  - [x] CI green, merged (#113, 2026-12-09)
+
+## 🟨 UI redesign backend gaps, statements (`feature/ui-statements`, 2026-12-09; ledger `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`)
+
+- [ ] Gap 7: account statements as CSV or PDF (SOP `docs/sop/2026-12-09-ui-statements.md`)
+  - [x] `GET /statements` month list and `GET /statements/download` (366 day and 5000 row caps, owner only, 10 per hour)
+  - [x] Dependency free PDF writer (`app/utils/simple_pdf.py`), CSV with formula injection guard, meta whitelist
+  - [x] Tests, local captures, FE guide, SOP
   - [ ] CI green, merged
+
+## 🟨 Bank `logo_url` (`feature/bank-logo-url`, 2026-12-09)
+
+- [ ] Logos served from our own files, `logo_url` at read time (SOP `docs/sop/2026-12-09-bank-logo-url.md`)
+  - [x] Registry (files named by NIP code, `?v=` content hash), file route with nosniff and sandbox CSP
+  - [x] `logo_url` on `GET /transfers/banks` and the resolve bank route; `meta.bank_logo_url` on transactions
+  - [x] Tests, local captures, FE guide, SOP
+  - [ ] CI green, merged
+  - [ ] Same field on frequent banks (#115) and recents/favourites (#109) after they merge
+  - [ ] Logo files from design
 
 ## 🟨 anchor_accounts account number index and uniqueness (`fix/anchor-accounts-bank-number-unique`, 2026-12-09)
 

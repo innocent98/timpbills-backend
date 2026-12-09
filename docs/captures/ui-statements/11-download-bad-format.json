@@ -1,0 +1,40 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_statements.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/statements/download?from=2026-11-01&to=2026-11-30&format=xlsx",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "VALIDATION_ERROR",
+        "message": "Validation failed",
+        "details": [
+          {
+            "type": "literal_error",
+            "loc": [
+              "query",
+              "format"
+            ],
+            "msg": "Input should be 'csv' or 'pdf'",
+            "input": "xlsx",
+            "ctx": {
+              "expected": "'csv' or 'pdf'"
+            }
+          }
+        ]
+      },
+      "request_id": "3c0e6d90f383484eaf3d391be7f12879"
+    }
+  }
+}

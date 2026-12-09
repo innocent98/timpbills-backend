@@ -26,7 +26,7 @@ def _retry_after_seconds(request: Request) -> int | None:
 
 # Fields whose submitted value must never come back in a 422 body.
 _PII_FIELDS = frozenset(
-    {"narration", "note", "value", "recipient_ref", "account_number", "beneficiary_ref", "bvn"}
+    {"narration", "note", "value", "recipient_ref", "account_number", "beneficiary_ref", "bvn", "password"}
 )
 
 

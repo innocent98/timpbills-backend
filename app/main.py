@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.api.v1.api import api_router
+from app.api.v1.endpoints import bank_logos as bank_logo_files
 from app.core.config import settings
 from app.core.limiter import limiter
 from app.core.logger import log
@@ -66,6 +67,9 @@ app.add_middleware(
 
 # Include API router
 app.include_router(api_router, prefix=settings.API_V1_STR)
+# Bank logo files at the root (/static/bank-logos/...), outside /api/v1: they
+# are plain public images referenced by logo_url.
+app.include_router(bank_logo_files.router)
 
 
 @app.get("/")
