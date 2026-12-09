@@ -40,11 +40,11 @@ Plan: `docs/superpowers/plans/2026-12-10-sogo-betting-epin.md` (betting, ePIN, c
 
 ## 🟦 AML controls and admin back-office (PLANNED 2026-12-09, plan awaiting Adebayo's approval; nothing built, nothing in production)
 
-Why: Anchor requires AML controls and a real admin back-office before approving live access. Audit: `docs/research/2026-12-10-aml-admin-audit.md`. Plan and decisions N1 to N17: `docs/superpowers/plans/2026-12-10-aml-admin-backoffice.md`. Controls page for Anchor (skeleton, nothing claimed yet): `docs/compliance/aml-controls-summary.md`. Everything is built and proven on staging.
+Why: Anchor requires AML controls and a real admin back-office before approving live access. Audit: `docs/research/2026-12-10-aml-admin-audit.md`. Plan and decisions N1 to N21: `docs/superpowers/plans/2026-12-10-aml-admin-backoffice.md`. Controls page for Anchor (skeleton, nothing claimed yet): `docs/compliance/aml-controls-summary.md`. Everything is built and proven on staging.
 
 - [x] Audit of what exists (2026-12-09, read-only)
 - [x] Design and implementation plan written
-- [ ] Adebayo approval of the plan and N1 to N17 ("approve with defaults")
+- [ ] Adebayo approval of the plan and N1 to N21 ("approve with defaults")
 - [ ] Anchor answers Q1 to Q11 and the AML requirement list pasted into the plan
 - [ ] Task 0 manual refund guards (PR `fix/admin-refund-guards`)
 - [ ] Task 1 admin audit log, hash chained, append only (`feature/aml-audit-log`)
@@ -68,6 +68,7 @@ Why: Anchor requires AML controls and a real admin back-office before approving 
 - [ ] FE-4 alerts and cases
 - [ ] FE-5 transfer reports, refunds with approvals, Anchor ops (9 endpoints with no screen today)
 - [ ] FE-6 settings, limits, rules
+- [ ] Task 14 privacy notice and consent wording (Adebayo and lawyer own the text)
 - [ ] Task 13 staging captures, FE guides (`fe-integration-guide-admin-*.md`), SOPs, controls summary completed with real evidence
 
 ## 🟨 Anchor BaaS phase 7, Paystack migration and production cut-over (PRs open 2026-12-10: #80 rollout gate, #81 migration; not merged), production unchanged
