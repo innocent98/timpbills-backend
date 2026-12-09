@@ -13,6 +13,7 @@ from app.core.logger import log
 from app.db.models._enums import UserAccessState
 from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
 from app.db.models.favourite import Favourite
+from app.db.models.inbox_notification import InboxNotification
 from app.db.models.kyc_record import KycRecord
 from app.db.models.otp import OtpCode
 from app.db.models.push_token import PushToken
@@ -212,6 +213,10 @@ def anonymize_deleted_accounts() -> dict:
                         Favourite.bank_code == (own.bank_code or own_bank_code()),
                         Favourite.account_number == own.account_number,
                     ).delete(synchronize_session=False)
+                # In-app inbox: bodies carry names, numbers and amounts.
+                db.query(InboxNotification).filter(
+                    InboxNotification.user_id == locked.id
+                ).delete(synchronize_session=False)
                 delete_biometric_key(db, locked.id)
                 db.query(OtpCode).filter(OtpCode.user_id == locked.id).delete()
                 db.query(KycRecord).filter(KycRecord.user_id == locked.id).delete()

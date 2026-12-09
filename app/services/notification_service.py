@@ -677,6 +677,10 @@ class NotificationService:
         email channel. Both lookups go through ``_resolve_prefs`` which
         falls back to spec defaults on any miss/error so a transient DB
         blip never silently drops a transactional push."""
+        # In-app inbox first: it is the history, so it does not depend on the
+        # user's push preferences or on a device being registered.
+        self._record_inbox(user_id=user_id, event=event, context=context)
+
         prefs = _resolve_prefs(self._db, user_id)
         category = EVENT_CATEGORY.get(event)
 
@@ -699,6 +703,47 @@ class NotificationService:
         if push_allowed:
             await self._maybe_push(
                 user_id=user_id, event=event, context=context,
+            )
+
+    def _record_inbox(
+        self, *, user_id: str, event: NotificationEvent, context: dict[str, Any]
+    ) -> None:
+        """One inbox row with the push copy (UI gap 16). Best effort: an
+        inbox write must never cost the user their push or email."""
+        if self._db is None:
+            return
+        copy = _push_copy(event, context)
+        if copy is None:
+            return
+        try:
+            from app.db.models.user import User  # noqa: PLC0415
+            from app.services.inbox_service import InboxService  # noqa: PLC0415
+
+            uid = UUID(str(user_id))
+            # Erasure runs once per user: a late webhook, retry or broadcast
+            # must not write PII back for an anonymised account. Users inside
+            # the deletion grace still get rows (they can cancel; the purge
+            # removes them when the account is anonymised).
+            anonymized = (
+                self._db.query(User.anonymized_at).filter(User.id == uid).scalar()
+            )
+            if anonymized is not None:
+                return
+            InboxService(self._db).record(
+                user_id=uid,
+                event=event.value,
+                title=copy.title,
+                body=copy.body,
+                reference=str(context.get("reference") or "") or None,
+            )
+        except Exception as exc:  # noqa: BLE001
+            try:
+                self._db.rollback()
+            except Exception:  # noqa: BLE001, S110
+                pass
+            log.warning(
+                "notify: inbox write failed event=%s user=%s err=%s",
+                event.value, user_id, type(exc).__name__,
             )
 
     # ── Best-effort audit logging (Task 13) ──────────────────────────────
