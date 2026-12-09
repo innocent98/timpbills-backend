@@ -293,12 +293,75 @@ async def test_status_messages(client, db_session, status, reason, message):
     assert "rejection_reason" not in data
 
 
+@pytest.mark.asyncio
+async def test_status_before_the_account_exists_names_the_partner_bank(client, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "ANCHOR_PARTNER_BANK_NAME", "Partner Test Bank")
+    _, headers = await _seed_logged_in_user(client)
+    data = (await client.get(URL, headers=headers)).json()["data"]
+    assert data["status"] == "awaiting_bvn" and data["account_number"] is None
+    assert data["bank_name"] == "Partner Test Bank"
+
+
+@pytest.mark.asyncio
+async def test_status_row_without_a_bank_name_yet_falls_back_to_the_partner(client, db_session, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "ANCHOR_PARTNER_BANK_NAME", "Partner Test Bank")
+    _, _, headers = await _setup(client, db_session, status=S.kyc_pending)
+    data = (await client.get(URL, headers=headers)).json()["data"]
+    assert data["account_number"] is None and data["bank_name"] == "Partner Test Bank"
+
+
+@pytest.mark.asyncio
+async def test_status_active_keeps_the_banks_own_name_over_the_setting(client, db_session, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "ANCHOR_PARTNER_BANK_NAME", "Partner Test Bank")
+    _, _, headers = await _setup(
+        client, db_session, status=S.active, account_number="5100000001",
+        account_name="ADA OBI", bank_name="PROVIDUS BANK",
+    )
+    data = (await client.get(URL, headers=headers)).json()["data"]
+    assert data["bank_name"] == "PROVIDUS BANK"
+
+
+@pytest.mark.asyncio
+async def test_bank_name_is_null_before_the_account_when_the_setting_is_unset(client, db_session, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "ANCHOR_PARTNER_BANK_NAME", None)
+    _, headers = await _seed_logged_in_user(client)
+    assert (await client.get(URL, headers=headers)).json()["data"]["bank_name"] is None
+
+
+def test_partner_bank_name_has_no_code_default():
+    # Sandbox issues Providus, live Anchor issues 9PSB: a code default would be
+    # wrong in one of them, so the value must come from the environment.
+    from app.core.config import Settings
+
+    assert Settings.model_fields["ANCHOR_PARTNER_BANK_NAME"].default is None
+
+
+@pytest.mark.asyncio
+async def test_flag_off_body_is_unchanged(client, db_session, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "ANCHOR_ENABLED", False)
+    _, headers = await _seed_logged_in_user(client)
+    assert (await client.get(URL, headers=headers)).json()["data"] == {"enabled": False}
+
+
 # ── POST phone/start ─────────────────────────────────────────────────────
 @pytest.mark.asyncio
 async def test_start_uses_bvn_phone_and_ignores_body(client, db_session):
     user, _, headers = await _setup(client, db_session)
     r = await _start(client, headers, {"phone": "08099999999"})
     assert r.status_code == 200
+    from app.core.config import settings
+
+    assert r.json()["data"] == {"sent": True, "resend_available_in": settings.OTP_RESEND_COOLDOWN_SECONDS}
     assert len(_sms()) == 1 and _sms()[0].phone == BVN_PHONE_E164
     code = _sms()[0].code_or_message
     assert code not in r.text and BVN_PHONE_LOCAL not in r.text

@@ -22,6 +22,7 @@ from app.api.deps import (
     get_redis,
     require_supported_app,
 )
+from app.core.config import settings
 from app.core.limiter import limiter, per_user_or_ip
 from app.core.logger import log
 from app.db.models.anchor_account import AnchorAccount
@@ -150,7 +151,7 @@ def _body(db: Session, row: AnchorAccount | None, user: User) -> dict:
             "status": S.awaiting_bvn.value,
             "account_number": None,
             "account_name": None,
-            "bank_name": None,
+            "bank_name": settings.ANCHOR_PARTNER_BANK_NAME,
             "bvn_phone_masked": None,
             "needs_phone_input": False,
             "message": None,
@@ -164,7 +165,7 @@ def _body(db: Session, row: AnchorAccount | None, user: User) -> dict:
         "status": row.status.value,
         "account_number": row.account_number,
         "account_name": row.account_name,
-        "bank_name": row.bank_name,
+        "bank_name": row.bank_name or settings.ANCHOR_PARTNER_BANK_NAME,
         "bvn_phone_masked": row.bvn_phone_masked if reverify else None,
         "needs_phone_input": bool(reverify and not row.bvn_phone_ciphertext),
         "message": _message(row),
@@ -219,7 +220,10 @@ async def start_phone_reverify(
         await svc.start_phone_reverify(user.id, phone=body.phone, send_sms=auth._send_otp_sms)
     except tuple(_ERRORS) as exc:
         _raise(exc)
-    return success({"sent": True}, request_id=getattr(request.state, "request_id", None))
+    return success(
+        {"sent": True, "resend_available_in": settings.OTP_RESEND_COOLDOWN_SECONDS},
+        request_id=getattr(request.state, "request_id", None),
+    )
 
 
 @router.post("/phone/confirm", response_model=None)
