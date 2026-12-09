@@ -1064,12 +1064,24 @@ class AuthService:
                 user_id,
                 old_jti,
             )
-            # Stamp first: the access tokens of every session die with the
-            # refresh tokens, not at their own expiry.
-            stamp_tokens_revoked(self._db, user_uuid)
-            delete_biometric_key(self._db, user_uuid)
-            self._db.commit()
-            await self._tokens.revoke_all(user_id=user_id)
+            # A token minted before the user's last log-out-everywhere (password
+            # reset, PIN change) is just dead, not evidence of theft: refuse it
+            # without stamping again, or the session opened after the reset
+            # would be killed by this stale one.
+            owner = self._db.query(User).filter(User.id == user_uuid).first()
+            if owner is not None and token_issued_at_or_before(
+                payload, owner.tokens_revoked_at
+            ):
+                raise ValueError("INVALID_TOKEN")
+            try:
+                # Stamp first: the access tokens of every session die with the
+                # refresh tokens, not at their own expiry.
+                stamp_tokens_revoked(self._db, user_uuid)
+                delete_biometric_key(self._db, user_uuid)
+                self._db.commit()
+            finally:
+                # Clear the refresh keyspace even if the DB step failed.
+                await self._tokens.revoke_all(user_id=user_id)
             raise ValueError("INVALID_TOKEN")
 
         user = self._load_user_or_raise(user_uuid, payload)

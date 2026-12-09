@@ -159,6 +159,59 @@ async def test_replay_after_window_also_revokes_outstanding_access_tokens(ctx, d
 
 
 @pytest.mark.asyncio
+async def test_stale_token_from_before_a_legit_revoke_is_not_a_replay(ctx, db_session):
+    """A refresh token minted before the user's last log-out-everywhere (password
+    reset, PIN change) is simply dead. It must be refused WITHOUT stamping again:
+    a second stamp would kill the session the user opened after the reset."""
+    from datetime import UTC, datetime, timedelta
+
+    c, store, fake = ctx
+    user = _user(db_session)
+    stale_tok, _ = await _session(store, user)
+    await store.revoke_all(user_id=str(user.id))  # the reset cleared the keyspace
+    revoked_at = datetime.now(UTC) + timedelta(seconds=2)
+    user.tokens_revoked_at = revoked_at
+    db_session.commit()
+    fresh_tok, fresh_jti = await _session(store, user)  # the post-reset session
+
+    bad = await _refresh(c, stale_tok)
+
+    assert bad.status_code == 401
+    db_session.expire_all()
+    db_session.refresh(user)
+    assert user.tokens_revoked_at.replace(tzinfo=UTC) == revoked_at  # not re-stamped
+    assert await store.is_valid(user_id=str(user.id), jti=fresh_jti)  # not nuked
+
+
+@pytest.mark.asyncio
+async def test_replay_clears_the_refresh_keyspace_even_if_the_stamp_fails(
+    ctx, db_session, monkeypatch
+):
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from app.services import auth_service
+
+    c, store, fake = ctx
+    user = _user(db_session)
+    tok, jti = await _session(store, user)
+    other_jti = uuid4().hex
+    await store.save(user_id=str(user.id), jti=other_jti, ttl_seconds=3600)
+    assert (await _refresh(c, tok)).status_code == 200
+    await fake.delete(f"refresh_grace:{user.id}:{jti}")  # window elapsed
+
+    def boom(db, user_id):
+        raise SQLAlchemyError("db down")
+
+    monkeypatch.setattr(auth_service, "stamp_tokens_revoked", boom)
+    try:
+        await _refresh(c, tok)
+    except SQLAlchemyError:
+        pass  # surfaces as an error; what matters is the keyspace below
+
+    assert await store.is_valid(user_id=str(user.id), jti=other_jti) is False
+
+
+@pytest.mark.asyncio
 async def test_grace_entry_has_configured_ttl(ctx, db_session):
     c, store, fake = ctx
     user = _user(db_session)

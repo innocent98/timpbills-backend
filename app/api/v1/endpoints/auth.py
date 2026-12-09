@@ -604,7 +604,9 @@ async def _send_password_reset(svc: AuthService, identifier: str) -> None:
         await svc.forgot_password(identifier)
     except Exception as exc:  # noqa: BLE001 - nobody is left to tell; never raise
         # The identifier (phone or email) is deliberately not logged.
-        logger.warning("auth: password reset send failed err={}", exc)
+        # error, not warning: with the 500 gone this line is the only signal
+        # of a total delivery failure.
+        logger.error("auth: password reset send failed err={}", exc)
 
 
 @router.post("/password/reset")

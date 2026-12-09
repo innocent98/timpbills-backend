@@ -17,6 +17,8 @@
 - **Background send, not a constant sleep.** Padding the unknown branch to match the known one is fragile (provider latency varies from 100 ms to seconds). Deferring both is exact. FastAPI 0.133 keeps the request-scoped session and provider clients open until the background task ends (yield-dependency exit runs after the response), so the task reuses the injected service.
 - **Behaviour change the FE must know:** `/password/forgot` no longer returns 5xx when every channel fails. The failure is logged (`auth: password reset send failed`) and the failed code is still dropped, so an immediate retry sends a fresh one. The guide is updated.
 - **Both unverified means nothing.** A user who registered but verified neither email nor phone cannot reset a password by code. They finish sign-up first (phone resend exists). Rejected alternative: SMS to the unverified phone as a last resort (it is the takeover vector).
+- **Stale tokens are not replays.** Both replay branches first compare the token's `iat` with `tokens_revoked_at`: a refresh token minted before the user's last log-out-everywhere (password reset, PIN change) is refused with no side effects. Without that guard a dead token from an old device would stamp again and kill the session the user opened after the reset (found by the adversarial review). `revoke_all` runs in a `finally`, so a DB failure in the stamp or commit still clears the refresh keyspace.
+- **Known, unchanged semantics:** logout drops the refresh jti from the store without stamping, and a later reuse of that jti is by design a replay (see the logout docstring), so it nukes the sessions. The stamp makes that immediate for access tokens too. Making logout blocklist the jti instead would change the documented behaviour; left for a decision.
 - Stamp order: stamp, delete biometric key, commit, then `revoke_all`. Matches the credential-change paths (`pin_service`, `reset_password`): a crash between steps leaves access tokens revoked, never the reverse.
 
 ## What's involved
@@ -39,4 +41,6 @@ No flags. Revert the PR to restore inline sending. Watch for `auth: password res
 
 ## Follow-ups
 - Per-identifier throttling already exists (60 s cooldown, daily cap) and still applies inside the background task.
+- A user whose phone and email are both unverified (for example an admin changed the phone, which clears `is_phone_verified`, and the email was never verified) gets no code and no message: support must verify one channel.
+- The handler's background task reuses the request session (confirmed in the installed FastAPI 0.133 source); its sync DB calls block the event loop for the task's duration, a coarse global signal only.
 - Admin-disabled accounts (`is_active=False`, `deleted_at` NULL) still receive reset codes; out of scope here.
