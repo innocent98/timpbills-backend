@@ -10,9 +10,13 @@ notification_logs, webhook_events.raw, idempotency cache or admin APIs.
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 
+from app.core import item_crypto
+from app.core.config import FAKE_ELIGIBLE_ENVS, settings
+from app.core.item_keyring import ItemCryptoNotConfigured
 from app.core.logger import log
 
 DELIVERABLE_SERVICES = {"waec", "waec-registration", "jamb", "showmax"}
@@ -219,3 +223,85 @@ def parse_gift_card_codes(raw: list) -> list[dict]:
             }
         )
     return items
+
+
+# ── Encryption at rest ──────────────────────────────────────────────────
+#
+# A sealed item keeps ``kind``, ``serial`` and ``expires_at`` readable (none
+# redeems on its own, and admin tooling shows the serial) and moves the three
+# redeemable fields into one AES-GCM envelope: ``{"kind", "serial", "enc"}``.
+# ``enc`` is ``item_crypto`` 's ``"<key_id>:<b64>"`` token over a JSON object of
+# ``value`` / ``pin`` / ``url``. An item with no ``enc`` is legacy plaintext and
+# is read as is, so sealing can be rolled out and the data migration run later.
+
+_SECRET_FIELDS = ("value", "pin", "url")
+
+
+def _seal_item(item: Any) -> Any:
+    if not isinstance(item, dict) or "enc" in item:
+        return item
+    if all(item.get(f) is None for f in _SECRET_FIELDS):
+        return item  # nothing redeemable to hide
+    # Keep keys that were present as None too, so a round trip is exact.
+    secrets = {f: item[f] for f in _SECRET_FIELDS if f in item}
+    sealed = {k: v for k, v in item.items() if k not in _SECRET_FIELDS}
+    sealed["enc"] = item_crypto.encrypt_text(json.dumps(secrets, separators=(",", ":")))
+    return sealed
+
+
+def seal_items(items: Any) -> list:
+    """Encrypt the redeemable fields of each item. Idempotent.
+
+    Without a key: dev-like environments store plaintext (so local work needs
+    no setup); anywhere else raises ``ItemCryptoNotConfigured`` rather than
+    quietly storing a code in the clear."""
+    if not isinstance(items, list):
+        return []
+    if not item_crypto.is_configured():
+        if settings.ENVIRONMENT.strip().lower() in FAKE_ELIGIBLE_ENVS:
+            return list(items)
+        raise ItemCryptoNotConfigured("ITEM_ENCRYPTION_KEYS is not set")
+    return [_seal_item(i) for i in items]
+
+
+def _reveal_item(item: Any) -> Any:
+    if not isinstance(item, dict) or "enc" not in item:
+        return item
+    out = {k: v for k, v in item.items() if k != "enc"}
+    try:
+        out.update(json.loads(item_crypto.decrypt_text(str(item["enc"]))))
+    except (ValueError, ItemCryptoNotConfigured):
+        # Withhold rather than 500 the whole transaction. Never log the token.
+        log.error("delivered item could not be decrypted: kind=%s", item.get("kind"))
+        out.update({f: None for f in _SECRET_FIELDS})
+        out["unavailable"] = True
+    return out
+
+
+def reveal_items(items: Any) -> list:
+    """Plaintext copy of ``items``: sealed ones decrypted, legacy ones as is."""
+    if not isinstance(items, list):
+        return []
+    return [_reveal_item(i) for i in items]
+
+
+def _map_meta(meta: dict | None, fn) -> dict:
+    out = dict(meta or {})
+    if isinstance(out.get("delivered_items"), list):
+        out["delivered_items"] = fn(out["delivered_items"])
+    return out
+
+
+def seal_meta(meta: dict | None) -> dict:
+    """Copy of ``meta`` with ``delivered_items`` sealed (other keys untouched)."""
+    return _map_meta(meta, seal_items)
+
+
+def reveal_meta(meta: dict | None) -> dict:
+    """Copy of ``meta`` with ``delivered_items`` decrypted, for the owner's view."""
+    return _map_meta(meta, reveal_items)
+
+
+def unseal_meta(meta: dict | None) -> dict:
+    """Same as ``reveal_meta``; the name the downgrade migration reads best with."""
+    return reveal_meta(meta)

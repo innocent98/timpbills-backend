@@ -18,7 +18,7 @@ from app.db.models._enums import TransactionStatus, TransactionType
 from app.db.models.transaction import Transaction
 from app.db.models.user import User
 from app.integrations.sogo.schemas import SogoCountry, SogoProduct
-from app.services.delivered_items import parse_gift_card_codes
+from app.services.delivered_items import parse_gift_card_codes, seal_items
 from app.services.refund_router import credit_refund_ex
 
 _CENT = Decimal("0.01")
@@ -498,7 +498,7 @@ class GiftCardCodeStore:
         notify = not meta.get("codes_notified")
         tx.meta = {
             **meta,
-            "delivered_items": items,
+            "delivered_items": seal_items(items),
             "codes_status": "delivered",
             "codes_notified": True,
         }
