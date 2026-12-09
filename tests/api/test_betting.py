@@ -1,4 +1,4 @@
-"""API tests for POST /bills/gift-cards (wallet purchase via Sogo). Money path."""
+"""API tests for /bills/betting (verify, fund, limits, recent). Money path."""
 
 from datetime import date
 from decimal import Decimal
@@ -88,25 +88,6 @@ def _betting_on(monkeypatch):
 async def _pin_token(client, headers) -> str:
     r = await client.post("/api/v1/auth/pin/verify", json={"pin": "8527"}, headers=headers)
     return r.json()["data"]["pin_token"]
-
-
-def _fund(db, *, amount=Decimal("100000.00")) -> User:
-    user = db.query(User).filter(User.email == "e@e.co").one()
-    wallet = db.query(Wallet).filter(Wallet.user_id == user.id).first()
-    if wallet is None:
-        wallet = Wallet(user_id=user.id, balance=amount, balance_cap=Decimal("200000.00"))
-        db.add(wallet)
-    else:
-        wallet.balance = amount
-        wallet.balance_cap = Decimal("200000.00")
-    db.commit()
-    return user
-
-
-def _balance(db) -> Decimal:
-    db.expire_all()
-    user = db.query(User).filter(User.id.isnot(None)).first()
-    return db.query(Wallet).filter(Wallet.user_id == user.id).one().balance
 
 
 def _fund(db, *, amount=Decimal("100000.00"), dob=date(1990, 1, 1)) -> User:
