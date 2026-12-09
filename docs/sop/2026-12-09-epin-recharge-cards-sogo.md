@@ -2,7 +2,7 @@
 
 ## What shipped
 Users buy airtime recharge cards as **packs of 10 cards**, delivered as one sealed image per pack, from their wallet through Sogo bills. The same screen has an Exam PIN tab (WAEC, existing VTPass purchase). Behind `BILL_EPIN_ENABLED` (default off; the exam tab keeps `BILL_WAEC_ENABLED`).
-- **Branch:** `feature/sogo-epin`, PR to `develop` (not merged by the author). **Stacked** on `feature/sogo-betting` (PR #100, adds the `epin` enum value and the Sogo bills finaliser) and the encryption helper PR #95. Merge order: #95, #100, this.
+- **Branch:** `feature/sogo-epin`, PR to `develop` (not merged by the author). Built on #100 (betting: the `epin` enum value and the Sogo bills finaliser) and #95 (item encryption), both merged.
 - **Plan:** `docs/superpowers/plans/2026-12-10-sogo-betting-epin.md` (N1, N9, N10, N13).
 - **FE guide:** `docs/fe-integration-guide-sogo-betting-epin.md`, Part 2. **Captures:** `docs/captures/epin/`, `scripts/capture_epin.py`.
 
@@ -31,14 +31,14 @@ Recharge cards are a Nigerian staple and Sogo pays 0.5% to 3% commission on them
 
 ## What's involved
 - **Integration:** `app/integrations/sogo/{client,fake,schemas}.py` (`epin_stock`, `epin_buy`, `epin_image`, `decode_data_uri`, `SogoEpinStock`).
-- **Core / DB:** `app/core/sealed_bytes.py`, `app/db/models/epin_pack.py`, migration `alembic/versions/202612140001_epin_packs.py` (a merge: down revisions `202612130001` and `202612110004`, so it joins two open heads).
+- **Core / DB:** `app/core/sealed_bytes.py`, `app/db/models/epin_pack.py`, migration `alembic/versions/202612190001_epin_packs.py` (down revision `202612110004`, the develop head after #95; renumbered from `202612140001`, which the AML stack also uses).
 - **Services:** `app/services/epin_service.py`, `app/services/bill_service.py` (`purchase_epin`, `_epin_provider_call`, `_seal_sync_packs`), `app/services/sogo_bill_finaliser.py` (`packs_status`, `notify_epin_ready`), `notification_service.py` (`epin_ready`).
 - **API:** `app/api/v1/endpoints/epin.py`, `app/schemas/epin.py`: `GET /bills/epin/catalog`, `POST /bills/epin`, `GET /bills/epin/{reference}/packs/{index}/image`. `SERVICE_FLAGS["epin"]` in `app/api/deps.py`.
 - **Workers:** `app/workers/tasks/sogo_bill_tasks.py` (`reconcile_epin`, `fetch_epin_packs`, `fetch_pending_epin_packs`), beat `reconcile-epin-every-2min`, `fetch-pending-epin-packs-every-2min`.
 - **Config:** `BILL_EPIN_ENABLED`, `EPIN_MAX_PER_TX_NGN`, `EPIN_DAILY_LIMIT_NGN`, `EPIN_DAILY_MAX_COUNT`, `EPIN_MIN_ACCOUNT_AGE_HOURS`, `EPIN_STOCK_TTL_SECONDS`; plus `ITEM_ENCRYPTION_KEYS` and `ITEM_ACTIVE_KEY_ID` from PR #95.
 
 ## Verification
-Local, touched files only: `tests/api/test_epin.py`, `tests/workers/test_epin_tasks.py`, `tests/core/test_sealed_bytes.py`, `tests/integrations/test_sogo_epin_client.py` (99 together), plus the betting, Sogo integration and gift card tests that share the finaliser. Ruff clean. Migration: single head `202612140001`; upgrade, downgrade to `202612130001`, upgrade again on a scratch Postgres 16. Captured against the running app (`scripts/capture_epin.py`, scratch Postgres and Redis, fake Sogo, real encryption key). CI runs the full suite.
+Local, touched files only: `tests/api/test_epin.py`, `tests/workers/test_epin_tasks.py`, `tests/core/test_sealed_bytes.py`, `tests/integrations/test_sogo_epin_client.py` (99 together), plus the betting, Sogo integration and gift card tests that share the finaliser. Ruff clean. Migration: single head `202612190001` after merging develop; fresh-DB upgrade, downgrade to `202612110004`, upgrade again on a scratch Postgres 16. Captured against the running app (`scripts/capture_epin.py`, scratch Postgres and Redis, fake Sogo, real encryption key). CI runs the full suite.
 Not verified live: Sogo's real stock body, real card images and their retention, the download URL, the bills webhook body. Those need the staging sandbox and a first real purchase.
 
 ## Operate / roll back

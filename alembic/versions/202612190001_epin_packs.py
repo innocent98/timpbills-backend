@@ -1,8 +1,8 @@
-"""epin_packs: sealed ePIN pack images (also joins the two open heads)
+"""epin_packs: sealed ePIN pack images
 
-Revision ID: 202612140001
-Revises: 202612130001, 202612110004
-Create Date: 2026-12-14 00:01:00.000000
+Revision ID: 202612190001
+Revises: 202612110004
+Create Date: 2026-12-19 00:01:00.000000
 
 """
 
@@ -10,10 +10,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision = "202612140001"
-# A merge: the betting tx-type migration and the delivered-items encryption
-# migration were written in parallel off the same parent.
-down_revision = ("202612130001", "202612110004")
+revision = "202612190001"
+down_revision = "202612110004"
 branch_labels = None
 depends_on = None
 
