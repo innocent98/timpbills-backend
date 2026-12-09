@@ -76,6 +76,10 @@ async def _sleep(seconds: float) -> None:
     await asyncio.sleep(seconds)
 
 
+# freezeReason values Anchor accepts (sandbox capture 2026-12-09-aml-5b/10).
+FREEZE_REASONS = frozenset({"FRAUD", "BY_CUSTOMER", "OTHER", "NONE"})
+
+
 def _error_detail(r: httpx.Response) -> str:
     try:
         body = r.json()
@@ -770,16 +774,54 @@ class AnchorClient:
             )
         return out
 
-    async def freeze_account(self, deposit_account_id: str, reason: str) -> None:
+    async def freeze_account(
+        self, deposit_account_id: str, reason: str, *, freeze_reason: str = "OTHER"
+    ) -> None:
+        """Freeze a deposit account: money out AND money in fail at Anchor
+        (``ACCOUNT_FROZEN`` / ``ACCOUNT_FROZEN_DESTINATION``). ``reason`` is the
+        description we store at Anchor (never customer text). Idempotent: Anchor's
+        400 "Account is already frozen" counts as success (sandbox capture
+        2026-12-09-aml-5b/03); the reason set first is kept."""
+        if freeze_reason not in FREEZE_REASONS:
+            raise ValueError(f"freeze_reason must be one of {sorted(FREEZE_REASONS)}")
         payload = {
             "data": {
                 "type": "DepositAccount",
-                "attributes": {"freezeReason": "OTHER", "freezeDescription": reason},
+                "attributes": {"freezeReason": freeze_reason, "freezeDescription": reason},
             }
         }
-        await self._request(
-            "POST", f"/api/v1/accounts/{quote(deposit_account_id, safe='')}/freeze", json=payload
+        try:
+            await self._request(
+                "POST", f"/api/v1/accounts/{quote(deposit_account_id, safe='')}/freeze",
+                json=payload,
+            )
+        except AnchorError as exc:
+            if exc.status == 400 and "already frozen" in exc.detail.lower():
+                return
+            raise
+
+    async def unfreeze_account(self, deposit_account_id: str) -> None:
+        """Lift a freeze. The id goes in the body (``/accounts/{id}/unfreeze`` is a
+        404). Idempotent: 400 "Account not frozen" counts as success (capture 06)."""
+        payload = {"data": {"id": deposit_account_id, "type": "DepositAccount", "attributes": {}}}
+        try:
+            await self._request("POST", "/api/v1/accounts/unfreeze", json=payload)
+        except AnchorError as exc:
+            if exc.status == 400 and "not frozen" in exc.detail.lower():
+                return
+            raise
+
+    async def get_account_frozen(self, deposit_account_id: str) -> bool:
+        """Anchor's ``frozen`` flag for one deposit account (``GET /accounts/{id}``)."""
+        body = await self._request(
+            "GET", f"/api/v1/accounts/{quote(deposit_account_id, safe='')}"
         )
+        data = body.get("data")
+        attrs = data.get("attributes") if isinstance(data, dict) else None
+        frozen = attrs.get("frozen") if isinstance(attrs, dict) else None
+        if not isinstance(frozen, bool):
+            raise _unreadable()
+        return frozen
 
     # ── transport ────────────────────────────────────────────────────────
     async def _request(

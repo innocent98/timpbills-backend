@@ -37,6 +37,7 @@ from app.db.models.admin_user import AdminUser
 from app.db.models.user import User
 from app.db.models.user_access_event import UserAccessEvent
 from app.services.admin_audit_service import AdminAuditService
+from app.services.anchor_freeze_service import enqueue_sync as enqueue_anchor_freeze_sync
 from app.services.biometric_revocation import delete_biometric_key
 
 ACCESS_REASON_CODES = (
@@ -246,6 +247,7 @@ class UserAccessService:
         except Exception:
             db.rollback()
             raise
+        enqueue_anchor_freeze_sync(user.id)
         if notify:
             notify_access_change(user, to_state)
         return event
@@ -304,6 +306,7 @@ class UserAccessService:
         except Exception:
             db.rollback()
             raise
+        enqueue_anchor_freeze_sync(user.id)
         if notify:
             notify_access_change(user, _A)
         return event
@@ -456,5 +459,8 @@ class UserAccessService:
             notify=bool(p["notify"]), notify_off_reason=p.get("notify_off_reason"),
             approval_id=approval.id, request=request, revoke=(to_state is _C),
         )
-        if p["notify"] and after_commit is not None:
-            after_commit.append(lambda: notify_access_change(user, to_state))
+        if after_commit is not None:
+            uid = user.id
+            after_commit.append(lambda: enqueue_anchor_freeze_sync(uid))
+            if p["notify"]:
+                after_commit.append(lambda: notify_access_change(user, to_state))

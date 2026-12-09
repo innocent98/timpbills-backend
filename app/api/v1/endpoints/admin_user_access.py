@@ -23,6 +23,7 @@ from app.api.deps import (
 )
 from app.core.logger import log
 from app.db.models.admin_user import AdminUser
+from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
 from app.db.models.user import User
 from app.db.models.user_access_event import UserAccessEvent
 from app.services.admin_approval_service import AdminApprovalError, AdminApprovalService
@@ -67,6 +68,21 @@ class RevokeSessionsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     reason: str = Field(min_length=3, max_length=500)
+
+
+def _anchor_freeze_dict(db: Session, uid) -> dict | None:
+    """Whether WE froze the user's Anchor account (Task 5b), and the last failed
+    attempt if any. None when the user has no Anchor deposit account."""
+    acct = db.query(AnchorAccount).filter(AnchorAccount.user_id == uid).first()
+    if acct is None or not acct.deposit_account_id:
+        return None
+    return {
+        "frozen_by_us_at": (
+            acct.compliance_frozen_at.isoformat() if acct.compliance_frozen_at else None
+        ),
+        "last_error": acct.compliance_freeze_error,
+        "closed_by_deletion": acct.status == AnchorAccountStatus.frozen,
+    }
 
 
 def _rid(request: Request):
@@ -158,6 +174,7 @@ async def get_user_access(
                 if user.access_state.value in ("restricted", "suspended") else None
             ),
             "reason_codes": list(ACCESS_REASON_CODES),
+            "anchor_freeze": _anchor_freeze_dict(db, uid),
             "events": [_event_dict(e) for e in events],
         },
         request_id=_rid(request),

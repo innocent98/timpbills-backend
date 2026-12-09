@@ -84,6 +84,7 @@ class FakeAnchorClient:
         self.bvn_registry: dict[str, str] = {}  # bvn -> customer id
         self.frozen: dict[str, str] = {}  # deposit account id -> reason
         self.frozen_destination: set[str] = set()  # transfers INTO these FAIL
+        self.freeze_reasons: dict[str, str] = {}  # account id -> freezeReason sent
         self.reasons: dict[str, str] = {}  # reference -> reason sent on create
         self.banks: list[Bank] = [Bank(code=c, name=n) for c, n in _DEFAULT_BANKS]
         self._account_names: dict[tuple[str, str], str] = {}
@@ -101,6 +102,11 @@ class FakeAnchorClient:
         Anchor but the caller saw a timeout/5xx. Other calls ignore the flag."""
         self._fail_next = status
         self._fail_after_record = after_record
+
+    def add_deposit_account(self, account_id: str, name: str = "Test Account") -> str:
+        """Register a deposit account directly (no customer or KYC steps)."""
+        self._accounts[account_id] = DepositAccount(id=account_id, account_name=name, status="ACTIVE")
+        return account_id
 
     def freeze(self, account_id: str) -> None:
         """Debits from this account become FAILED ACCOUNT_FROZEN (no balance moves)."""
@@ -647,8 +653,28 @@ class FakeAnchorClient:
             )
         ]
 
-    async def freeze_account(self, deposit_account_id: str, reason: str) -> None:
+    async def freeze_account(
+        self, deposit_account_id: str, reason: str, *, freeze_reason: str = "OTHER"
+    ) -> None:
+        """Like the sandbox: idempotent, blocks money out and money in, and an
+        unknown id is 400 "Invalid Account Id."."""
         self._maybe_fail()
         if deposit_account_id not in self._accounts:
-            raise AnchorError(404, "Account not found")
-        self.frozen[deposit_account_id] = reason
+            raise AnchorError(400, "Invalid Account Id.")
+        self.frozen.setdefault(deposit_account_id, reason)
+        self.frozen_destination.add(deposit_account_id)
+        self.freeze_reasons.setdefault(deposit_account_id, freeze_reason)
+
+    async def unfreeze_account(self, deposit_account_id: str) -> None:
+        self._maybe_fail()
+        if deposit_account_id not in self._accounts:
+            raise AnchorError(400, "Invalid Account Id.")
+        self.frozen.pop(deposit_account_id, None)
+        self.frozen_destination.discard(deposit_account_id)
+        self.freeze_reasons.pop(deposit_account_id, None)
+
+    async def get_account_frozen(self, deposit_account_id: str) -> bool:
+        self._maybe_fail()
+        if deposit_account_id not in self._accounts:
+            raise AnchorError(400, "Invalid Account Id.")
+        return deposit_account_id in self.frozen

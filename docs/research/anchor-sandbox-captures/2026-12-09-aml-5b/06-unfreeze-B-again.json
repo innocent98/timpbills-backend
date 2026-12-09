@@ -1,0 +1,27 @@
+{
+  "step": "unfreeze-B-again",
+  "elapsed_s": 0.26,
+  "request": {
+    "method": "POST",
+    "url": "https://api.sandbox.getanchor.co/api/v1/accounts/unfreeze",
+    "body": {
+      "data": {
+        "id": "17961631169632-anc_acc",
+        "type": "DepositAccount",
+        "attributes": {}
+      }
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "errors": [
+        {
+          "title": "Bad Request",
+          "status": "400",
+          "detail": "Account not frozen"
+        }
+      ]
+    }
+  }
+}
