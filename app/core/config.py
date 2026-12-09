@@ -214,6 +214,12 @@ class Settings(BaseSettings):
     ANCHOR_API_KEY: str | None = None
     ANCHOR_WEBHOOK_SECRET: str | None = None
     ANCHOR_ENABLED: bool = False
+    # NIP code of the bank that issues OUR Anchor accounts. A typed account at
+    # this bank may be a Timpbills account: it routes free (P2P) and is never
+    # sent over NIP. Differs per environment (sandbox issues Providus, live
+    # Anchor issues 9PSB), so there is no code default: required outside dev
+    # and test (see _require_own_bank_code), six digits wherever set.
+    ANCHOR_OWN_BANK_CODE: str | None = None
     # Comma-separated source IPs allowed to POST /webhooks/anchor (checked
     # against the proxy-resolved client address, before the signature).
     # Default is Anchor's published webhook egress IP.
@@ -460,6 +466,24 @@ class Settings(BaseSettings):
             raise ValueError(f"ITEM_ENCRYPTION_KEYS invalid: {exc}") from None
         if self.ITEM_ACTIVE_KEY_ID not in ring:
             raise ValueError("ITEM_ACTIVE_KEY_ID is not in ITEM_ENCRYPTION_KEYS")
+        return self
+
+    @model_validator(mode="after")
+    def _require_own_bank_code(self) -> "Settings":
+        """Money routing depends on knowing which bank our own accounts live
+        at (free P2P route, and the guard that stops a NIP send to one of our
+        own accounts). Outside dev/test a missing code refuses to boot; a
+        malformed one refuses everywhere."""
+        raw = (self.ANCHOR_OWN_BANK_CODE or "").strip()
+        if raw and not re.fullmatch(r"\d{6}", raw):
+            raise ValueError("ANCHOR_OWN_BANK_CODE must be a six digit NIP bank code.")
+        if not raw and self.ENVIRONMENT.strip().lower() not in FAKE_ELIGIBLE_ENVS:
+            raise ValueError(
+                f"ANCHOR_OWN_BANK_CODE required outside ENVIRONMENT in "
+                f"{sorted(FAKE_ELIGIBLE_ENVS)}. Refusing to start: transfers to "
+                f"Timpbills accounts could leave over NIP."
+            )
+        self.ANCHOR_OWN_BANK_CODE = raw or None
         return self
 
     @model_validator(mode="after")

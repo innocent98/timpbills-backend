@@ -1,6 +1,7 @@
 """Bank list and account resolve for transfers to a bank account (L9, L10, L21).
 
-``resolve`` routes a typed number in one call: a Providus (``000023``) number
+``resolve`` routes a typed number in one call: a number at our own bank
+(``ANCHOR_OWN_BANK_CODE``, or the code stored on one of our account rows)
 that is a Timpbills account goes the free book route with a phase 5
 ``recipient_ref``; anything else gets a name enquiry and a signed
 ``beneficiary_ref`` for the NIP route. It shares the phase 5 lookup throttles
@@ -27,6 +28,7 @@ from app.core.security import create_access_token, decode_token
 from app.db.models.user import User
 from app.integrations.anchor.errors import AnchorError
 from app.services.anchor_money_errors import PaymentsUnavailable, SelfTransfer
+from app.services.own_bank import is_own_bank_account
 from app.services.p2p_errors import (
     BankAccountNotFound,
     BankNotSupported,
@@ -39,7 +41,6 @@ from app.services.p2p_recipient_service import (
     display_name,
 )
 
-PROVIDUS_CODE = "000023"
 BENEFICIARY_SCOPE = "bank-beneficiary"
 BENEFICIARY_TTL_SECONDS = 600
 BANKS_KEY = "anchor:banks:v1"
@@ -170,7 +171,7 @@ class BankTransferLookupService:
             if bank_code not in known:
                 log.info("bank resolve outcome=unknown_bank route=none sender=%s", sender.id)
                 raise BankNotSupported()
-            if bank_code == PROVIDUS_CODE:
+            if is_own_bank_account(self._db, bank_code, account_number):
                 own = sender.anchor_account
                 if own is not None and own.account_number == account_number:
                     log.info("bank resolve outcome=self route=none sender=%s", sender.id)
@@ -178,7 +179,7 @@ class BankTransferLookupService:
                 try:
                     found = self._p2p.resolve_by_account_number(account_number, sender.id)
                 except RecipientNotFound:
-                    pass  # a real Providus account that is not ours: NIP
+                    pass  # a real account at our bank that is not ours: NIP
                 else:
                     log.info("bank resolve outcome=hit route=timpbills sender=%s", sender.id)
                     return {

@@ -812,3 +812,39 @@ async def test_never_logs_account_number_name_narration(env, logs):
     assert logs.text  # something was logged
     for needle in (secret, ACCT_NO, "ZZTESTNAME", "ZZSURNAME", DEP_A, "5500000001"):
         assert needle not in logs.text
+
+
+# ── own bank code from settings: the NIP guard follows ANCHOR_OWN_BANK_CODE ──
+
+
+async def test_guard_uses_the_configured_own_bank_code(env, monkeypatch):
+    monkeypatch.setattr(settings, "ANCHOR_OWN_BANK_CODE", "000014")
+    with pytest.raises(SelfTransfer):
+        await _send(
+            env, "100.00", ben=BeneficiaryRef("000014", "5500000001", "ADA OBI", "ACCESS BANK")
+        )
+    with pytest.raises(BeneficiaryExpired):
+        await _send(
+            env, "100.00", ben=BeneficiaryRef("000014", "5500000002", "BOLA ADE", "ACCESS BANK")
+        )
+    assert env.fake._transfers == {} and _txs(env, TransactionType.bank_transfer) == []
+
+
+async def test_guard_honours_the_code_stored_on_our_rows(env, monkeypatch):
+    monkeypatch.setattr(settings, "ANCHOR_OWN_BANK_CODE", "000014")
+    env.db.query(AnchorAccount).filter(AnchorAccount.account_number == "5500000002").update(
+        {"bank_code": "000023"}
+    )
+    env.db.commit()
+    with pytest.raises(BeneficiaryExpired):
+        await _send(
+            env, "100.00", ben=BeneficiaryRef("000023", "5500000002", "BOLA ADE", "PROVIDUS BANK")
+        )
+    assert env.fake._transfers == {}
+
+
+async def test_guard_lets_a_real_account_at_another_bank_through(env, monkeypatch):
+    # Our bank is 000014; the same ten digits at Providus belong to someone else.
+    monkeypatch.setattr(settings, "ANCHOR_OWN_BANK_CODE", "000014")
+    ben = BeneficiaryRef("000023", "5500000002", "SOMEONE ELSE", "PROVIDUS BANK")
+    assert (await _send(env, "100.00", ben=ben)).outcome is BankOutcome.processing
