@@ -17,7 +17,7 @@ Scripts run inside the api container (`docker compose exec -T api python scripts
 1. `anchor_rollout = staff` + `anchor_staff_user_ids` (before the env flag)
 2. `ANCHOR_ENABLED=true` (env, Adebayo)
 3. Live proof, with `anchor_bank_out_enabled = true` briefly
-4. `min_app_build_ios` / `min_app_build_android` = R1 builds
+4. `min_app_build_ios` / `min_app_build_android` = R1 builds, **only after the update warning sequence (Stage 2b) has run**
 5. `anchor_rollout = public`
 6. Migration batches
 7. `anchor_bank_out_enabled = true`
@@ -49,14 +49,40 @@ Record time, balances before and after (app, Anchor, Master) and scrubbed payloa
 | 2.6 | ₦10,000 to the same bank; set `anchor_nip_stamp_duty_mode`; then `anchor_bank_out_enabled = false` | Duty taken when; `matched` | |
 | 2.7 | Capture any NIP return | Return credit not double-counted | |
 | 2.8 | `tests/pg` green on CI for the merged head | | |
-| 2.9 | R1 live in **both** stores; then `min_app_build_ios` / `min_app_build_android` = R1 build numbers | 426 counts in logs; support inbox | |
+| 2.9 | R1 live in **both** stores, with the release note below. Do **not** raise the minimums here: Stage 2b does that, after users have been warned | `app_build_adoption.py` starts to show R1 builds | |
 
 Done when all nine are ticked and the drift list is empty.
+
+## Stage 2b: warn old store builds before raising the minimum (finding h)
+Store builds at or before 1.2.7+10 send no `X-App-Version` header. Once a minimum is set they get a 426 that their app shows as "We are confirming your payment... do not pay again" and then blocks retries offline. No server or new build can change that screen, so those users must hear it elsewhere **before** the minimum goes up. Plan and decision (Adebayo, 2026-12-09): store release note + push + email.
+
+The server records each user's last app build (`users.last_seen_app_build`, `last_seen_app_platform`, `last_seen_at`, updated by the auth gate at most once an hour; a missing header is a NULL build with a fresh `last_seen_at`). Two scripts use it, both counts only.
+
+Order matters. **Never raise the minimum on the same day as the first notice.**
+| # | Do | Watch | Tick |
+|---|---|---|---|
+| 2b.1 | Release develop to main (this is what starts the recording; it carries migration `202612110001`) | CD green, `/health`; a few minutes later `SELECT count(*) FROM users WHERE last_seen_at IS NOT NULL;` is above 0 | |
+| 2b.2 | R1 (1.2.8+11) live in **both** stores, with the release note below | Both listings show R1 | |
+| 2b.3 | Let adoption settle. Daily: `docker compose exec -T api python scripts/app_build_adoption.py --target-build 11` | `active_total` stops growing day over day (users only appear once they open the app after the release; compare with the known 30 day active count). `go_no_go=GO` means under 5% of active users would be blocked. The other path is **14 days after both stores carry R1**, whichever comes first (Adebayo's call on the date) | |
+| 2b.4 | Pick the raise date, at least 7 days out. First notice, dry run then apply (kind `app_update`, see the note under this table): push + email to users active in the last 30 days whose last build is NULL or below the target | Dry run `eligible` count; push and email delivery | |
+| 2b.5 | Reminder 3 days before the raise date: same command with `--reminder` | Counts; users who updated since are skipped | |
+| 2b.6 | Raise: `min_app_build_ios` and `min_app_build_android` = R1 build numbers (SQL above), a weekday morning | 426 counts in logs; support inbox; re-run the adoption script | |
+
+> `app_update` support in `send_anchor_notices.py` ships in a second step of the same work, after PR #87 (which adds `--user-id` to the same script) merges. Until it lands, 2b.4 and 2b.5 cannot be run. Check `--help` on the deployed script before relying on it.
+
+Reading `app_build_adoption.py` output: `pre_r1` is a NULL build (no header, so all of it is under platform `unknown`); `below_target` sent a build number under the target; `r1_plus` is at or above it; `blocked` is `pre_r1 + below_target`. It is read only and prints totals, never ids or emails.
+
+### Draft R1 store release note (Adebayo uploads; no dashes, plain words)
+Use the same text for the App Store "What's New" and the Google Play "What's new" (about 330 characters, under the Play limit of 500):
+
+> Your Timpbills account number is getting an upgrade. This version works with it, so please update to keep paying bills, sending money and funding your wallet without a pause. A required update is coming soon. After it, money actions will pause on older versions until you update from the store. Your money is safe and nothing is lost.
+
+Do not name the raise date in the store note (it can change). The push and email carry the date.
 
 ## Stage 3: gates for the public switch (Task 16, on N9's date)
 - [ ] Stage 2 done
 - [ ] Census dry run: `migrate_wallets_to_anchor.py` (no `--apply`); Master funded with the total plus ₦100,000 (N4)
-- [ ] R1 in both stores, minimums set
+- [ ] R1 in both stores; Stage 2b done (notices sent, minimums raised at least 7 days after the first notice)
 - [ ] Anchor customer limits raised to ₦5M (N12). The double-credit question is settled by the live ₦10k inbound in Task 15 plus the `anchor_drift_overcredit` alarm (R1-p7), not by a written answer from Anchor
 - [ ] No open drift; no stuck outbox rows (`anchor_book_credit_stuck` quiet)
 - [ ] Adebayo and the lead on call for the day; weekday morning, not Friday
