@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/users/67951319-0f89-4b5f-a7e5-4cf4a8eae699/restrict",
+    "body": {
+      "reason_code": "because"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "13c55b087480406a87092d0430fbae2d",
+      "error": {
+        "code": "ACCESS_REASON_INVALID",
+        "message": "Pick a reason from the list.",
+        "details": {
+          "allowed": [
+            "fraud_suspected",
+            "aml_alert",
+            "mule_activity",
+            "account_takeover",
+            "sanctions_match",
+            "law_enforcement_request",
+            "anchor_request",
+            "kyc_failure",
+            "customer_request",
+            "other"
+          ]
+        }
+      }
+    }
+  }
+}

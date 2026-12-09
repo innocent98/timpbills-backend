@@ -1,0 +1,23 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/auth/login",
+    "body": {
+      "phone": "+2348000000101",
+      "password": "<generated per run>"
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "7840c786dd7f432fa83be5c3abd6e484",
+      "error": {
+        "code": "ACCOUNT_SUSPENDED",
+        "message": "Your account is on hold. Please contact support.",
+        "details": null
+      }
+    }
+  }
+}

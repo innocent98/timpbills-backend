@@ -225,3 +225,22 @@ async def test_email_verify_with_phone_and_pin_issues_full_tokens(
     assert "access_token" in body["tokens"]
     assert "refresh_token" in body["tokens"]
     assert body.get("pin_setup_token") is None
+
+
+@pytest.mark.asyncio
+async def test_email_verify_gives_no_setup_token_to_suspended_user(
+    client, db_session, seed_user_phone_verified_no_pin,
+):
+    """AML Task 5a: a held user gets the account-on-hold error, not a token."""
+    from app.db.models._enums import UserAccessState
+
+    user = seed_user_phone_verified_no_pin
+    user.access_state = UserAccessState.suspended
+    db_session.commit()
+    r = await client.post(
+        "/api/v1/auth/email/verify",
+        json={"email": user.email, "code": "123456"},
+    )
+    assert r.status_code == 403, r.text
+    assert r.json()["error"]["code"] == "ACCOUNT_SUSPENDED"
+    assert "pin_setup_token" not in r.text

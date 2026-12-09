@@ -7,6 +7,7 @@ from sqlalchemy.orm import relationship
 
 from app.db.base import Base
 from app.db.mixins import TimestampMixin
+from app.db.models._enums import UserAccessState
 from app.services.referral_code import generate_referral_code
 
 
@@ -124,6 +125,23 @@ class User(TimestampMixin, Base):
     last_seen_app_build = Column(Integer, nullable=True)
     last_seen_app_platform = Column(String(16), nullable=True)
     last_seen_at = Column(DateTime(timezone=True), nullable=True, index=True)
+
+    # AML plan 4.1 (Task 5a): the admin-set access state. Enforced at sign-in,
+    # by ``get_current_user`` and on every money-out path
+    # (``WalletService.raise_if_spend_locked``). The reason code is internal and
+    # never shown to the customer. History lives in ``user_access_events``.
+    # Migration 202612200001 added the columns.
+    access_state = Column(
+        Enum(UserAccessState, name="user_access_state_enum"),
+        nullable=False,
+        default=UserAccessState.active,
+        server_default=UserAccessState.active.value,
+    )
+    access_reason_code = Column(String(32), nullable=True)
+    access_changed_at = Column(DateTime(timezone=True), nullable=True)
+    access_changed_by = Column(
+        UUID(as_uuid=True), ForeignKey("admin_users.id", ondelete="SET NULL"), nullable=True
+    )
 
     anchor_account = relationship(
         "AnchorAccount",

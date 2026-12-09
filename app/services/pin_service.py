@@ -42,6 +42,7 @@ from app.services.token_store import (
     revoked_since_rotation,
     stamp_tokens_revoked,
 )
+from app.services.user_access_errors import ensure_can_sign_in
 
 PIN_TOKEN_TTL = timedelta(minutes=5)
 MAX_ATTEMPTS = 5
@@ -179,6 +180,7 @@ class PinService:
             raise UserNotFound()
         if user.is_active is False:
             raise AccountDisabled()
+        ensure_can_sign_in(user)  # AML Task 5a: 403 ACCOUNT_SUSPENDED
         return user
 
     @staticmethod

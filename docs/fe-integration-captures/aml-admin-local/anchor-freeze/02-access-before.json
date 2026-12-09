@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/users/24a46ef4-0a23-4daf-bb80-b9d786aacca1/access",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "user_id": "24a46ef4-0a23-4daf-bb80-b9d786aacca1",
+        "access_state": "active",
+        "access_changed_at": null,
+        "access_reason_code": null,
+        "access_changed_by": null,
+        "lift_needs_approval": null,
+        "reason_codes": [
+          "fraud_suspected",
+          "aml_alert",
+          "mule_activity",
+          "account_takeover",
+          "sanctions_match",
+          "law_enforcement_request",
+          "anchor_request",
+          "kyc_failure",
+          "customer_request",
+          "other"
+        ],
+        "anchor_freeze": {
+          "frozen_by_us_at": null,
+          "last_error": null,
+          "closed_by_deletion": false
+        },
+        "events": []
+      },
+      "error": null,
+      "request_id": "c9404c582ad343ca9f80b0bd45bbda72"
+    }
+  }
+}

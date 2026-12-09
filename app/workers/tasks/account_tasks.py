@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.logger import log
+from app.db.models._enums import UserAccessState
 from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
 from app.db.models.kyc_record import KycRecord
 from app.db.models.otp import OtpCode
@@ -106,8 +107,13 @@ def _freeze_anchor_accounts(db: Session) -> int:
         return 0
     for user_id, deposit_id, customer_id in rows:
         try:
+            # Hold the row while freezing, so the compliance freeze (Task 5b),
+            # which locks the same row, cannot unfreeze between our call and
+            # our status update.
+            db.query(AnchorAccount).filter(AnchorAccount.user_id == user_id).with_for_update().first()
             stored_id = asyncio.run(_freeze_then_close(client, deposit_id, customer_id))
-            values: dict = {"status": AnchorAccountStatus.frozen}
+            # Deletion's freeze replaces ours: drop the compliance claim.
+            values: dict = {"status": AnchorAccountStatus.frozen, "compliance_frozen_at": None}
             if deposit_id is None and stored_id is not None:
                 values["deposit_account_id"] = stored_id
             db.query(AnchorAccount).filter(AnchorAccount.user_id == user_id).update(values)
@@ -152,6 +158,15 @@ def anonymize_deleted_accounts() -> dict:
             if deleted_at is not None and deleted_at.tzinfo is None:
                 deleted_at = deleted_at.replace(tzinfo=UTC)
             if deleted_at is None or deleted_at > cutoff:
+                continue
+            # A held account keeps its records: a restriction or suspension
+            # placed during the grace window may be backing an open AML
+            # alert, and anonymising would destroy the evidence (Task 5a).
+            if locked.access_state != UserAccessState.active:
+                log.warning(
+                    "anonymize: skipped user=%s held state=%s",
+                    locked.id, locked.access_state.value,
+                )
                 continue
             try:
                 # Money can still land via the still-live DVA during the
