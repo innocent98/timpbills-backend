@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/api/v1/admin/admins/7d629acd-c0f7-46ed-bd58-7f182ba77e2c",
+    "body": {
+      "role": "compliance",
+      "reason": "Moved to the compliance desk"
+    }
+  },
+  "response": {
+    "status": 202,
+    "body": {
+      "success": true,
+      "data": {
+        "approval_required": true,
+        "approval": {
+          "id": "ae24d1a9-cac9-4fa8-9e93-ff30472aa0d2",
+          "action_type": "admin.role_change",
+          "summary": {
+            "admin": "victim@approvals.example.com",
+            "from_role": "support",
+            "to_role": "compliance"
+          },
+          "status": "pending",
+          "reason": "Moved to the compliance desk",
+          "requested_by": {
+            "id": "7e2ecad5-ad8f-4e01-956f-9377f07da73e",
+            "email": "boss@approvals.example.com",
+            "full_name": "Boss Capture"
+          },
+          "requested_at": "2026-12-09T18:33:26.750885+00:00",
+          "expires_at": "2026-12-10T18:33:26.750885+00:00",
+          "decided_by": null,
+          "decided_at": null,
+          "decision_reason": null,
+          "self_approved": false,
+          "executed_at": null,
+          "you_can_approve": false,
+          "you_can_reject": true
+        }
+      },
+      "error": null,
+      "request_id": "f80e74bd16de41458d8ffaa003c91140"
+    }
+  }
+}

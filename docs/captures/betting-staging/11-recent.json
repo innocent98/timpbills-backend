@@ -1,0 +1,29 @@
+{
+  "_note": "Captured from the staging deployment against the Sogo SANDBOX by scripts/capture_betting_staging.py. Tokens, PINs, identity data and the betting account id are replaced by placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/bills/betting/recent",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "recent": [
+          {
+            "provider": "bet9ja",
+            "provider_name": "Bet9ja",
+            "account_id": "ACCT-PLACEHOLDER-8",
+            "account_name": "Sandbox Account"
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "681a502668574dcda4556f72af86be48"
+    }
+  }
+}
