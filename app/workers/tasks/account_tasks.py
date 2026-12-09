@@ -20,8 +20,8 @@ from app.db.models.virtual_account import VirtualAccount
 from app.db.models.wallet import Wallet
 from app.db.session import SessionLocal
 from app.services.account_deletion_service import GRACE_DAYS
-from app.services.bank_transfer_lookup_service import PROVIDUS_CODE
 from app.services.biometric_revocation import delete_biometric_key
+from app.services.own_bank import own_bank_code
 from app.workers.celery_app import celery_app
 
 _DELETED_PASSWORD = "!ACCOUNT_DELETED!"  # not a valid hash; never verifies
@@ -182,17 +182,20 @@ def anonymize_deleted_accounts() -> dict:
                     | (Favourite.counterparty_user_id == locked.id)
                 ).delete(synchronize_session=False)
                 # A third party may have saved this user's Timpbills number as a
-                # plain bank favourite (name from the NIP name enquiry).
-                own_number = (
-                    db.query(AnchorAccount.account_number)
+                # plain bank favourite (name from the NIP name enquiry). The
+                # account's bank is the row's stored code, or the configured own
+                # bank when none is stored (same rule as app/services/own_bank.py),
+                # so the same digits at another bank (someone else) are kept.
+                own = (
+                    db.query(AnchorAccount.account_number, AnchorAccount.bank_code)
                     .filter(AnchorAccount.user_id == locked.id)
-                    .scalar()
+                    .first()
                 )
-                if own_number:
+                if own is not None and own.account_number:
                     db.query(Favourite).filter(
                         Favourite.kind == "bank",
-                        Favourite.bank_code == PROVIDUS_CODE,
-                        Favourite.account_number == own_number,
+                        Favourite.bank_code == (own.bank_code or own_bank_code()),
+                        Favourite.account_number == own.account_number,
                     ).delete(synchronize_session=False)
                 delete_biometric_key(db, locked.id)
                 db.query(OtpCode).filter(OtpCode.user_id == locked.id).delete()

@@ -40,4 +40,12 @@ Deploy runs the migration. No flag. Roll back by reverting the PR; the migration
 
 ## Follow-ups
 - "Frequently used banks" (gap 3) can reuse the bank favourites and `bank_transfer` history; not built.
-- Bank favourites of a Timpbills Providus number: the app must save kind `timpbills` from the resolve route; the server does not convert.
+- Bank favourites of a Timpbills account number (our own bank): the app must save kind `timpbills` from the resolve route; the server does not convert.
+
+## Update: account-deletion purge follows the own bank code (2026-12-09)
+
+The anonymisation job deletes third-party **bank** favourites that point at the deleted user's own Timpbills number. It used to match only Providus (`PROVIDUS_CODE`, removed by #117). It now matches the account's real bank, by the same rule as `app/services/own_bank.py`:
+- the row's stored `bank_code` when one is stored;
+- otherwise `ANCHOR_OWN_BANK_CODE` (production 9PSB `120001`, staging Providus `000023`).
+
+The same digits at another bank are someone else's account and are kept. Change in `app/workers/tasks/account_tasks.py`. Tests in `tests/workers/test_anonymize_deleted_accounts.py` cover the configured code and a stored code that differs from the setting; both fail on the old fixed-Providus rule.
