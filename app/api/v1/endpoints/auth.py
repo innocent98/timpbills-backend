@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from uuid import UUID
 
-from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, Header, HTTPException, Request
 from fastapi import status as http_status
 from loguru import logger
 from sqlalchemy.exc import SQLAlchemyError
@@ -589,14 +589,22 @@ async def change_pin(
 async def forgot_password(
     request: Request,
     req: ForgotPasswordRequest,
+    background_tasks: BackgroundTasks,
     svc: AuthService = Depends(get_auth_service),
 ):
-    try:
-        await svc.forgot_password(req.identifier)
-    except ValueError:
-        # silent success to prevent enumeration
-        pass
+    # Everything (lookup, code hash, SMS/email send) runs after the response, so
+    # response time is the same for a registered and an unknown identifier. The
+    # request-scoped session and clients stay open until the task finishes.
+    background_tasks.add_task(_send_password_reset, svc, req.identifier)
     return success({"ok": True}, request_id=getattr(request.state, "request_id", None))
+
+
+async def _send_password_reset(svc: AuthService, identifier: str) -> None:
+    try:
+        await svc.forgot_password(identifier)
+    except Exception as exc:  # noqa: BLE001 - nobody is left to tell; never raise
+        # The identifier (phone or email) is deliberately not logged.
+        logger.warning("auth: password reset send failed err={}", exc)
 
 
 @router.post("/password/reset")

@@ -137,6 +137,28 @@ async def test_replay_after_window_revokes_all(ctx, db_session):
 
 
 @pytest.mark.asyncio
+async def test_replay_after_window_also_revokes_outstanding_access_tokens(ctx, db_session):
+    """Replay detection must kill the access tokens too (up to their TTL they
+    would otherwise still pass the gate): it stamps tokens_revoked_at."""
+    from app.core.security import create_access_token, token_issued_at_or_before
+
+    c, store, fake = ctx
+    user = _user(db_session)
+    assert user.tokens_revoked_at is None
+    old_access = decode_token(create_access_token(subject=str(user.id)))
+    tok, jti = await _session(store, user)
+    assert (await _refresh(c, tok)).status_code == 200
+    await fake.delete(f"refresh_grace:{user.id}:{jti}")  # window elapsed
+
+    assert (await _refresh(c, tok)).status_code == 401
+
+    db_session.expire_all()
+    db_session.refresh(user)
+    assert user.tokens_revoked_at is not None
+    assert token_issued_at_or_before(old_access, user.tokens_revoked_at)
+
+
+@pytest.mark.asyncio
 async def test_grace_entry_has_configured_ttl(ctx, db_session):
     c, store, fake = ctx
     user = _user(db_session)

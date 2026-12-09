@@ -177,3 +177,20 @@ async def revoked_since_rotation(
         return False
     await token_store.revoke(user_id=str(user.id), jti=new_jti)
     return True
+
+
+def stamp_tokens_revoked(db, user_id) -> bool:
+    """Stamp ``users.tokens_revoked_at = now`` (no commit) so every access
+    token issued before now is refused at the gate. Refresh replay detection
+    clears the refresh keyspace, but access tokens live on until their expiry
+    unless the user row carries this stamp too. False when the user does not
+    exist (a malformed or stale ``sub``)."""
+    from datetime import UTC, datetime
+
+    from app.db.models.user import User
+
+    user = db.query(User).filter(User.id == user_id).first()
+    if user is None:
+        return False
+    user.tokens_revoked_at = datetime.now(UTC)
+    return True

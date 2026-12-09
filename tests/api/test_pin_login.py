@@ -224,6 +224,27 @@ async def test_pin_login_revoked_refresh_returns_401_and_nukes_sessions(
     assert await store.is_valid(user_id=str(user.id), jti=other_jti) is False
 
 
+@pytest.mark.asyncio
+async def test_pin_login_replay_also_revokes_outstanding_access_tokens(client, db_session):
+    """The replay branch stamps tokens_revoked_at so access tokens die with
+    the refresh tokens, not 20 minutes later."""
+    user, refresh_token, jti = _seed_user_with_active_refresh(db_session)
+    store = RedisTokenStore(redis=client._fake_redis)  # type: ignore[attr-defined]
+    await store.save(user_id=str(user.id), jti=jti, ttl_seconds=30 * 86400)
+    await store.revoke(user_id=str(user.id), jti=jti)  # rotated out earlier
+    assert user.tokens_revoked_at is None
+
+    r = await client.post(
+        "/api/v1/auth/pin-login",
+        json={"refresh_token": refresh_token, "pin": "1234"},
+    )
+    assert r.status_code == 401, r.text
+
+    db_session.expire_all()
+    db_session.refresh(user)
+    assert user.tokens_revoked_at is not None
+
+
 # ---------------------------------------------------------------------------
 # 6. User without pin_hash → 400 PIN_NOT_SET
 # ---------------------------------------------------------------------------

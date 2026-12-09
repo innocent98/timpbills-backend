@@ -40,6 +40,7 @@ from app.services.token_store import (
     commit_rotation,
     load_grace_pair,
     revoked_since_rotation,
+    stamp_tokens_revoked,
 )
 
 PIN_TOKEN_TTL = timedelta(minutes=5)
@@ -140,12 +141,15 @@ class PinService:
                 token_store, user_id=user_id, old_jti=jti, decode=decode_token,
             )
             if grace_pair is None:
-                await token_store.revoke_all(user_id=user_id)
                 try:
-                    delete_biometric_key(self._db, UUID(user_id))
+                    user_uuid = UUID(user_id)
+                    # Access tokens die with the refresh tokens, not at expiry.
+                    stamp_tokens_revoked(self._db, user_uuid)
+                    delete_biometric_key(self._db, user_uuid)
                     self._db.commit()
                 except (TypeError, ValueError):
                     pass  # malformed sub: no user row to clear
+                await token_store.revoke_all(user_id=user_id)
                 raise InvalidPinLoginToken()
         return payload, user_id, jti, grace_pair
 
