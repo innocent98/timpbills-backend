@@ -559,7 +559,11 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
   - [x] Tests, local captures, FE guide, SOP
   - [x] CI green, merged (#119, 2026-12-09)
   - [ ] Same field on frequent banks (#115) and recents/favourites (#109) after they merge
-  - [ ] Logo files from design
+  - [ ] Logo files (`feature/bank-logo-files`, 2026-12-09): official logos from bank sites and Wikimedia, re-encoded 256x256 PNG, `SOURCES.md`
+    - [x] 38 files for 27 banks and fintechs (+ wallet and legacy codes); test guards format, size and a source row
+    - [x] Captures and FE guide refreshed with the real files
+    - [ ] CI green, merged
+    - [ ] Union Bank `000018` and Titan Trust `000025` (Union site blocks automated download; Titan Trust merged into Union)
 
 ## ✅ Own bank code setting (`fix/own-bank-code-setting`, 2026-12-09)
 
