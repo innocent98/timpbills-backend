@@ -39,9 +39,12 @@ def _select(dialect: str) -> sa.TextClause:
     )
 
 
+_UPDATE_PG = sa.text("UPDATE transactions SET meta = CAST(:m AS JSONB) WHERE id = :id")
+_UPDATE_OTHER = sa.text("UPDATE transactions SET meta = :m WHERE id = :id")
+
+
 def _update(dialect: str) -> sa.TextClause:
-    cast = "CAST(:m AS JSONB)" if dialect == "postgresql" else ":m"
-    return sa.text(f"UPDATE transactions SET meta = {cast} WHERE id = :id")
+    return _UPDATE_PG if dialect == "postgresql" else _UPDATE_OTHER
 
 
 def _has_unsealed(items: list) -> bool:
