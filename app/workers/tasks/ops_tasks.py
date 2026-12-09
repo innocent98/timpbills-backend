@@ -1,0 +1,32 @@
+"""Ops alert email: a plain-text message to ``settings.OPS_ALERT_EMAIL``.
+
+Best effort by design: an alert channel that can fail the request which raised
+the alert would be worse than no channel. Callers pass ids and enums only (no
+names, notes, phones or account numbers); the ERROR log line a caller emits
+alongside stays the primary signal (Sentry).
+"""
+
+from app.core.config import settings
+from app.core.logger import log
+from app.workers.celery_app import celery_app
+from app.workers.tasks.notification_tasks import _run_async
+
+
+@celery_app.task(name="app.workers.tasks.ops_tasks.send_ops_email")
+def send_ops_email(*, subject: str, body: str) -> None:
+    to = (settings.OPS_ALERT_EMAIL or "").strip()
+    if not to:
+        return
+    from app.integrations.email.factory import select_email_client  # noqa: PLC0415
+
+    try:
+        client = select_email_client()
+        _run_async(client.send_text(to=to, subject=subject, html=_as_html(body), text=body))
+    except Exception as exc:  # noqa: BLE001 - ops mail must never raise
+        log.warning("ops email failed: {}", exc)
+
+
+def _as_html(body: str) -> str:
+    from html import escape  # noqa: PLC0415
+
+    return "<pre style=\"font-family:monospace\">" + escape(body) + "</pre>"

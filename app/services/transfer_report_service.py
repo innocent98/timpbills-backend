@@ -147,11 +147,28 @@ class TransferReportService:
 
     @staticmethod
     def _alert(report: TransferReport) -> None:
-        """ERROR log that Sentry picks up (the drift alert pattern). Ids and
-        the reason enum only: no note, no names. No ops email channel exists
-        today (see the Task 8 report), so this line is the whole alert."""
+        """ERROR log that Sentry picks up (the drift alert pattern), plus an
+        email to the ops mailbox when ``OPS_ALERT_EMAIL`` is set. Ids and the
+        reason enum only: no note, no names, no account numbers. The email is
+        best effort and can never fail the report."""
         log.error(
             "transfer_report_opened report_id=%s reason=%s",
             report.id,
             report.reason.value,
         )
+        try:
+            from app.workers.tasks.ops_tasks import send_ops_email  # noqa: PLC0415
+
+            kind = "request" if report.money_request_id else "transaction"
+            send_ops_email.delay(
+                subject="[Timpbills ops] Transfer report opened",
+                body=(
+                    f"A transfer report was opened.\n\n"
+                    f"report_id: {report.id}\n"
+                    f"reason: {report.reason.value}\n"
+                    f"target: {kind}\n\n"
+                    f"Review it in the admin console under transfer reports."
+                ),
+            )
+        except Exception as exc:  # noqa: BLE001 - the report is already saved
+            log.warning("transfer report ops email not queued: %s", exc)

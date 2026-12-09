@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import pytest
 from fakeredis.aioredis import FakeRedis
-from jose import jwt
+import jwt
 from redis.exceptions import RedisError
 
 from app.core.config import settings

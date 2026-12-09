@@ -7,7 +7,7 @@ import pytest
 import pytest_asyncio
 from cryptography.hazmat.primitives import serialization
 from fakeredis.aioredis import FakeRedis
-from jose import jwt
+import jwt
 
 from app.core.config import settings
 from app.core.security import create_refresh_token, decode_token, hash_pin
