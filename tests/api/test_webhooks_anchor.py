@@ -206,6 +206,13 @@ async def test_identity_key_matrix(client, db_session, key, survives):
     assert (key in attrs["list"][0]) is survives
 
 
+# Nesting depth for the hostile-body tests. Python's default recursion limit is ~1000,
+# so 5000 levels still takes the RecursionError path in json.loads. 100000 levels
+# added nothing but a ~600 KB body, and on CI (3.11 under coverage) it killed the
+# whole pytest process with no output, failing unrelated PRs.
+_DEEP = 5000
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "body",
@@ -213,7 +220,7 @@ async def test_identity_key_matrix(client, db_session, key, survives):
         b'{"id": NaN, "type": "x"}',
         b'{"id": "a", "v": Infinity}',
         b'{"id": "a", "v": -Infinity}',
-        b"[" * 100000 + b"]" * 100000,
+        b"[" * _DEEP + b"]" * _DEEP,
         b'{"id": true, "type": "x"}',
         b'{"id": {"a": 1}, "type": "x"}',
         b'{"id": [1], "type": "x"}',
@@ -230,7 +237,7 @@ async def test_hostile_inputs_400(client, db_session, body):
 
 @pytest.mark.asyncio
 async def test_deeply_nested_object_400(client, db_session):
-    body = b'{"id": "d", "x": ' + b'{"a": ' * 100000 + b"1" + b"}" * 100000 + b"}"
+    body = b'{"id": "d", "x": ' + b'{"a": ' * _DEEP + b"1" + b"}" * _DEEP + b"}"
     r = await _post(client, body)
     assert r.status_code == 400
     assert _rows(db_session) == []
