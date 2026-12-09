@@ -107,6 +107,8 @@ from app.services.delivered_items import (
     DELIVERABLE_SERVICES,
     extract_delivered_items,
     extract_electricity_token_units,
+    reveal_items,
+    seal_items,
 )
 from app.services.gift_card_service import (
     GiftCardLockUnavailable,
@@ -1923,7 +1925,7 @@ def _persist_delivered_items(
         if items:
             tx.meta = {
                 **{k: v for k, v in meta.items() if k != "delivery_issue"},
-                "delivered_items": items,
+                "delivered_items": seal_items(items),
             }
         return
     if tx.status in _TX_FINAL_STATES:
@@ -1937,7 +1939,7 @@ def _persist_delivered_items(
         quantity = 1
     update: dict = {}
     if items:
-        update["delivered_items"] = items
+        update["delivered_items"] = seal_items(items)
     if not items:
         update["delivery_issue"] = "items_missing"
     elif len(items) < quantity and not partial:
@@ -2144,8 +2146,8 @@ def _notify_bill_success(
         voucher = next(
             (
                 i["value"]
-                for i in (meta.get("delivered_items") or [])
-                if i.get("kind") == "voucher"
+                for i in reveal_items(meta.get("delivered_items"))
+                if i.get("kind") == "voucher" and not i.get("unavailable")
             ),
             None,
         )
@@ -2177,7 +2179,9 @@ def _notify_bill_success(
         # email only, and only to a verified address: an empty address makes
         # the dispatcher skip the email, while the push (which never holds
         # the PINs) still says to open the app. No items: generic notice.
-        items = meta.get("delivered_items") or []
+        items = [
+            i for i in reveal_items(meta.get("delivered_items")) if not i.get("unavailable")
+        ]
         if items:
             ctx = build_education_pins_context(
                 items=items,

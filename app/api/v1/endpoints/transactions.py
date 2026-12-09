@@ -15,6 +15,7 @@ from app.schemas.transaction import (
     TransactionView,
 )
 from app.schemas.transfer_reports import ReportRequest, ReportResponse
+from app.services.delivered_items import reveal_meta
 from app.services.narration import NoteTooLong
 from app.services.transaction_service import TransactionService
 from app.services.transfer_report_service import (
@@ -137,7 +138,7 @@ async def get_transaction(
     view = TransactionView(
         reference=t.reference, type=t.type.value, status=t.status.value,
         amount=t.amount, fee=t.fee, currency=t.currency,
-        created_at=t.created_at, meta=t.meta,
+        created_at=t.created_at, meta=reveal_meta(t.meta),
     )
     return success(view.model_dump(mode="json"), request_id=getattr(request.state, "request_id", None))
 

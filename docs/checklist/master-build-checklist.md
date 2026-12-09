@@ -454,7 +454,10 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
 
 ## Deferred follow-ups
 
-- [ ] Gift cards: encrypt delivered items at rest (all kinds); per-provider uniqueness of `webhook_events.provider_event_id`; card-funded purchase auto-resume
+- [x] Gift cards: encrypt delivered items at rest (all kinds) (PR 4 `feature/gift-card-encryption-at-rest`, 2026-12-09; needs `ITEM_ENCRYPTION_KEYS` in staging/prod `.env` before deploy; SOP `docs/sop/2026-12-09-gift-card-encryption-at-rest.md`)
+  - [x] Per-provider uniqueness of `webhook_events.provider_event_id` (staging had no duplicates)
+  - [ ] Card-funded purchase auto-resume: decided NOT to build (not small; the app can resume client-side); see SOP
+  - [ ] Key-rotation re-seal script; FE `unavailable: true` copy; electricity `token` sealing decision
 - [ ] `_reconcile_bills` `.limit(50)` has no ordering; a large held backlog can starve other rows
 - [ ] `delivered after tx finalized` and held-tx ERRORs are log lines only; route to an ops alert and admin filter
 - [ ] Requery 4xx still ends in terminal `failed` with no refund after 5 attempts

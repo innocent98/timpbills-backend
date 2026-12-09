@@ -323,6 +323,7 @@ def test_prod_with_empty_allowlist_refuses_start():
         "FORCE_FAKE_PROVIDERS": False,
         "DOJAH_API_KEY": "k",
         "ENVIRONMENT": "production",
+        "ITEM_ENCRYPTION_KEYS": "k1:QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE=",  # placeholder test key, not a secret
     }
     with pytest.raises(ValidationError, match="ANCHOR_WEBHOOK_ALLOWED_IPS"):
         Settings(**base, ANCHOR_WEBHOOK_ALLOWED_IPS="")
