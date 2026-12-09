@@ -30,7 +30,7 @@ from app.db.models._enums import BookPurpose, TransactionStatus, WalletProvider
 from app.db.models.transaction import Transaction
 from app.services.anchor_money_service import AnchorMoneyService
 from app.services.transaction_service import TransactionService
-from app.services.wallet_service import WalletService
+from app.services.wallet_service import OverCapPolicy, WalletService
 
 
 @dataclass(frozen=True)
@@ -90,6 +90,12 @@ def credit_refund_ex(
             amount=refund.amount,
             commit=commit,
             expected_provider=WalletProvider.paystack,
+            # A refund is the user's own money coming back: never refuse it
+            # for the KYC cap (funded meanwhile, or tier lowered). Credit in
+            # full and lock outbound spend until a KYC upgrade covers it, as
+            # the transfer and Anchor paths already do. Raising here left the
+            # tx processing and the webhook 422-ing until ops raised the tier.
+            over_cap=OverCapPolicy.LOCK,
         )
     return RefundCredit(refund, created, deferred=False)
 
