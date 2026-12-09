@@ -4,7 +4,7 @@ One per-transfer cap and one daily total per user, enforced server side from
 the ledger: the daily total is the sum of the user's transactions of the
 ``COUNTED_TYPES`` in an open or successful status since local midnight
 (Africa/Lagos). Phase 6 appends ``bank_transfer`` to ``COUNTED_TYPES``;
-bills and gift cards never count. Callers invoke ``check`` INSIDE the sender's
+betting funding counts (cash-out route, N4); other bills and gift cards never do. Callers invoke ``check`` INSIDE the sender's
 money lock so two simultaneous sends cannot both pass.
 """
 
@@ -38,6 +38,7 @@ TIER_LIMITS: dict[KycLevel, tuple[Decimal, Decimal]] = {
 COUNTED_TYPES: tuple[TransactionType, ...] = (
     TransactionType.p2p_sent,
     TransactionType.bank_transfer,
+    TransactionType.betting_funding,
 )
 COUNTED_STATUSES = (
     TransactionStatus.pending,
