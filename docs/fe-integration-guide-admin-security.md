@@ -323,7 +323,7 @@ Restrict and suspend happen **at once** (stopping harm is never delayed). **Lift
 | `POST /admin/users/{id}/restrict` | `users.restrict` (compliance, super admin) | `{"reason_code", "note"?, "notify"?: true, "notify_off_reason"?, "case_id"?}` | 200 state block (`06-restrict-ok.json`) |
 | `POST /admin/users/{id}/suspend` | `users.restrict` | same | 200 state block (`12-suspend-ok.json`) |
 | `POST /admin/users/{id}/reactivate` | `users.restrict` (plus `users.reactivate.request` when it needs approval) | `{"note" (3 to 1000), "notify"?, "notify_off_reason"?}` | 200 state block (`26-reactivate-direct.json`) **or** 202 request (`19-reactivate-aml-needs-approval.json`) |
-| `POST /admin/users/{id}/close` | `users.reactivate.request` (compliance, super admin) | same as reactivate | always 202 request (`29-close-needs-approval.json`) |
+| `POST /admin/users/{id}/close` | `users.reactivate.request` (compliance, super admin) | `{"note" (3 to 1000), "reason_code" (required, from the list), "notify"?, "notify_off_reason"?}` | always 202 request (`30-close-needs-approval.json`) |
 | `POST /admin/users/{id}/revoke-sessions` | `users.restrict` | `{"reason"}` (3 to 500) | 200 `{"user_id", "sessions_revoked": true}` (`28-revoke-sessions.json`); state unchanged |
 | `GET /admin/users/{id}/access?limit=` | `users.restrict` | | state, internal reason, `lift_needs_approval`, the reason list, history newest first (`16-access-history.json`) |
 | `GET /admin/users?access_state=restricted\|suspended\|closed\|active` | `users.view` | | the list, filtered; each item has `access_state` (`17-users-list-filter-suspended.json`); a bad value is 400 (`18-users-list-filter-invalid.json`) |
@@ -333,25 +333,29 @@ Restrict and suspend happen **at once** (stopping harm is never delayed). **Lift
 
 **State block** returned by restrict, suspend and a direct reactivate (`06-restrict-ok.json`, verbatim):
 ```json
-{"user_id": "9d67e821-b4f8-46fc-a297-67fa14fdc868", "access_state": "restricted",
- "access_changed_at": "2026-12-09T20:31:45.857578+00:00", "access_reason_code": "aml_alert",
- "access_changed_by": "4d207303-9e29-4412-809e-86744452ba93"}
+{"user_id": "67951319-0f89-4b5f-a7e5-4cf4a8eae699", "access_state": "restricted",
+ "access_changed_at": "2026-12-09T20:44:52.284302+00:00", "access_reason_code": "aml_alert",
+ "access_changed_by": "108e4fc4-d437-4455-bb68-ee0702305c72"}
 ```
 After a direct reactivate `access_reason_code` is `null`.
 
 **History item** (`16-access-history.json`, verbatim, first event):
 ```json
-{"id": "01e00bd3-6d04-475a-b93a-36d14b91580f", "from_state": "restricted", "to_state": "suspended",
+{"id": "3e05c7b9-68d5-413f-89d2-5cf576aea8d4", "from_state": "restricted", "to_state": "suspended",
  "reason_code": "mule_activity", "note": "Linked to two reported accounts", "notify": true,
- "notify_off_reason": null, "actor_admin_id": "4d207303-9e29-4412-809e-86744452ba93",
- "approval_id": null, "case_id": null, "created_at": "2026-12-09T20:31:46.096646+00:00"}
+ "notify_off_reason": null, "actor_admin_id": "108e4fc4-d437-4455-bb68-ee0702305c72",
+ "approval_id": null, "case_id": null, "created_at": "2026-12-09T20:44:52.577043+00:00"}
 ```
 
 **Approval request** for a lift (`19-reactivate-aml-needs-approval.json`, `data.approval.summary`, verbatim):
 ```json
-{"user_id": "9d67e821-b4f8-46fc-a297-67fa14fdc868", "from_state": "suspended", "to_state": "active", "reason_code": "mule_activity"}
+{"user_id": "67951319-0f89-4b5f-a7e5-4cf4a8eae699", "from_state": "suspended", "to_state": "active", "reason_code": "mule_activity"}
 ```
-A close request has `"to_state": "closed"` and `reason_code` `null` for an active user (`29`). Every request object now carries `"redacted": false|true` (section 11.3).
+A close request (`30-close-needs-approval.json`, `data.approval.summary`, verbatim) carries the reason for closing in `close_reason`; `reason_code` is the reason the account was held, `null` for an active user:
+```json
+{"user_id": "ca32c9d0-9f08-4c75-b558-4950d52bab61", "from_state": "active", "to_state": "closed", "reason_code": null, "close_reason": "customer_request"}
+```
+Every request object now carries `"redacted": false|true` (section 11.3).
 
 ### 11.3 Field-nesting traps
 - **Two different "status" fields.** `status` on user list and detail is the old `active | disabled | deleted` (account deletion); `access_state` is the admin state. A restricted user shows `"status": "active", "access_state": "restricted"` (`10`). Show `access_state` as the main badge.
@@ -366,19 +370,22 @@ A close request has `"to_state": "closed"` and `reason_code` `null` for an activ
 | `other` without a note | 422 `ACCESS_NOTE_REQUIRED` | "A note of at least 3 characters is required." | `03` |
 | `notify: false` without a reason | 422 `NOTIFY_OFF_REASON_REQUIRED` | "Say why the customer is not told (at least 10 characters)." | `04` |
 | role cannot do it | 403 `ADMIN_FORBIDDEN` | "Your role does not allow this action" (`details.permission`) | `05`, `11` |
-| wrong state for the action | 409 `ACCESS_TRANSITION_NOT_ALLOWED` | "Cannot restrict a user who is restricted." / "Cannot reactivate a user who is active." (`details.access_state`) | `07`, `27`, `32` |
+| wrong state for the action | 409 `ACCESS_TRANSITION_NOT_ALLOWED` | "Cannot restrict a user who is restricted." / "Cannot reactivate a user who is active." (`details.access_state`) | `07`, `27`, `34` |
 | approving your own lift | 403 `APPROVAL_SELF_APPROVE` | "A different admin must approve your request." | `21` |
-| step-up too old | 403 `STEP_UP_REQUIRED` | "Confirm with your authenticator code to continue" (`details.max_age_seconds`: 300) | `33` |
-Tests only (not captured live): `REACTIVATION_NEEDS_APPROVAL` 409 (only reachable if the state changes between the check and the lift), `APPROVAL_STALE` 409 "The user's access changed since the request. Ask again." (the state changed after the request), `ACCESS_NOTE_TOO_LONG` 422, `USER_NOT_FOUND` 404.
+| break-glass on your own lift or close (super admin too) | 403 `BREAK_GLASS_NOT_ALLOWED` | "This request always needs a different admin to approve it." | `31` |
+| close without `reason_code` | 422 `VALIDATION_ERROR` | "Validation failed" (`details[0].loc`: `["body", "reason_code"]`) | `29` |
+| step-up too old | 403 `STEP_UP_REQUIRED` | "Confirm with your authenticator code to continue" (`details.max_age_seconds`: 300) | `35` |
+Tests only (not captured live): `INVALID_REASON_CODE` 422 "Choose a reason from the list." (a close `reason_code` not in the list), `REACTIVATION_NEEDS_APPROVAL` 409 (only reachable if the state changes between the check and the lift), `APPROVAL_STALE` 409 "The user's access changed since the request. Ask again." (the state changed after the request), `ACCESS_NOTE_TOO_LONG` 422, `USER_NOT_FOUND` 404.
 
 ### 11.5 What the customer sees (for the console's help text)
-Push and email, neutral, never the reason: restricted "We have limited some actions on your account. You can still receive money. Please contact support to continue."; suspended or closed "Your account is on hold. Please contact support."; reactivated "Your account is active again. Thank you for your patience." The app gets 403 `ACCOUNT_SUSPENDED` "Your account is on hold. Please contact support." on sign-in (`15`, `31`) and on any call with an old token (`13`), and 423 `ACCOUNT_RESTRICTED` "Some actions on your account are limited. You can still receive money. Please contact support." on any payment (`09`). `/auth/me` carries `"access_state": "restricted"` (`08`). A suspended customer's refresh gets 401 `INVALID_TOKEN` because the refresh token was already revoked (`14`).
+Push and email, neutral, never the reason: restricted "We have limited some actions on your account. You can still receive money. Please contact support to continue."; suspended or closed "Your account is on hold. Please contact support."; reactivated "Your account is active again. Thank you for your patience." The app gets 403 `ACCOUNT_SUSPENDED` "Your account is on hold. Please contact support." on sign-in (`15`, `33`) and on any call with an old token (`13`), and 423 `ACCOUNT_RESTRICTED` "Some actions on your account are limited. You can still receive money. Please contact support." on any payment (`09`). `/auth/me` carries `"access_state": "restricted"` (`08`). A suspended customer's refresh gets 401 `INVALID_TOKEN` because the refresh token was already revoked (`14`).
 
 ### 11.6 UX instructions for the console
 1. Restrict and suspend: a dialog with the reason list, a note box (required for `other`), and a "Tell the customer" switch on by default; switching it off reveals a required "Why not" box (10 characters minimum). Say plainly that suspend signs the customer out everywhere now.
 2. Never show reason codes, notes or history to support or finance; never put them in anything the customer could see.
 3. After a 202, show "Sent for a second approval", not "Reactivated". The customer stays limited until someone else approves.
-4. Closed is final: hide every action except viewing history.
+4. Closed is final: hide every action except viewing history. The close dialog needs the reason list too; show `close_reason` on the approval card.
+7. Lifting and closing always need a second admin, even for a super admin: hide the break-glass option on `user.reactivate` and `user.close` requests.
 5. Ask for the step-up code before the first write; on `STEP_UP_REQUIRED` prompt and retry once.
 6. Until Task 5b ships, a suspended customer can still receive bank transfers into their account: say so in the suspend dialog.
 
@@ -404,8 +411,8 @@ Push and email, neutral, never the reason: restricted "We have limited some acti
 | `GET /approvals/{id}` unknown id (404), `INVALID_STATUS`, reject by the requester (withdraw) | **not captured live**; tests only |
 | `aml_engine_mode` | listed live (default `off`); nothing reads it yet |
 | Anything on staging | **not run** (needs Adebayo's typed permission and a staging test admin) |
-| Restrict (ok, bad reason, `other` without note, notify off without reason, support denied, again refused), customer `/auth/me` `access_state`, customer airtime 423 `ACCOUNT_RESTRICTED`, support detail state only, support access history denied, suspend, customer old token 403, refresh 401, sign-in 403 `ACCOUNT_SUSPENDED`, access history, list filter and bad filter, AML lift as 202 request, finance sees it redacted, own approval refused, second admin approves, customer signs in again, non-AML restrict and direct lift, lift of an active user refused, revoke sessions, close request and approval, closed customer sign-in 403, lift of closed refused, `STEP_UP_REQUIRED` | **verified live** (local app, scratch Postgres and Redis, 2026-12-09; `user-access/` captures; script `capture_user_access.py`) |
+| Restrict (ok, bad reason, `other` without note, notify off without reason, support denied, again refused), customer `/auth/me` `access_state`, customer airtime 423 `ACCOUNT_RESTRICTED`, support detail state only, support access history denied, suspend, customer old token 403, refresh 401, sign-in 403 `ACCOUNT_SUSPENDED`, access history, list filter and bad filter, AML lift as 202 request, finance sees it redacted, own approval refused, second admin approves, customer signs in again, non-AML restrict and direct lift, lift of an active user refused, revoke sessions, close without a reason refused, close request with `close_reason`, own break-glass on a close refused, second admin approves the close, closed customer sign-in 403, lift of closed refused, `STEP_UP_REQUIRED` | **verified live** (local app, scratch Postgres and Redis, 2026-12-09; `user-access/` captures; script `capture_user_access.py`) |
 | The `STEP_UP_REQUIRED` capture (`33`) | live, but **prepared** by ageing the session's `mfa_at` in the scratch Redis |
 | Push and email delivered | **not exercised live** (fake providers); copy verified by `test_customer_response_has_no_aml_words`; queued after commit, verified by tests |
-| PIN and biometric sign-in refused, P2P, bank and gift card refused, suspended recipient unreachable, restricted recipient still receives, deletion refused, `APPROVAL_STALE`, sticky approval after a softer re-suspend, audit failure rolls back | **not captured live** (need Anchor or device keys); verified by `tests/services/test_user_access_service.py`, `tests/api/test_admin_user_controls.py` and the per-path endpoint tests |
+| PIN and biometric sign-in refused, P2P, bank and gift card refused, suspended recipient unreachable, restricted recipient still receives, deletion refused, `APPROVAL_STALE`, sticky approval after a softer re-suspend, break-glass refused on a lift, held users skipped by the deletion anonymiser, PIN setup refused for a held user, audit failure rolls back | **not captured live** (need Anchor or device keys); verified by `tests/services/test_user_access_service.py`, `tests/api/test_admin_user_controls.py` and the per-path endpoint tests |
 | Anything on staging | **not run** (needs Adebayo's typed permission and a staging test admin) |

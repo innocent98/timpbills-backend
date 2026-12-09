@@ -252,6 +252,8 @@ def test_close_needs_approval_and_is_terminal(db_session, comp, comp2, user, sen
     )
     db_session.refresh(user)
     assert user.access_state is S
+    summary = AdminApprovalService.serialize(db_session, a, comp2)["summary"]
+    assert summary["close_reason"] == "mule_activity"
     AdminApprovalService.approve(db_session, approver=comp2, approval_id=a.id)
     db_session.refresh(user)
     assert user.access_state is C and user.tokens_revoked_at is not None

@@ -18,7 +18,7 @@ The customer also gets a push and an email (neutral wording) when their account 
 ### `GET /api/v1/auth/me` for a restricted account (`08-customer-me-restricted.json`)
 New field `access_state` (`"active"` or `"restricted"`; a suspended account never reaches this endpoint):
 ```json
-{"user_id": "9d67e821-b4f8-46fc-a297-67fa14fdc868", "email": "customer@access.example.com",
+{"user_id": "67951319-0f89-4b5f-a7e5-4cf4a8eae699", "email": "customer@access.example.com",
  "phone": "+2348000000101", "full_name": "Demo Customer", "email_verified": true, "phone_verified": true,
  "pin_set": true, "kyc_level": 1, "date_of_birth": null, "gender": null, "address": null, "avatar_url": null,
  "biometric_available": true, "biometric_enabled": false, "biometric_device_id": null,
@@ -28,7 +28,7 @@ New field `access_state` (`"active"` or `"restricted"`; a suspended account neve
 
 ### Any payment while restricted: 423 (`09-customer-airtime-restricted.json`)
 ```json
-{"success": false, "data": null, "request_id": "d915f229e75142c9bf09e04a126ead2b",
+{"success": false, "data": null, "request_id": "c02739e6834c42e2ab8111e6c50cd7b4",
  "error": {"code": "ACCOUNT_RESTRICTED",
            "message": "Some actions on your account are limited. You can still receive money. Please contact support.",
            "details": null}}
@@ -37,14 +37,14 @@ The same code and message come back from bills (airtime, data, electricity, cabl
 
 ### Any call with a token, or any sign-in, while suspended or closed: 403 (`13-customer-me-after-suspend.json`, `15-customer-login-suspended.json`)
 ```json
-{"success": false, "data": null, "request_id": "0f34723539334a84b3a61b9c922d934d",
+{"success": false, "data": null, "request_id": "67621c24d80c4ab7998239c0e308f927",
  "error": {"code": "ACCOUNT_SUSPENDED", "message": "Your account is on hold. Please contact support.", "details": null}}
 ```
-Sign-in returns this only after a correct password; a wrong password is still 401 `INVALID_CREDENTIALS`. PIN sign-in and biometric sign-in return the same 403 (tests only, not captured live).
+Sign-in returns this only after a correct password; a wrong password is still 401 `INVALID_CREDENTIALS`. PIN sign-in and biometric sign-in return the same 403, and so does a sign-up step that would hand out a PIN setup token (email or phone verify) for an account already on hold (tests only, not captured live).
 
 ### Refresh after a suspension: 401 (`14-customer-refresh-after-suspend.json`)
 ```json
-{"success": false, "data": null, "request_id": "171b4566b5124116925d01b69ac751b7",
+{"success": false, "data": null, "request_id": "4363783478f84339bdd3d1ac0a415132",
  "error": {"code": "INVALID_TOKEN", "message": "Invalid or expired token", "details": null}}
 ```
 The refresh token was revoked when the account was put on hold, so refresh says `INVALID_TOKEN`, not `ACCOUNT_SUSPENDED`. The next sign-in attempt then gets the 403 above.

@@ -185,9 +185,14 @@ comp.req("restrict-customer-request", "POST", f"/users/{other.id}/restrict",
 comp.req("reactivate-direct", "POST", f"/users/{other.id}/reactivate", {"note": "Customer asked to resume"})
 comp.req("reactivate-active-refused", "POST", f"/users/{other.id}/reactivate", {"note": "Nothing to lift"})
 comp.req("revoke-sessions", "POST", f"/users/{other.id}/revoke-sessions", {"reason": "Customer reported a lost phone"})
-r = comp.req("close-needs-approval", "POST", f"/users/{other.id}/close", {"note": "Customer asked to close the account"})
+comp.req("close-reason-missing", "POST", f"/users/{other.id}/close",
+         {"note": "Customer asked to close the account"})
+r = boss.req("close-needs-approval", "POST", f"/users/{other.id}/close",
+             {"note": "Customer asked to close the account", "reason_code": "customer_request"})
 close_id = r.json()["data"]["approval"]["id"]
-boss.req("close-approved", "POST", f"/approvals/{close_id}/approve", {"reason": "Balance is zero, confirmed"})
+boss.req("close-break-glass-refused", "POST", f"/approvals/{close_id}/approve",
+         {"reason": "Closing it myself, customer is waiting", "break_glass": True})
+comp2.req("close-approved", "POST", f"/approvals/{close_id}/approve", {"reason": "Balance is zero, confirmed"})
 other.login("customer-login-closed")
 comp.req("reactivate-closed-refused", "POST", f"/users/{other.id}/reactivate", {"note": "Closed is final"})
 

@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "POST",
-    "path": "/api/v1/admin/users/96f61c93-a2ee-4a13-b79b-ae0211a3fda0/reactivate",
+    "path": "/api/v1/admin/users/ca32c9d0-9f08-4c75-b558-4950d52bab61/reactivate",
     "body": {
       "note": "Customer asked to resume"
     }
@@ -11,14 +11,14 @@
     "body": {
       "success": true,
       "data": {
-        "user_id": "96f61c93-a2ee-4a13-b79b-ae0211a3fda0",
+        "user_id": "ca32c9d0-9f08-4c75-b558-4950d52bab61",
         "access_state": "active",
-        "access_changed_at": "2026-12-09T20:34:52.058285+00:00",
+        "access_changed_at": "2026-12-09T20:44:52.801890+00:00",
         "access_reason_code": null,
-        "access_changed_by": "71bbc239-d448-41ab-865f-85dd956d4970"
+        "access_changed_by": "108e4fc4-d437-4455-bb68-ee0702305c72"
       },
       "error": null,
-      "request_id": "6a15cbc95e4a4bd9b6690c45fbee367c"
+      "request_id": "31e4bab709b447588d877ace16195284"
     }
   }
 }

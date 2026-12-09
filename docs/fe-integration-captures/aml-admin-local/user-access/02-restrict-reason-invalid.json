@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "POST",
-    "path": "/api/v1/admin/users/657afd7b-0f86-4aff-bc8c-8d95c7626a42/restrict",
+    "path": "/api/v1/admin/users/67951319-0f89-4b5f-a7e5-4cf4a8eae699/restrict",
     "body": {
       "reason_code": "because"
     }
@@ -11,7 +11,7 @@
     "body": {
       "success": false,
       "data": null,
-      "request_id": "d1e94ad73753474cac31bf23a7f77471",
+      "request_id": "13c55b087480406a87092d0430fbae2d",
       "error": {
         "code": "ACCESS_REASON_INVALID",
         "message": "Pick a reason from the list.",

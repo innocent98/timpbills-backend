@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "POST",
-    "path": "/api/v1/admin/users/657afd7b-0f86-4aff-bc8c-8d95c7626a42/restrict",
+    "path": "/api/v1/admin/users/67951319-0f89-4b5f-a7e5-4cf4a8eae699/restrict",
     "body": {
       "reason_code": "aml_alert",
       "notify": false
@@ -12,7 +12,7 @@
     "body": {
       "success": false,
       "data": null,
-      "request_id": "5c4fad87226a49c1a2caf5a5e26f89a1",
+      "request_id": "c215f86a19af4811b7787f6b48efbc45",
       "error": {
         "code": "NOTIFY_OFF_REASON_REQUIRED",
         "message": "Say why the customer is not told (at least 10 characters).",

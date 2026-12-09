@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "POST",
-    "path": "/api/v1/admin/users/657afd7b-0f86-4aff-bc8c-8d95c7626a42/restrict",
+    "path": "/api/v1/admin/users/67951319-0f89-4b5f-a7e5-4cf4a8eae699/restrict",
     "body": {
       "reason_code": "other"
     }
@@ -11,7 +11,7 @@
     "body": {
       "success": false,
       "data": null,
-      "request_id": "4c774f265af0442fb5c800a36cb37e1c",
+      "request_id": "18cde456664245acb43a200775126076",
       "error": {
         "code": "ACCESS_NOTE_REQUIRED",
         "message": "A note of at least 3 characters is required.",

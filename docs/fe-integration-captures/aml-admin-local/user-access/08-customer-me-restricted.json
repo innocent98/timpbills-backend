@@ -9,7 +9,7 @@
     "body": {
       "success": true,
       "data": {
-        "user_id": "657afd7b-0f86-4aff-bc8c-8d95c7626a42",
+        "user_id": "67951319-0f89-4b5f-a7e5-4cf4a8eae699",
         "email": "customer@access.example.com",
         "phone": "+2348000000101",
         "full_name": "Demo Customer",
@@ -28,7 +28,7 @@
         "access_state": "restricted"
       },
       "error": null,
-      "request_id": "47d1b6cb498540a9a05ad9a96796471c"
+      "request_id": "cba1b1fc6d414e209894f70522cf5126"
     }
   }
 }
