@@ -1,0 +1,1099 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/audit-log",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "id": 185,
+            "occurred_at": "2026-12-09T17:04:46.631231+00:00",
+            "actor": {
+              "id": "37002c27-e112-462f-8249-d2ba3dbc2dd2",
+              "email": "capture.admin@example.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "fd1ddad9-73ef-4eb4-a7a8-27f99e6ebb72",
+            "before": {
+              "full_name": "C** U**~dc6e02"
+            },
+            "after": {
+              "full_name": "C** R**~195ead"
+            },
+            "reason": "customer asked via support ticket",
+            "approval_id": null,
+            "ip_address": "127.0.0.1",
+            "user_agent": "python-httpx/0.27.2",
+            "request_id": "5986b27b4c9549a099c4b4e0fbf2831f",
+            "prev_hash": "f308aa4f4d8e22c5bcdae7e78783cbccce9e9474dd118648261a853776851d27",
+            "row_hash": "d774ff3779da4e48a8bf58bd019c2675a00273107ef450669e32cf2aa154086d"
+          },
+          {
+            "id": 180,
+            "occurred_at": "2026-12-09T17:02:53.048102+00:00",
+            "actor": {
+              "id": "fcb0dc03-0134-429d-8bc7-60473de8e158",
+              "email": "pgc0903f@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "u1",
+            "before": {
+              "a": {
+                "b": null,
+                "y": true
+              },
+              "z": 1,
+              "email": "a***@e***.com~7cc915"
+            },
+            "after": {
+              "uni": "caf\u00e9 \u20a6",
+              "list": [
+                3,
+                1,
+                2
+              ],
+              "amount": "1500.00"
+            },
+            "reason": "unicode \u20a6 and 'quotes'",
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "68e6edf1fda0e33ab77c86523216bf8bd5cd4c561916623ea577ccd4a6d18cec",
+            "row_hash": "95c232c8139eb6e4da56e2591b9896083b1ee2a279542476a83ea3f99279bc5e"
+          },
+          {
+            "id": 179,
+            "occurred_at": "2026-12-09T17:02:52.860104+00:00",
+            "actor": {
+              "id": "fd09ad3a-b0b5-4e48-a0d8-d8c5735a29ce",
+              "email": "pg503792@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "a-9",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "9f78673b6a69bc72c777afadd13ecc1770b41342fde3370297a36e7c785fd6d5",
+            "row_hash": "68e6edf1fda0e33ab77c86523216bf8bd5cd4c561916623ea577ccd4a6d18cec"
+          },
+          {
+            "id": 178,
+            "occurred_at": "2026-12-09T17:02:52.857597+00:00",
+            "actor": {
+              "id": "fd09ad3a-b0b5-4e48-a0d8-d8c5735a29ce",
+              "email": "pg503792@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "c-9",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "7774eb46e56a43781cf052d00635c2a2e766121a5140ff196d807b64601848a0",
+            "row_hash": "9f78673b6a69bc72c777afadd13ecc1770b41342fde3370297a36e7c785fd6d5"
+          },
+          {
+            "id": 177,
+            "occurred_at": "2026-12-09T17:02:52.855452+00:00",
+            "actor": {
+              "id": "fd09ad3a-b0b5-4e48-a0d8-d8c5735a29ce",
+              "email": "pg503792@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "b-9",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "e9785325bc035280bfd113d576d28362a399945ab5c90aaa4ec4b7409b322615",
+            "row_hash": "7774eb46e56a43781cf052d00635c2a2e766121a5140ff196d807b64601848a0"
+          },
+          {
+            "id": 176,
+            "occurred_at": "2026-12-09T17:02:52.853417+00:00",
+            "actor": {
+              "id": "fd09ad3a-b0b5-4e48-a0d8-d8c5735a29ce",
+              "email": "pg503792@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "a-8",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "4bdb997838f65184e273d36f59e62015224ad3ff2c6299d77962a4b03992e007",
+            "row_hash": "e9785325bc035280bfd113d576d28362a399945ab5c90aaa4ec4b7409b322615"
+          },
+          {
+            "id": 175,
+            "occurred_at": "2026-12-09T17:02:52.851450+00:00",
+            "actor": {
+              "id": "fd09ad3a-b0b5-4e48-a0d8-d8c5735a29ce",
+              "email": "pg503792@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "c-8",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "e40d391db1c2b7e7299451bf59cbd75678d0664fdf8c3eb8ce6b35f201acb39c",
+            "row_hash": "4bdb997838f65184e273d36f59e62015224ad3ff2c6299d77962a4b03992e007"
+          },
+          {
+            "id": 174,
+            "occurred_at": "2026-12-09T17:02:52.848865+00:00",
+            "actor": {
+              "id": "fd09ad3a-b0b5-4e48-a0d8-d8c5735a29ce",
+              "email": "pg503792@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "b-8",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "a699af56a50102151cd843f8aa51c1806dcb7f1cce885eb76d0d93d9d4a8f442",
+            "row_hash": "e40d391db1c2b7e7299451bf59cbd75678d0664fdf8c3eb8ce6b35f201acb39c"
+          },
+          {
+            "id": 173,
+            "occurred_at": "2026-12-09T17:02:52.846494+00:00",
+            "actor": {
+              "id": "fd09ad3a-b0b5-4e48-a0d8-d8c5735a29ce",
+              "email": "pg503792@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "a-7",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "cf0af199327e46d7563f427fdd1f65c17fa39eb0d0013b17adf3ce8c3a3cad98",
+            "row_hash": "a699af56a50102151cd843f8aa51c1806dcb7f1cce885eb76d0d93d9d4a8f442"
+          },
+          {
+            "id": 172,
+            "occurred_at": "2026-12-09T17:02:52.844581+00:00",
+            "actor": {
+              "id": "fd09ad3a-b0b5-4e48-a0d8-d8c5735a29ce",
+              "email": "pg503792@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "c-7",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "849da032077ade84d0104b0027579d9097d83a67d11a9b8571d5bce4697b6cea",
+            "row_hash": "cf0af199327e46d7563f427fdd1f65c17fa39eb0d0013b17adf3ce8c3a3cad98"
+          },
+          {
+            "id": 171,
+            "occurred_at": "2026-12-09T17:02:52.842088+00:00",
+            "actor": {
+              "id": "fd09ad3a-b0b5-4e48-a0d8-d8c5735a29ce",
+              "email": "pg503792@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "b-7",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "a58e08fb5b99b9330ee712e06ae03dc78d5ca104c3566db4a6217cd11cbba35c",
+            "row_hash": "849da032077ade84d0104b0027579d9097d83a67d11a9b8571d5bce4697b6cea"
+          },
+          {
+            "id": 170,
+            "occurred_at": "2026-12-09T17:02:52.839761+00:00",
+            "actor": {
+              "id": "fd09ad3a-b0b5-4e48-a0d8-d8c5735a29ce",
+              "email": "pg503792@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "a-6",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "87d0f0724ab490bc7369af0445cfff3b8907803023b2c666a2cd1eb4f719a024",
+            "row_hash": "a58e08fb5b99b9330ee712e06ae03dc78d5ca104c3566db4a6217cd11cbba35c"
+          },
+          {
+            "id": 169,
+            "occurred_at": "2026-12-09T17:02:52.837881+00:00",
+            "actor": {
+              "id": "fd09ad3a-b0b5-4e48-a0d8-d8c5735a29ce",
+              "email": "pg503792@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "c-6",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "3752e38f0fca5d598effff69ca1360538b8cfd144f70d484320cff0fa1252fa9",
+            "row_hash": "87d0f0724ab490bc7369af0445cfff3b8907803023b2c666a2cd1eb4f719a024"
+          },
+          {
+            "id": 168,
+            "occurred_at": "2026-12-09T17:02:52.836031+00:00",
+            "actor": {
+              "id": "fd09ad3a-b0b5-4e48-a0d8-d8c5735a29ce",
+              "email": "pg503792@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "b-6",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "de9270282eba43ad87138f4407ecc34d28e051541275912ba9013fab2fe0339f",
+            "row_hash": "3752e38f0fca5d598effff69ca1360538b8cfd144f70d484320cff0fa1252fa9"
+          },
+          {
+            "id": 167,
+            "occurred_at": "2026-12-09T17:02:52.834162+00:00",
+            "actor": {
+              "id": "fd09ad3a-b0b5-4e48-a0d8-d8c5735a29ce",
+              "email": "pg503792@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "a-5",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "eaafd8f0df107fb294885c208c622fddc92cdf942565eec946f8972a53a62dea",
+            "row_hash": "de9270282eba43ad87138f4407ecc34d28e051541275912ba9013fab2fe0339f"
+          },
+          {
+            "id": 166,
+            "occurred_at": "2026-12-09T17:02:52.831643+00:00",
+            "actor": {
+              "id": "fd09ad3a-b0b5-4e48-a0d8-d8c5735a29ce",
+              "email": "pg503792@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "c-5",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "a6a28e1d9ecedc5ee0607449cd5651d9c918455e8a7022a36a0db8d132db02ab",
+            "row_hash": "eaafd8f0df107fb294885c208c622fddc92cdf942565eec946f8972a53a62dea"
+          },
+          {
+            "id": 165,
+            "occurred_at": "2026-12-09T17:02:52.829665+00:00",
+            "actor": {
+              "id": "fd09ad3a-b0b5-4e48-a0d8-d8c5735a29ce",
+              "email": "pg503792@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "b-5",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "80f22ed8cc8a877f8991f5b273e2a3261f67f17a263a72ada6866889191984e1",
+            "row_hash": "a6a28e1d9ecedc5ee0607449cd5651d9c918455e8a7022a36a0db8d132db02ab"
+          },
+          {
+            "id": 164,
+            "occurred_at": "2026-12-09T17:02:52.827730+00:00",
+            "actor": {
+              "id": "fd09ad3a-b0b5-4e48-a0d8-d8c5735a29ce",
+              "email": "pg503792@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "a-4",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "1152f2f202aeea5377ece3bd100d3d3a7e6458a506f04395189e53fa06db6fbe",
+            "row_hash": "80f22ed8cc8a877f8991f5b273e2a3261f67f17a263a72ada6866889191984e1"
+          },
+          {
+            "id": 163,
+            "occurred_at": "2026-12-09T17:02:52.825416+00:00",
+            "actor": {
+              "id": "fd09ad3a-b0b5-4e48-a0d8-d8c5735a29ce",
+              "email": "pg503792@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "c-4",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "21437f3ed52b5ce7a2a84252d737e05f2ae7e8e4e3a4223dcdff82dac264e81d",
+            "row_hash": "1152f2f202aeea5377ece3bd100d3d3a7e6458a506f04395189e53fa06db6fbe"
+          },
+          {
+            "id": 162,
+            "occurred_at": "2026-12-09T17:02:52.823173+00:00",
+            "actor": {
+              "id": "fd09ad3a-b0b5-4e48-a0d8-d8c5735a29ce",
+              "email": "pg503792@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "b-4",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "ce6487b2144b334a5726a8e71b7807767143ac38ce518e60cd2790504cef61ec",
+            "row_hash": "21437f3ed52b5ce7a2a84252d737e05f2ae7e8e4e3a4223dcdff82dac264e81d"
+          },
+          {
+            "id": 161,
+            "occurred_at": "2026-12-09T17:02:52.821210+00:00",
+            "actor": {
+              "id": "fd09ad3a-b0b5-4e48-a0d8-d8c5735a29ce",
+              "email": "pg503792@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "a-3",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "9fd91162caa350d006fea5b56687df5307655e75388a221d837f1aebb11ee55b",
+            "row_hash": "ce6487b2144b334a5726a8e71b7807767143ac38ce518e60cd2790504cef61ec"
+          },
+          {
+            "id": 160,
+            "occurred_at": "2026-12-09T17:02:52.819473+00:00",
+            "actor": {
+              "id": "fd09ad3a-b0b5-4e48-a0d8-d8c5735a29ce",
+              "email": "pg503792@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "c-3",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "030da3f50f421af1bd7f48cb2b8822e31ac36f59c42863d4a34e0993ac675a6b",
+            "row_hash": "9fd91162caa350d006fea5b56687df5307655e75388a221d837f1aebb11ee55b"
+          },
+          {
+            "id": 159,
+            "occurred_at": "2026-12-09T17:02:52.817770+00:00",
+            "actor": {
+              "id": "fd09ad3a-b0b5-4e48-a0d8-d8c5735a29ce",
+              "email": "pg503792@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "b-3",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "52651e7a12467c3669c23f59d9c50b90440b12a57977a71d4bd3d3be85b67e55",
+            "row_hash": "030da3f50f421af1bd7f48cb2b8822e31ac36f59c42863d4a34e0993ac675a6b"
+          },
+          {
+            "id": 158,
+            "occurred_at": "2026-12-09T17:02:52.815052+00:00",
+            "actor": {
+              "id": "fd09ad3a-b0b5-4e48-a0d8-d8c5735a29ce",
+              "email": "pg503792@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "a-2",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "81bf0c7d9e4efc5d35e3f00ff49357c6dadd9aaaa754cd07b3c058421ab255b6",
+            "row_hash": "52651e7a12467c3669c23f59d9c50b90440b12a57977a71d4bd3d3be85b67e55"
+          },
+          {
+            "id": 157,
+            "occurred_at": "2026-12-09T17:02:52.812772+00:00",
+            "actor": {
+              "id": "fd09ad3a-b0b5-4e48-a0d8-d8c5735a29ce",
+              "email": "pg503792@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "c-2",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "44fdfff26dc1bef9a2bce664420c63298de20fbe72e8eeccd2e3f6189c9c3253",
+            "row_hash": "81bf0c7d9e4efc5d35e3f00ff49357c6dadd9aaaa754cd07b3c058421ab255b6"
+          },
+          {
+            "id": 156,
+            "occurred_at": "2026-12-09T17:02:52.810199+00:00",
+            "actor": {
+              "id": "fd09ad3a-b0b5-4e48-a0d8-d8c5735a29ce",
+              "email": "pg503792@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "b-2",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "62255f1a0d283fec7845f8351097ca22d97ce8156aee85a41dc6b69f2699bf07",
+            "row_hash": "44fdfff26dc1bef9a2bce664420c63298de20fbe72e8eeccd2e3f6189c9c3253"
+          },
+          {
+            "id": 155,
+            "occurred_at": "2026-12-09T17:02:52.807116+00:00",
+            "actor": {
+              "id": "fd09ad3a-b0b5-4e48-a0d8-d8c5735a29ce",
+              "email": "pg503792@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "a-1",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "231bf37c1d539f9e3bb3b685d6d59ffb01b2cfd5d04c5138f288fa473b7897bc",
+            "row_hash": "62255f1a0d283fec7845f8351097ca22d97ce8156aee85a41dc6b69f2699bf07"
+          },
+          {
+            "id": 154,
+            "occurred_at": "2026-12-09T17:02:52.804508+00:00",
+            "actor": {
+              "id": "fd09ad3a-b0b5-4e48-a0d8-d8c5735a29ce",
+              "email": "pg503792@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "c-1",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "3147be56bf488b009bbe1250f8b16a96d7560cfbf9ffb4d60341b5c79d35da8f",
+            "row_hash": "231bf37c1d539f9e3bb3b685d6d59ffb01b2cfd5d04c5138f288fa473b7897bc"
+          },
+          {
+            "id": 153,
+            "occurred_at": "2026-12-09T17:02:52.802266+00:00",
+            "actor": {
+              "id": "fd09ad3a-b0b5-4e48-a0d8-d8c5735a29ce",
+              "email": "pg503792@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "b-1",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "32231b874448bfcafe4a12096be36eec4c9691c566104f904727907704f78cbf",
+            "row_hash": "3147be56bf488b009bbe1250f8b16a96d7560cfbf9ffb4d60341b5c79d35da8f"
+          },
+          {
+            "id": 152,
+            "occurred_at": "2026-12-09T17:02:52.798773+00:00",
+            "actor": {
+              "id": "fd09ad3a-b0b5-4e48-a0d8-d8c5735a29ce",
+              "email": "pg503792@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "a-0",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "cd5dd708cfd13f622381a9b05f0d037a727f504057eeb3100747376d3dde0ad8",
+            "row_hash": "32231b874448bfcafe4a12096be36eec4c9691c566104f904727907704f78cbf"
+          },
+          {
+            "id": 151,
+            "occurred_at": "2026-12-09T17:02:52.794884+00:00",
+            "actor": {
+              "id": "fd09ad3a-b0b5-4e48-a0d8-d8c5735a29ce",
+              "email": "pg503792@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "c-0",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "bf6144e6351c10a3f3cb5a78f69012a599738cd06640081abf3c0cd035d08f4d",
+            "row_hash": "cd5dd708cfd13f622381a9b05f0d037a727f504057eeb3100747376d3dde0ad8"
+          },
+          {
+            "id": 150,
+            "occurred_at": "2026-12-09T17:02:52.790366+00:00",
+            "actor": {
+              "id": "fd09ad3a-b0b5-4e48-a0d8-d8c5735a29ce",
+              "email": "pg503792@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "b-0",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "0cbcfe3fe79cdc423cf2896471a42fa26fce776be7b8e7c0179b8023bbf08144",
+            "row_hash": "bf6144e6351c10a3f3cb5a78f69012a599738cd06640081abf3c0cd035d08f4d"
+          },
+          {
+            "id": 149,
+            "occurred_at": "2026-12-09T17:02:52.424301+00:00",
+            "actor": {
+              "id": "38c52298-68a5-4623-802a-894ea5d9197a",
+              "email": "pge910ca@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "0",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "9dbb4c71841e6074f6c67ddbbcb7f6c4fe5243c5bf077b881609f958bf5592c8",
+            "row_hash": "0cbcfe3fe79cdc423cf2896471a42fa26fce776be7b8e7c0179b8023bbf08144"
+          },
+          {
+            "id": 148,
+            "occurred_at": "2026-12-09T17:02:52.256491+00:00",
+            "actor": {
+              "id": "1a9139f1-32c7-471a-9fd6-21dd752311c8",
+              "email": "pga93247@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "1",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "2d3d076e2ddf3951e56afcf4d51fc7fb1a5a0b46fa4cc25540c7ad544603a3b3",
+            "row_hash": "9dbb4c71841e6074f6c67ddbbcb7f6c4fe5243c5bf077b881609f958bf5592c8"
+          },
+          {
+            "id": 147,
+            "occurred_at": "2026-12-09T17:02:52.253992+00:00",
+            "actor": {
+              "id": "1a9139f1-32c7-471a-9fd6-21dd752311c8",
+              "email": "pga93247@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "0",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "b3dff8050d449982d2addc3166b48c1347141148d4ac0449e2384ed6ce92a2ed",
+            "row_hash": "2d3d076e2ddf3951e56afcf4d51fc7fb1a5a0b46fa4cc25540c7ad544603a3b3"
+          },
+          {
+            "id": 145,
+            "occurred_at": "2026-12-09T17:00:44.802301+00:00",
+            "actor": {
+              "id": "a2678e26-900c-484d-9508-9a15d3114bdc",
+              "email": "capture.admin@example.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "602c26f5-d70a-4e0d-9e42-27e94ea7c79d",
+            "before": {
+              "full_name": "C** U**~dc6e02"
+            },
+            "after": {
+              "full_name": "C** R**~195ead"
+            },
+            "reason": "customer asked via support ticket",
+            "approval_id": null,
+            "ip_address": "127.0.0.1",
+            "user_agent": "python-httpx/0.27.2",
+            "request_id": "cd1c1f3dfe974c7d92e76e3692a3831f",
+            "prev_hash": "6b8177a28894014de0f6a11c4a4e2d77ada47b4a0fba1624082923cf5ddf472a",
+            "row_hash": "0aaf5ab0adf2d4d99a19b5cb15d8fe2600389db2940e6bebbc9a1ceeb0ab9624"
+          },
+          {
+            "id": 137,
+            "occurred_at": "2026-12-09T16:59:05.870255+00:00",
+            "actor": {
+              "id": "e7a2aedf-7642-48f4-9118-f82b528af220",
+              "email": "capture.admin@example.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "91dd660f-00cb-4941-83d0-d4581d32a712",
+            "before": {
+              "full_name": "C** U**~dc6e02"
+            },
+            "after": {
+              "full_name": "C** R**~195ead"
+            },
+            "reason": "customer asked via support ticket",
+            "approval_id": null,
+            "ip_address": "127.0.0.1",
+            "user_agent": "python-httpx/0.27.2",
+            "request_id": "bee768c842e54f06944bd5716fbf4613",
+            "prev_hash": "c54dbdbb07af756d47851e6a8f34f4c5e2c7d3df5c454b45280625b5af49949f",
+            "row_hash": "db68b3551aa85459cf3b72f7d220b9257146534f75b49eb317558c93a6d7309e"
+          },
+          {
+            "id": 132,
+            "occurred_at": "2026-12-09T16:56:09.853801+00:00",
+            "actor": {
+              "id": "77cdb77d-a94e-42c9-85b5-4c6d0b92379d",
+              "email": "pgd4e9b0@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "a-9",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "270c7168abb76e276ba5db25ea73856368693fc2dd5437534c2b06b16b998d36",
+            "row_hash": "ed6534973fe9d5c002e5cf18044d4cd9c30e64c3dfb81e51de604145782973c6"
+          },
+          {
+            "id": 131,
+            "occurred_at": "2026-12-09T16:56:09.851894+00:00",
+            "actor": {
+              "id": "77cdb77d-a94e-42c9-85b5-4c6d0b92379d",
+              "email": "pgd4e9b0@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "b-9",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "cec61d24d5908eb8871c67bd1229b815a514b78bceeaaabed41268d0ffcd6492",
+            "row_hash": "270c7168abb76e276ba5db25ea73856368693fc2dd5437534c2b06b16b998d36"
+          },
+          {
+            "id": 130,
+            "occurred_at": "2026-12-09T16:56:09.849967+00:00",
+            "actor": {
+              "id": "77cdb77d-a94e-42c9-85b5-4c6d0b92379d",
+              "email": "pgd4e9b0@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "c-9",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "aed67525cf8af4c4fab2e8c638f0876c9d40d6b2722897514164d138d0fa3ae7",
+            "row_hash": "cec61d24d5908eb8871c67bd1229b815a514b78bceeaaabed41268d0ffcd6492"
+          },
+          {
+            "id": 129,
+            "occurred_at": "2026-12-09T16:56:09.847885+00:00",
+            "actor": {
+              "id": "77cdb77d-a94e-42c9-85b5-4c6d0b92379d",
+              "email": "pgd4e9b0@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "a-8",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "49d783a5a452969b8b89c116b95680c32f9c698e9076d28173fc24be1a7bae2c",
+            "row_hash": "aed67525cf8af4c4fab2e8c638f0876c9d40d6b2722897514164d138d0fa3ae7"
+          },
+          {
+            "id": 128,
+            "occurred_at": "2026-12-09T16:56:09.845571+00:00",
+            "actor": {
+              "id": "77cdb77d-a94e-42c9-85b5-4c6d0b92379d",
+              "email": "pgd4e9b0@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "b-8",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "a0acc0e3bf470a4fbedc615b21e8ddc20b05fdcb39dbf30a9093cd2e2f64b263",
+            "row_hash": "49d783a5a452969b8b89c116b95680c32f9c698e9076d28173fc24be1a7bae2c"
+          },
+          {
+            "id": 127,
+            "occurred_at": "2026-12-09T16:56:09.843219+00:00",
+            "actor": {
+              "id": "77cdb77d-a94e-42c9-85b5-4c6d0b92379d",
+              "email": "pgd4e9b0@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "c-8",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "27301e18895183991e93de05bb0c2c9f8157b91eda4b3a43ae3300f772d696a6",
+            "row_hash": "a0acc0e3bf470a4fbedc615b21e8ddc20b05fdcb39dbf30a9093cd2e2f64b263"
+          },
+          {
+            "id": 126,
+            "occurred_at": "2026-12-09T16:56:09.840394+00:00",
+            "actor": {
+              "id": "77cdb77d-a94e-42c9-85b5-4c6d0b92379d",
+              "email": "pgd4e9b0@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "a-7",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "8ac99ba26f332becf517290c0958fec5d915fcace65abfbc42d002ef40b433f0",
+            "row_hash": "27301e18895183991e93de05bb0c2c9f8157b91eda4b3a43ae3300f772d696a6"
+          },
+          {
+            "id": 125,
+            "occurred_at": "2026-12-09T16:56:09.837641+00:00",
+            "actor": {
+              "id": "77cdb77d-a94e-42c9-85b5-4c6d0b92379d",
+              "email": "pgd4e9b0@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "b-7",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "22c511e25dcbba307cc544119bf0bdf8052fbe77a0df750740a77c5b25233d35",
+            "row_hash": "8ac99ba26f332becf517290c0958fec5d915fcace65abfbc42d002ef40b433f0"
+          },
+          {
+            "id": 124,
+            "occurred_at": "2026-12-09T16:56:09.834684+00:00",
+            "actor": {
+              "id": "77cdb77d-a94e-42c9-85b5-4c6d0b92379d",
+              "email": "pgd4e9b0@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "c-7",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "d1d5cfebc5d1bf63b24e00ebcc6e021a64684525c8ee8d27f117adf9fb80e598",
+            "row_hash": "22c511e25dcbba307cc544119bf0bdf8052fbe77a0df750740a77c5b25233d35"
+          },
+          {
+            "id": 123,
+            "occurred_at": "2026-12-09T16:56:09.831812+00:00",
+            "actor": {
+              "id": "77cdb77d-a94e-42c9-85b5-4c6d0b92379d",
+              "email": "pgd4e9b0@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "a-6",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "3238544a31c1602b2d238b88c882f8629fc6b50f35d9261e35210cd593ec4c0d",
+            "row_hash": "d1d5cfebc5d1bf63b24e00ebcc6e021a64684525c8ee8d27f117adf9fb80e598"
+          },
+          {
+            "id": 122,
+            "occurred_at": "2026-12-09T16:56:09.829787+00:00",
+            "actor": {
+              "id": "77cdb77d-a94e-42c9-85b5-4c6d0b92379d",
+              "email": "pgd4e9b0@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "b-6",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "1f4d86ae4f77484f92b6b7db0d885a7856ecd593b3cd1a42a170d3220c8b9fb1",
+            "row_hash": "3238544a31c1602b2d238b88c882f8629fc6b50f35d9261e35210cd593ec4c0d"
+          },
+          {
+            "id": 121,
+            "occurred_at": "2026-12-09T16:56:09.827582+00:00",
+            "actor": {
+              "id": "77cdb77d-a94e-42c9-85b5-4c6d0b92379d",
+              "email": "pgd4e9b0@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "c-6",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "aa6b33e33a635585df50a98cbfbfef0db111b40cd03320a1287b8dfefa2cf964",
+            "row_hash": "1f4d86ae4f77484f92b6b7db0d885a7856ecd593b3cd1a42a170d3220c8b9fb1"
+          },
+          {
+            "id": 120,
+            "occurred_at": "2026-12-09T16:56:09.825450+00:00",
+            "actor": {
+              "id": "77cdb77d-a94e-42c9-85b5-4c6d0b92379d",
+              "email": "pgd4e9b0@x.com",
+              "role": "superadmin"
+            },
+            "action": "user.update",
+            "target_type": "user",
+            "target_id": "a-5",
+            "before": null,
+            "after": null,
+            "reason": null,
+            "approval_id": null,
+            "ip_address": null,
+            "user_agent": null,
+            "request_id": null,
+            "prev_hash": "40a3e793754b1b0354dcb132c8ea12b67219f592e941eb5ff976b5e3510339b7",
+            "row_hash": "aa6b33e33a635585df50a98cbfbfef0db111b40cd03320a1287b8dfefa2cf964"
+          }
+        ],
+        "total": 169,
+        "limit": 50,
+        "offset": 0
+      },
+      "error": null,
+      "request_id": "eb9ce07ce9ad482dbd8f31c1e1859246"
+    }
+  }
+}

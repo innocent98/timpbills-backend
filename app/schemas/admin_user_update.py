@@ -32,3 +32,5 @@ class AdminUserUpdateRequest(BaseModel):
     full_name: str | None = Field(default=None, min_length=2, max_length=80)
     email: EmailStr | None = None
     phone: str | None = None
+    # Optional so existing clients keep working; recorded in the audit log.
+    reason: str | None = Field(default=None, min_length=3, max_length=500)

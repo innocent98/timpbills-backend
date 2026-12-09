@@ -1,0 +1,36 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_statements.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. Body is the CSV split into lines for readability.",
+  "request": {
+    "method": "GET",
+    "path": "/statements/download?from=2026-11-01&to=2026-11-30&format=csv",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-disposition": "attachment; filename=\"timpbills-statement-2026-11-01-to-2026-11-30.csv\"",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+      "content-type": "text/csv; charset=utf-8"
+    },
+    "body": [
+      "Date,Reference,Type,Description,Status,Credit,Debit",
+      "2026-11-02 09:00,TMPST000000001,Wallet funding,Wallet funding,success,120000.00,",
+      "2026-11-03 10:00,TMPST000000002,Transfer sent,To Ada Obi: Lunch,success,,2500.00",
+      "2026-11-04 11:00,TMPST000000003,Bank transfer,\"To Rent Landlord, ACCESS BANK\",success,,30000.00",
+      "2026-11-04 11:00,TMPST000000004,Transfer fee,Transfer fee,success,,10.00",
+      "2026-11-05 08:00,TMPST000000005,Airtime,Airtime,success,,1000.00",
+      "2026-11-06 10:00,TMPST000000006,Data,Data,failed,,2000.00",
+      "2026-11-06 10:00,TMPST000000007,Refund,Refund,success,2000.00,",
+      "2026-11-07 12:00,TMPST000000008,Transfer received,From Ben Eze,success,4000.00,",
+      "2026-11-08 13:00,TMPST000000009,Transfer sent,To =HYPERLINK(1): +cmd|x,success,,700.00",
+      "2026-11-09 14:00,TMPST000000010,Gift card,Gift card,pending,,5000.00",
+      "",
+      "Total credits,124000.00",
+      "Total debits,39210.00"
+    ]
+  }
+}
