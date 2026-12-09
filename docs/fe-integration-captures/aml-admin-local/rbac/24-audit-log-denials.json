@@ -1,0 +1,70 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/audit-log",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "id": 226,
+            "occurred_at": "2026-12-09T17:23:11.545140+00:00",
+            "actor": {
+              "id": "96255ed4-c76f-4dcf-8dc0-84a5b72901c1",
+              "email": "finance@rbac.example.com",
+              "role": "finance"
+            },
+            "action": "admin.permission_denied",
+            "target_type": "permission",
+            "target_id": "users.view",
+            "before": null,
+            "after": {
+              "path": "/api/v1/admin/users",
+              "method": "GET"
+            },
+            "reason": null,
+            "approval_id": null,
+            "ip_address": "127.0.0.1",
+            "user_agent": "python-httpx/0.27.2",
+            "request_id": "6a80192059a6439a87be7520347cfe96",
+            "prev_hash": "bdc8577eb9cf5caeb01d3ff6fad84779fd9d3535f34f5666457f73dd602e9dbb",
+            "row_hash": "637da9c20297c485da8091f7cf41dbc6b9943b3f87e896a635d4f996b7d966a3"
+          },
+          {
+            "id": 224,
+            "occurred_at": "2026-12-09T17:23:11.487095+00:00",
+            "actor": {
+              "id": "345883d4-c23b-4077-8444-df7565bbdfb1",
+              "email": "support@rbac.example.com",
+              "role": "support"
+            },
+            "action": "admin.permission_denied",
+            "target_type": "permission",
+            "target_id": "admins.manage",
+            "before": null,
+            "after": {
+              "path": "/api/v1/admin/admins",
+              "method": "GET"
+            },
+            "reason": null,
+            "approval_id": null,
+            "ip_address": "127.0.0.1",
+            "user_agent": "python-httpx/0.27.2",
+            "request_id": "6093c44f4f6f4ec0a2004ec094c5076c",
+            "prev_hash": "c8b5fe998a7e8cb43e50dd228d30d2f5325e86180a89fc1257e0ece0e4321eab",
+            "row_hash": "b07acc8b4750b9c5e5ccb7946d4087bba6d8f23ae83862e2cb20610aac5b9b13"
+          }
+        ],
+        "total": 9,
+        "limit": 2,
+        "offset": 0
+      },
+      "error": null,
+      "request_id": "e1ff4a3b923a4865b7848ee9982f650a"
+    }
+  }
+}
