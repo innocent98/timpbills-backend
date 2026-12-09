@@ -328,3 +328,10 @@ def test_payload_hash_is_stable_and_action_bound():
     p = {"key": KEY, "value": "1"}
     assert payload_hash("setting.change", p) == payload_hash("setting.change", dict(reversed(list(p.items()))))
     assert payload_hash("setting.change", p) != payload_hash("admin.reset_2fa", p)
+
+
+def test_expiry_sweep_is_scheduled():
+    from app.workers.celery_app import celery_app
+
+    entry = celery_app.conf.beat_schedule["expire-admin-approvals-hourly"]
+    assert entry["task"] == "app.workers.tasks.admin_tasks.expire_admin_approvals"
