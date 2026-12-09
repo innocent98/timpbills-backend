@@ -1,6 +1,6 @@
 """favourites: saved Timpbills people and bank accounts per user
 
-Revision ID: 202612140001
+Revision ID: 202612180001
 Revises: 202612130001
 Create Date: 2026-12-14 00:01:00.000000
 
@@ -11,7 +11,7 @@ from sqlalchemy.dialects import postgresql
 
 from alembic import op
 
-revision = "202612140001"
+revision = "202612180001"
 down_revision = "202612130001"
 branch_labels = None
 depends_on = None

@@ -23,7 +23,7 @@ One small PR per item to `develop`, each with SOP, FE guide `docs/fe-integration
 - [ ] Gap 1 and 2: recent Timpbills recipients and favourites (`feature/ui-recents-favourites`; SOP `docs/sop/2026-12-09-ui-recents-favourites.md`)
   - [x] `GET /transfers/p2p/recents`, derived from the caller's own p2p history, masked phone, `recipient_ref` reuse
   - [x] `/favourites` list, add (timpbills, bank typed, bank from resolve), delete, cap 50, idempotent
-  - [x] `favourites` table and migration `202612140001`; anonymisation purge
+  - [x] `favourites` table and migration `202612180001`; anonymisation purge
   - [x] Tests, local captures, FE guide, SOP
   - [ ] Privacy review recorded, CI green, merged
 - [ ] Gap 6: spend summary (`feature/ui-spend-summary`)
