@@ -133,6 +133,25 @@ async def shutdown_http() -> None:
         _shared_client = None
 
 
+def _commission_from(tx: dict[str, Any]) -> tuple[Decimal | None, str | None]:
+    """``(rate, rate_type)`` from ``commission_details``; ``(None, None)`` when
+    absent or unreadable. Never raises: commission is bookkeeping, it must not
+    be able to change the outcome of a purchase."""
+    details = tx.get("commission_details")
+    if not isinstance(details, dict):
+        return None, None
+    rate_type = str(details.get("rate_type") or "").lower()
+    if rate_type not in {"percent", "flat"}:
+        return None, None
+    try:
+        rate = Decimal(str(details.get("rate")))
+    except (InvalidOperation, ValueError):
+        return None, None
+    if not rate.is_finite() or rate < 0:
+        return None, None
+    return rate, rate_type
+
+
 def translate_response(
     body: dict[str, Any], *, request_id: str, requested: Decimal,
     pay_response: bool = False,
@@ -175,12 +194,15 @@ def translate_response(
                 or body.get("amount")
                 or requested
             )
+            rate, rate_type = _commission_from(tx)
             return BillPurchaseResponse(
                 request_id=request_id, transaction_id=tx_id,
                 status=BillDeliveryStatus.delivered, code=code,
                 requested_amount_ngn=requested,
                 delivered_amount_ngn=delivered_amt,
                 description=description or "Requery: delivered",
+                commission_rate=rate,
+                commission_rate_type=rate_type,
                 raw=body,
             )
         if nested_status in {"failed", "reversed"}:
