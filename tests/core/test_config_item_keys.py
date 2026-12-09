@@ -17,6 +17,7 @@ _BASE = {
     "ANCHOR_WEBHOOK_ALLOWED_IPS": "203.0.113.7",
     "TERMII_API_KEY": "tm",
     "RESEND_API_KEY": "re",
+    "ANCHOR_OWN_BANK_CODE": "999999",  # placeholder, not a real bank
 }
 
 

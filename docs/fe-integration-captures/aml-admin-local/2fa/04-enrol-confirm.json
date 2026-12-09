@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/2fa/enrol/confirm",
+    "body": {
+      "enrol_token": "<enrol-token>",
+      "code": "<6-digit-code>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "status": "ok",
+        "admin": {
+          "id": "a3282409-2979-4aef-b955-3b99e33c1d46",
+          "email": "boss@twofa.example.com",
+          "full_name": "Capture Admin",
+          "role": "superadmin"
+        },
+        "csrf_token": "<csrf-token>",
+        "recovery_codes": [
+          "<recovery-code>",
+          "<recovery-code>",
+          "<recovery-code>",
+          "<recovery-code>",
+          "<recovery-code>",
+          "<recovery-code>",
+          "<recovery-code>",
+          "<recovery-code>",
+          "<recovery-code>",
+          "<recovery-code>"
+        ]
+      },
+      "error": null,
+      "request_id": "8e2bbd6a2cdd4c96bf0126ba9e318f59"
+    }
+  }
+}

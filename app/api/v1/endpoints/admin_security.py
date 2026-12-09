@@ -3,7 +3,7 @@
 ``GET /admin/me`` tells the console who is signed in and what they may do (the
 server stays the authority; the console only hides what it cannot do).
 ``/admin/admins`` lets a super admin create admins and change role or active
-flag. 2FA enrolment and session endpoints are added by the 2FA PR.
+flag. Two-factor enrolment and step-up are in ``admin_2fa.py``.
 """
 from typing import Annotated
 from uuid import UUID
@@ -12,10 +12,18 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_db, require_admin, require_admin_csrf, require_permission
+from app.api.deps import (
+    get_admin_session_store,
+    get_db,
+    require_admin,
+    require_admin_csrf,
+    require_permission,
+)
 from app.db.models.admin_user import AdminRole, AdminUser
 from app.services.admin_management_service import AdminManagementError, AdminManagementService
 from app.services.admin_permissions import PERMISSIONS
+from app.services.admin_session_store import AdminSessionStore
+from app.services.admin_totp_service import AdminTotpService
 from app.utils.responses import success
 
 router = APIRouter(prefix="/admin", tags=["admin-security"])
@@ -37,6 +45,7 @@ def _admin_dict(a: AdminUser) -> dict:
 async def admin_me(
     request: Request,
     admin: Annotated[AdminUser, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
 ):
     """The signed-in admin, their role and effective permissions."""
     return success(
@@ -48,8 +57,7 @@ async def admin_me(
                 "role": admin.role.value,
             },
             "permissions": sorted(PERMISSIONS[admin.role]),
-            # Two-factor enrolment arrives with the 2FA PR; until then no admin is enrolled.
-            "mfa_enrolled": False,
+            "mfa_enrolled": AdminTotpService(db).is_enrolled(admin.id),
         },
         request_id=getattr(request.state, "request_id", None),
     )
@@ -74,8 +82,8 @@ class CreateAdminRequest(BaseModel):
     email: EmailStr
     full_name: str = Field(min_length=2, max_length=80)
     role: AdminRole
-    # Initial password, handed over out of band; 2FA enrolment is forced at first
-    # sign-in once the 2FA PR lands.
+    # Initial password, handed over out of band; the new admin sets up two-factor
+    # at their first sign-in.
     password: str = Field(min_length=12, max_length=200)
 
 
@@ -127,6 +135,7 @@ async def admin_update_admin(
     request: Request,
     admin: Annotated[AdminUser, Depends(require_permission("admins.manage"))],
     db: Annotated[Session, Depends(get_db)],
+    store: Annotated[AdminSessionStore, Depends(get_admin_session_store)],
 ):
     try:
         updated = AdminManagementService(db).update(
@@ -135,4 +144,8 @@ async def admin_update_admin(
         )
     except AdminManagementError as exc:
         _raise(exc)
+    if not updated.is_active:
+        # Switching an admin off ends every session they hold, so reactivating
+        # them later cannot bring an old cookie back to life.
+        await store.revoke_all(str(updated.id))
     return success(_admin_dict(updated), request_id=getattr(request.state, "request_id", None))
