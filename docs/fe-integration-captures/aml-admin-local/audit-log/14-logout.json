@@ -1,0 +1,18 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/logout",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "logged_out": true
+      },
+      "error": null,
+      "request_id": "0d2ed380a33b4e4b968185fb5f79b24b"
+    }
+  }
+}

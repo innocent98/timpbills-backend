@@ -1,0 +1,26 @@
+{
+  "_note": "Captured from the running app (local uvicorn) by scripts/capture_bank_logo_url.py.",
+  "request": {
+    "method": "GET",
+    "path": "/static/bank-logos/999999.png",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json",
+      "content-length": "143"
+    },
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "NOT_FOUND",
+        "message": "Not found",
+        "details": null
+      },
+      "request_id": "56663574eb5e43249f9a9d3e15c41aff"
+    }
+  }
+}

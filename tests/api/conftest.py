@@ -16,7 +16,7 @@ from app.api.deps import get_db, get_redis
 from app.core.config import settings
 from app.core.limiter import limiter
 from app.core.security import hash_password
-from app.db.models.admin_user import AdminUser
+from app.db.models.admin_user import AdminRole, AdminUser
 from app.main import app
 from app.services.admin_session_store import AdminSessionStore
 
@@ -74,9 +74,9 @@ async def login_admin(admin_ctx):
     """
     c, db, fake_redis = admin_ctx
 
-    async def _login(*, email="ops@x.com"):
+    async def _login(*, email="ops@x.com", role=AdminRole.superadmin):
         admin = AdminUser(
-            email=email, password_hash=hash_password("pw"), full_name="Ops"
+            email=email, password_hash=hash_password("pw"), full_name="Ops", role=role
         )
         db.add(admin)
         db.commit()
