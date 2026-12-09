@@ -1,0 +1,73 @@
+{
+  "step": "35-transactions-u3-after-bill",
+  "user": "test user 3",
+  "note": "airtime success, earlier failed airtime + refund; the hidden migration row must not appear",
+  "elapsed_s": 0.47,
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/transactions?limit=10",
+    "headers": {
+      "X-App-Version": "1.2.8+11",
+      "X-App-Platform": "ios",
+      "Authorization": "PLACEHOLDER_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "reference": "202612090835TMPf38e28RX5YFDHBA7",
+            "type": "airtime",
+            "status": "success",
+            "amount": "100.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-09T07:35:20.519892Z",
+            "meta": {
+              "phone": "PLACEHOLDER_PHONE",
+              "network": "MTN",
+              "paid_from": "anchor",
+              "service_id": "mtn",
+              "vtpass_transaction_id": "17968017216962761287954561"
+            }
+          },
+          {
+            "reference": "202612090834TMPRf38e28E71MZG7W7N",
+            "type": "refund",
+            "status": "success",
+            "amount": "100.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-09T07:34:36.163272Z",
+            "meta": {
+              "original_type": "airtime",
+              "original_reference": "202612090834TMPf38e28X7476F63ZH"
+            }
+          },
+          {
+            "reference": "202612090834TMPf38e28X7476F63ZH",
+            "type": "airtime",
+            "status": "failed",
+            "amount": "100.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-09T07:34:27.068519Z",
+            "meta": {
+              "phone": "PLACEHOLDER_PHONE_U3",
+              "network": "MTN",
+              "paid_from": "anchor",
+              "service_id": "mtn"
+            }
+          }
+        ],
+        "total": 3
+      },
+      "error": null,
+      "request_id": "6f4408b7595b4765b5c75a9b1cc4b22c"
+    }
+  }
+}

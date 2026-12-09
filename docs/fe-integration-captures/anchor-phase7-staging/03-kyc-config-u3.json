@@ -1,0 +1,32 @@
+{
+  "step": "03-kyc-config-u3",
+  "user": "test user 3",
+  "note": "anchor_enabled true; Dojah ids replaced with placeholders",
+  "elapsed_s": 0.47,
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/kyc/config",
+    "headers": {
+      "X-App-Version": "1.2.8+11",
+      "X-App-Platform": "ios",
+      "Authorization": "PLACEHOLDER_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "app_id": "PLACEHOLDER_DOJAH_APP_ID",
+        "public_key": "PLACEHOLDER_DOJAH_PUBLIC_KEY",
+        "bvn_widget_id": "PLACEHOLDER_BVN_WIDGET_ID",
+        "nin_widget_id": "PLACEHOLDER_NIN_WIDGET_ID",
+        "environment": "sandbox",
+        "anchor_enabled": true
+      },
+      "error": null,
+      "request_id": "a2629a90141c431e87d7e496048bdb52"
+    }
+  }
+}

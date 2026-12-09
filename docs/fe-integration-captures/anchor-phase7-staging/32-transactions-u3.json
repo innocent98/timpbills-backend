@@ -1,0 +1,28 @@
+{
+  "step": "32-transactions-u3",
+  "user": "test user 3",
+  "note": "the migration move writes a hidden TransactionType.migration row; it must not show here",
+  "elapsed_s": 0.49,
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/transactions?limit=10",
+    "headers": {
+      "X-App-Version": "1.2.8+11",
+      "X-App-Platform": "ios",
+      "Authorization": "PLACEHOLDER_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [],
+        "total": 0
+      },
+      "error": null,
+      "request_id": "b877974122174d66aed1fb9ead7883ce"
+    }
+  }
+}

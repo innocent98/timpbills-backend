@@ -1,0 +1,6 @@
+# scripts/deactivate_paystack_dvas.py (no --apply = dry run), staging, 2026-12-09. active=2: one real staging DVA (older account) and test user 3's seeded fake DVA row. Not applied (no Paystack call in this pass).
+DRY RUN
+active=2
+active_missing_paystack_id=0
+pending_untouched=0
+already_deactivated=0

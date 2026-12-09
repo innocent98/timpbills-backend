@@ -1,0 +1,46 @@
+{
+  "step": "16-activate-u3-replay-same-bvn",
+  "user": "test user 3",
+  "note": "the first successful call was made by the R1 app on the simulator (sim step 2); this is the same BVN again a few seconds later, which the endpoint answers like the first success",
+  "elapsed_s": 0.81,
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/account/bank/activate",
+    "headers": {
+      "X-App-Version": "1.2.8+11",
+      "X-App-Platform": "ios",
+      "Content-Type": "application/json",
+      "Authorization": "PLACEHOLDER_TOKEN"
+    },
+    "body": {
+      "bvn": "PLACEHOLDER_BVN",
+      "gender": "male",
+      "address": {
+        "line1": "PLACEHOLDER_LINE1",
+        "city": "Ikeja",
+        "state": "Abia"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "enabled": true,
+        "status": "awaiting_bvn",
+        "account_number": null,
+        "account_name": null,
+        "bank_name": null,
+        "bvn_phone_masked": null,
+        "needs_phone_input": false,
+        "message": null,
+        "bvn_step_available": false,
+        "activation_available": false,
+        "receiving_enabled": false
+      },
+      "error": null,
+      "request_id": "693d2637929d4d42a0c29287aada8bed"
+    }
+  }
+}

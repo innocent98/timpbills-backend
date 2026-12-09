@@ -1,0 +1,28 @@
+# scripts/send_anchor_notices.py <kind> (no --apply = dry run), staging, 2026-12-09, before test user 3 activated. Not applied: the script has no user filter and switch/frozen_reminder would reach 3 non-test staging accounts.
+
+$ send_anchor_notices.py switch
+DRY RUN
+kind=switch
+candidates=4
+already_sent=0
+eligible=4
+
+$ send_anchor_notices.py frozen_reminder
+DRY RUN
+kind=frozen_reminder
+candidates=4
+already_sent=0
+eligible=4
+
+$ send_anchor_notices.py moved_backfill
+DRY RUN
+kind=moved_backfill
+eligible=0
+
+$ send_anchor_notices.py dva_reminder --window-end 2027-01-08
+DRY RUN
+kind=dva_reminder
+candidates=0
+already_sent=0
+eligible=0
+skipped_no_new_account=2

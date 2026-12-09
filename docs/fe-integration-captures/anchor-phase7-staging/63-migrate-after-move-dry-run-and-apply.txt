@@ -1,0 +1,34 @@
+# migrate_wallets_to_anchor.py after test user 3's auto-migration (2026-12-09). Dry run, then --apply --user-id <test user 3> (approved by Adebayo): already done, nothing written.
+$ migrate_wallets_to_anchor.py
+DRY RUN
+eligible=0
+zero_balance=0
+skipped_in_flight=0
+skipped_not_active=3
+already_done=1
+needs_ops=0
+eligible_total_kobo=0
+batch_users=0
+batch_total_kobo=0
+over_max_total_users=0
+staged_outstanding_kobo=0
+master_needed_kobo=0
+master_floor_kobo=5000000
+master_available_kobo=95610800
+
+$ migrate_wallets_to_anchor.py --apply --user-id PLACEHOLDER_USER_U3
+APPLY
+eligible=0
+zero_balance=0
+skipped_in_flight=0
+skipped_not_active=0
+already_done=1
+needs_ops=0
+eligible_total_kobo=0
+batch_users=0
+batch_total_kobo=0
+over_max_total_users=0
+staged_outstanding_kobo=0
+master_needed_kobo=0
+master_floor_kobo=5000000
+master_available_kobo=95610800

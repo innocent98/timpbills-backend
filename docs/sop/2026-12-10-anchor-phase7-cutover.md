@@ -1,6 +1,6 @@
 # SOP: Anchor BaaS phase 7, Paystack migration and production cut-over (2026-12-10)
 
-> Status: code complete, **not merged**. PR A [#80](https://github.com/innocent98/timpbills-backend/pull/80) (`feature/anchor-phase7-rollout-gate`, Tasks 1 to 3) and PR B [#81](https://github.com/innocent98/timpbills-backend/pull/81) (`feature/anchor-phase7-migration`, Tasks 4 to 9, stacked on A by merge) are open to `develop`. Mobile R1 (Task 11) is on timpbills `main` at `64b295b`. Staging pass, captures and the FE guide (Task 13) follow the merge. Production stays exactly as today until the runbook says otherwise: `ANCHOR_ENABLED` is off in prod and every new switch fails closed.
+> Status: **merged to `develop` and live on staging** (image `dbd9a5a`). PR A [#80](https://github.com/innocent98/timpbills-backend/pull/80) (Tasks 1 to 3) and PR B [#81](https://github.com/innocent98/timpbills-backend/pull/81) (Tasks 4 to 9) merged. Mobile R1 (Task 11) is on timpbills `main` at `64b295b`. Tasks 12 and 13 ran on staging on 2026-12-09: see Verification. Production is next (Tasks 14 to 17). Production stays exactly as today until the runbook says otherwise: `ANCHOR_ENABLED` is off in prod and every new switch fails closed.
 >
 > **Before PR A merges**, staging needs `anchor_rollout = public` (lead's L3). Without the row the gate fails closed to `staff`, and every staging user who is not on the staff list goes back to the Paystack experience.
 
@@ -73,7 +73,23 @@ Alternatives rejected: an Alembic data migration to move balances (money never m
 - Local: tests of touched files only (252 in the last fix round), `ruff check` clean. `tests/pg` 8 of 8 on 12 consecutive runs against a scratch Postgres (container removed).
 - CI: PR A green on `378831b`; PR B CI on `99a3570` (see the ledger for the final result).
 - Mobile: 119 tests in touched files, `flutter analyze` clean of new issues; activation and update pages eyeballed on the iOS simulator with fake data. Banners covered by widget tests only.
-- Not yet verified live: everything on staging and production (Task 13 onward), the Paystack DVA deactivation call, old-build 426 rendering.
+- **Staging, 2026-12-09 (Tasks 12 and 13).** Captures are in `docs/fe-integration-captures/anchor-phase7-staging/`, the FE guide is `docs/fe-integration-guide-anchor-migration.md`, and the simulator pass is `sim-pass-2026-12-09.md` in the captures folder. Verified live:
+  - Public-mode wallet flags; 410 on card top-up; 403 `BVN_REQUIRED` on spend and P2P.
+  - Every activate error except `BVN_IN_USE` and the attempt cap.
+  - The L5 re-entry loop, through the sandbox "BVN in use", reaching the terminal `ACTIVATION_NEEDS_SUPPORT`.
+  - After the retry: account `active` 2 s after the 200, and the auto-migration of ₦1,000 in 2 s. The book transfer, the mirror and the Anchor balance all match, and both emails were sent.
+  - The migrate script is idempotent after the auto-move (`already_done=1`).
+  - A bill paid from the moved balance, and a failed bill refunded through Anchor.
+- **Task 12:** with min build 0 a header-less call passes. Raising the minimum on staging was declined, so the 426 was not seen.
+- **Staging data edits (approved):** test user 3 was seeded. Later its `l5_reentries` was reset and its KYC BVN tail was changed, to get past the spent sandbox BVN.
+- **NOT verified live:**
+  - 409 `BALANCE_MOVING` / `spend_locked_reason: "migrating"`. The window was not observed: rejections release the BVN at once, and the successful move took 2 s.
+  - 426 and old-build rendering, on iOS and Android.
+  - Staff mode.
+  - DVA credit forwarding.
+  - Notices `--apply` and DVA deactivation `--apply`: dry runs only, because neither script has a user filter.
+  - The real Paystack DVA deactivation and its effect on senders.
+  - Real Master funding by NIP, and live migration volume.
 
 ## Operate
 Settings (`app_settings`, no deploy):
@@ -138,5 +154,11 @@ Full cut-over order, watches and gates: `docs/deployment/anchor-cutover-runbook.
 - Inbound Anchor stamp duty on ₦10,000 credits could push users into `needs_ops` through the balance check: confirm in the live proof (Task 15 step 2).
 - Store builds unconfirmed; mobile R1 bumped to 1.2.8+11 on the assumption the stores hold 1.2.7+10 or lower. iOS "Update now" opens an App Store search until `--dart-define=APP_STORE_URL=...` is set.
 - Pre-existing dependency CVEs in `poetry.lock` (starlette, python-multipart, python-jose, ecdsa, black), not from this phase.
-- FE guide `docs/fe-integration-guide-anchor-migration.md` from staging captures (Task 13), including `spend_locked` / `spend_locked_reason` on `GET /wallet`.
-- Tasks 12 to 17 (old-build check, staging pass, production readiness, live proof, public cut-over, window close and PR C / mobile R2).
+- Tasks 14 to 17 (production readiness, live proof, public cut-over, window close and PR C / mobile R2). The live proof should cover what staging could not show: `BALANCE_MOVING`, 426 on an old build, staff mode, a forwarded DVA credit.
+- Notices and DVA deactivation scripts need a `--user-id` filter so they can be exercised on staging without reaching real users.
+- Mobile findings from the 2026-12-09 sim pass:
+  - the "Opening your account" card does not refresh after a rejection;
+  - the retry banner and the "team will review" message show together;
+  - "+ Fund" is shown on a frozen wallet;
+  - the PROFILE_INCOMPLETE error stays after the fields are filled;
+  - the failed airtime page says "Amount delivered".

@@ -1,0 +1,33 @@
+{
+  "step": "07-wallet-u3-no-version-header",
+  "user": "test user 3",
+  "note": "min_app_build_* = 0 on staging (not changed in this pass): no header still passes",
+  "elapsed_s": 0.47,
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/wallet",
+    "headers": {
+      "Authorization": "PLACEHOLDER_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "balance": "1000.00",
+        "balance_cap": "300000.00",
+        "currency": "NGN",
+        "provider": "paystack",
+        "card_funding_enabled": false,
+        "frozen_until_bvn": true,
+        "bank_transfers_enabled": false,
+        "spend_locked": false,
+        "spend_locked_reason": null
+      },
+      "error": null,
+      "request_id": "9d8f1fd4a62e488884eb9a7d0c1f8990"
+    }
+  }
+}

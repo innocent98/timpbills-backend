@@ -33,9 +33,9 @@ Plan: `docs/superpowers/plans/2026-12-10-anchor-phase7-cutover.md` (approved 202
 - [x] PR B whole-diff Opus review; should-fixes folded into `99a3570`
 - [x] Task 10 SOP, checklist, runbook draft
 - [x] Task 11 mobile R1 on timpbills `main` (`64b295b`): version header, update screen, activation, migration banner, 1.2.8+11
-- [ ] PR #80 and #81 CI green, merged on Adebayo's word (staging `anchor_rollout = public` row first, L3)
-- [ ] Task 12 old-build 426 behaviour check (lead)
-- [ ] Task 13 staging journey, captures, FE guide `docs/fe-integration-guide-anchor-migration.md`, iOS simulator pass
+- [x] PR #80 and #81 CI green, merged on Adebayo's word (staging `anchor_rollout = public` row first, L3); staging image `dbd9a5a`
+- [x] Task 12 old-build behaviour check (2026-12-09): with min build 0 a header-less call passes [P7-07]/[P7-08]; raising `min_app_build_ios` on staging was declined, so the 426 and old-build rendering (iOS and Android) stay NOT verified live
+- [x] Task 13 staging journey (2026-12-09): captures `docs/fe-integration-captures/anchor-phase7-staging/`, FE guide `docs/fe-integration-guide-anchor-migration.md`, sim pass `sim-pass-2026-12-09.md` (steps 2 to 4 PASS, 5 partial, 1 and 6 not run). L5 activation, auto-migration (₦1,000 in 2 s) and a bill from the moved balance verified live; BALANCE_MOVING, 426, staff mode, DVA forward, notices and DVA deactivation applies NOT verified live
 - [ ] Task 14 production readiness
 - [ ] Task 15 live proof, staff only
 - [ ] Task 16 public cut-over
@@ -47,6 +47,9 @@ Plan: `docs/superpowers/plans/2026-12-10-anchor-phase7-cutover.md` (approved 202
   - [ ] Inbound stamp duty on ₦10,000 credits vs the migration balance check (live proof)
   - [ ] Store builds unconfirmed; iOS `APP_STORE_URL` define for "Update now"
   - [ ] Pre-existing dependency CVEs in `poetry.lock`
+  - [ ] Mobile (sim pass 2026-12-09): Home "Opening your account" card never refreshes after a rejection (needs polling); rejected state shows the retry banner and "team will review" together; "+ Fund" shown on a frozen wallet; PROFILE_INCOMPLETE error stays after the fields are filled; failed airtime page says "Amount delivered"
+  - [ ] Notices and DVA deactivation scripts need a `--user-id` filter so staging runs cannot reach real users
+  - [ ] Staging: the fixed Anchor sandbox BVN is spent; L5 probes need a fresh BVN and KYC tail
 
 ## ✅ Anchor BaaS wallet, phase 1 foundations (merged 2026-12-02: #57 `9856ece`, env #58 `de69efd`)
 

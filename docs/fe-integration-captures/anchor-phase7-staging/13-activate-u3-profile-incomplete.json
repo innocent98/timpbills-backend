@@ -1,0 +1,37 @@
+{
+  "step": "13-activate-u3-profile-incomplete",
+  "user": "test user 3",
+  "note": "right BVN tail, gender and address missing",
+  "elapsed_s": 0.48,
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/account/bank/activate",
+    "headers": {
+      "X-App-Version": "1.2.8+11",
+      "X-App-Platform": "ios",
+      "Content-Type": "application/json",
+      "Authorization": "PLACEHOLDER_TOKEN"
+    },
+    "body": {
+      "bvn": "PLACEHOLDER_BVN"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "PROFILE_INCOMPLETE",
+        "message": "Some details are missing before we can open your account",
+        "details": {
+          "fields": [
+            "gender",
+            "address"
+          ]
+        }
+      },
+      "request_id": "23b090cddd1741a79a04cd5053f9902f"
+    }
+  }
+}

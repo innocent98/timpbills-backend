@@ -1,0 +1,12 @@
+{
+  "note": "Anchor SANDBOX balances read 2026-12-09 after the move (GET /accounts/balance/{id}); ids withheld",
+  "test_user_3_deposit": {
+    "availableBalance_kobo": 100000,
+    "ledgerBalance_kobo": 100000
+  },
+  "master": {
+    "availableBalance_kobo": 95610800,
+    "before_activation_kobo": 95710800
+  },
+  "mirror_wallets_balance": "1000.00"
+}
