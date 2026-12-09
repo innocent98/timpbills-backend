@@ -720,3 +720,17 @@ async def test_enroll_with_wrong_pin_sets_no_marker(client, db_session):
     assert await client._fake_redis.exists(f"bio_pay_ok:{user.id}:{bsid_a}") == 0
     r = await _pay_verify(client, key, user, _bearer(a))
     assert r.status_code == 403 and r.json()["error"]["code"] == "PIN_REQUIRED"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state", ["suspended", "closed"])
+async def test_suspended_or_closed_user_403_account_suspended(client, db_session, state):
+    """AML Task 5a: no token by biometric sign-in for a suspended or closed user."""
+    from app.db.models._enums import UserAccessState
+
+    user, _, kid, _ = await _enrolled(client, db_session)
+    user.access_state = UserAccessState(state)
+    db_session.commit()
+    r = await _chal(client, kid)
+    assert r.status_code == 403
+    assert r.json()["error"]["code"] == "ACCOUNT_SUSPENDED"

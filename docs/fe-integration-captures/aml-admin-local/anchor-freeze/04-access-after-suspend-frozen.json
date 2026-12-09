@@ -1,0 +1,55 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/users/24a46ef4-0a23-4daf-bb80-b9d786aacca1/access",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "user_id": "24a46ef4-0a23-4daf-bb80-b9d786aacca1",
+        "access_state": "suspended",
+        "access_changed_at": "2026-12-09T21:49:23.908852+00:00",
+        "access_reason_code": "mule_activity",
+        "access_changed_by": "00aa96c3-36a4-4a66-a639-6770c797953f",
+        "lift_needs_approval": true,
+        "reason_codes": [
+          "fraud_suspected",
+          "aml_alert",
+          "mule_activity",
+          "account_takeover",
+          "sanctions_match",
+          "law_enforcement_request",
+          "anchor_request",
+          "kyc_failure",
+          "customer_request",
+          "other"
+        ],
+        "anchor_freeze": {
+          "frozen_by_us_at": "2026-12-09T21:49:24.953857+00:00",
+          "last_error": null,
+          "closed_by_deletion": false
+        },
+        "events": [
+          {
+            "id": "6e084b30-47bc-4684-b072-3ff11100f419",
+            "from_state": "active",
+            "to_state": "suspended",
+            "reason_code": "mule_activity",
+            "note": "Linked to two reported accounts",
+            "notify": true,
+            "notify_off_reason": null,
+            "actor_admin_id": "00aa96c3-36a4-4a66-a639-6770c797953f",
+            "approval_id": null,
+            "case_id": null,
+            "created_at": "2026-12-09T21:49:23.908852+00:00"
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "bc8a5267e39d4c829de5dc0e0903b8a6"
+    }
+  }
+}

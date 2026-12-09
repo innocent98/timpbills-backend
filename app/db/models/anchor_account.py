@@ -115,5 +115,9 @@ class AnchorAccount(Base, TimestampMixin):
 
     # When the balance reconciler last compared this account to the mirror.
     reconciled_at = Column(DateTime(timezone=True), nullable=True, index=True)
+    # AML Task 5b: set only when WE froze the account because the user was
+    # suspended or closed; we only ever unfreeze accounts we froze.
+    compliance_frozen_at = Column(DateTime(timezone=True), nullable=True)
+    compliance_freeze_error = Column(String(64), nullable=True)
 
     user = relationship("User", back_populates="anchor_account")

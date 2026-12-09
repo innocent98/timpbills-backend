@@ -187,6 +187,38 @@ def _reset_execute(db: Session, approval: AdminApproval, approver: AdminUser, ct
     )
 
 
+# ----- user.reactivate / user.close (AML Task 5a) ----------------------------
+def _user_action(action: str):
+    from app.services.user_access_service import (  # noqa: PLC0415
+        UserAccessError,
+        UserAccessService,
+    )
+
+    def _as_approval_error(exc: UserAccessError) -> AdminApprovalError:
+        return AdminApprovalError(exc.code, exc.status, exc.message, exc.details)
+
+    def validate(db: Session, payload: dict, actor: AdminUser) -> dict:
+        try:
+            return UserAccessService.validate_payload(db, payload, action)
+        except UserAccessError as exc:
+            raise _as_approval_error(exc) from None
+
+    def execute(db: Session, approval: AdminApproval, approver: AdminUser, ctx: ExecContext) -> None:
+        try:
+            UserAccessService.execute_approved(
+                db, approval=approval, approver=approver, action=action,
+                request=ctx.request, after_commit=ctx.after_commit,
+            )
+        except UserAccessError as exc:
+            raise _as_approval_error(exc) from None
+
+    return validate, execute
+
+
+_reactivate_validate, _reactivate_execute = _user_action("reactivate")
+_close_validate, _close_execute = _user_action("close")
+
+
 def _p(permission: str):
     return lambda payload: permission
 
@@ -218,6 +250,27 @@ ACTIONS: dict[str, ActionSpec] = {
         validate=_super_validate, execute=_super_execute,
         summarize=lambda p: {"email": p["email"], "full_name": p["full_name"], "role": p["role"]},
         target=lambda p: ("admin", p["email"]),
+    ),
+    "user.reactivate": ActionSpec(
+        request_permission=_p("users.reactivate.request"),
+        approve_permission=_p("users.reactivate.approve"),
+        validate=_reactivate_validate, execute=_reactivate_execute,
+        summarize=lambda p: {"user_id": p["user_id"], "from_state": p["from_state"],
+                             "to_state": "active", "reason_code": p["reason_code"]},
+        target=lambda p: ("user", p["user_id"]),
+        view_permission="users.restrict",
+        allow_break_glass=False,
+    ),
+    "user.close": ActionSpec(
+        request_permission=_p("users.reactivate.request"),
+        approve_permission=_p("users.reactivate.approve"),
+        validate=_close_validate, execute=_close_execute,
+        summarize=lambda p: {"user_id": p["user_id"], "from_state": p["from_state"],
+                             "to_state": "closed", "reason_code": p["reason_code"],
+                             "close_reason": p.get("close_reason")},
+        target=lambda p: ("user", p["user_id"]),
+        view_permission="users.restrict",
+        allow_break_glass=False,
     ),
     "admin.reset_2fa": ActionSpec(
         request_permission=_p("admins.manage"), approve_permission=_p("admins.approve"),

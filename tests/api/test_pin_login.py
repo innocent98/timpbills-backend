@@ -326,3 +326,22 @@ async def test_pin_login_inactive_account_returns_403(client, db_session):
     )
     assert r.status_code == 403, r.text
     assert r.json()["error"]["code"] == "ACCOUNT_DISABLED"
+
+
+@pytest.mark.asyncio
+async def test_pin_login_suspended_user_returns_403_account_suspended(client, db_session):
+    """AML Task 5a: a suspended user cannot mint tokens by PIN login either."""
+    from app.db.models._enums import UserAccessState
+
+    user, refresh_token, jti = _seed_user_with_active_refresh(db_session)
+    store = RedisTokenStore(redis=client._fake_redis)  # type: ignore[attr-defined]
+    await store.save(user_id=str(user.id), jti=jti, ttl_seconds=30 * 86400)
+    user.access_state = UserAccessState.suspended
+    db_session.commit()
+
+    r = await client.post(
+        "/api/v1/auth/pin-login", json={"refresh_token": refresh_token, "pin": "1234"}
+    )
+    assert r.status_code == 403, r.text
+    assert r.json()["error"]["code"] == "ACCOUNT_SUSPENDED"
+    assert "access_token" not in r.text

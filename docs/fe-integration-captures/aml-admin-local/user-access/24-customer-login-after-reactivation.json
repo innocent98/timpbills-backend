@@ -1,0 +1,31 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/auth/login",
+    "body": {
+      "phone": "+2348000000101",
+      "password": "<generated per run>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "next_action": "tokens_issued",
+        "pin_set": true,
+        "email": "customer@access.example.com",
+        "tokens": {
+          "access_token": "<access-token>",
+          "refresh_token": "<refresh-token>",
+          "expires_in": 604800
+        },
+        "pin_setup_token": null,
+        "phone_otp_sent": null,
+        "email_otp_sent": null
+      },
+      "error": null,
+      "request_id": "08ccf15488ff42a89ac8d57c81f57fe3"
+    }
+  }
+}

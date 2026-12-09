@@ -83,3 +83,6 @@ class UserResponse(BaseModel):
     biometric_enabled: bool = False
     biometric_device_id: str | None = None
     biometric_login_available: bool = False
+    # AML Task 5a: "active" or "restricted" (a suspended user never gets here).
+    # The app shows a neutral banner when restricted; never the reason.
+    access_state: str = "active"

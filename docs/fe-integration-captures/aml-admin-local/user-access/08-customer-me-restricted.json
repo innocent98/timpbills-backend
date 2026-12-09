@@ -1,0 +1,34 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/auth/me",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "user_id": "67951319-0f89-4b5f-a7e5-4cf4a8eae699",
+        "email": "customer@access.example.com",
+        "phone": "+2348000000101",
+        "full_name": "Demo Customer",
+        "email_verified": true,
+        "phone_verified": true,
+        "pin_set": true,
+        "kyc_level": 1,
+        "date_of_birth": null,
+        "gender": null,
+        "address": null,
+        "avatar_url": null,
+        "biometric_available": true,
+        "biometric_enabled": false,
+        "biometric_device_id": null,
+        "biometric_login_available": false,
+        "access_state": "restricted"
+      },
+      "error": null,
+      "request_id": "cba1b1fc6d414e209894f70522cf5126"
+    }
+  }
+}
