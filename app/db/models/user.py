@@ -1,7 +1,7 @@
 import enum
 import uuid
 
-from sqlalchemy import Boolean, Column, Date, DateTime, Enum, ForeignKey, String, Text
+from sqlalchemy import Boolean, Column, Date, DateTime, Enum, ForeignKey, Integer, String, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 
@@ -115,6 +115,15 @@ class User(TimestampMixin, Base):
     nin_ciphertext = Column(Text, nullable=True)
     nin_bidx = Column(String(64), nullable=True, unique=True, index=True)
     pii_purge_after = Column(DateTime(timezone=True), nullable=True)
+
+    # Finding (h): the app build this user last called us with, written at most
+    # once an hour by ``app_build_tracker``. A NULL build with a fresh
+    # ``last_seen_at`` means an active pre-R1 build (no X-App-Version header).
+    # Totals and notice targeting only; never shown to the user.
+    # Migration 202612110001 added the columns.
+    last_seen_app_build = Column(Integer, nullable=True)
+    last_seen_app_platform = Column(String(16), nullable=True)
+    last_seen_at = Column(DateTime(timezone=True), nullable=True, index=True)
 
     anchor_account = relationship(
         "AnchorAccount",
