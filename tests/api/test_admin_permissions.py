@@ -51,20 +51,70 @@ def _admin_routes():
                 yield m, r
 
 
+def test_no_mounted_sub_app_can_bypass_the_walk():
+    """A Mount would hide its routes from the walk below, so none may exist."""
+    from starlette.routing import Mount
+
+    assert [r.path for r in app.routes if isinstance(r, Mount)] == []
+
+
 def test_every_admin_route_declares_a_permission():
     """Review Focus 1: a route added without a permission is open to every admin.
-    Walks every route under /admin."""
+    Walks EVERY route in the app (any prefix, e.g. a later /aml router): wherever
+    ``require_admin`` is in the dependency tree, a permission must be too."""
     missing = []
-    for method, r in _admin_routes():
-        key = (method, r.path)
-        if key in PUBLIC:
+    for r in app.routes:
+        if not isinstance(r, APIRoute):
             continue
-        if key in AUTHENTICATED_ONLY:
-            assert _needs_admin(r), f"{key} must at least require an admin session"
-            continue
-        if not _permission_of(r):
-            missing.append(key)
+        for method in sorted(r.methods - {"HEAD", "OPTIONS"}):
+            key = (method, r.path)
+            if key in PUBLIC:
+                continue
+            if key in AUTHENTICATED_ONLY:
+                assert _needs_admin(r), f"{key} must at least require an admin session"
+                continue
+            if (_needs_admin(r) or r.path.startswith(API)) and not _permission_of(r):
+                missing.append(key)
     assert missing == [], f"admin routes without require_permission: {missing}"
+
+
+# Golden table: a route moved to a weaker permission fails here and needs a reviewer.
+GOLDEN = {
+    ("POST", "/api/v1/admin/refunds/{reference}/trigger"): "refund.trigger",
+    ("POST", "/api/v1/admin/users/{user_id}/resend-verification-email"): "users.edit",
+    ("GET", "/api/v1/admin/refunds"): "tx.view",
+    ("GET", "/api/v1/admin/overview"): "tx.view",
+    ("GET", "/api/v1/admin/transactions"): "tx.view",
+    ("GET", "/api/v1/admin/transactions/{reference}"): "tx.view",
+    ("POST", "/api/v1/admin/transactions/{reference}/requery"): "tx.requery",
+    ("GET", "/api/v1/admin/users"): "users.view",
+    ("GET", "/api/v1/admin/notifications"): "users.view",
+    ("GET", "/api/v1/admin/anchor/accounts"): "anchor.view",
+    ("GET", "/api/v1/admin/anchor/drifts"): "anchor.view",
+    ("GET", "/api/v1/admin/anchor/book-transfers"): "anchor.view",
+    ("GET", "/api/v1/admin/anchor/nip-transfers"): "anchor.view",
+    ("GET", "/api/v1/admin/anchor/migrations"): "anchor.view",
+    ("POST", "/api/v1/admin/anchor/book-transfers/{transfer_id}/retry"): "anchor.retry",
+    ("POST", "/api/v1/admin/anchor/drifts/{drift_id}/acknowledge"): "anchor.retry",
+    ("GET", "/api/v1/admin/transfer-reports"): "reports.view",
+    ("POST", "/api/v1/admin/transfer-reports/{report_id}/resolve"): "reports.resolve",
+    ("GET", "/api/v1/admin/users/{user_id}"): "users.view",
+    ("PATCH", "/api/v1/admin/users/{user_id}"): "users.edit",
+    ("GET", "/api/v1/admin/audit-log"): "audit.view_own",
+    ("GET", "/api/v1/admin/audit-log/verify"): "audit.view",
+    ("GET", "/api/v1/admin/admins"): "admins.manage",
+    ("POST", "/api/v1/admin/admins"): "admins.manage",
+    ("PATCH", "/api/v1/admin/admins/{admin_id}"): "admins.manage",
+}
+
+
+def test_route_to_permission_table_is_pinned():
+    actual = {
+        (m, r.path): next(iter(_permission_of(r)))
+        for m, r in _admin_routes()
+        if _permission_of(r)
+    }
+    assert actual == GOLDEN
 
 
 def test_declared_permissions_are_all_known_and_have_a_role_test():
@@ -336,3 +386,98 @@ async def test_last_super_admin_guard_when_another_actor_acts(admin_ctx):
     with pytest.raises(AdminManagementError) as ei:
         svc.update(actor=actor, admin_id=b.id, role=AdminRole.finance, is_active=None, reason="r")
     assert ei.value.code == "LAST_SUPERADMIN"
+
+
+@pytest.mark.asyncio
+async def test_finance_does_not_see_customer_contact_details(admin_ctx, login_admin):
+    """tx.view and anchor.view are wider than users.view: finance must get null
+    email/phone, support (who holds users.view) the real values."""
+    from decimal import Decimal
+
+    from app.db.models._enums import TransactionStatus, TransactionType
+    from app.db.models.transaction import Transaction
+    from app.db.models.user import User
+
+    client, db, _ = admin_ctx
+    u = User(email="cust@example.com", phone="+2348030000000", full_name="Ada C", password_hash="x")
+    db.add(u)
+    db.commit()
+    tx = Transaction(
+        user_id=u.id, reference="TX-PII-1", type=TransactionType.airtime,
+        status=TransactionStatus.success, amount=Decimal("100.00"), fee=Decimal("0.00"), meta={},
+    )
+    db.add(tx)
+    db.commit()
+    await login_admin(email="fin@x.com", role=AdminRole.finance)
+    r = await client.get(f"{API}/transactions/TX-PII-1")
+    assert r.status_code == 200, r.text
+    user = r.json()["data"]["user"]
+    assert user["email"] is None and user["phone"] is None and user["full_name"] == "Ada C"
+    assert "cust@example.com" not in r.text and "+2348030000000" not in r.text
+    client.cookies.clear()
+    await login_admin(email="sup@x.com", role=AdminRole.support)
+    r = await client.get(f"{API}/transactions/TX-PII-1")
+    assert r.json()["data"]["user"]["email"] == "cust@example.com"
+
+
+@pytest.mark.asyncio
+async def test_denial_audit_rows_are_throttled_per_admin(admin_ctx, login_admin):
+    client, db, _ = admin_ctx
+    await login_admin(email="spam@x.com", role=AdminRole.support)
+    for _ in range(12):
+        assert (await client.get(f"{API}/admins")).status_code == 403  # always denied
+    rows = db.query(AdminAuditLog).filter(AdminAuditLog.action == "admin.permission_denied").all()
+    # 5 normal rows plus one "throttled" marker; the other 6 calls wrote nothing
+    assert len(rows) == 6
+    assert sum(1 for r in rows if (r.after or {}).get("throttled")) == 1
+
+
+@pytest.mark.asyncio
+async def test_superadmin_cannot_be_created_or_promoted_by_one_person(admin_ctx, login_admin):
+    client, db, _ = admin_ctx
+    csrf = await login_admin(email="boss@x.com", role=AdminRole.superadmin)
+    h = {"X-CSRF-Token": csrf}
+    r = await client.post(
+        f"{API}/admins",
+        json={"email": "n@example.com", "full_name": "Nn Nn", "role": "superadmin",
+              "password": "long-enough-secret"},
+        headers=h,
+    )
+    assert r.status_code == 409 and r.json()["error"]["code"] == "SUPERADMIN_NEEDS_APPROVAL"
+    target = AdminUser(email="t@x.com", password_hash="h", full_name="T", role=AdminRole.support)
+    db.add(target)
+    db.commit()
+    r = await client.patch(
+        f"{API}/admins/{target.id}", json={"role": "superadmin", "reason": "promote me"}, headers=h
+    )
+    assert r.status_code == 409 and r.json()["error"]["code"] == "SUPERADMIN_NEEDS_APPROVAL"
+    assert db.get(AdminUser, target.id).role is AdminRole.support
+
+
+@pytest.mark.asyncio
+async def test_admin_email_is_unique_ignoring_case(admin_ctx, login_admin):
+    client, db, _ = admin_ctx
+    csrf = await login_admin(email="boss@x.com", role=AdminRole.superadmin)
+    db.add(AdminUser(email="Mixed@Example.com", password_hash="h", full_name="M", role=AdminRole.support))
+    db.commit()
+    r = await client.post(
+        f"{API}/admins",
+        json={"email": "mixed@example.com", "full_name": "Dup Dup", "role": "support",
+              "password": "long-enough-secret"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert r.status_code == 409 and r.json()["error"]["code"] == "ADMIN_EMAIL_IN_USE"
+
+
+@pytest.mark.asyncio
+async def test_too_short_password_is_not_echoed_in_the_422(admin_ctx, login_admin):
+    client, _db, _ = admin_ctx
+    csrf = await login_admin(email="boss@x.com", role=AdminRole.superadmin)
+    r = await client.post(
+        f"{API}/admins",
+        json={"email": "p@example.com", "full_name": "Pp Pp", "role": "support",
+              "password": "tooshort1"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert r.status_code == 422
+    assert "tooshort1" not in r.text

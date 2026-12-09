@@ -60,7 +60,7 @@ PERMISSIONS: dict[AdminRole, frozenset[str]] = {
     }),
     _C: frozenset({
         "users.view", "users.restrict", "users.reactivate.request", "users.reactivate.approve",
-        "tx.view", "tx.export", "payments.hold", "funds.hold",
+        "tx.view", "payments.hold", "funds.hold",
         "aml.work", "aml.export", "aml.rules.request",
         "reports.view", "reports.resolve", "recall.decide",
         "settings.view", "settings.limits.request",

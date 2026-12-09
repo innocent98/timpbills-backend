@@ -11,6 +11,8 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
+from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.security import hash_password
@@ -36,7 +38,11 @@ class AdminManagementService:
         request: Any = None,
     ) -> AdminUser:
         email = email.strip().lower()
-        if self._db.query(AdminUser).filter(AdminUser.email == email).first() is not None:
+        self._refuse_superadmin(role)
+        if (
+            self._db.query(AdminUser).filter(func.lower(AdminUser.email) == email).first()
+            is not None
+        ):
             raise AdminManagementError(
                 "ADMIN_EMAIL_IN_USE", 409, "An admin with that email already exists."
             )
@@ -55,11 +61,27 @@ class AdminManagementService:
                 request=request,
             )
             self._db.commit()
+        except IntegrityError:
+            # Two creates of the same email at once: the unique index picks one.
+            self._db.rollback()
+            raise AdminManagementError(
+                "ADMIN_EMAIL_IN_USE", 409, "An admin with that email already exists."
+            ) from None
         except Exception:
             self._db.rollback()
             raise
         self._db.refresh(admin)
         return admin
+
+    @staticmethod
+    def _refuse_superadmin(role: AdminRole | None) -> None:
+        # One super admin must not be able to mint another alone. This opens up
+        # when role changes go through two-person approval (approvals PR).
+        if role is AdminRole.superadmin:
+            raise AdminManagementError(
+                "SUPERADMIN_NEEDS_APPROVAL", 409,
+                "Making someone a super admin needs a second person's approval.",
+            )
 
     def update(
         self, *, actor: AdminUser, admin_id: UUID, role: AdminRole | None,
@@ -67,6 +89,17 @@ class AdminManagementService:
     ) -> AdminUser:
         if role is None and is_active is None:
             raise AdminManagementError("NO_FIELDS", 400, "No fields to update.")
+        # Lock every active super admin first, in id order, then the target. Two
+        # super admins demoting each other now queue up instead of both seeing
+        # the other as "still there", and the fixed order rules out deadlocks.
+        locked_supers = {
+            row.id
+            for row in self._db.query(AdminUser.id)
+            .filter(AdminUser.role == AdminRole.superadmin, AdminUser.is_active.is_(True))
+            .order_by(AdminUser.id)
+            .with_for_update()
+            .all()
+        }
         target = (
             self._db.query(AdminUser).filter(AdminUser.id == admin_id).with_for_update().first()
         )
@@ -76,6 +109,8 @@ class AdminManagementService:
             raise AdminManagementError(
                 "CANNOT_MODIFY_SELF", 409, "You cannot change your own role or access."
             )
+        if role is not None and role is not target.role:
+            self._refuse_superadmin(role)
         new_role = role if role is not None else target.role
         new_active = is_active if is_active is not None else bool(target.is_active)
         loses_super = target.role is AdminRole.superadmin and target.is_active and (
@@ -88,7 +123,7 @@ class AdminManagementService:
                         AdminUser.id != target.id)
                 .count()
             )
-            if others == 0:
+            if others == 0 or not (locked_supers - {target.id}):
                 raise AdminManagementError(
                     "LAST_SUPERADMIN", 409, "There must always be one active super admin."
                 )

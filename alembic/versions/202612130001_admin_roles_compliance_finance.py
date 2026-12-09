@@ -25,4 +25,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # Older code treats every admin row as a full admin. Moving a compliance or
+    # finance admin to 'support' (or leaving an existing support row) would hand
+    # them that, so a rollback switches off every non-super admin instead.
     op.execute("UPDATE admin_users SET role = 'support' WHERE role IN ('compliance', 'finance')")
+    op.execute("UPDATE admin_users SET is_active = false WHERE role <> 'superadmin'")

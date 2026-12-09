@@ -56,6 +56,7 @@ from app.integrations.vtpass.base import BillProvider
 from app.schemas.admin_user_update import AdminUserUpdateRequest
 from app.schemas.transfer_reports import ResolveReportRequest
 from app.services.admin_audit_service import AdminAuditService
+from app.services.admin_permissions import has_permission
 from app.services.admin_service import AdminService
 from app.services.auth_service import AuthService
 from app.services.bill_service import BillService
@@ -125,6 +126,29 @@ _REFUND_NEEDS_OVERRIDE = (
 )
 _NON_FAILED_REASON_MIN = 20
 
+
+
+_CONTACT_KEYS = frozenset({"email", "phone", "user_email"})
+
+
+def _hide_contact_details(admin: AdminUser, data):
+    """Null the customer's email and phone for roles that lack ``users.view``.
+
+    ``tx.view`` and ``anchor.view`` are broader than ``users.view`` (finance
+    holds the first two only), so the payloads they unlock must not carry
+    contact details the role is not allowed to see on the user pages. Keys
+    stay in the body, set to null, so the response shape never changes.
+    """
+    if has_permission(admin.role, "users.view"):
+        return data
+    if isinstance(data, dict):
+        return {
+            k: (None if k in _CONTACT_KEYS else _hide_contact_details(admin, v))
+            for k, v in data.items()
+        }
+    if isinstance(data, list):
+        return [_hide_contact_details(admin, v) for v in data]
+    return data
 
 @router.post(
     "/refunds/{reference}/trigger",
@@ -547,7 +571,9 @@ async def admin_transaction_detail(
             status_code=404,
             detail={"code": "TRANSACTION_NOT_FOUND", "message": "Transaction not found"},
         )
-    return success(data, request_id=getattr(request.state, "request_id", None))
+    return success(
+        _hide_contact_details(admin, data), request_id=getattr(request.state, "request_id", None)
+    )
 
 
 @router.post(
@@ -701,7 +727,9 @@ async def admin_anchor_drift_list(
     data = AdminService(db=db).list_anchor_drifts(
         limit=limit, offset=offset, status=status_enum
     )
-    return success(data, request_id=getattr(request.state, "request_id", None))
+    return success(
+        _hide_contact_details(admin, data), request_id=getattr(request.state, "request_id", None)
+    )
 
 
 @router.get("/anchor/book-transfers", response_model=None)
@@ -721,7 +749,9 @@ async def admin_anchor_book_transfer_list(
     data = AdminService(db=db).list_anchor_book_transfers(
         limit=limit, offset=offset, status=status_enum, min_attempts=min_attempts
     )
-    return success(data, request_id=getattr(request.state, "request_id", None))
+    return success(
+        _hide_contact_details(admin, data), request_id=getattr(request.state, "request_id", None)
+    )
 
 
 @router.get("/anchor/nip-transfers", response_model=None)
