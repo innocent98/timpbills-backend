@@ -5,11 +5,11 @@ Backend PR: `feature/ui-account-bank-fields`. Every body below is copied from `d
 Paths are under `/api/v1`. Envelope `{ "success", "data", "error", "request_id" }`. Auth: bearer access token. These routes already existed; two fields changed. Nothing else about them moved.
 
 ## 1. `bank_name` before the account exists (gap 11)
-`GET /account/bank` now returns the partner bank's name in `bank_name` **whenever the account has no bank name of its own yet**: for a user with no account row, and for rows that have not been given one. The "not started" state in your ledger is `status: "awaiting_bvn"` in this API (there is no `not_started` value).
+`GET /account/bank` can now name the partner bank in `bank_name` **while the account has no bank name of its own**: for a user with no account row, and for rows the bank has not named yet. The "not started" state in your ledger is `status: "awaiting_bvn"` in this API (there is no `not_started` value).
 
-* The name comes from server config (`ANCHOR_PARTNER_BANK_NAME`, default `"Providus Bank"`), so it can change without an app release. **Show it as is; do not hard code it.**
-* **`bank_name` is no longer a signal that the account exists.** Use `status` and `account_number` for that. `account_number` stays `null` until the account is opened.
-* Once the bank returns a name for the account, that name is returned instead, in the bank's own casing (capture 06: `"PROVIDUS BANK"`). The intro ticket (partner name) and the account card (bank's name) can therefore differ in casing; compare case-insensitively if you ever need to match them, and never show both.
+* **The value is set per environment** (`ANCHOR_PARTNER_BANK_NAME`), never in code: Anchor's sandbox (staging) issues Providus accounts, live Anchor issues 9PSB. **When the environment does not set it, `bank_name` is `null` before the account exists**, exactly as before this change. So handle both: show the name when it is a string, hide the line when it is `null`. Never hard code a bank name in the app.
+* **`bank_name` is not a signal that the account exists.** Use `status` and `account_number` for that. `account_number` stays `null` until the account is opened.
+* Once the bank returns a name for the account, that name is returned instead, in the bank's own casing (capture 07: `"PROVIDUS BANK"`). The intro ticket and the account card can therefore differ in casing; never show both.
 * When the feature is switched off for the user, the body is still `{"enabled": false}` with no `bank_name`.
 
 No token (capture `01-bank-no-token`, status 401):
@@ -24,11 +24,35 @@ Body:
     "message": "Missing credentials",
     "details": null
   },
-  "request_id": "3a29dcc3da4742ed948bca6798532522"
+  "request_id": "1784dd9dbc6948e38710076ef3ad4c94"
 }
 ```
 
-New user, no account row (capture `02-bank-no-account-yet`, status 200):
+New user, no account row, **setting unset** (capture `02-bank-no-account-yet-unset`, status 200). This is what production returns until its value is set:
+Status 200
+Body:
+```json
+{
+  "success": true,
+  "data": {
+    "enabled": true,
+    "status": "awaiting_bvn",
+    "account_number": null,
+    "account_name": null,
+    "bank_name": null,
+    "bvn_phone_masked": null,
+    "needs_phone_input": false,
+    "message": null,
+    "bvn_step_available": true,
+    "activation_available": false,
+    "receiving_enabled": false
+  },
+  "error": null,
+  "request_id": "28ac3e9f19324926805b8d13f789266d"
+}
+```
+
+New user, no account row, server started with `ANCHOR_PARTNER_BANK_NAME=Providus Bank` (the staging value) (capture `03-bank-no-account-yet-set`, status 200):
 Status 200
 Body:
 ```json
@@ -48,11 +72,11 @@ Body:
     "receiving_enabled": false
   },
   "error": null,
-  "request_id": "b54d1614523f4f368a98c21ff7f0ee0b"
+  "request_id": "5fa5839fa1fe4e47aeaf37bed4ef3046"
 }
 ```
 
-A row exists but the bank has not returned a name (capture `03-bank-phone-reverify`, status 200):
+A row exists but the bank has not returned a name, same server (capture `04-bank-phone-reverify`, status 200):
 Status 200
 Body:
 ```json
@@ -72,11 +96,11 @@ Body:
     "receiving_enabled": false
   },
   "error": null,
-  "request_id": "9ce6240580454f12a31728ce09439662"
+  "request_id": "9512058b29b74d9b8586605a677df73c"
 }
 ```
 
-Account opened (capture `06-bank-active`, status 200), the bank's own name wins:
+Account opened (capture `07-bank-active`, status 200), the bank's own name wins:
 Status 200
 Body:
 ```json
@@ -96,14 +120,14 @@ Body:
     "receiving_enabled": true
   },
   "error": null,
-  "request_id": "7d694e23fa6041b0a64c52ab1d0b7804"
+  "request_id": "b1e1a5685ed149e9a41f10c6ac05d56a"
 }
 ```
 
 ## 2. `resend_available_in` on the phone code (gap 12)
 `POST /account/bank/phone/start` now returns the resend cooldown in seconds. It is the server's real cooldown (`OTP_RESEND_COOLDOWN_SECONDS`), so start the timer from it instead of a local 60.
 
-Success (capture `04-phone-start`, status 200). The SMS went to the fake provider, so no code is in the capture:
+Success (capture `05-phone-start`, status 200). The SMS went to the fake provider, so no code is in the capture:
 Status 200
 Body:
 ```json
@@ -114,11 +138,11 @@ Body:
     "resend_available_in": 60
   },
   "error": null,
-  "request_id": "95de4b1ca67544dd99a2ad44618772fe"
+  "request_id": "3ec62fdfac1f4107ae0009b357c1d4e3"
 }
 ```
 
-Asking again straight away (capture `05-phone-start-again-cooldown`, status 429). The timer exists so the user does not reach this; if they do, show the message:
+Asking again straight away (capture `06-phone-start-again-cooldown`, status 429). The timer exists so the user does not reach this; if they do, show the message:
 Status 429
 Body:
 ```json
@@ -130,7 +154,7 @@ Body:
     "message": "Please wait a minute before asking for another code.",
     "details": null
   },
-  "request_id": "8249119f5ba84facaf96c995be075976"
+  "request_id": "f4b73cec92e54a1cade73ae2176419a5"
 }
 ```
 
@@ -139,15 +163,16 @@ Body:
 * `POST /account/bank/phone/confirm` is unchanged.
 
 ## UX consequences
-* Partner bank on the intro ticket can say "Providus Bank" while the account card later says "PROVIDUS BANK". Show one at a time.
+* The partner bank line is optional: `null` means hide it. Its text can differ from the account card's later `bank_name` (casing, or a different bank between staging and production). Show one at a time.
 * Do not enable the Resend button before the `resend_available_in` seconds have passed, and restart the timer on every successful start. A 429 `OTP_COOLDOWN_ACTIVE` means the local timer drifted: restart a fresh one.
 
 ## Verification table
 | Behaviour | Verified |
 |---|---|
-| `bank_name` partner fallback for no row and for a row without a name | live (captures 02, 03) and automated tests |
-| Bank's own name wins once present | live (capture 06) and automated tests |
+| `bank_name` null before the account when the setting is unset | live (capture 02) and automated tests |
+| Partner fallback for no row and for a row without a name when set | live (captures 03, 04) and automated tests |
+| Bank's own name wins once present | live (capture 07) and automated tests |
 | Flag off body is still `{"enabled": false}` | automated test only, **NOT LIVE** |
-| `resend_available_in` equals the configured cooldown | live (capture 04: 60) and automated test with the setting |
-| 429 inside the cooldown | live (capture 05) |
-| Partner name value on staging and production | **NOT LIVE**: default `Providus Bank` is from the codebase's Anchor setup (Providus `000023` accounts); confirm the wording with Adebayo and set `ANCHOR_PARTNER_BANK_NAME` per environment if different |
+| `resend_available_in` equals the configured cooldown | live (capture 05: 60) and automated test with the setting |
+| 429 inside the cooldown | live (capture 06) |
+| The values on staging (Providus) and production (9PSB) | **NOT LIVE**: set in each environment's env by the lead after Adebayo confirms the wording; the capture used a local value |

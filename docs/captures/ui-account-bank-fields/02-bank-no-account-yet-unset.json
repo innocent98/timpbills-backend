@@ -1,5 +1,5 @@
 {
-  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_account_bank_fields.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. No Anchor row: status awaiting_bvn (the app's not-started state). bank_name is the configured partner bank.",
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_account_bank_fields.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. ANCHOR_PARTNER_BANK_NAME unset: bank_name is null before the account exists.",
   "request": {
     "method": "GET",
     "path": "/account/bank",
@@ -17,7 +17,7 @@
         "status": "awaiting_bvn",
         "account_number": null,
         "account_name": null,
-        "bank_name": "Providus Bank",
+        "bank_name": null,
         "bvn_phone_masked": null,
         "needs_phone_input": false,
         "message": null,
@@ -26,7 +26,7 @@
         "receiving_enabled": false
       },
       "error": null,
-      "request_id": "b54d1614523f4f368a98c21ff7f0ee0b"
+      "request_id": "28ac3e9f19324926805b8d13f789266d"
     }
   }
 }

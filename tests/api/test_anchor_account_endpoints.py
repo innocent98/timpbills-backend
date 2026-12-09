@@ -328,6 +328,23 @@ async def test_status_active_keeps_the_banks_own_name_over_the_setting(client, d
 
 
 @pytest.mark.asyncio
+async def test_bank_name_is_null_before_the_account_when_the_setting_is_unset(client, db_session, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "ANCHOR_PARTNER_BANK_NAME", None)
+    _, headers = await _seed_logged_in_user(client)
+    assert (await client.get(URL, headers=headers)).json()["data"]["bank_name"] is None
+
+
+def test_partner_bank_name_has_no_code_default():
+    # Sandbox issues Providus, live Anchor issues 9PSB: a code default would be
+    # wrong in one of them, so the value must come from the environment.
+    from app.core.config import Settings
+
+    assert Settings.model_fields["ANCHOR_PARTNER_BANK_NAME"].default is None
+
+
+@pytest.mark.asyncio
 async def test_flag_off_body_is_unchanged(client, db_session, monkeypatch):
     from app.core.config import settings
 

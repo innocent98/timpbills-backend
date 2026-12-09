@@ -147,11 +147,11 @@ def set_account(status: str, **fields) -> None:
         db.close()
 
 
-def start_server() -> subprocess.Popen:
+def start_server(extra_env: dict | None = None) -> subprocess.Popen:
     log = open(os.environ.get("CAPTURE_API_LOG", "/tmp/ui-bank-fields-api.log"), "ab")
     server = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(PORT)],
-        cwd=ROOT, env={**os.environ}, stdout=log, stderr=subprocess.STDOUT,
+        cwd=ROOT, env={**os.environ, **(extra_env or {})}, stdout=log, stderr=subprocess.STDOUT,
     )
     for _ in range(80):
         try:
@@ -163,24 +163,48 @@ def start_server() -> subprocess.Popen:
     raise RuntimeError("API did not become healthy")
 
 
+def _stop(server: subprocess.Popen) -> None:
+    server.send_signal(signal.SIGINT)
+    try:
+        server.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        server.kill()
+
+
+def _login(c) -> dict:
+    r = c.post(f"{BASE}/auth/login", json={"phone": PHONE, "password": PASSWORD}, timeout=TIMEOUT)
+    r.raise_for_status()
+    return {"Authorization": f"Bearer {r.json()['data']['tokens']['access_token']}"}
+
+
 def main() -> int:
     import redis
 
+    os.environ.pop("ANCHOR_PARTNER_BANK_NAME", None)
     redis.Redis.from_url(os.environ["REDIS_URL"]).flushdb()
     seed()
+    B = "/account/bank"
+    # Phase 1: ANCHOR_PARTNER_BANK_NAME unset (the code default, and production
+    # until its value is set).
     server = start_server()
     try:
         with httpx.Client() as c:
-            r = c.post(f"{BASE}/auth/login", json={"phone": PHONE, "password": PASSWORD}, timeout=TIMEOUT)
-            r.raise_for_status()
-            h = {"Authorization": f"Bearer {r.json()['data']['tokens']['access_token']}"}
-            B = "/account/bank"
+            h = _login(c)
             call(c, "bank-no-token", "GET", B)
-            call(c, "bank-no-account-yet", "GET", B, headers=h,
-                 note="No Anchor row: status awaiting_bvn (the app's not-started state). bank_name is the configured partner bank.")
+            call(c, "bank-no-account-yet-unset", "GET", B, headers=h,
+                 note="ANCHOR_PARTNER_BANK_NAME unset: bank_name is null before the account exists.")
+    finally:
+        _stop(server)
+    # Phase 2: the setting as staging will set it.
+    server = start_server({"ANCHOR_PARTNER_BANK_NAME": "Providus Bank"})
+    try:
+        with httpx.Client() as c:
+            h = _login(c)
+            call(c, "bank-no-account-yet-set", "GET", B, headers=h,
+                 note="Server started with ANCHOR_PARTNER_BANK_NAME=Providus Bank (the staging value; live Anchor issues 9PSB).")
             set_account("phone_reverify")
             call(c, "bank-phone-reverify", "GET", B, headers=h,
-                 note="A row exists but Anchor has not returned a bank name yet: bank_name still shows the partner.")
+                 note="A row exists but Anchor has not returned a bank name yet: bank_name shows the configured partner.")
             call(c, "phone-start", "POST", f"{B}/phone/start", headers=h, body={},
                  note="resend_available_in is the server cooldown in seconds; the SMS went to the fake provider.")
             call(c, "phone-start-again-cooldown", "POST", f"{B}/phone/start", headers=h, body={},
@@ -189,11 +213,7 @@ def main() -> int:
             call(c, "bank-active", "GET", B, headers=h,
                  note="Once the account exists the bank's own bank_name is returned, not the setting.")
     finally:
-        server.send_signal(signal.SIGINT)
-        try:
-            server.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            server.kill()
+        _stop(server)
     return 0
 
 
