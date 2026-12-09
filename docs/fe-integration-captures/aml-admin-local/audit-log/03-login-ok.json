@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/login",
+    "body": {
+      "email": "capture.admin@example.com",
+      "password": "capture-pass-123"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "admin": {
+          "id": "37002c27-e112-462f-8249-d2ba3dbc2dd2",
+          "email": "capture.admin@example.com",
+          "full_name": "Capture Admin",
+          "role": "superadmin"
+        },
+        "csrf_token": "<csrf-token>"
+      },
+      "error": null,
+      "request_id": "5f2058298c05454ca171410efa356269"
+    }
+  }
+}
