@@ -227,6 +227,10 @@ class Settings(BaseSettings):
     PII_ENCRYPTION_KEYS: str | None = None
     PII_ACTIVE_KEY_ID: str = "k1"
     PII_BLIND_INDEX_KEY: str | None = None
+    # Key ring for delivered items (PINs, vouchers, gift-card codes) at rest:
+    # "k1:<base64 32 bytes>,k2:<...>". Separate from the PII ring on purpose.
+    ITEM_ENCRYPTION_KEYS: str | None = None
+    ITEM_ACTIVE_KEY_ID: str = "k1"
 
     # Resend Email
     RESEND_API_KEY: str | None = None
@@ -437,6 +441,31 @@ class Settings(BaseSettings):
     ADMIN_CSRF_COOKIE_NAME: str = "admin_csrf"
     ADMIN_COOKIE_SECURE: bool = True
     ADMIN_COOKIE_DOMAIN: str | None = None  # set to ".timpbills.com" in staging/prod
+
+    @model_validator(mode="after")
+    def _require_item_keys_outside_dev(self) -> "Settings":
+        """Delivered items (PINs, vouchers, gift-card codes) are encrypted at
+        rest. Outside dev/test a missing or malformed key ring refuses to boot,
+        so a purchase is never taken and its code then stored in the clear.
+        Names only: never echoes key material."""
+        if self.ENVIRONMENT.strip().lower() in FAKE_ELIGIBLE_ENVS:
+            return self
+        from app.core.item_keyring import ItemCryptoNotConfigured, parse_ring  # noqa: PLC0415
+
+        raw = (self.ITEM_ENCRYPTION_KEYS or "").strip()
+        if not raw:
+            raise ValueError(
+                f"ITEM_ENCRYPTION_KEYS required outside ENVIRONMENT in "
+                f"{sorted(FAKE_ELIGIBLE_ENVS)}. Refusing to start: delivered "
+                f"codes could not be encrypted at rest."
+            )
+        try:
+            ring = parse_ring(raw)
+        except ItemCryptoNotConfigured as exc:
+            raise ValueError(f"ITEM_ENCRYPTION_KEYS invalid: {exc}") from None
+        if self.ITEM_ACTIVE_KEY_ID not in ring:
+            raise ValueError("ITEM_ACTIVE_KEY_ID is not in ITEM_ENCRYPTION_KEYS")
+        return self
 
     @model_validator(mode="after")
     def _refuse_fake_kyc_outside_dev(self) -> "Settings":

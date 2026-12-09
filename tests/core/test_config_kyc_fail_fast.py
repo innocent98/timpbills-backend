@@ -18,6 +18,7 @@ from app.core.config import Settings
 _BASE = {
     "SECRET_KEY": "test-secret",
     "DATABASE_URL": "sqlite:///:memory:",
+    "ITEM_ENCRYPTION_KEYS": "k1:QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE=",  # placeholder test key, not a secret
     "TERMII_API_KEY": "tm-key",
     "RESEND_API_KEY": "re-key",
 }

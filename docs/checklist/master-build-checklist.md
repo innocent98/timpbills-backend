@@ -514,7 +514,10 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
 
 ## Deferred follow-ups
 
-- [ ] Gift cards: encrypt delivered items at rest (all kinds); per-provider uniqueness of `webhook_events.provider_event_id`; card-funded purchase auto-resume
+- [x] Gift cards: encrypt delivered items at rest (all kinds) (PR 4 `feature/gift-card-encryption-at-rest`, 2026-12-09; needs `ITEM_ENCRYPTION_KEYS` in staging/prod `.env` before deploy; SOP `docs/sop/2026-12-09-gift-card-encryption-at-rest.md`)
+  - [x] Per-provider uniqueness of `webhook_events.provider_event_id` (staging had no duplicates)
+  - [ ] Card-funded purchase auto-resume: decided NOT to build (not small; the app can resume client-side); see SOP
+  - [ ] Key-rotation re-seal script; FE `unavailable: true` copy; electricity `token` sealing decision
 - [x] `_reconcile_bills` `.limit(50)` has no ordering; a large held backlog can starve other rows (fixed: least-recently-requeried first, PR `fix/refund-and-requery-gaps`, SOP `2026-12-09-refund-and-requery-gaps.md`)
 - [x] `delivered after tx finalized` and held-tx ERRORs are log lines only; route to an ops alert and admin filter (service `app/services/ops_alerts.py` done; admin console wiring left to the admin plan)
 - [x] Requery 4xx still ends in terminal `failed` with no refund after 5 attempts (now held `processing` + ops alert, never failed or refunded; decision in the SOP)
@@ -532,6 +535,13 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
 - [x] Stamp `tokens_revoked_at` in the refresh-token-replay paths (same PR)
 - [x] Boot-time "missing key" validation for `TERMII_API_KEY` / `RESEND_API_KEY` (PR 3, 2026-12-09; prod `.env` must have both before release);
       consolidate per-factory `_FAKE_ELIGIBLE_ENVS` onto `app.core.config.FAKE_ELIGIBLE_ENVS`.
+
+## 🟨 UI redesign backend gaps, account limits (`feature/ui-account-limits`, 2026-12-09; ledger `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`)
+
+- [x] Gap 8: `GET /account/limits` (SOP `docs/sop/2026-12-09-ui-account-limits.md`)
+  - [x] Tier, per-transfer and daily limits, usage today, balance max (live from the tier), next tier, tiers table, built on the enforced tables
+  - [x] Tests, local captures, FE guide, SOP
+  - [x] CI green, merged (#113, 2026-12-09)
 
 ## 🟨 UI redesign backend gaps, account bank intro fields (`feature/ui-account-bank-fields`, 2026-12-09; ledger `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`)
 
