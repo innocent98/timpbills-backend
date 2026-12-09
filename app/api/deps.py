@@ -2,7 +2,7 @@ from uuid import UUID
 
 from fastapi import Cookie, Depends, Header, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
-from jose import JWTError
+from jwt import PyJWTError
 from redis.asyncio import Redis
 from sqlalchemy.orm import Session
 
@@ -143,7 +143,7 @@ async def get_current_token_claims(
         )
     try:
         payload = decode_token(token)
-    except JWTError:
+    except PyJWTError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": "INVALID_TOKEN", "message": "Invalid or expired token"},
@@ -337,7 +337,7 @@ async def require_pin_token(
         )
     try:
         payload = decode_token(x_pin_token)
-    except JWTError:
+    except PyJWTError:
         raise HTTPException(
             status_code=401,
             detail={"code": "INVALID_PIN_TOKEN", "message": "Invalid or expired PIN token"},

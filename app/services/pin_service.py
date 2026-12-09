@@ -13,7 +13,7 @@ either entry point share the counter and 30-minute freeze.
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
-from jose import JWTError
+from jwt import PyJWTError
 from redis.asyncio import Redis
 from sqlalchemy.orm import Session
 
@@ -120,7 +120,7 @@ class PinService:
         # 1. Decode refresh_token.
         try:
             payload = decode_token(refresh_token)
-        except JWTError:
+        except PyJWTError:
             raise InvalidPinLoginToken()
         if payload.get("typ") != "refresh":
             raise InvalidPinLoginToken()
@@ -386,7 +386,7 @@ class PinService:
             raise InvalidPinLoginToken()
         try:
             payload = decode_token(refresh_token)
-        except JWTError:
+        except PyJWTError:
             raise InvalidPinLoginToken()
         jti = payload.get("jti")
         if (

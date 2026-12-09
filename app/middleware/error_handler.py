@@ -101,7 +101,7 @@ def install_error_handlers(app: FastAPI) -> None:
         # coerces unknown objects to their string form, preserving the
         # human-readable error while keeping the response serializable.
         return JSONResponse(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             content={
                 "success": False,
                 "data": None,
