@@ -16,6 +16,21 @@ GitHub task lists so progress is visible at a glance. Complements the SOPs
   the admin surface and grows as areas are worked. Treat unlisted modules as
   "not yet mapped here", not "not built".
 
+## 🟨 UI redesign backend gaps (planned and started 2026-12-09; ledger `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`)
+
+One small PR per item to `develop`, each with SOP, FE guide `docs/fe-integration-guide-ui-<topic>.md` and live captures.
+
+- [ ] Gap 1 and 2: recent Timpbills recipients and favourites (`feature/ui-recents-favourites`; SOP `docs/sop/2026-12-09-ui-recents-favourites.md`)
+  - [x] `GET /transfers/p2p/recents`, derived from the caller's own p2p history, masked phone, `recipient_ref` reuse
+  - [x] `/favourites` list, add (timpbills, bank typed, bank from resolve), delete, cap 50, idempotent
+  - [x] `favourites` table and migration `202612120001`; anonymisation purge
+  - [x] Tests, local captures, FE guide, SOP
+  - [ ] Privacy review recorded, CI green, merged
+- [ ] Gap 6: spend summary (`feature/ui-spend-summary`)
+- [ ] Gap 7: statements (`feature/ui-statements`)
+- [ ] Gap 8: account limits (`feature/ui-account-limits`)
+- [ ] Gaps 3, 4, 5, 9 to 13: later, by priority
+
 ## 🟦 Post-Anchor products on staging (planned 2026-12-10, nothing built): betting funding, ePIN, cashback, savings pockets, virtual cards
 
 Plan: `docs/superpowers/plans/2026-12-10-sogo-betting-epin.md` (betting, ePIN, cashback note; awaiting "approve with defaults"). Anchor study: `docs/specs/2026-12-10-anchor-cards-savings-feasibility.md`. Escrow plan: `docs/superpowers/plans/2026-12-10-escrow-scope.md` (delivered by the Weysure partner link in the in-app browser, no API, no native escrow; decided 2026-12-10). Bills (airtime, data, electricity, cable, education) stay on VTPass.

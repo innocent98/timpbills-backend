@@ -15,7 +15,7 @@
       "data": {
         "favourites": [
           {
-            "id": "850f4f0c-1641-42d6-8817-ed8e46f89bf5",
+            "id": "fd3b6d20-c16d-4584-805e-8fcdbbc06452",
             "kind": "bank",
             "name": "TEST ACCOUNT NAME",
             "account_number": "0123456789",
@@ -24,7 +24,7 @@
             "recipient_ref": null
           },
           {
-            "id": "8da4ac98-f069-4196-9e99-ac67dcb1a6f1",
+            "id": "29695a2a-bd55-4830-b1b8-833727f30f58",
             "kind": "bank",
             "name": "KEMI BAKARE STORES",
             "account_number": "3003386977",
@@ -33,7 +33,7 @@
             "recipient_ref": null
           },
           {
-            "id": "3bac2721-4ad5-40a7-8cfa-0f69e9ec5a70",
+            "id": "e332ae82-8262-440f-b9ba-b402b47807c6",
             "kind": "timpbills",
             "name": "Timpbills user",
             "account_number": null,
@@ -44,7 +44,7 @@
         ]
       },
       "error": null,
-      "request_id": "2e8b0466139e47359f13dfb4d27736a5"
+      "request_id": "4dbb8e5dff4b42cca60d777508bf9902"
     }
   }
 }

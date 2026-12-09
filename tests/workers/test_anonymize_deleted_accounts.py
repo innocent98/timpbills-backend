@@ -157,3 +157,26 @@ def test_favourites_of_and_pointing_at_the_user_are_purged(db_session):
     db_session.expire_all()
     left = db_session.query(Favourite).all()
     assert [f.name for f in left] == ["UNRELATED"]
+
+
+def test_bank_favourite_of_the_users_timpbills_number_is_purged(db_session):
+    from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
+    from app.db.models.favourite import Favourite
+
+    gone = _deleted_user(db_session, days_ago=31, email="nub@y.co", phone="+2348100000051",
+                         referral_code="REFNUB01")
+    keeper = _deleted_user(db_session, days_ago=1, email="k2@y.co", phone="+2348100000052",
+                           referral_code="REFNUB02")
+    db_session.add(AnchorAccount(user_id=gone.id, status=AnchorAccountStatus.active,
+                                 account_number="9000000777"))
+    db_session.add_all([
+        Favourite(user_id=keeper.id, kind="bank", name="BVN NAME", account_number="9000000777",
+                  bank_code="000023", bank_name="PROVIDUS BANK"),
+        # same digits at another bank is somebody else's account: kept
+        Favourite(user_id=keeper.id, kind="bank", name="OTHER BANK", account_number="9000000777",
+                  bank_code="000014", bank_name="ACCESS BANK"),
+    ])
+    db_session.commit()
+    _run(db_session)
+    db_session.expire_all()
+    assert [f.name for f in db_session.query(Favourite).all()] == ["OTHER BANK"]

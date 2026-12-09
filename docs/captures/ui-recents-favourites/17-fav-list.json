@@ -15,7 +15,7 @@
       "data": {
         "favourites": [
           {
-            "id": "850f4f0c-1641-42d6-8817-ed8e46f89bf5",
+            "id": "fd3b6d20-c16d-4584-805e-8fcdbbc06452",
             "kind": "bank",
             "name": "TEST ACCOUNT NAME",
             "account_number": "0123456789",
@@ -24,7 +24,7 @@
             "recipient_ref": null
           },
           {
-            "id": "8da4ac98-f069-4196-9e99-ac67dcb1a6f1",
+            "id": "29695a2a-bd55-4830-b1b8-833727f30f58",
             "kind": "bank",
             "name": "KEMI BAKARE STORES",
             "account_number": "3003386977",
@@ -33,10 +33,10 @@
             "recipient_ref": null
           },
           {
-            "id": "3bac2721-4ad5-40a7-8cfa-0f69e9ec5a70",
+            "id": "e332ae82-8262-440f-b9ba-b402b47807c6",
             "kind": "timpbills",
             "name": "Ada Chinwe Obi",
-            "account_number": "9000000011",
+            "account_number": "******0011",
             "bank_code": null,
             "bank_name": null,
             "recipient_ref": "PLACEHOLDER-RECIPIENT-REF"
@@ -44,7 +44,7 @@
         ]
       },
       "error": null,
-      "request_id": "e11b47443f704bc4962a6eddbc5532cc"
+      "request_id": "ab5a060be06740529ae4b7f0d1a15846"
     }
   }
 }

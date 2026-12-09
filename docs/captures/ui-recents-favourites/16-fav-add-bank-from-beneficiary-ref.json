@@ -16,7 +16,7 @@
     "body": {
       "success": true,
       "data": {
-        "id": "850f4f0c-1641-42d6-8817-ed8e46f89bf5",
+        "id": "fd3b6d20-c16d-4584-805e-8fcdbbc06452",
         "kind": "bank",
         "name": "TEST ACCOUNT NAME",
         "account_number": "0123456789",
@@ -25,7 +25,7 @@
         "recipient_ref": null
       },
       "error": null,
-      "request_id": "dd854cb818a3464e9b949c40a1632ea8"
+      "request_id": "9a72e0ed87e0431da61a30c5e76a7918"
     }
   }
 }

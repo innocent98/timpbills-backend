@@ -18,7 +18,7 @@
     "body": {
       "success": true,
       "data": {
-        "id": "8da4ac98-f069-4196-9e99-ac67dcb1a6f1",
+        "id": "29695a2a-bd55-4830-b1b8-833727f30f58",
         "kind": "bank",
         "name": "KEMI BAKARE STORES",
         "account_number": "3003386977",
@@ -27,7 +27,7 @@
         "recipient_ref": null
       },
       "error": null,
-      "request_id": "5cc1851654304e9680c27360f797947e"
+      "request_id": "4356e0a0594e458693347c945c16c73f"
     }
   }
 }

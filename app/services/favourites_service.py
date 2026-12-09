@@ -21,6 +21,7 @@ from app.services.anchor_rollout import anchor_enabled_for
 from app.services.bank_transfer_lookup_service import BankTransferLookupService
 from app.services.p2p_errors import BankNotSupported
 from app.services.p2p_recipient_service import FALLBACK_NAME, P2PRecipientService, display_name
+from app.utils.masking import mask_account_number
 
 
 class FavouritesLimit(Exception):
@@ -93,7 +94,9 @@ class FavouritesService:
             "id": str(row.id),
             "kind": KIND_TIMPBILLS,
             "name": display_name(person),
-            "account_number": numbers.get(person.id),
+            # Masked on purpose: a favourite is added from a lookup ref, and the
+            # lookup answers name + ref only. The ref is all a send needs.
+            "account_number": mask_account_number(numbers.get(person.id)),
             "bank_code": None,
             "bank_name": None,
             "recipient_ref": self._recipients.issue_ref(caller.id, person.id),

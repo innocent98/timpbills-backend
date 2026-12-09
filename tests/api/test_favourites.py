@@ -60,7 +60,10 @@ async def test_add_timpbills_favourite_from_recipient_ref(client, db_session):
     fav = _data(r, 201)
     assert fav["kind"] == "timpbills"
     assert fav["name"] == "Tolu David Adeyemi"
-    assert fav["account_number"] == other.anchor_account.account_number
+    number = other.anchor_account.account_number
+    # masked: a favourite comes from a lookup ref, and a lookup never gives the number
+    assert fav["account_number"] == "*" * 6 + number[-4:]
+    assert number not in r.text
     assert fav["bank_code"] is None and fav["bank_name"] is None
     assert fav["recipient_ref"]  # fresh, sends without a lookup
     assert P2PRecipientService(db_session, client.fake_redis).read_ref(

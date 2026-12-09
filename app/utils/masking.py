@@ -179,3 +179,10 @@ def mask_phone(e164: str | None) -> str:
         local = digits[3:]
         return f"{local[:3]} *** {local[-4:]}"
     return f"*** {digits[-4:]}" if len(digits) >= 4 else "***"
+
+
+def mask_account_number(number: str | None) -> str | None:
+    """"******6064" for a 10 digit account number: enough to recognise, not enough to pay."""
+    if not number:
+        return None
+    return "*" * max(len(number) - 4, 0) + number[-4:]

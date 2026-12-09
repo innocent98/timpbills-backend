@@ -8,7 +8,6 @@ from app.api.deps import (
     get_db,
     get_p2p_recipient_service,
     require_full_auth_gates,
-    require_supported_app,
 )
 from app.core.limiter import limiter, per_user_or_ip
 from app.db.models.favourite import MAX_FAVOURITES
@@ -35,9 +34,8 @@ from app.services.p2p_errors import (
 from app.services.p2p_recipient_service import P2PRecipientService
 from app.utils.responses import success
 
-router = APIRouter(
-    prefix="/favourites", tags=["favourites"], dependencies=[Depends(require_supported_app)]
-)
+# No build gate: favourites move no money (N10 keeps the 426 gate off lists).
+router = APIRouter(prefix="/favourites", tags=["favourites"])
 
 
 def _service(
