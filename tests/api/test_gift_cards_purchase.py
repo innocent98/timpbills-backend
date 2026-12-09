@@ -489,3 +489,21 @@ async def test_purchase_spend_locked_maps_by_reason(client, db_session, reason, 
     assert r.json()["error"]["code"] == code
     assert get_fake_sogo().buy_calls == []
     assert _balance(db_session) == Decimal("100000.00")
+
+
+@pytest.mark.asyncio
+async def test_restricted_user_cannot_buy_gift_card(client, db_session):
+    """AML Task 5a: 423 ACCOUNT_RESTRICTED, no Sogo call, nothing debited."""
+    from app.db.models._enums import UserAccessState
+
+    _, headers = await _seed_logged_in_user(client)
+    user = _fund(db_session)
+    pin = await _pin_token(client, headers)
+    user.access_state = UserAccessState.restricted
+    db_session.commit()
+    calls_before = len(get_fake_sogo().buy_calls)
+    r = await client.post(URL, json=_body(), headers=_hdrs(headers, pin))
+    assert r.status_code == 423, r.text
+    assert r.json()["error"]["code"] == "ACCOUNT_RESTRICTED"
+    assert len(get_fake_sogo().buy_calls) == calls_before
+    assert _balance(db_session) == Decimal("100000.00")

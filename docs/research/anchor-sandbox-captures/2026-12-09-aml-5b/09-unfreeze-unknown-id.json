@@ -1,0 +1,27 @@
+{
+  "step": "unfreeze-unknown-id",
+  "elapsed_s": 0.23,
+  "request": {
+    "method": "POST",
+    "url": "https://api.sandbox.getanchor.co/api/v1/accounts/unfreeze",
+    "body": {
+      "data": {
+        "id": "0000000000000-anc_acc",
+        "type": "DepositAccount",
+        "attributes": {}
+      }
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "errors": [
+        {
+          "title": "Bad Request",
+          "status": "400",
+          "detail": "Invalid Account Id."
+        }
+      ]
+    }
+  }
+}

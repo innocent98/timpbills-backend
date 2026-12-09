@@ -652,3 +652,49 @@ async def test_send_over_cap_lock_keeps_423(client, db_session):
         URL, json=_body(_ref(db_session, client, sender, rcpt)), headers=_hdrs(headers, pin)
     )
     assert r.status_code == 423 and _err(r)["code"] == "WALLET_SPEND_LOCKED"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state", ["restricted", "suspended"])
+async def test_restricted_user_cannot_send_p2p(client, db_session, state):
+    """AML Task 5a: an admin-limited sender is refused before any money moves,
+    with the neutral 423 ACCOUNT_RESTRICTED (suspended: the token is refused first)."""
+    from app.db.models._enums import UserAccessState
+
+    sender, rcpt, headers, pin = await _setup(client, db_session)
+    ref = _ref(db_session, client, sender, rcpt)
+    sender.access_state = UserAccessState(state)
+    db_session.commit()
+    r = await client.post(URL, json=_body(ref), headers=_hdrs(headers, pin))
+    if state == "restricted":
+        assert r.status_code == 423 and _err(r)["code"] == "ACCOUNT_RESTRICTED", r.text
+    else:
+        assert r.status_code == 403 and _err(r)["code"] == "ACCOUNT_SUSPENDED", r.text
+    assert get_fake_anchor()._balances[RCPT_DEP] == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state", ["suspended", "closed"])
+async def test_suspended_recipient_is_not_reachable(client, db_session, state):
+    from app.db.models._enums import UserAccessState
+
+    sender, rcpt, headers, pin = await _setup(client, db_session)
+    ref = _ref(db_session, client, sender, rcpt)
+    rcpt.access_state = UserAccessState(state)
+    db_session.commit()
+    r = await client.post(URL, json=_body(ref), headers=_hdrs(headers, pin))
+    assert r.status_code in (404, 422), r.text
+    assert get_fake_anchor()._balances[RCPT_DEP] == 0
+
+
+@pytest.mark.asyncio
+async def test_restricted_recipient_still_receives(client, db_session):
+    """Restricted users keep money in (plan 4.1)."""
+    from app.db.models._enums import UserAccessState
+
+    sender, rcpt, headers, pin = await _setup(client, db_session)
+    ref = _ref(db_session, client, sender, rcpt)
+    rcpt.access_state = UserAccessState.restricted
+    db_session.commit()
+    r = await client.post(URL, json=_body(ref), headers=_hdrs(headers, pin))
+    assert r.status_code == 200, r.text
