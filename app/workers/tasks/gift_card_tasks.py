@@ -23,6 +23,7 @@ from app.services.gift_card_service import (
     GiftCardFinaliser,
     normalise_sogo_status,
 )
+from app.services.ops_alerts import OpsAlertKind, flag_tx_for_ops
 from app.services.transaction_service import TransactionService
 from app.services.wallet_service import InsufficientBalance, KycCapExceeded, WalletService
 from app.workers.celery_app import celery_app
@@ -145,15 +146,7 @@ def _flag_ops(db: Session, tx: Transaction, detail: str) -> bool:
     """Tell ops once; the caller holds the row lock (flush, the loop commits)."""
     if (tx.meta or {}).get("needs_ops_review"):
         return False
-    tx.meta = {**(tx.meta or {}), "needs_ops_review": True}
-    db.flush()
-    log.error(
-        "reconcile_gift_cards: tx needs ops review ref=%s status=%s detail=%s",
-        tx.reference,
-        tx.status.value,
-        detail,
-    )
-    return True
+    return flag_tx_for_ops(db, tx, OpsAlertKind.gift_card_unresolved, detail)
 
 
 def _lock(db: Session, tx_id) -> Transaction:

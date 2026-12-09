@@ -190,3 +190,15 @@ def test_mask_tx_meta_masks_bank_account_number_to_last_four():
     out = mask_tx_meta({"account_number": "0123456789", "bank_name": "ACCESS BANK"})
     assert out["account_number"] == "****6789"
     assert out["bank_name"] == "ACCESS BANK"
+
+
+def test_without_internal_meta_removes_only_ops_keys():
+    from app.utils.masking import INTERNAL_META_KEYS, without_internal_meta
+
+    meta = {"phone": "08012345678", "delivered_items": [{"value": "x"}]}
+    meta.update({k: 1 for k in INTERNAL_META_KEYS})
+    assert without_internal_meta(meta) == {
+        "phone": "08012345678", "delivered_items": [{"value": "x"}],
+    }
+    assert "ops_alerts" in meta  # input untouched
+    assert without_internal_meta(None) == {}

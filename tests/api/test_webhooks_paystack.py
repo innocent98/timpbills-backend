@@ -371,14 +371,12 @@ async def test_charge_failed_on_outbound_tx_issues_refund(db_session, client):
 
 
 @pytest.mark.asyncio
-async def test_charge_failed_refund_over_kyc_cap_returns_422(db_session, client):
-    """S3C-P4a regression — if the user's tier was LOWERED between the
-    original wallet debit and the charge.failed refund attempt, the
-    refund credit would overshoot the new cap. The webhook must catch
-    KycCapExceeded, roll back, and return 422 so Paystack keeps retrying
-    on its cadence. If we let the exception bubble as 500, Paystack's
-    WebhookEvent dedupe swallows the retry and the refund row stays
-    orphaned — user silently without their money.
+async def test_charge_failed_refund_over_kyc_cap_credits_in_full_and_locks(db_session, client):
+    """S3C-P4a, superseded: a refund that overshoots the KYC cap (tier lowered
+    after the debit) used to raise, so the webhook answered 422 and the user
+    waited for ops to raise the tier. Refunded money is the user's own: it is
+    credited in full, the tx is finalised, and outbound spend is locked until a
+    KYC upgrade covers the balance.
     """
     from decimal import Decimal
     from uuid import uuid4 as _uuid
@@ -432,18 +430,17 @@ async def test_charge_failed_refund_over_kyc_cap_returns_422(db_session, client)
         content=json.dumps(body).encode(),
         headers={"x-paystack-signature": "FAKE_SIG"},
     )
-    assert r.status_code == 422
-    assert r.json()["error"]["code"] == "KYC_LIMIT_EXCEEDED"
+    assert r.status_code == 200, r.text
 
-    # Balance unchanged (no partial credit), no refund row committed.
     db_session.expire_all()
     w = db_session.query(Wallet).filter(Wallet.user_id == user_id).one()
-    assert w.balance == Decimal("48000.00")
+    assert w.balance == Decimal("53000.00")
+    assert w.spend_locked is True
 
     list_r = await client.get("/api/v1/transactions", headers=headers)
     items = list_r.json()["data"]["items"]
     refunds = [i for i in items if i["type"] == "refund"]
-    assert refunds == []
+    assert len(refunds) == 1
 
 
 @pytest.mark.asyncio
