@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/users/ca32c9d0-9f08-4c75-b558-4950d52bab61/reactivate",
+    "body": {
+      "note": "Nothing to lift"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "9277a367b1f04d198c4d1980977e5337",
+      "error": {
+        "code": "ACCESS_TRANSITION_NOT_ALLOWED",
+        "message": "Cannot reactivate a user who is active.",
+        "details": {
+          "access_state": "active"
+        }
+      }
+    }
+  }
+}

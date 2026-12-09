@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/bills/airtime",
+    "body": {
+      "network": "mtn",
+      "phone": "08000000000",
+      "amount": "100.00"
+    }
+  },
+  "response": {
+    "status": 423,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "c02739e6834c42e2ab8111e6c50cd7b4",
+      "error": {
+        "code": "ACCOUNT_RESTRICTED",
+        "message": "Some actions on your account are limited. You can still receive money. Please contact support.",
+        "details": null
+      }
+    }
+  }
+}

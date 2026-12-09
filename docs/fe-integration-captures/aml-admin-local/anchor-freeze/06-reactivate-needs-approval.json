@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/users/24a46ef4-0a23-4daf-bb80-b9d786aacca1/reactivate",
+    "body": {
+      "note": "Reviewed with the bank, activity explained"
+    }
+  },
+  "response": {
+    "status": 202,
+    "body": {
+      "success": true,
+      "data": {
+        "approval_required": true,
+        "approval": {
+          "id": "b3cd03e1-291a-46c4-bdb9-e55c35e58be5",
+          "action_type": "user.reactivate",
+          "summary": {
+            "user_id": "24a46ef4-0a23-4daf-bb80-b9d786aacca1",
+            "from_state": "suspended",
+            "to_state": "active",
+            "reason_code": "mule_activity"
+          },
+          "redacted": false,
+          "status": "pending",
+          "reason": "Reviewed with the bank, activity explained",
+          "requested_by": {
+            "id": "00aa96c3-36a4-4a66-a639-6770c797953f",
+            "email": "compliance@freeze.example.com",
+            "full_name": "Compliance Capture"
+          },
+          "requested_at": "2026-12-09T21:49:25.933981+00:00",
+          "expires_at": "2026-12-10T21:49:25.933981+00:00",
+          "decided_by": null,
+          "decided_at": null,
+          "decision_reason": null,
+          "self_approved": false,
+          "executed_at": null,
+          "you_can_approve": false,
+          "you_can_reject": true
+        }
+      },
+      "error": null,
+      "request_id": "fe9e146a0ff44229ab2298d4c59e3e02"
+    }
+  }
+}

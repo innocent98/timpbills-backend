@@ -41,6 +41,7 @@ from app.db.models._enums import (
     TransactionStatus,
     TransactionType,
     TransferReportStatus,
+    UserAccessState,
 )
 from app.db.models.admin_user import AdminUser
 from app.db.models.anchor_account import AnchorAccountStatus
@@ -463,6 +464,7 @@ async def admin_list_users(
     q: str | None = Query(default=None),
     tier: str | None = Query(default=None),
     status: str | None = Query(default=None),
+    access_state: str | None = Query(default=None),
 ):
     """Filterable, paginated user list for the admin dashboard.
 
@@ -473,8 +475,9 @@ async def admin_list_users(
     """
     raw_tier = f"tier_{tier}" if tier and tier.isdigit() else tier
     tier_enum = parse_enum_or_400(KycLevel, raw_tier, field="tier")
+    state_enum = parse_enum_or_400(UserAccessState, access_state, field="access_state")
     data = AdminService(db=db).list_users(
-        limit=limit, offset=offset, q=q, tier=tier_enum, status=status
+        limit=limit, offset=offset, q=q, tier=tier_enum, status=status, access_state=state_enum
     )
     return success(data, request_id=getattr(request.state, "request_id", None))
 

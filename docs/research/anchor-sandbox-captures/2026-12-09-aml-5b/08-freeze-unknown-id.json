@@ -1,0 +1,29 @@
+{
+  "step": "freeze-unknown-id",
+  "elapsed_s": 0.24,
+  "request": {
+    "method": "POST",
+    "url": "https://api.sandbox.getanchor.co/api/v1/accounts/0000000000000-anc_acc/freeze",
+    "body": {
+      "data": {
+        "type": "DepositAccount",
+        "attributes": {
+          "freezeReason": "OTHER",
+          "freezeDescription": "aml 5b probe"
+        }
+      }
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "errors": [
+        {
+          "title": "Bad Request",
+          "status": "400",
+          "detail": "Invalid Account Id."
+        }
+      ]
+    }
+  }
+}

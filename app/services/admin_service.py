@@ -24,6 +24,7 @@ from app.db.models._enums import (
     TransactionStatus,
     TransactionType,
     TransferReportStatus,
+    UserAccessState,
     WalletProvider,
 )
 from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
@@ -485,6 +486,7 @@ class AdminService:
         q: str | None = None,
         tier: KycLevel | None = None,
         status: str | None = None,
+        access_state: UserAccessState | None = None,
     ) -> dict:
         """Filterable, paginated user list for the admin dashboard.
 
@@ -502,6 +504,8 @@ class AdminService:
             )
         if tier is not None:
             query = query.filter(User.kyc_level == tier)
+        if access_state is not None:
+            query = query.filter(User.access_state == access_state)
         if status == "active":
             query = query.filter(User.is_active.is_(True), User.deleted_at.is_(None))
         elif status == "deleted":
@@ -519,6 +523,7 @@ class AdminService:
                 "kyc_tier": u.kyc_level.numeric,
                 "wallet_balance": f"{(w.balance if w else 0):.2f}",
                 "status": "deleted" if u.deleted_at else ("active" if u.is_active else "disabled"),
+                "access_state": u.access_state.value,
                 "created_at": u.created_at.isoformat(),
             }
             for u, w in rows
@@ -1105,6 +1110,12 @@ class AdminService:
             "email_verified": u.email_verified,
             "phone_verified": u.is_phone_verified,
             "status": "deleted" if u.deleted_at else ("active" if u.is_active else "disabled"),
+            # AML Task 5a: the state only; the internal reason and history are
+            # on GET /admin/users/{id}/access (users.restrict, need to know).
+            "access_state": u.access_state.value,
+            "access_changed_at": (
+                u.access_changed_at.isoformat() if u.access_changed_at else None
+            ),
             "created_at": u.created_at.isoformat(),
             "wallet_balance": f"{(w.balance if w else 0):.2f}",
             "wallet_cap": f"{(w.balance_cap if w else 0):.2f}",
