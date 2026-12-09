@@ -239,8 +239,9 @@ def test_sweeper_leaves_referee_cap_pending_when_still_capped(db_session):
     w = WalletService(db=db_session)
     w.get_or_create(user_id=referrer.id)
     w.get_or_create(user_id=referee.id)
-    # Park referee 1 naira below cap so +50 reward overflows
-    w.credit(user_id=referee.id, amount=Decimal("49999"))
+    # Park referee 1 naira below the tier 0 cap (200000 since 2026-12-09) so
+    # the +50 reward overflows
+    w.credit(user_id=referee.id, amount=Decimal("199999"))
 
     report = sweep_referrals_impl(db=db_session)
 
