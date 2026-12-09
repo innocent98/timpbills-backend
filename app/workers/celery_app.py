@@ -21,6 +21,7 @@ celery_app = Celery(
         "app.workers.tasks.account_tasks",
         "app.workers.tasks.gift_card_tasks",
         "app.workers.tasks.anchor_tasks",
+        "app.workers.tasks.ops_tasks",
     ],
 )
 

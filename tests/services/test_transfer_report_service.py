@@ -145,3 +145,59 @@ def test_report_changes_nothing_else(db_session, pair):
     after = [(t.reference, t.status, t.amount) for t in db_session.query(Transaction).all()]
     assert before == after
     assert db_session.query(TransferReport).count() == 1
+
+
+# --- ops email (2026-12-09): a report also reaches a human ----------------
+
+OPS_ADDR = "ops@example.invalid"
+
+
+@pytest.fixture
+def ops_inbox(monkeypatch):
+    from app.core.config import settings
+    from app.integrations.email.factory import get_fake_singleton
+
+    box = get_fake_singleton()
+    box.sent.clear()
+    monkeypatch.setattr(settings, "OPS_ALERT_EMAIL", OPS_ADDR, raising=False)
+    yield box
+    box.sent.clear()
+
+
+def test_report_emails_ops_with_ids_and_reason_only(db_session, pair, ops_inbox):
+    a, _ = pair
+    report = TransferReportService(db_session).report_transaction(
+        a, "TX-A", TransferReportReason.suspicious, "my private note about Bola"
+    )
+    assert [m.to for m in ops_inbox.sent] == [OPS_ADDR]
+    mail = ops_inbox.sent[0]
+    assert "Transfer report" in mail.subject
+    assert str(report.id) in mail.code_or_body
+    assert "suspicious" in mail.code_or_body
+    # No note, no names, no account numbers.
+    assert "private note" not in mail.code_or_body
+    assert "Bola" not in mail.code_or_body and "Ada" not in mail.code_or_body
+
+
+def test_no_ops_address_means_no_email_and_no_error(db_session, pair, ops_inbox, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "OPS_ALERT_EMAIL", None, raising=False)
+    TransferReportService(db_session).report_transaction(
+        pair[0], "TX-A", TransferReportReason.suspicious, None
+    )
+    assert ops_inbox.sent == []
+
+
+def test_a_broken_ops_channel_never_breaks_the_report(db_session, pair, ops_inbox, monkeypatch):
+    from app.workers.tasks import ops_tasks
+
+    def boom(**_):
+        raise RuntimeError("broker down")
+
+    monkeypatch.setattr(ops_tasks.send_ops_email, "delay", boom)
+    report = TransferReportService(db_session).report_transaction(
+        pair[0], "TX-A", TransferReportReason.suspicious, None
+    )
+    assert report.status is TransferReportStatus.open
+    assert db_session.query(TransferReport).count() == 1
