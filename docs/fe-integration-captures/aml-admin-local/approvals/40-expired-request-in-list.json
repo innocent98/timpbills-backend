@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/approvals",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "id": "020b35b5-2ce1-4f4c-8d76-b967a1af8ee0",
+            "action_type": "admin.create_privileged",
+            "summary": {
+              "email": "third@approvals.example.com",
+              "full_name": "Third Admin",
+              "role": "finance"
+            },
+            "status": "pending",
+            "reason": "Create finance admin third@approvals.example.com",
+            "requested_by": {
+              "id": "7e2ecad5-ad8f-4e01-956f-9377f07da73e",
+              "email": "boss@approvals.example.com",
+              "full_name": "Boss Capture"
+            },
+            "requested_at": "2026-12-09T18:33:26.867544+00:00",
+            "expires_at": "2026-12-10T18:33:26.867544+00:00",
+            "decided_by": null,
+            "decided_at": null,
+            "decision_reason": null,
+            "self_approved": false,
+            "executed_at": null,
+            "you_can_approve": true,
+            "you_can_reject": true
+          }
+        ],
+        "total": 1,
+        "limit": 50,
+        "offset": 0
+      },
+      "error": null,
+      "request_id": "7b2b92f845534b7ba92d98a0da6180a2"
+    }
+  }
+}

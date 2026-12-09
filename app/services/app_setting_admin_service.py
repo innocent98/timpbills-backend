@@ -1,0 +1,251 @@
+"""Write path for runtime settings (AML plan Task 4).
+
+``app_settings`` stays the dumb key/value table; this service is the only
+admin-facing way to change it. Every key must be registered in
+``EDITABLE_SETTINGS`` with a type, bounds and who may ask for a change. A value
+is validated when it is WRITTEN (and again when an approval executes), so a bad
+value can never reach the readers (outbound limits, the refund threshold, the
+break-glass switch). A key that ``needs_approval`` becomes a request that a
+second person approves; the readers keep the old value until then.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import UTC
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from app.db.models.admin_approval import AdminApproval
+from app.db.models.admin_user import AdminUser
+from app.db.models.app_setting import AppSetting
+from app.services.admin_audit_service import AdminAuditService
+from app.services.admin_permissions import has_permission
+
+
+class SettingError(Exception):
+    def __init__(self, code: str, status: int, message: str, details: dict | None = None) -> None:
+        super().__init__(code)
+        self.code, self.status, self.message, self.details = code, status, message, details
+
+
+@dataclass(frozen=True)
+class SettingSpec:
+    type: str  # "decimal" | "int" | "bool" | "enum"
+    default: str
+    description: str
+    min: Decimal | None = None
+    max: Decimal | None = None
+    choices: tuple[str, ...] = ()
+    needs_approval: bool = True
+    # Who may ask for a change, and who may approve it (when needs_approval).
+    request_permission: str = "settings.limits.request"
+    approve_permission: str = "settings.limits.approve"
+    # Keys that must stay ordered: (other key, "le" | "ge") means this value must
+    # be <= (or >=) the other key's effective value.
+    ordered: tuple[tuple[str, str], ...] = field(default_factory=tuple)
+
+
+_MONEY_MIN, _MONEY_MAX = Decimal("1000"), Decimal("20000000")
+
+EDITABLE_SETTINGS: dict[str, SettingSpec] = {
+    # Outbound limits (N1). Defaults equal the constants that were hard-coded in
+    # ``outbound_limit_service`` before this PR.
+    "outbound_limit_per_tx_tier0_2": SettingSpec(
+        "decimal", "100000.00", "Per-transfer limit, KYC tiers 0 to 2 (NGN)",
+        min=_MONEY_MIN, max=_MONEY_MAX, ordered=(("outbound_limit_per_day_tier0_2", "le"),),
+    ),
+    "outbound_limit_per_day_tier0_2": SettingSpec(
+        "decimal", "200000.00", "Daily limit, KYC tiers 0 to 2 (NGN)",
+        min=_MONEY_MIN, max=_MONEY_MAX, ordered=(("outbound_limit_per_tx_tier0_2", "ge"),),
+    ),
+    "outbound_limit_per_tx_tier3": SettingSpec(
+        "decimal", "5000000.00", "Per-transfer limit, KYC tier 3 (NGN)",
+        min=_MONEY_MIN, max=_MONEY_MAX, ordered=(("outbound_limit_per_day_tier3", "le"),),
+    ),
+    "outbound_limit_per_day_tier3": SettingSpec(
+        "decimal", "5000000.00", "Daily limit, KYC tier 3 (NGN)",
+        min=_MONEY_MIN, max=_MONEY_MAX, ordered=(("outbound_limit_per_tx_tier3", "ge"),),
+    ),
+    "refund_approval_threshold": SettingSpec(
+        "decimal", "50000.00", "Manual refunds above this amount need a second approver (NGN)",
+        min=Decimal("1000"), max=Decimal("10000000"),
+    ),
+    "maker_checker_break_glass_enabled": SettingSpec(
+        "bool", "true",
+        "Lets a super admin approve their own request with a written reason (until a second approver exists)",
+    ),
+    "aml_engine_mode": SettingSpec(
+        "enum", "off", "AML monitoring engine mode",
+        choices=("off", "shadow", "live"),
+        request_permission="aml.rules.request", approve_permission="aml.rules.approve",
+    ),
+}
+# ``aml_sla_*`` keys are registered by the cases PR (Task 8), when their meaning
+# exists; registering them here now would be guessing.
+
+
+@dataclass
+class SettingChange:
+    key: str
+    before: str
+    after: str
+
+
+def _spec(key: str) -> SettingSpec:
+    spec = EDITABLE_SETTINGS.get(key)
+    if spec is None:
+        raise SettingError("SETTING_UNKNOWN", 404, "That setting does not exist.")
+    return spec
+
+
+def _bad(message: str, key: str) -> SettingError:
+    return SettingError("SETTING_INVALID", 422, message, {"key": key})
+
+
+def normalize(spec: SettingSpec, key: str, value: Any) -> str:
+    """Return the canonical string for ``value`` or raise ``SETTING_INVALID``."""
+    if spec.type == "bool":
+        if isinstance(value, bool):
+            return "true" if value else "false"
+        if isinstance(value, str) and value.strip().lower() in ("true", "false"):
+            return value.strip().lower()
+        raise _bad("Must be true or false.", key)
+    if spec.type == "enum":
+        text = str(value).strip().lower() if isinstance(value, str) else ""
+        if text not in spec.choices:
+            raise _bad(f"Must be one of: {', '.join(spec.choices)}.", key)
+        return text
+    if isinstance(value, bool) or value is None or not isinstance(value, int | float | str):
+        raise _bad("Must be a number.", key)
+    try:
+        number = Decimal(str(value).strip())
+    except InvalidOperation:
+        raise _bad("Must be a number.", key) from None
+    if not number.is_finite():
+        raise _bad("Must be a finite number.", key)
+    if spec.type == "int":
+        if number != number.to_integral_value():
+            raise _bad("Must be a whole number.", key)
+        out = Decimal(int(number))
+    else:
+        if number != number.quantize(Decimal("0.01")):
+            raise _bad("At most two decimal places.", key)
+        out = number.quantize(Decimal("0.01"))
+    if spec.min is not None and out < spec.min:
+        raise _bad(f"Must be at least {spec.min}.", key)
+    if spec.max is not None and out > spec.max:
+        raise _bad(f"Must be at most {spec.max}.", key)
+    return str(int(out)) if spec.type == "int" else format(out, "f")
+
+
+class AppSettingAdminService:
+    @staticmethod
+    def current(db: Session, key: str) -> str:
+        """The stored value, or the registered default. Never cached (this is the
+        write path)."""
+        spec = _spec(key)
+        row = db.get(AppSetting, key)
+        return row.value if row is not None else spec.default
+
+    @classmethod
+    def validate(cls, db: Session, key: str, value: Any) -> str:
+        """Type, bounds and ordering against the other limit of the same tier."""
+        spec = _spec(key)
+        canonical = normalize(spec, key, value)
+        for other_key, relation in spec.ordered:
+            other = Decimal(cls.current(db, other_key))
+            mine = Decimal(canonical)
+            if relation == "le" and mine > other:
+                raise _bad(f"Cannot be above {other_key} (currently {other}).", key)
+            if relation == "ge" and mine < other:
+                raise _bad(f"Cannot be below {other_key} (currently {other}).", key)
+        return canonical
+
+    @classmethod
+    def apply(
+        cls, db: Session, *, actor: AdminUser, key: str, value: Any, reason: str,
+        approval_id: Any = None, request: Any = None,
+    ) -> SettingChange:
+        """Validate and write one setting plus its audit row. Flushes, does not
+        commit (the caller owns the transaction)."""
+        canonical = cls.validate(db, key, value)
+        before = cls.current(db, key)
+        row = db.get(AppSetting, key)
+        if row is None:
+            db.add(AppSetting(key=key, value=canonical, updated_by=actor.id))
+        else:
+            row.value = canonical
+            row.updated_by = actor.id
+        AdminAuditService.record(
+            db, actor=actor, action="setting.change", target_type="setting", target_id=key,
+            before={"value": before}, after={"value": canonical}, reason=reason,
+            approval_id=approval_id, request=request,
+        )
+        return SettingChange(key=key, before=before, after=canonical)
+
+    @classmethod
+    def set(
+        cls, db: Session, *, actor: AdminUser, key: str, value: Any, reason: str,
+        request: Any = None,
+    ) -> SettingChange | AdminApproval:
+        """Change a setting now, or ask for the change when the key needs a second
+        person. Raises ``SettingError`` (422 bad value, 404 unknown key, 403 role)."""
+        spec = _spec(key)
+        if not has_permission(actor.role, spec.request_permission):
+            raise SettingError(
+                "ADMIN_FORBIDDEN", 403, "Your role does not allow this action",
+                {"permission": spec.request_permission},
+            )
+        canonical = cls.validate(db, key, value)
+        if canonical == cls.current(db, key):
+            raise SettingError(
+                "SETTING_UNCHANGED", 409, "That is already the current value.", {"key": key}
+            )
+        if spec.needs_approval:
+            from app.services.admin_approval_service import AdminApprovalService  # noqa: PLC0415
+
+            return AdminApprovalService.request(
+                db, actor=actor, action_type="setting.change",
+                payload={"key": key, "value": canonical}, reason=reason, request=request,
+            )
+        try:
+            change = cls.apply(db, actor=actor, key=key, value=canonical, reason=reason, request=request)
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        return change
+
+    @classmethod
+    def describe_all(cls, db: Session) -> list[dict]:
+        pending = {
+            a.payload.get("key"): str(a.id)
+            for a in db.query(AdminApproval)
+            .filter(AdminApproval.action_type == "setting.change", AdminApproval.status == "pending")
+            .all()
+        }
+        rows = {r.key: r for r in db.query(AppSetting).filter(AppSetting.key.in_(EDITABLE_SETTINGS)).all()}
+        out = []
+        for key, spec in EDITABLE_SETTINGS.items():
+            row = rows.get(key)
+            out.append({
+                "key": key,
+                "description": spec.description,
+                "type": spec.type,
+                "value": row.value if row is not None else spec.default,
+                "default": spec.default,
+                "is_default": row is None,
+                "min": str(spec.min) if spec.min is not None else None,
+                "max": str(spec.max) if spec.max is not None else None,
+                "choices": list(spec.choices) or None,
+                "needs_approval": spec.needs_approval,
+                "request_permission": spec.request_permission,
+                "pending_approval_id": pending.get(key),
+                "updated_at": row.updated_at.astimezone(UTC).isoformat()
+                if row is not None and row.updated_at else None,
+            })
+        return out
+
+
