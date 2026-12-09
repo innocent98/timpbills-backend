@@ -558,19 +558,27 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
   - [x] `logo_url` on `GET /transfers/banks` and the resolve bank route; `meta.bank_logo_url` on transactions
   - [x] Tests, local captures, FE guide, SOP
   - [x] CI green, merged (#119, 2026-12-09)
-  - [ ] Same field on frequent banks (#115) and recents/favourites (#109) after they merge
-  - [ ] Logo files (`feature/bank-logo-files`, 2026-12-09): official logos from bank sites and Wikimedia, re-encoded 256x256 PNG, `SOURCES.md`
+  - [x] Same field on frequent banks (#115)
+  - [ ] Same field on recents/favourites (#109) after it merges
+  - [x] Logo files (`feature/bank-logo-files`, 2026-12-09): official logos from bank sites and Wikimedia, re-encoded 256x256 PNG, `SOURCES.md`
     - [x] 38 files for 27 banks and fintechs (+ wallet and legacy codes); test guards format, size and a source row
     - [x] Captures and FE guide refreshed with the real files
-    - [ ] CI green, merged
+    - [x] CI green, merged (#120)
     - [ ] Union Bank `000018` and Titan Trust `000025` (Union site blocks automated download; Titan Trust merged into Union)
 
-## 🟨 Own bank code setting (`fix/own-bank-code-setting`, 2026-12-09)
+## ✅ Own bank code setting (`fix/own-bank-code-setting`, 2026-12-09)
 
-- [ ] `ANCHOR_OWN_BANK_CODE` replaces the Providus constant in the free route and the NIP guard (SOP `docs/sop/2026-12-09-own-bank-code-setting.md`)
+- [x] `ANCHOR_OWN_BANK_CODE` replaces the Providus constant in the free route and the NIP guard (SOP `docs/sop/2026-12-09-own-bank-code-setting.md`)
   - [x] Required outside dev/test (boot refuses), six digits; row-stored bank code also counts as ours
   - [x] Tests, SOP; codes from Anchor's bank list: staging `000023` (Providus), production `120001` (9PSB)
   - [x] Env values in the encrypted env files (lead, #116), merged before this PR
   - [x] Opus review (HIGH + 2 MEDIUM + LOW fixed)
-  - [x] CI green, merged (#117)
-  - [ ] #109 favourites purge switched to the setting after this lands
+  - [x] CI green, merged (#117, 19933a6, live on staging 2026-12-09)
+  - [x] #109 favourites purge switched to the setting (pushed to #109)
+
+## 🟨 UI redesign backend gaps, frequent banks (`feature/ui-frequent-banks`, 2026-12-09; ledger `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`)
+
+- [ ] Gap 3: `GET /transfers/banks/frequent` from the user's own bank transfers (SOP `docs/sop/2026-12-09-ui-frequent-banks.md`)
+  - [x] Route, service, tests, local captures, FE guide, SOP
+  - [ ] CI green, merged
+- [ ] Gap 4 (bank health) deliberately not built: no real per-bank measure; needs a product decision
