@@ -570,3 +570,17 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
   - [x] Opus review (HIGH + 2 MEDIUM + LOW fixed)
   - [ ] CI green, merged
   - [ ] #109 favourites purge switched to the setting after this lands
+
+## 🟨 Notifications inbox, UI gap 16 (`feature/notifications-inbox`, 2026-12-09; ledger `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`)
+
+- [ ] In-app inbox from the push copy (SOP `docs/sop/2026-12-09-notifications-inbox.md`, FE guide `docs/fe-integration-guide-notifications-inbox.md`)
+  - [x] `notifications` table, migration `202612180004` (re-chain at merge)
+  - [x] Written by `NotificationService.dispatch`, best effort, regardless of push preferences
+  - [x] `GET /notifications` (keyset cursor), `GET /notifications/unread-count`, `POST /notifications/{id}/read`, `POST /notifications/read-all`
+  - [x] Deleted accounts' rows purged by the anonymisation job
+  - [x] Tests, local captures, FE guide, SOP
+  - [ ] CI green, merged
+  - [ ] Retention job (follow-up)
+- [ ] Gap 17: help FAQ and support contacts content endpoint (next)
+- [ ] Gaps 18 (terms short version) and 19 (BVN-locked profile fields): proposals in the ledger, waiting on Adebayo
+

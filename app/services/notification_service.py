@@ -644,6 +644,10 @@ class NotificationService:
         email channel. Both lookups go through ``_resolve_prefs`` which
         falls back to spec defaults on any miss/error so a transient DB
         blip never silently drops a transactional push."""
+        # In-app inbox first: it is the history, so it does not depend on the
+        # user's push preferences or on a device being registered.
+        self._record_inbox(user_id=user_id, event=event, context=context)
+
         prefs = _resolve_prefs(self._db, user_id)
         category = EVENT_CATEGORY.get(event)
 
@@ -666,6 +670,36 @@ class NotificationService:
         if push_allowed:
             await self._maybe_push(
                 user_id=user_id, event=event, context=context,
+            )
+
+    def _record_inbox(
+        self, *, user_id: str, event: NotificationEvent, context: dict[str, Any]
+    ) -> None:
+        """One inbox row with the push copy (UI gap 16). Best effort: an
+        inbox write must never cost the user their push or email."""
+        if self._db is None:
+            return
+        copy = _push_copy(event, context)
+        if copy is None:
+            return
+        try:
+            from app.services.inbox_service import InboxService  # noqa: PLC0415
+
+            InboxService(self._db).record(
+                user_id=UUID(str(user_id)),
+                event=event.value,
+                title=copy.title,
+                body=copy.body,
+                reference=str(context.get("reference") or "") or None,
+            )
+        except Exception as exc:  # noqa: BLE001
+            try:
+                self._db.rollback()
+            except Exception:  # noqa: BLE001, S110
+                pass
+            log.warning(
+                "notify: inbox write failed event=%s user=%s err=%s",
+                event.value, user_id, type(exc).__name__,
             )
 
     # ── Best-effort audit logging (Task 13) ──────────────────────────────

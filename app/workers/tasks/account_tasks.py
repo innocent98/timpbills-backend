@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.logger import log
 from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
+from app.db.models.inbox_notification import InboxNotification
 from app.db.models.kyc_record import KycRecord
 from app.db.models.otp import OtpCode
 from app.db.models.push_token import PushToken
@@ -174,6 +175,10 @@ def anonymize_deleted_accounts() -> dict:
                     continue
                 # Delete PII child rows.
                 db.query(PushToken).filter(PushToken.user_id == locked.id).delete()
+                # In-app inbox: bodies carry names, numbers and amounts.
+                db.query(InboxNotification).filter(
+                    InboxNotification.user_id == locked.id
+                ).delete(synchronize_session=False)
                 delete_biometric_key(db, locked.id)
                 db.query(OtpCode).filter(OtpCode.user_id == locked.id).delete()
                 db.query(KycRecord).filter(KycRecord.user_id == locked.id).delete()
