@@ -10,6 +10,9 @@ email, the user id, names and the account id replaced by placeholders.
     STAGING_PHONE=... STAGING_PASSWORD=... STAGING_PIN=... \\
     poetry run python scripts/capture_betting_staging.py
 
+Set STAGING_SET_DOB=YYYY-MM-DD to give the test user an adult date of birth first
+(through PATCH /auth/me, the normal profile API).
+
 Requires on staging: BILL_BETTING_ENABLED=true, Sogo sandbox keys, a funded test
 user with a date of birth (18 plus) and an account older than
 BETTING_MIN_ACCOUNT_AGE_HOURS. Sandbox ids (Sogo docs): ``12341234`` verifies,
@@ -65,10 +68,8 @@ def _redact(obj, key: str = ""):
     return obj
 
 
-def call(client, name, method, path, *, body=None, headers=None, note=""):
+def record(name, method, path, headers, body, r, note=""):
     global _counter
-    headers = dict(headers or {})
-    r = client.request(method, f"{BASE}{path}", headers=headers, json=body, timeout=30)
     _counter += 1
     try:
         rb = r.json()
@@ -77,21 +78,26 @@ def call(client, name, method, path, *, body=None, headers=None, note=""):
     cap = {
         "_note": (
             "Captured from the staging deployment against the Sogo SANDBOX by "
-            "scripts/capture_betting_staging.py. Tokens, PINs, identity data and the "
-            "betting account id are replaced by placeholders. " + note
+            "scripts/capture_betting_staging.py. Tokens, PINs, identity data, the "
+            "betting account id and the order reference are replaced by placeholders. " + note
         ).strip(),
         "request": {
             "method": method,
-            "path": path,
-            "headers": _redact(headers),
+            "path": _redact(path),
+            "headers": _redact(dict(headers or {})),
             "body": _redact(body),
         },
         "response": {"status": r.status_code, "body": _redact(rb)},
     }
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / f"{_counter:02d}-{name}.json").write_text(json.dumps(cap, indent=2) + "\n")
-    print(f"{_counter:02d} {name}: {method} {path} -> {r.status_code}")
+    print(f"{_counter:02d} {name}: {method} -> {r.status_code}")
     return r
+
+
+def call(client, name, method, path, *, body=None, headers=None, note=""):
+    r = client.request(method, f"{BASE}{path}", headers=dict(headers or {}), json=body, timeout=30)
+    return record(name, method, path, headers, body, r, note)
 
 
 def main() -> None:
@@ -120,6 +126,17 @@ def main() -> None:
         pin = {"X-Pin-Token": pv.json()["data"]["pin_token"]}
         bt = "/bills/betting"
 
+        dob = os.environ.get("STAGING_SET_DOB")
+        if dob:
+            call(
+                c,
+                "profile-set-dob",
+                "PATCH",
+                "/auth/me",
+                body={"date_of_birth": dob},
+                headers=bearer,
+                note="Gives the test user an adult date of birth (18+ rule).",
+            )
         call(c, "services", "GET", "/bills/services", headers=bearer)
         call(c, "providers", "GET", f"{bt}/providers", headers=bearer)
         call(c, "config", "GET", f"{bt}/config", headers=bearer)
@@ -148,10 +165,12 @@ def main() -> None:
         }
         key = f"capture-stg-bet-{int(time.time())}"
         hdr = {**bearer, **pin, "Idempotency-Key": key}
-        r = call(c, "fund-processing", "POST", bt, body=body, headers=hdr)
+        r = c.post(f"{BASE}{bt}", headers=hdr, json=body, timeout=30)
+        if r.status_code == 200:
+            _secrets[r.json()["data"]["reference"]] = "REFERENCE-PLACEHOLDER-1"
+        record("fund-processing", "POST", bt, hdr, body, r)
         if r.status_code == 200:
             ref = r.json()["data"]["reference"]
-            _secrets[ref] = "REFERENCE-PLACEHOLDER-1"
             call(
                 c,
                 "fund-replay",
@@ -164,18 +183,21 @@ def main() -> None:
             deadline = time.time() + POLL_SECONDS
             last = None
             while time.time() < deadline:
-                tx = c.get(f"{BASE}/transactions/{ref}", headers=bearer, timeout=30).json()["data"]
-                if tx["status"] != last:
-                    last = tx["status"]
-                    call(
-                        c,
-                        f"transaction-{last}",
+                # One fetch per poll, recorded only when the status changes.
+                r = c.get(f"{BASE}/transactions/{ref}", headers=bearer, timeout=30)
+                status = r.json()["data"]["status"]
+                if status != last:
+                    last = status
+                    record(
+                        f"transaction-{status}",
                         "GET",
                         f"/transactions/{ref}",
-                        headers=bearer,
-                        note="Status as the sandbox and the real webhook or sweep moved it.",
+                        bearer,
+                        None,
+                        r,
+                        "Status as the sandbox and the real webhook or sweep moved it.",
                     )
-                if last in ("success", "failed"):
+                if status in ("success", "failed"):
                     break
                 time.sleep(10)
         call(c, "recent", "GET", f"{bt}/recent", headers=bearer)
