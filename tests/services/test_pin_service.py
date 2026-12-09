@@ -3,7 +3,7 @@ import pytest
 from uuid import uuid4
 
 from fakeredis.aioredis import FakeRedis
-from jose import jwt
+import jwt
 
 from app.core.config import settings
 from app.core.security import hash_pin

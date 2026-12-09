@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import pytest
 from fakeredis.aioredis import FakeRedis
-from jose import jwt
+import jwt
 from loguru import logger
 
 from app.core.config import settings

@@ -207,8 +207,8 @@ class AuthService:
         can never break OTP delivery. The actual ``send_otp`` call is NOT
         caught here — callers depend on its existing raise/return behaviour
         (e.g. nothing currently catches it, and we must not change that).
-        The Termii ``send_otp`` returns None (no provider reference), so the
-        sent row carries no provider_reference.
+        Termii's ``message_id`` is stored as ``provider_reference`` so the
+        delivery-report webhook can later mark the row delivered or failed.
         """
         from app.db.models.notification_log import NotificationChannel
         from app.services.notification_log_service import NotificationLogService
@@ -223,7 +223,7 @@ class AuthService:
             log.warning("auth: otp log record_pending failed err=%s", exc)
 
         try:
-            await self._sms.send_otp(phone=phone, code=code)
+            message_id = await self._sms.send_otp(phone=phone, code=code)
         except Exception as exc:
             if log_row is not None:
                 try:
@@ -236,7 +236,9 @@ class AuthService:
 
         if log_row is not None:
             try:
-                NotificationLogService(db=self._db).mark_sent(log_row)
+                NotificationLogService(db=self._db).mark_sent(
+                    log_row, provider_reference=message_id,
+                )
             except Exception as exc:  # noqa: BLE001
                 log.warning("auth: otp log mark_sent failed err=%s", exc)
 

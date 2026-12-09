@@ -109,6 +109,9 @@ class Settings(BaseSettings):
     # Termii SMS
     TERMII_API_KEY: str | None = None
     TERMII_SENDER_ID: str | None = "N-Alert"
+    # Secret that signs Termii delivery-report webhooks (X-Termii-Signature).
+    # Unset => POST /webhooks/termii fails closed (500).
+    TERMII_WEBHOOK_SECRET: str | None = None
     TERMII_BASE_URL: str = "https://api.ng.termii.com/api"
 
     # Paystack
@@ -236,6 +239,9 @@ class Settings(BaseSettings):
     RESEND_API_KEY: str | None = None
     EMAIL_FROM_ADDRESS: str = "noreply@timpbills.com"
     EMAIL_FROM_NAME: str = "Timpbills"
+    # Mailbox for ops alerts that need a human (transfer reports today). Unset
+    # means no ops email: the ERROR log line that Sentry picks up remains.
+    OPS_ALERT_EMAIL: str | None = None
 
     # Force fake providers (useful for local dev without real keys)
     FORCE_FAKE_PROVIDERS: bool = False
@@ -483,6 +489,28 @@ class Settings(BaseSettings):
                 f"DOJAH_API_KEY is required in ENVIRONMENT={env!r}. Refusing to "
                 f"start: without it KYC would fall back to a fake that approves "
                 f"every BVN/NIN verification."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _require_sms_and_email_keys_outside_dev(self) -> "Settings":
+        """Outside dev/test the OTP and notification channels must be real. The
+        SMS and email factories already refuse the fake at call time; this
+        refuses at boot so a deploy without the keys never serves traffic with
+        sign-up and password-reset codes silently undeliverable. Names only:
+        never echoes a configured value."""
+        if self.ENVIRONMENT.strip().lower() in FAKE_ELIGIBLE_ENVS:
+            return self
+        missing = [
+            name
+            for name in ("TERMII_API_KEY", "RESEND_API_KEY")
+            if not (getattr(self, name) or "").strip()
+        ]
+        if missing:
+            raise ValueError(
+                f"{' and '.join(missing)} required outside "
+                f"ENVIRONMENT in {sorted(FAKE_ELIGIBLE_ENVS)}. Refusing to start: "
+                f"OTP and reset codes could not be delivered."
             )
         return self
 

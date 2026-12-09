@@ -13,7 +13,7 @@ from datetime import timedelta
 from uuid import UUID, uuid4
 
 from cryptography.fernet import Fernet, InvalidToken
-from jose import JWTError
+from jwt import PyJWTError
 from redis.exceptions import RedisError
 from sqlalchemy.orm import Session
 
@@ -150,7 +150,7 @@ class P2PRecipientService:
             if claims.get("scope") != REF_SCOPE or claims.get("sub") != str(sender_id):
                 raise RecipientExpired()
             return UUID(_ref_cipher().decrypt(claims["rcp"].encode()).decode())
-        except (JWTError, InvalidToken, KeyError, ValueError, TypeError, AttributeError):
+        except (PyJWTError, InvalidToken, KeyError, ValueError, TypeError, AttributeError):
             raise RecipientExpired() from None
 
     # throttles --------------------------------------------------------

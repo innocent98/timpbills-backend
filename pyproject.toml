@@ -18,7 +18,7 @@ pydantic = "^2.11.0"
 pydantic-settings = "^2.9.0"
 python-multipart = ">=0.0.31,<0.1"  # ^0.0.x would pin one patch; 0.0.31 clears all open advisories
 python-dotenv = "^1.1.0"
-python-jose = {extras = ["cryptography"], version = "^3.3.0"}
+pyjwt = ">=2.10.1,<3"  # replaces python-jose (unmaintained; algorithm-confusion and JWE DoS advisories)
 passlib = {extras = ["bcrypt", "argon2"], version = "^1.7.4"}
 bcrypt = "~4.0.1"  # pin to 4.0.x — passlib 1.7 can't read bcrypt 4.1+ __about__ attr
 argon2-cffi = "^23.1.0"  # primary password scheme; passlib reads via its argon2 backend
