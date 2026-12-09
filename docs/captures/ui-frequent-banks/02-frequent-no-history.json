@@ -1,0 +1,22 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_frequent_banks.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. No bank transfers yet.",
+  "request": {
+    "method": "GET",
+    "path": "/transfers/banks/frequent",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "banks": []
+      },
+      "error": null,
+      "request_id": "ea8ac8f04bc74b83ae339df8edcf881c"
+    }
+  }
+}

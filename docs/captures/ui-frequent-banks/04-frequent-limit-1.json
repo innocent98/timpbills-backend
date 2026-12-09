@@ -1,0 +1,27 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_frequent_banks.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/transfers/banks/frequent?limit=1",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "banks": [
+          {
+            "code": "000013",
+            "name": "GTBANK PLC"
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "2e27b441aa1a40a3944b33bdd612ffb4"
+    }
+  }
+}

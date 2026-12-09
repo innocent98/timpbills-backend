@@ -4,7 +4,7 @@
 from decimal import Decimal
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from redis.exceptions import RedisError
 from sqlalchemy.orm import Session
 
@@ -60,6 +60,13 @@ from app.services.anchor_rollout import anchor_enabled_for
 from app.services.bank_out_gate import guard_bank_out
 from app.services.bank_transfer_fee_service import BankTransferFeeService
 from app.services.bank_transfer_lookup_service import BankTransferLookupService
+from app.services.frequent_banks_service import (
+    DEFAULT_LIMIT as DEFAULT_FREQUENT_LIMIT,
+)
+from app.services.frequent_banks_service import (
+    MAX_LIMIT as MAX_FREQUENT_LIMIT,
+)
+from app.services.frequent_banks_service import frequent_banks
 from app.services.idempotency_service import IdempotencyConflict, IdempotencyService
 from app.services.money_request_service import (
     CannotRequestSelf,
@@ -167,6 +174,27 @@ async def list_banks(
         raise http_error(exc) from None
     data = [BankOut(**b).model_dump(mode="json") for b in banks]
     return success(data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.get("/banks/frequent", response_model=None, status_code=200)
+@limiter.limit("30/minute", key_func=per_user_or_ip)
+async def frequent_banks_endpoint(
+    request: Request,
+    limit: int = Query(DEFAULT_FREQUENT_LIMIT, ge=1, le=MAX_FREQUENT_LIMIT),
+    user: User = Depends(require_full_auth_gates),
+    svc: BankTransferLookupService = Depends(get_bank_transfer_lookup_service),
+    p2p: P2PRecipientService = Depends(get_p2p_recipient_service),
+    db: Session = Depends(get_db),
+):
+    """The caller's own most used banks, from their own bank transfers, for the
+    top of "Select bank". Same gate as the bank list; empty when they have none."""
+    try:
+        _bank_lookup_gate(db, p2p, user)
+        banks = await svc.banks()
+    except BANK_LOOKUP_ERRORS as exc:
+        raise http_error(exc) from None
+    rows = frequent_banks(db, user.id, banks, limit)
+    return success({"banks": rows}, request_id=getattr(request.state, "request_id", None))
 
 
 @router.post("/bank/resolve", response_model=None, status_code=200)

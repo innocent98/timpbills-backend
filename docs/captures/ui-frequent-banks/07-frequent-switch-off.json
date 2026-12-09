@@ -1,0 +1,24 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_frequent_banks.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. Bank transfers switched off: same refusal as the bank list.",
+  "request": {
+    "method": "GET",
+    "path": "/transfers/banks/frequent",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 503,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "PAYMENTS_UNAVAILABLE",
+        "message": "Payments are paused for a moment. No money left your account. Please try again shortly.",
+        "details": null
+      },
+      "request_id": "45df34fd1b464d25a8c157393db41d4c"
+    }
+  }
+}

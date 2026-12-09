@@ -532,3 +532,10 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
 - [x] Stamp `tokens_revoked_at` in the refresh-token-replay paths (same PR)
 - [x] Boot-time "missing key" validation for `TERMII_API_KEY` / `RESEND_API_KEY` (PR 3, 2026-12-09; prod `.env` must have both before release);
       consolidate per-factory `_FAKE_ELIGIBLE_ENVS` onto `app.core.config.FAKE_ELIGIBLE_ENVS`.
+
+## 🟨 UI redesign backend gaps, frequent banks (`feature/ui-frequent-banks`, 2026-12-09; ledger `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`)
+
+- [ ] Gap 3: `GET /transfers/banks/frequent` from the user's own bank transfers (SOP `docs/sop/2026-12-09-ui-frequent-banks.md`)
+  - [x] Route, service, tests, local captures, FE guide, SOP
+  - [ ] CI green, merged
+- [ ] Gap 4 (bank health) deliberately not built: no real per-bank measure; needs a product decision

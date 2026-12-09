@@ -1,0 +1,41 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_frequent_banks.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. The names and codes in frequent come from this list.",
+  "request": {
+    "method": "GET",
+    "path": "/transfers/banks",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": [
+        {
+          "code": "000014",
+          "name": "ACCESS BANK"
+        },
+        {
+          "code": "090365",
+          "name": "CORESTEP MICROFINANCE BANK"
+        },
+        {
+          "code": "000013",
+          "name": "GTBANK PLC"
+        },
+        {
+          "code": "000023",
+          "name": "PROVIDUS BANK"
+        },
+        {
+          "code": "000004",
+          "name": "UNITED BANK FOR AFRICA"
+        }
+      ],
+      "error": null,
+      "request_id": "c7c8d03391ab4b09b1e15782cd6045c4"
+    }
+  }
+}
