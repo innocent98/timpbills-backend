@@ -21,7 +21,7 @@ import pytest
 import pytest_asyncio
 from fakeredis.aioredis import FakeRedis
 from httpx import ASGITransport, AsyncClient
-from jose import jwt
+import jwt
 
 from app.api.deps import (
     get_db,
@@ -114,7 +114,7 @@ async def test_refresh_returns_new_access_token(client):
         client, email="rf1@test.co", phone="+2348077777701"
     )
     # Sleep 1s so jti uniqueness aside, even the iat differs and the
-    # encoded tokens cannot accidentally collide (jose includes iat).
+    # encoded tokens cannot accidentally collide (the library includes iat).
     time.sleep(1)
     r = await client.post(
         "/api/v1/auth/refresh",

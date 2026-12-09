@@ -42,6 +42,39 @@ Plan: `docs/superpowers/plans/2026-12-10-sogo-betting-epin.md` (betting, ePIN, c
 - [ ] Virtual cards: Anchor answers (naira or USD, sandbox, fees, disputes) first; our side can be built against a fake client
 - [ ] Live later, on Adebayo's word only: Sogo Agent Tier and live keys, live webhook, Anchor card programme
 
+## 🟦 AML controls and admin back-office (PLAN APPROVED 2026-12-09, build starting on staging; nothing in production)
+
+Why: Anchor requires AML controls and a real admin back-office before approving live access. Audit: `docs/research/2026-12-10-aml-admin-audit.md`. Plan and decisions N1 to N21: `docs/superpowers/plans/2026-12-10-aml-admin-backoffice.md`. Controls page for Anchor (skeleton, nothing claimed yet): `docs/compliance/aml-controls-summary.md`. Everything is built and proven on staging.
+
+- [x] Audit of what exists (2026-12-09, read-only)
+- [x] Design and implementation plan written
+- [x] Adebayo approval of the plan and N1 to N21 ("approve with defaults", 2026-12-09 17:38 WAT, confirmed again 18:00 WAT)
+- [ ] Anchor answers Q1 to Q11 and the AML requirement list pasted into the plan
+- [x] Task 0 manual refund guards (PR #93 `fix/admin-refund-guards`, merged 2026-12-09)
+- [ ] Task 1 admin audit log, hash chained, append only (`feature/aml-audit-log`)
+- [ ] Task 2 admin roles and permissions, default deny (`feature/aml-admin-rbac`)
+- [ ] Task 3 two-factor login and session rules (`feature/aml-admin-2fa-sessions`)
+- [ ] Task 4 settings write path and two-person approvals (`feature/aml-approvals-settings`)
+- [ ] Task 5a user access states: restrict, suspend, reactivate, close (`feature/aml-user-access-state`)
+- [ ] Task 5b Anchor freeze and unfreeze, frozen-state reconcile (`feature/aml-anchor-freeze`)
+- [ ] Task 6a transaction facts, device capture, extended search (`feature/aml-transaction-facts`)
+- [ ] Task 6b payment holds, wallet holds, flags, notes, timeline (`feature/aml-transaction-holds`)
+- [ ] Task 7 monitoring engine, rules, alerts (`feature/aml-monitoring-engine`), 7 day shadow run on staging
+- [ ] Task 8 cases, notes, attachments, decisions, risk rating (`feature/aml-cases`)
+- [ ] Task 9 erroneous transfer recall workflow (`feature/aml-transfer-recall`)
+- [ ] Task 10 screening hook and internal watch list (`feature/aml-screening-hook`)
+- [ ] Task 11 STR and CTR exports, management report, retention policy (`feature/aml-reporting`)
+- [ ] Task 12 mobile: device id header and calm screens for the new error codes
+- [ ] FE-0 admin console foundation (marketing repo: lockfile, tests, CI, shared components, 2FA login)
+- [ ] FE-1 audit log, admins and roles, approvals inbox
+- [ ] FE-2 users and user detail with timeline and controls
+- [ ] FE-3 transactions filters, flags, notes, holds
+- [ ] FE-4 alerts and cases
+- [ ] FE-5 transfer reports, refunds with approvals, Anchor ops (9 endpoints with no screen today)
+- [ ] FE-6 settings, limits, rules
+- [ ] Task 14 privacy notice and consent wording (Adebayo and lawyer own the text)
+- [ ] Task 13 staging captures, FE guides (`fe-integration-guide-admin-*.md`), SOPs, controls summary completed with real evidence
+
 ## 🟨 Anchor BaaS phase 7, Paystack migration and production cut-over (PRs open 2026-12-10: #80 rollout gate, #81 migration; not merged), production unchanged
 
 Plan: `docs/superpowers/plans/2026-12-10-anchor-phase7-cutover.md` (approved 2026-12-08 22:39 WAT, N1 to N12 defaults, L1 to L22, R1 to R3). SOP: `docs/sop/2026-12-10-anchor-phase7-cutover.md`. Runbook (draft): `docs/deployment/anchor-cutover-runbook.md`. Ledger: `timp/docs/ledgers/2026-12-10-anchor-phase7-cutover/`. Task 0 facts: `timp/docs/research/anchor-phase7/README.md`.
@@ -79,7 +112,7 @@ Plan: `docs/superpowers/plans/2026-12-10-anchor-phase7-cutover.md` (approved 202
   - [ ] Inbound stamp duty on ₦10,000 credits vs the migration balance check (live proof)
   - [ ] Store builds unconfirmed; iOS `APP_STORE_URL` define for "Update now"
   - [x] Pre-existing dependency CVEs: starlette, python-multipart, black bumped (PR `chore/deps-security-bump`, SOP `docs/sop/2026-12-09-deps-security-bump.md`)
-  - [ ] python-jose (CVE-2024-33663 / GHSA-3qf3-8w2g-rqmx) and ecdsa (CVE-2024-23342): no fixed release exists; decide on migrating JWT to PyJWT
+  - [x] python-jose (CVE-2024-33663 / GHSA-3qf3-8w2g-rqmx) and ecdsa (CVE-2024-23342): migrated JWT to PyJWT, tokens stay valid (PR 5 `chore/jose-to-pyjwt`, 2026-12-09, SOP `docs/sop/2026-12-09-jose-to-pyjwt.md`); deprecated Starlette 413/422 constants renamed
   - [x] Mobile (sim pass 2026-12-09), fixed on timpbills `main` 2026-12-09 (`64f7c7e`, `9a48010`, `ea3e13a`; SOP `docs/sop/2026-12-09-phase7-small-fixes.md`): Home card polls while opening; no "team will review" beside the retry banner; no "+ Fund" on a frozen wallet; PROFILE_INCOMPLETE error clears on edit; no "Amount delivered" on a failed bill. Not yet re-checked on a simulator
   - [x] Notices and DVA deactivation scripts got `--user-id` (PR `fix/phase7-small-fixes`, 2026-12-09); not yet run against staging
   - [ ] Staging: the fixed Anchor sandbox BVN is spent; L5 probes need a fresh BVN and KYC tail
@@ -200,7 +233,7 @@ Plan: `docs/superpowers/plans/2026-12-08-anchor-phase5-p2p.md`. SOP: `docs/sop/2
 - [ ] L15 production gate
 - Follow-ups from phase 5 (not blocking staging; the first two gate prod):
   - [ ] Postgres two-session concurrency test (opposite-direction lock order, two-session request pay) (F10)
-  - [ ] Ops email for new transfer reports (R10)
+  - [x] Ops email for new transfer reports (R10), PR 3 `fix/ops-notifications-and-config` (2026-12-09), SOP `docs/sop/2026-12-09-ops-notifications-and-config.md`
   - [ ] App: sign in applies the sign up password rules (`login_page.dart:174`); check "not empty" only
   - [ ] App: dead end after "Send request" (`context.go` at `money_request_create_page.dart:103`, also push deep links); use `pushReplacement` or a Home fallback
   - [ ] App: two report buttons on P2P tx detail; make the footer open the real report sheet and drop the in-card row
@@ -491,8 +524,9 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
       defaults (unrelated to feature work; confirmed red before the edit-user change).
 - [x] CI latent break fixed: pinned `sqlalchemy <2.1` (2.1 defaults `postgresql://` to
       psycopg 3, not installed). Follow-up: commit `poetry.lock` (currently gitignored).
-- [ ] Termii delivery reports (store `message_id`, consume DLR) so `notification_logs.sent` means delivered; ask Termii about `C-Alert` route rejections.
+- [x] Termii delivery reports (store `message_id`, consume DLR) so `notification_logs.sent` means delivered (PR 3, 2026-12-09; real report shape and signing key still to confirm on staging).
+  - [ ] Ask Termii about `C-Alert` route rejections.
 - [x] Forgot-password: background send (timing enumeration); `is_phone_verified` checked before SMS; grace-window (soft-deleted) accounts blocked (PR `fix/auth-hardening`, SOP `2026-12-09-auth-hardening.md`)
 - [x] Stamp `tokens_revoked_at` in the refresh-token-replay paths (same PR)
-- [ ] Boot-time "missing key" validation for `TERMII_API_KEY` / `RESEND_API_KEY`;
+- [x] Boot-time "missing key" validation for `TERMII_API_KEY` / `RESEND_API_KEY` (PR 3, 2026-12-09; prod `.env` must have both before release);
       consolidate per-factory `_FAKE_ELIGIBLE_ENVS` onto `app.core.config.FAKE_ELIGIBLE_ENVS`.

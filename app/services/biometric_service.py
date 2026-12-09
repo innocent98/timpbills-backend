@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Literal
 from uuid import UUID
 
 from cryptography.hazmat.primitives import serialization
-from jose import JWTError
+from jwt import PyJWTError
 from loguru import logger
 from redis.asyncio import Redis
 from sqlalchemy.orm import Session
@@ -152,7 +152,7 @@ class BiometricService:
         call itself performs the full gate before any token is issued."""
         try:
             payload = decode_token(refresh_token)
-        except JWTError:
+        except PyJWTError:
             raise InvalidPinLoginToken()
         if payload.get("typ") != "refresh":
             raise InvalidPinLoginToken()

@@ -43,6 +43,7 @@ from app.db.models.webhook_event import WebhookEvent
 from app.integrations.anchor.signature import verify_anchor_signature
 from app.integrations.paystack.base import PaymentProvider
 from app.integrations.sogo.signature import verify_sogo_signature
+from app.integrations.termii.signature import verify_termii_signature
 from app.integrations.vtpass.client import translate_response as vtpass_translate
 from app.integrations.vtpass.schemas import BillDeliveryStatus
 from app.integrations.vtpass.signature import (
@@ -739,6 +740,43 @@ async def vtpass_webhook(
 
 
 # ─── Sogo webhook ────────────────────────────────────────────────────────
+
+@router.post("/termii", response_model=None)
+@limiter.limit("120/minute")
+async def termii_delivery_report(
+    request: Request,
+    x_termii_signature: str | None = Header(default=None, alias="X-Termii-Signature"),
+    db: Session = Depends(get_db),
+):
+    """Termii SMS delivery report: marks the matching notification_logs row.
+
+    Always 200 for an authentic report, matched or not (an unknown message id
+    is another product's traffic or a purged row; retries would not help).
+    """
+    secret = settings.TERMII_WEBHOOK_SECRET
+    if not secret:
+        log.error("termii webhook: server misconfigured: secret not set")
+        return JSONResponse(status_code=500, content={"error": "not_configured"})
+    raw_body = await request.body()
+    if not verify_termii_signature(raw_body, x_termii_signature, secret):
+        raise HTTPException(status_code=401, detail={
+            "code": "INVALID_SIGNATURE", "message": "Bad or missing X-Termii-Signature header",
+        })
+    try:
+        payload = json.loads(raw_body or b"{}")
+    except ValueError:
+        payload = None
+    message_id = payload.get("message_id") if isinstance(payload, dict) else None
+    status = payload.get("status") if isinstance(payload, dict) else None
+    if not message_id or not isinstance(status, str) or not status.strip():
+        return success({"ok": True, "matched": False})
+    from app.services.notification_log_service import NotificationLogService
+
+    matched = NotificationLogService(db=db).record_delivery_report(
+        message_id=str(message_id), raw_status=status,
+    )
+    return success({"ok": True, "matched": matched})
+
 
 _SOGO_EVENT_STATUS = {
     "transaction.completed": "completed",
