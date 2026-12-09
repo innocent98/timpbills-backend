@@ -2,7 +2,7 @@
   "face_match": true,
   "failure_reason": null,
   "liveness_passed": true,
-  "reference": "KYC-BVN-fc73ee9212fa9ec2",
+  "reference": "KYC-BVN-ecf749b901c2e2cf",
   "status": "success",
   "tier": 2,
   "verification_type": "bvn"
