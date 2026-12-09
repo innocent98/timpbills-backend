@@ -4,7 +4,7 @@
 Users fund a betting account (14 Nigerian operators) from their wallet through Sogo bills. Behind `BILL_BETTING_ENABLED` (default off).
 - **Branch:** `feature/sogo-betting`, PR to `develop` (not merged by the author).
 - **Plan:** `docs/superpowers/plans/2026-12-10-sogo-betting-epin.md` (approved with defaults N1 to N14 on 2026-12-09).
-- **FE guide:** `docs/fe-integration-guide-sogo-betting-epin.md` (written from staging captures once the flag is on; see Follow-ups).
+- **FE guide:** `docs/fe-integration-guide-sogo-betting-epin.md`, happy path from real staging captures against the Sogo sandbox (`docs/captures/betting-staging/`, 2026-12-09).
 
 ## Why
 Betting funding is a high-volume bill in Nigeria and Sogo already serves us (gift cards). Sogo pays about 0% commission on betting, so the user fee is ₦0 (N2): the value is retention and the Earn engine, not margin.
@@ -39,7 +39,7 @@ Betting funding is a high-volume bill in Nigeria and Sogo already serves us (gif
 
 ## Verification
 Local, touched files only: `tests/api/test_betting.py` (30), `tests/api/test_webhooks_sogo_betting.py`, `tests/workers/test_sogo_bill_tasks.py`, `tests/services/test_betting_service.py`, `tests/api/test_admin_requery_betting.py`, plus the unchanged gift card, outbound limit, migration, notification and masking tests. Ruff clean. CI runs the full suite.
-Not yet verified live: Sogo's real bills webhook body and the sandbox outcomes (account ending `0000` refunded, `9999` stuck). That happens on staging with the flag on.
+Verified live on staging (2026-12-09, `scripts/capture_betting_staging.py`, test user 2, one ₦100 sandbox order): verify returns the sandbox holder name with `min_amount: null`, the fund returns `processing`, replay returns the same order, the order reached `success` within seconds, wallet debited ₦100; a user with no date of birth gets `dob_missing` before any Sogo call. Not verified live: Sogo's real bills webhook body (needs staging logs), the refunded sandbox outcome (its id is refused at our verify) and the stuck outcome (not run).
 
 ## Operate / roll back
 - On: `BILL_BETTING_ENABLED=true` (staging first). Narrow the operators with `BETTING_ALLOWED_PROVIDERS`.
