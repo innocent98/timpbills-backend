@@ -545,18 +545,28 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
 
 ## 🟨 UI redesign backend gaps, statements (`feature/ui-statements`, 2026-12-09; ledger `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`)
 
-- [ ] Gap 7: account statements as CSV or PDF (SOP `docs/sop/2026-12-09-ui-statements.md`)
+- [x] Gap 7: account statements as CSV or PDF (SOP `docs/sop/2026-12-09-ui-statements.md`)
   - [x] `GET /statements` month list and `GET /statements/download` (366 day and 5000 row caps, owner only, 10 per hour)
   - [x] Dependency free PDF writer (`app/utils/simple_pdf.py`), CSV with formula injection guard, meta whitelist
   - [x] Tests, local captures, FE guide, SOP
-  - [ ] CI green, merged
+  - [x] CI green, merged (#112, 2026-12-09)
 
 ## 🟨 Bank `logo_url` (`feature/bank-logo-url`, 2026-12-09)
 
-- [ ] Logos served from our own files, `logo_url` at read time (SOP `docs/sop/2026-12-09-bank-logo-url.md`)
+- [x] Logos served from our own files, `logo_url` at read time (SOP `docs/sop/2026-12-09-bank-logo-url.md`)
   - [x] Registry (files named by NIP code, `?v=` content hash), file route with nosniff and sandbox CSP
   - [x] `logo_url` on `GET /transfers/banks` and the resolve bank route; `meta.bank_logo_url` on transactions
   - [x] Tests, local captures, FE guide, SOP
-  - [ ] CI green, merged
+  - [x] CI green, merged (#119, 2026-12-09)
   - [ ] Same field on frequent banks (#115) and recents/favourites (#109) after they merge
   - [ ] Logo files from design
+
+## 🟨 Own bank code setting (`fix/own-bank-code-setting`, 2026-12-09)
+
+- [ ] `ANCHOR_OWN_BANK_CODE` replaces the Providus constant in the free route and the NIP guard (SOP `docs/sop/2026-12-09-own-bank-code-setting.md`)
+  - [x] Required outside dev/test (boot refuses), six digits; row-stored bank code also counts as ours
+  - [x] Tests, SOP; codes from Anchor's bank list: staging `000023` (Providus), production `120001` (9PSB)
+  - [ ] Env values in the encrypted env files (lead), merged before this PR
+  - [x] Opus review (HIGH + 2 MEDIUM + LOW fixed)
+  - [ ] CI green, merged
+  - [ ] #109 favourites purge switched to the setting after this lands
