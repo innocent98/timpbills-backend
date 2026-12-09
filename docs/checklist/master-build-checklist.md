@@ -455,9 +455,10 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
 ## Deferred follow-ups
 
 - [ ] Gift cards: encrypt delivered items at rest (all kinds); per-provider uniqueness of `webhook_events.provider_event_id`; card-funded purchase auto-resume
-- [ ] `_reconcile_bills` `.limit(50)` has no ordering; a large held backlog can starve other rows
-- [ ] `delivered after tx finalized` and held-tx ERRORs are log lines only; route to an ops alert and admin filter
-- [ ] Requery 4xx still ends in terminal `failed` with no refund after 5 attempts
+- [x] `_reconcile_bills` `.limit(50)` has no ordering; a large held backlog can starve other rows (fixed: least-recently-requeried first, PR `fix/refund-and-requery-gaps`, SOP `2026-12-09-refund-and-requery-gaps.md`)
+- [x] `delivered after tx finalized` and held-tx ERRORs are log lines only; route to an ops alert and admin filter (service `app/services/ops_alerts.py` done; admin console wiring left to the admin plan)
+- [x] Requery 4xx still ends in terminal `failed` with no refund after 5 attempts (now held `processing` + ops alert, never failed or refunded; decision in the SOP)
+- [x] KycCapExceeded refund bug on legacy (Paystack) wallets (refunds credit with the lock policy)
 
 - [ ] Pre-existing local test drift: `tests/core/test_admin_config_defaults.py`
       and `tests/core/test_config_dojah.py` fail locally on `.env` config

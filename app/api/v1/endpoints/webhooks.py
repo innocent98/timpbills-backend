@@ -70,6 +70,7 @@ from app.services.notification_service import (
     build_dva_context,
     build_wallet_funded_context,
 )
+from app.services.ops_alerts import OpsAlertKind, flag_tx_for_ops
 from app.services.refund_router import credit_refund_ex
 from app.services.transaction_service import InvalidStateTransition, TransactionService
 from app.services.wallet_service import (
@@ -647,6 +648,10 @@ async def vtpass_webhook(
             log.error(
                 "vtpass webhook: delivered after tx finalized status=%s ref=%s event=%s",
                 tx.status.value, reference, vtpass_event_id,
+            )
+            flag_tx_for_ops(
+                db, tx, OpsAlertKind.delivered_after_finalized,
+                f"vtpass delivered while tx was {tx.status.value}",
             )
         we.processed = True
         db.commit()

@@ -15,7 +15,7 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 
 import httpx
-from sqlalchemy import ColumnElement, cast, func, select
+from sqlalchemy import ColumnElement, cast, func, nulls_first, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
@@ -50,6 +50,7 @@ from app.services.notification_service import (
     NotificationEvent,
     build_dva_context,
 )
+from app.services.ops_alerts import OpsAlertKind, flag_tx_for_ops
 from app.services.refund_router import credit_refund
 from app.services.transaction_service import TransactionService
 from app.services.wallet_service import (
@@ -258,12 +259,19 @@ def _claim_payment(db, payment_id, target_status: PaymentStatus) -> bool:
 # by design; kept as a tuple here for use in `.in_(...)` filters.
 _BILL_TX_TYPES = tuple(REFUNDABLE_ON_FAILURE)
 
-# How many consecutive permanent-requery failures before we stop
-# retrying and transition the tx to failed with `needs_ops_review`.
-# Five = ~10 minutes of retries at the 2-min cadence; enough for a
-# transient backend config blip to self-heal, short enough that a
-# truly broken tx doesn't loop forever. See S3C-P3.
+# How many consecutive permanent-requery failures (a 4xx on /requery) before
+# ops is alerted. Five = ~10 minutes at the 2-min cadence: enough for a blip to
+# self-heal, short enough that ops hears quickly. The tx is NOT failed or
+# refunded: a 4xx rejects our call (credentials, IP whitelist, malformed id) and
+# says nothing about the bill, which may have been delivered. It stays
+# `processing`, keeps being requeried, and settles itself once VTPass answers
+# again. See S3C-P3 and docs/sop/2026-12-09-refund-and-requery-gaps.md.
 _MAX_REQUERY_PERMANENT_ATTEMPTS = 5
+
+# Rows requeried per tick. Picked least-recently-requeried first (never-checked
+# first, oldest among those), so a held backlog larger than one batch rotates
+# instead of pinning the same oldest rows every tick.
+_BATCH_SIZE = 50
 
 # How long VTPass must keep answering 015 (no record of this request_id),
 # counted from the first 015, before we believe the request never landed and
@@ -290,13 +298,21 @@ def _flag_held_for_ops(db, tx: Transaction, detail: str) -> bool:
     ):
         return False
     # Flush, not commit: the caller still needs the row lock. The loop commits.
-    tx.meta = {**(tx.meta or {}), "needs_ops_review": True}
-    db.flush()
-    log.error(
-        "reconcile_bills: tx unresolved past alert window ref=%s status=%s last=%s",
-        tx.reference, tx.status.value, detail,
-    )
-    return True
+    return flag_tx_for_ops(db, tx, OpsAlertKind.held_unresolved, detail)
+
+
+def _stamp_requery_attempt(db, tx_id) -> None:
+    """Record when this row was last requeried (the fair-rotation key), then
+    commit so no row lock is held across the provider call."""
+    row = db.execute(
+        select(Transaction)
+        .where(Transaction.id == tx_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).scalar_one_or_none()
+    if row is not None and row.status not in _TX_FINAL_STATES:
+        row.meta = {**(row.meta or {}), "last_requery_at": datetime.now(UTC).isoformat()}
+    db.commit()
 
 
 @celery_app.task(name="app.workers.tasks.reconcile_tasks.reconcile_pending_bills")
@@ -319,7 +335,11 @@ async def _reconcile_bills() -> dict:
                 ]),
                 Transaction.created_at < cutoff,
             )
-            .limit(50)
+            .order_by(
+                nulls_first(Transaction.meta["last_requery_at"].as_string().asc()),
+                Transaction.created_at.asc(),
+            )
+            .limit(_BATCH_SIZE)
             .all()
         )
         if not pending_bills:
@@ -357,6 +377,7 @@ async def _reconcile_bills() -> dict:
             # webhook blocked on it stalls the event loop. Runs on every
             # path out of the previous iteration (all `continue`s).
             db.commit()
+            _stamp_requery_attempt(db, tx.id)
             # 1. Ask VTPass what happened to this request_id.
             try:
                 result = await provider.requery(request_id=tx.reference)
@@ -378,14 +399,14 @@ async def _reconcile_bills() -> dict:
                     escalated += 1
                 continue
             except ProviderPermanentFailure as exc:
-                # VTPass rejected the requery itself (4xx). We don't know the
-                # actual bill outcome and cannot auto-refund — a permanent
-                # requery rejection != a permanent bill failure. But we
-                # also can't spin on this row forever: track attempts in
-                # tx.meta; after N consecutive attempts, transition to
-                # failed with reason=needs_ops_review so ops sees a
-                # concrete handle in the tx list instead of having to
-                # grep logs. See S3C-P3.
+                # VTPass rejected the requery call itself (4xx). That says
+                # nothing about the bill, so never fail or refund on it: the
+                # purchase may have been delivered, and a refund would hand
+                # out the money AND the service. Count consecutive
+                # rejections and alert ops once at the threshold; the row
+                # stays processing and keeps being requeried, so it settles
+                # itself the moment VTPass answers again (fix credentials or
+                # whitelist). See S3C-P3 and the 2026-12-09 SOP.
                 #
                 # Lock + refresh before touching tx.meta: a webhook may have
                 # committed (status, delivered_items) during the requery
@@ -404,26 +425,16 @@ async def _reconcile_bills() -> dict:
                 attempts = int((tx.meta or {}).get("requery_permanent_attempts", 0)) + 1
                 tx.meta = {**(tx.meta or {}), "requery_permanent_attempts": attempts}
                 db.flush()
-                log.error(
+                # warning, not error: the one ops_alert ERROR fires at the threshold.
+                log.warning(
                     "reconcile_bills: permanent requery error for %s "
                     "(attempt %d/%d): %s",
                     tx.reference, attempts, _MAX_REQUERY_PERMANENT_ATTEMPTS, exc,
                 )
-                if attempts >= _MAX_REQUERY_PERMANENT_ATTEMPTS:
-                    # Escalate: transition to failed with a distinct
-                    # reason so the tx drops out of the pending/processing
-                    # sweep. We do NOT refund — the bill may have
-                    # actually delivered upstream; ops decides.
-                    # tx is already locked and fresh (above).
-                    tx_svc.transition(
-                        tx,
-                        to_status=TransactionStatus.failed,
-                        reason="needs_ops_review",
-                        context={
-                            "last_requery_error": str(exc),
-                            "attempts": attempts,
-                        },
-                    )
+                if attempts >= _MAX_REQUERY_PERMANENT_ATTEMPTS and flag_tx_for_ops(
+                    db, tx, OpsAlertKind.requery_rejected,
+                    f"{exc} (attempts={attempts})",
+                ):
                     escalated += 1
                 continue
             except Exception as exc:
@@ -448,6 +459,13 @@ async def _reconcile_bills() -> dict:
             if locked.status in _TX_FINAL_STATES:
                 skipped += 1
                 continue
+            if "requery_permanent_attempts" in (locked.meta or {}):
+                # A real answer ends the rejection streak (only consecutive
+                # rejections count towards the ops alert).
+                locked.meta = {
+                    k: v for k, v in locked.meta.items() if k != "requery_permanent_attempts"
+                }
+                db.flush()
 
             # 2b. 015 becomes a refund once it has lasted past the grace
             #     window, but only for a purchase that reached the provider
