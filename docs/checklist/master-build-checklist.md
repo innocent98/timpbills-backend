@@ -550,3 +550,13 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
   - [x] Dependency free PDF writer (`app/utils/simple_pdf.py`), CSV with formula injection guard, meta whitelist
   - [x] Tests, local captures, FE guide, SOP
   - [ ] CI green, merged
+
+## 🟨 Bank `logo_url` (`feature/bank-logo-url`, 2026-12-09)
+
+- [ ] Logos served from our own files, `logo_url` at read time (SOP `docs/sop/2026-12-09-bank-logo-url.md`)
+  - [x] Registry (files named by NIP code, `?v=` content hash), file route with nosniff and sandbox CSP
+  - [x] `logo_url` on `GET /transfers/banks` and the resolve bank route; `meta.bank_logo_url` on transactions
+  - [x] Tests, local captures, FE guide, SOP
+  - [ ] CI green, merged
+  - [ ] Same field on frequent banks (#115) and recents/favourites (#109) after they merge
+  - [ ] Logo files from design
