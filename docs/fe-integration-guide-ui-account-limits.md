@@ -1,6 +1,6 @@
 # FE integration guide: account limits (UI redesign gap 8)
 
-Backend PRs: `feature/ui-account-limits`, then `feature/tier-limits-2026-12` (tier table of 2026-12-09; captures re-run). Every body below is copied from `docs/captures/ui-account-limits/NN-*.json`, captured from the running app (local uvicorn, scratch Postgres + Redis, FAKE Anchor client) by `scripts/capture_ui_account_limits.py`. One seeded user was moved between tiers in the scratch DB between calls; the transactions were inserted straight into the DB; every response is real. Tokens and seeded identity are placeholders. This is a local capture, not staging. Captures 08 to 10 (2026-12-09) ran on a throwaway local Postgres 17 with the schema built from the models, because Docker's disk was full. Anything not exercised live is marked **NOT LIVE**.
+Backend PRs: `feature/ui-account-limits`, then `feature/tier-limits-2026-12` (tier table of 2026-12-09; captures re-run). Every body below is copied from `docs/captures/ui-account-limits/NN-*.json`, captured from the running app (local uvicorn, scratch Postgres + Redis, FAKE Anchor client) by `scripts/capture_ui_account_limits.py`. One seeded user was moved between tiers in the scratch DB between calls; the transactions were inserted straight into the DB; every response is real. Tokens and seeded identity are placeholders. This is a local capture, not staging. Captures 08 to 10 (2026-12-09, re-run after the message change) are **local-harness captures, not staging**: the same script against local uvicorn on a throwaway local Postgres 17 with the schema built from the models (Docker's disk was full), the tier 1 user pushed over the cap by a credit in that local DB only. No staging data was touched. Anything not exercised live is marked **NOT LIVE**.
 
 Paths are under `/api/v1`. Envelope `{ "success", "data", "error", "request_id" }`. Auth: bearer access token. No PIN token. No build gate (`426`).
 
@@ -239,7 +239,7 @@ Card top up never locks: it is refused before payment instead (`422 KYC_LIMIT_EX
     "spend_locked_reason": "over_cap"
   },
   "error": null,
-  "request_id": "785d9673b238449f9cda0b5eaf372c2a"
+  "request_id": "42b6e2374f3042c48529a1d82e902683"
 }
 ```
 `spend_locked: true` with `spend_locked_reason: "over_cap"` is the locked state. (`spend_locked_reason: "migrating"` is different: the balance move is still running. It answers `409 BALANCE_MOVING` and clears by itself; do not show the upgrade prompt for it.)
@@ -251,10 +251,10 @@ Card top up never locks: it is refused before payment instead (`422 KYC_LIMIT_EX
   "data": null,
   "error": {
     "code": "WALLET_SPEND_LOCKED",
-    "message": "Your wallet is on hold because a recent transfer put your balance above your KYC limit. Upgrade your KYC to spend from your wallet.",
+    "message": "Your wallet is on hold because your balance is above your KYC limit. Upgrade your KYC to spend from your wallet.",
     "details": null
   },
-  "request_id": "db6b200626c5456085d576ec1da10e47"
+  "request_id": "78f4c29169714c1a8a2f7af1e822e2ed"
 }
 ```
 `details` is `null`; the code is the signal.
@@ -263,7 +263,7 @@ Card top up never locks: it is refused before payment instead (`422 KYC_LIMIT_EX
 
 ### What the app and support must do
 * **Never show this as a generic error** or a toast. On `spend_locked_reason == "over_cap"` (wallet load) or a `423 WALLET_SPEND_LOCKED` (any send), show a dedicated state: **"Upgrade to Tier 2 to unlock your wallet"**, with the balance, the Tier 1 maximum (`wallet_balance_max`) and an **Upgrade** button that opens the BVN step (`/kyc`).
-* Use **your own copy** keyed on the code. Do not show the server `message` as is: it says "a recent transfer put your balance above your KYC limit", which is wrong for the account-move trigger.
+* Use **your own copy** keyed on the code, with the Upgrade action. The server `message` is trigger-neutral (since 2026-12-09 it no longer says "a recent transfer"), so it is safe as a fallback line, but on its own it is not the required Upgrade state.
 * Keep the balance visible and say the money is safe. Disable the send buttons up front while `spend_locked` is true, rather than letting the user fill a form and fail at the PIN.
 * After the BVN upgrade passes, reload `GET /wallet`: the lock clears on the server at the upgrade (no app call needed).
 * Support script: "Your money is safe. Your balance is above the Tier 1 maximum of 200,000 naira, so spending is paused. Upgrade to Tier 2 in the app (BVN and a selfie) and it unlocks straight away." Spending down is not possible while locked, by decision.

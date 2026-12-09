@@ -21,10 +21,10 @@
       "data": null,
       "error": {
         "code": "WALLET_SPEND_LOCKED",
-        "message": "Your wallet is on hold because a recent transfer put your balance above your KYC limit. Upgrade your KYC to spend from your wallet.",
+        "message": "Your wallet is on hold because your balance is above your KYC limit. Upgrade your KYC to spend from your wallet.",
         "details": null
       },
-      "request_id": "db6b200626c5456085d576ec1da10e47"
+      "request_id": "78f4c29169714c1a8a2f7af1e822e2ed"
     }
   }
 }

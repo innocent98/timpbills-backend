@@ -18,10 +18,11 @@ BVN_REQUIRED_MESSAGE = "Verify your BVN to use your balance. Your money is safe.
 BALANCE_MOVING_MESSAGE = (
     "We are moving your balance to your new account. This usually takes a few minutes."
 )
+# Trigger-neutral: a bank credit, a refund or the move of the old balance to
+# the new account (no new money) can all lock the wallet.
 WALLET_SPEND_LOCKED_MESSAGE = (
-    "Your wallet is on hold because a recent transfer put "
-    "your balance above your KYC limit. Upgrade your KYC to "
-    "spend from your wallet."
+    "Your wallet is on hold because your balance is above your KYC limit. "
+    "Upgrade your KYC to spend from your wallet."
 )
 CARD_FUNDING_RETIRED_MESSAGE = "Card top up is no longer available. Add money by bank transfer."
 

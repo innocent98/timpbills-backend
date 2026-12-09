@@ -53,9 +53,9 @@ Per transfer for tiers 0 and 1 equals their daily limit, because one transfer ca
 
   What the app receives (captured live, `docs/captures/ui-account-limits/08` to `10`):
   - `GET /wallet`: `"spend_locked": true, "spend_locked_reason": "over_cap"` (`"migrating"` is the separate move-in-progress state: 409 `BALANCE_MOVING`, clears by itself);
-  - any money out (bills, P2P, bank transfer, betting): **423** `{"code": "WALLET_SPEND_LOCKED", "message": "Your wallet is on hold because a recent transfer put your balance above your KYC limit. Upgrade your KYC to spend from your wallet.", "details": null}`.
+  - any money out (bills, P2P, bank transfer, betting): **423** `{"code": "WALLET_SPEND_LOCKED", "message": "Your wallet is on hold because your balance is above your KYC limit. Upgrade your KYC to spend from your wallet.", "details": null}`.
 
-  **Required UX (FE guide, section "Over the wallet maximum"):** the app and support must tell the user **"upgrade to tier 2 to unlock"**, with an **Upgrade** action into the BVN step. It is never shown as a generic error. The lock appears from `GET /wallet` on load, so sends are disabled up front. The **Paystack-to-Anchor move trigger locks with no new money**, and the server message ("a recent transfer put your balance above") is wrong for that case, so the app uses its own copy keyed on the code.
+  **Required UX (FE guide, section "Over the wallet maximum"):** the app and support must tell the user **"upgrade to tier 2 to unlock"**, with an **Upgrade** action into the BVN step. It is never shown as a generic error. The lock appears from `GET /wallet` on load, so sends are disabled up front. The **Paystack-to-Anchor move trigger locks with no new money**, so the server message was made trigger-neutral (lead, 2026-12-09: it used to say "a recent transfer put your balance above"); the app still shows its own Upgrade state keyed on the code.
 
   The counts below size the cohort.
 - **Checkouts open at deploy time:** a tier 1 card checkout started on the old 300k cap whose `charge.success` arrives after deploy, with balance plus amount above 200k, is refused (422) on every Paystack retry, and the paid money waits at Paystack. The window is small. After deploy, check the reconcile report for funding stuck on the KYC cap (`reconcile_tasks` defers these). An older gap, unchanged: two checkouts opened at once each pass the pre-check on their own.
@@ -102,6 +102,6 @@ No names, ids or balances. It has not been run on staging or production: this ma
 
 ## Follow-ups
 - Run `scripts/report_tier_cap_exposure.py` on staging and production before the prod release; the lead decides on any notice to tier 1 users above 200k.
-- Over-cap tier 1 users: decided (a), see above. Optional: reword `WALLET_SPEND_LOCKED_MESSAGE` so it fits the account-move trigger too (it says "a recent transfer"); the app does not show it, so this is support-facing only.
+- Over-cap tier 1 users: decided (a), see above. `WALLET_SPEND_LOCKED_MESSAGE` reworded trigger-neutral in this PR (`app/services/anchor_money_errors.py`, pinned by `tests/api/test_bills_spend_lock.py`).
 - After deploy: check for card funding stuck on the KYC cap (checkouts opened before deploy).
 - The mobile app must not hard-code the old figures (FE guide updated).
