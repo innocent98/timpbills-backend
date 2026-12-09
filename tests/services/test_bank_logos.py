@@ -73,3 +73,21 @@ def test_shipped_directory_loads():
 
     reg = default_registry()
     assert all(c.isdigit() for c in reg.codes())
+
+
+def test_shipped_logos_are_square_pngs_with_a_recorded_source():
+    """Every shipped logo is a 256x256 PNG, kept small, with a row in SOURCES.md."""
+    import struct
+
+    from app.services.bank_logos import LOGO_DIR
+
+    sources = (LOGO_DIR / "SOURCES.md").read_text()
+    files = sorted(p for p in LOGO_DIR.iterdir() if p.suffix in (".png", ".svg"))
+    assert files, "expected shipped logo files"
+    for path in files:
+        data = path.read_bytes()
+        assert path.suffix == ".png", path.name
+        assert data[:8] == b"\x89PNG\r\n\x1a\n" and data[12:16] == b"IHDR", path.name
+        assert struct.unpack(">II", data[16:24]) == (256, 256), path.name
+        assert len(data) < 60_000, path.name
+        assert f"| `{path.stem}` |" in sources, f"{path.name} has no row in SOURCES.md"

@@ -7,7 +7,7 @@
       "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
     },
     "body": {
-      "bank_code": "000014",
+      "bank_code": "090365",
       "account_number": "0123456789"
     }
   },
@@ -19,12 +19,12 @@
         "route": "bank",
         "beneficiary_ref": "PLACEHOLDER-BENEFICIARY-REF",
         "account_name": "TEST ACCOUNT NAME",
-        "bank_name": "ACCESS BANK",
+        "bank_name": "CORESTEP MICROFINANCE BANK",
         "logo_url": null,
         "expires_in": 600
       },
       "error": null,
-      "request_id": "32e9241f02c548398590bfb1477288be"
+      "request_id": "f8a590a97d004842ab11dca89ebfd410"
     }
   }
 }
