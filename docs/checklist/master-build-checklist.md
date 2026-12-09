@@ -18,7 +18,7 @@ GitHub task lists so progress is visible at a glance. Complements the SOPs
 
 ## 🟦 Post-Anchor products on staging (planned 2026-12-10, nothing built): betting funding, ePIN, cashback, savings pockets, virtual cards
 
-Plan: `docs/superpowers/plans/2026-12-10-sogo-betting-epin.md` (betting, ePIN, cashback note; awaiting "approve with defaults"). Anchor study: `docs/specs/2026-12-10-anchor-cards-savings-feasibility.md`. Bills (airtime, data, electricity, cable, education) stay on VTPass.
+Plan: `docs/superpowers/plans/2026-12-10-sogo-betting-epin.md` (betting, ePIN, cashback note; awaiting "approve with defaults"). Anchor study: `docs/specs/2026-12-10-anchor-cards-savings-feasibility.md`. Escrow scope: `docs/superpowers/plans/2026-12-10-escrow-scope.md` (new product from the 2026-12-09 UI handoff, decision needed). Bills (airtime, data, electricity, cable, education) stay on VTPass.
 
 - [ ] Sogo bills key with bills read and write scopes in the staging env (Adebayo, N7); probe run (Task 1)
 - [ ] PR1 Sogo bills client, fake, probe, real sandbox webhook shape captured (Tasks 1 and 2)
@@ -27,8 +27,9 @@ Plan: `docs/superpowers/plans/2026-12-10-sogo-betting-epin.md` (betting, ePIN, c
 - [ ] PR4 ePIN (recharge card packs) backend and image endpoint (Task 5, Opus review)
 - [ ] PR5 staging captures, FE guide `docs/fe-integration-guide-sogo-betting-epin.md`, SOP (Task 6)
 - [ ] Mobile M1 betting, M2 ePIN, M3 history and pay again (after backend on staging)
-- [ ] Cashback on bills: C1 store VTPass commission rate per bill (ship first), C2 award, C3 clawback and budget alarm, C4 app
+- [ ] Cashback and Earn tab: C1 store VTPass commission rate per bill (ship first), C2 rules and accrual, C3 move to balance and void on refund, C4 referral milestones, weekly tasks, `GET /earn`, C5 app Earn tab at handoff parity
 - [ ] Savings pockets as our own ledger on staging (option A in the feasibility note), needs its own plan
+- [ ] Escrow: decide partner (Weysure) or native, then plan
 - [ ] Virtual cards: Anchor answers (naira or USD, sandbox, fees, disputes) first; our side can be built against a fake client
 - [ ] Live later, on Adebayo's word only: Sogo Agent Tier and live keys, live webhook, Anchor card programme
 

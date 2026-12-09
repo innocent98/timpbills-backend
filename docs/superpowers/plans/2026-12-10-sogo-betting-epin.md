@@ -31,7 +31,7 @@ What the research found, and where it differs from what the brief assumed.
 |---|---|---|
 | 1 | **Betting is fully documented** by Sogo (OpenAPI file, section 3). 14 operators, a verify step that returns the account holder, one fund call. | We can build it as designed. |
 | 2 | **Sogo's betting answer is always "processing" first**, even in sandbox. The result comes by webhook (`transaction.completed`, `transaction.failed` then `transaction.refunded`). | The purchase never finishes inside the request. Same shape as gift cards, so the existing webhook and sweep pattern fits. |
-| 3 | **Betting pays us about nothing.** Sogo's rates page: 0% on 9 operators, 0.05% to 0.2% (cap ₦120 to ₦400) on 5 operators, depending on our agent tier. A non-agent pays Sogo a flat ₦99 fee. | If we charge the user nothing we earn nothing. Decision N2. Betting cannot fund cashback. |
+| 3 | **Betting pays us about nothing.** Sogo's rates page: 0% on 9 operators, 0.05% to 0.2% (cap ₦120 to ₦400) on 5 operators, depending on our agent tier. A non-agent pays Sogo a flat ₦99 fee. | The handoff promises "free" betting funding, so betting is a convenience product, not revenue (Decision N2). Betting cannot fund cashback. |
 | 4 | **ePIN is not exam PINs.** It is **airtime recharge-card packs**: MTN, Glo, Airtel, 9mobile, values ₦100, ₦200, ₦500, ₦1,000, 10 cards per pack, 1 to 5 packs per order (₦1,000 to ₦50,000). WAEC and JAMB are separate Sogo fees and stay on VTPass. | A narrower product than "ePIN" sounds. Decision N1. |
 | 5 | **ePIN cards arrive as a picture** (a WebP image of the 10-card pack, inline base64 plus a download link that needs the secret key). The OpenAPI file lists no text PIN field. | We store and show an image, not text. The probe in Task 1 confirms the real field list. |
 | 6 | **ePIN commission is real:** 0.5% (Silver) to 2% or 3% (Platinum), cap ₦250 to ₦1,500 per order. Betting is near 0 (finding 3). | ePIN can carry a margin without a user fee. |
@@ -40,12 +40,36 @@ What the research found, and where it differs from what the brief assumed.
 | 9 | **Sogo sandbox cannot show real PINs or return old transactions** (`GET /v1/transactions/{ref}` is 404 in sandbox, wallet is a fixed ₦1,000,000). | Delivery of real ePIN images is verifiable only on the first live purchase. Marked "not verified live" in the FE guide. |
 | 10 | The outbound limit service says "bills and gift cards never count" (`app/services/outbound_limit_service.py:6`). Betting funding is a cash-out route (money to a third-party wallet that can be withdrawn), so the brief asks it to count. | Decision N4: add `betting_funding` to `COUNTED_TYPES`. |
 
+## 1b. Handoff parity (Timpbills App.html, 2026-12-09): what each screen needs from the backend
+
+Read from the prototype's own code (`betProviders`, `epinValues`, `exams`, `cbOf`). Facts from the prototype are in the left column; the backend contract that feeds the screen is on the right. Field names are the plan's choice; the FE guide will carry the real captured payloads.
+
+**Betting** (screen "Betting": site grid, User ID, amount, "Fund account", header badge "18+")
+
+| Prototype | Backend contract |
+|---|---|
+| 6 sites in order Bet9ja, SportyBet, BetKing, 1xBet, NairaBet, MSport; tile shows initials (first two letters, upper case) and name; colour is chosen in the app | `GET /bills/betting/providers` → `{"providers":[{"slug","name","init"}]}` in display order, from setting `BETTING_FEATURED_PROVIDERS` (default `bet9ja,sportybet,betking,1xbet,nairabet,betway`, N12). `init` = first two letters upper case (note: BetKing and Bet9ja both give "BE" in the prototype, so the app should not use `init` as a key). |
+| User ID field, digits only, up to 12; once 5 or more digits are typed the line "Account found: NAME" appears | `POST /bills/betting/verify` `{provider, account_id}` → `{"provider","account_id","account_name","min_amount"}`. `account_name` is Sogo's `name`, else `username`. The app calls it after a short pause (about 800 ms) once the id has 5 or more characters. **Sogo's sandbox allows 10 calls a minute**, so the server caches a verified id for 15 minutes and rate-limits per user. Server accepts letters and digits (3 to 30): the prototype's numeric keyboard is right for Bet9ja style ids but must be checked for operators with usernames (ask Sogo, question 4). Not found → 422 `BETTING_ACCOUNT_INVALID` with a plain message the line can show in red. |
+| Amount: 100 or more, up to 7 digits; quick chips 500, 1,000, 2,000, 5,000; button disabled until id, amount and balance are fine | `GET /bills/betting/config` → `{"min_amount":"100","max_amount":"50000","quick_amounts":[500,1000,2000,5000],"fee":"0","age_notice":"18+","play_note":"Play for fun and only stake what you can afford to lose."}`. The app also hides the tile for under-18s (N5). |
+| Success, pay through the PIN sheet, history row "Bet9ja, User ID …" | purchase response `{reference, status, amount, fee, provider_name, account_id_masked, account_name}`; history title and subtitle come from `meta` the same way. |
+
+**ePIN** (screen "ePIN": tabs Airtime PIN and Exam PIN, quantity stepper 1 to 10, total in the header card)
+
+| Prototype | Backend contract |
+|---|---|
+| Airtime PIN tab: networks MTN, Airtel, Glo, 9mobile; value chips ₦100, ₦200, ₦500, ₦1,000; stepper 1 to 10; total = value × quantity; success shows the PINs as text, each "xxxx xxxx xxxx xxxx" | **Does not match Sogo** (finding 4 and 5): Sogo sells packs of 10 as an **image**. See N13. If packs ship, `quantity` means packs (1 to 5), the unit price shown is `value × 10`, and the success screen shows the pack image instead of text. |
+| Exam PIN tab: cards for WAEC (Result checker PIN, ₦3,500), NECO (Result token, ₦1,300), JAMB (UTME registration PIN, ₦7,700), NABTEB (Result checker PIN, ₦1,000); same stepper | **This is the education product we already run on VTPass** (WAEC and JAMB are built and deliver text PINs, `DELIVERABLE_SERVICES` in `app/services/delivered_items.py`). **NECO and NABTEB are not in our code**: Task 5b checks whether VTPass offers them (sandbox catalogue call for `education`) before the tab promises them. The ₦7,700 JAMB price matches VTPass in our captures; the other prices must come from the VTPass catalogue, not be hard-coded. |
+| One screen, one buy button | A thin facade so the app has one contract: `GET /bills/epin/catalog` → `{"tabs":[{"id":"airtime","label":"Airtime PIN","delivery":"text|image","networks":[{"slug","name","init"}],"values":[100,200,500,1000],"min_qty":1,"max_qty":10,"unit":"pin|pack"},{"id":"exam","label":"Exam PIN","items":[{"id","name","description","price"}],"min_qty":1,"max_qty":10}]}` and `POST /bills/epin` `{tab, network|item_id, value, quantity, expected_amount}` returning `{reference,status,total,title}`; internally airtime goes to Sogo, exam goes to the existing education purchase. Title text is built the way the prototype does: "MTN airtime PIN x2", "WAEC PIN x1". |
+| Success: "Your PINs are ready" and "Keep them safe. You can find them again in your transactions." | Delivered text PINs come from `read_delivered_items` (Task 3); the app shows them from the transaction. Packs show the image from the image endpoint. |
+
+**Earn tab, Cards, Pockets, Escrow** are covered in section 8 (Earn) and in the two sibling files `docs/specs/2026-12-10-anchor-cards-savings-feasibility.md` and `docs/superpowers/plans/2026-12-10-escrow-scope.md`.
+
 ## 2. Decisions for Adebayo (answer "approve with defaults")
 
 | ID | Question | Recommended default |
 |---|---|---|
 | N1 | Build ePIN knowing it is airtime recharge-card packs (not exam PINs), delivered as an image? | **Yes, build it second**, called "Recharge cards". Sold at face value. Exam PINs stay on VTPass. |
-| N2 | What does the user pay on top of the amount for betting funding? | **₦50 flat per funding**, shown before the user confirms. Sogo gives us about 0%, so ₦0 would earn nothing. Setting `BETTING_FEE_NGN`, changeable without a release. |
+| N2 | What does the user pay on top of the amount for betting funding? | **₦0 for now** (the handoff betting screen has no fee line and says "Instant, free, any time"). Sogo gives us about 0%, so we earn nothing, but we also do not break parity. Setting `BETTING_FEE_NGN` (default 0); if you set it above 0 the app adds one fee line before confirm. |
 | N3 | Betting limits? | Minimum ₦100 (or the operator's own minimum if higher, Sogo returns it at verify). Per funding ₦50,000. Per day ₦100,000 and 10 fundings. No betting in the first 24 hours of an account (same as gift cards). |
 | N4 | Does betting count toward the shared daily sending limit (₦200k tiers 0 to 2, ₦5M tier 3)? | **Yes.** Betting plus bank and Timpbills transfers share one daily total. Bills and gift cards still do not count. |
 | N5 | 18 and over only, checked from the BVN date of birth? | **Yes.** A user with no date of birth on file is refused with a clear message. Betting is hidden from the tile row for under-18s. |
@@ -54,7 +78,10 @@ What the research found, and where it differs from what the brief assumed.
 | N8 | Encrypt every secret we hold for users (ePIN images, gift card codes, WAEC and JAMB PINs) and encrypt the existing rows too? | **Yes**, one-off script, dry run first. |
 | N9 | ePIN limits? | Per order ₦20,000, per day ₦50,000 and 5 orders, no purchase in the first 24 hours. (They are cash-like and resellable, so they follow gift card rules.) |
 | N10 | Must the user enter the PIN again to view a card image later? | **No**, being logged in is enough (same as gift card codes and WAEC today). Later hardening if you want it. |
-| N11 | Cashback numbers (section 8)? | 30% of the commission VTPass pays us, capped ₦100 per bill and ₦1,000 per user per month, airtime, data, cable and electricity only, off until you switch it on. |
+| N12 | The handoff lists 6 betting sites and one of them, **MSport, is not among Sogo's 14**. Which 6? | The five Sogo supports (Bet9ja, SportyBet, BetKing, 1xBet, NairaBet) plus **Betway** as the sixth, in the handoff order. MSport joins when Sogo supports it. |
+| N13 | The handoff **Airtime PIN** tab sells 1 to 10 single PINs shown as text. Sogo sells only sealed **packs of 10 cards, delivered as an image**, 1 to 5 packs. What do we ship? | Build the **Exam PIN tab first** (it is our existing VTPass education product, see section 1b). Ship Airtime PIN as whole 10-card packs, labelled "Pack of 10", **only if you accept this one deviation from the handoff**, and ask Sogo for single text PINs (question 5). If you refuse the deviation, Airtime PIN waits for Sogo's answer. |
+| N14 | Earn tab rates (handoff: 2% airtime and data, ₦50 electricity from ₦5,000, 1% cable, 1% card payments)? | Build the Earn engine with the handoff rates as **ceilings**, each clipped to **half of what VTPass really pays us** (we only have sandbox rates today). Card cashback stays off until the card economics are known. Section 8 flags which rates are at risk. |
+| N11 | Cashback numbers (section 8)? | The handoff numbers clipped to 50% of real VTPass commission per service (see N14 and section 8), caps as in the handoff (airtime and data ₦200 a day), off until you switch it on. |
 
 ## 3. What Sogo supports (verified from the OpenAPI file, 2026-12-09)
 
@@ -169,7 +196,7 @@ Gate for Tasks 4 and 5. The OpenAPI file shows two webhook shapes (`{transaction
 **Interfaces:**
 - Consumes: Task 1 client, Task 3 not needed.
 - Produces:
-  - `TransactionType.betting_funding`; settings `BILL_BETTING_ENABLED=False`, `BETTING_FEE_NGN=Decimal("50")`, `BETTING_MIN_NGN=Decimal("100")`, `BETTING_MAX_PER_TX_NGN=Decimal("50000")`, `BETTING_DAILY_LIMIT_NGN=Decimal("100000")`, `BETTING_DAILY_MAX_COUNT=10`, `BETTING_MIN_ACCOUNT_AGE_HOURS=24`, `BETTING_MIN_AGE_YEARS=18`, `BETTING_ALLOWED_PROVIDERS=""`.
+  - `TransactionType.betting_funding`; settings `BILL_BETTING_ENABLED=False`, `BETTING_FEE_NGN=Decimal("0")`, `BETTING_MIN_NGN=Decimal("100")`, `BETTING_MAX_PER_TX_NGN=Decimal("50000")`, `BETTING_DAILY_LIMIT_NGN=Decimal("100000")`, `BETTING_DAILY_MAX_COUNT=10`, `BETTING_MIN_ACCOUNT_AGE_HOURS=24`, `BETTING_MIN_AGE_YEARS=18`, `BETTING_ALLOWED_PROVIDERS=""`.
   - `BettingService.list_providers() -> list[BettingProvider(slug, label)]` (cached 10 minutes, falls back to the 14 static slugs).
   - `BettingService.verify_account(user, provider, account_id) -> VerifiedBetAccount(provider, account_id, account_name, min_amount)`; stores a Redis marker `betting:verified:{user}:{provider}:{account_fp}` for 15 minutes.
   - `BillService.purchase_betting(*, user, provider, account_id, amount, expected_amount) -> BillResult`.
@@ -178,7 +205,7 @@ Gate for Tasks 4 and 5. The OpenAPI file shows two webhook shapes (`{transaction
 - Endpoints (all under `/bills/betting`): `GET /providers`, `POST /verify`, `POST ""` (purchase), `GET /recent` (last 5 distinct provider and account the user funded, with name; no new table).
 - Error codes: `UNKNOWN_BETTING_PROVIDER` 400, `BETTING_ACCOUNT_INVALID` 422 (verify refused), `BETTING_ACCOUNT_NOT_VERIFIED` 409, `BETTING_LIMIT` 422 with `details.reason` one of `min_amount | per_tx | daily_amount | daily_count | account_age | underage | dob_missing | daily_total`, `PRICE_CHANGED` 409 (fee changed), `BETTING_PROVIDER_UNAVAILABLE` 503. Money errors reuse bills (`INSUFFICIENT_BALANCE` 402, `ANCHOR_PURCHASE_ERRORS`, spend lock).
 
-- [ ] **Step 1: Failing tests (service).** `test_fee_is_flat_and_total_is_amount_plus_fee`; `test_limits_reasons` (one assertion per reason above, including underage from a date of birth 17 years 364 days ago and `dob_missing` when `date_of_birth` is null); `test_betting_counts_toward_outbound_daily_total` (a ₦150k betting plus a ₦60k transfer on a tier 1 user raises `LimitExceeded("daily")`); `test_account_id_normalised` (`"  12345678 "` becomes `"12345678"`, rejects over 30 characters or symbols).
+- [ ] **Step 1: Failing tests (service).** `test_total_is_amount_plus_configured_fee` (fee 0 by default, and 50 when set); `test_limits_reasons` (one assertion per reason above, including underage from a date of birth 17 years 364 days ago and `dob_missing` when `date_of_birth` is null); `test_betting_counts_toward_outbound_daily_total` (a ₦150k betting plus a ₦60k transfer on a tier 1 user raises `LimitExceeded("daily")`); `test_account_id_normalised` (`"  12345678 "` becomes `"12345678"`, rejects over 30 characters or symbols).
 - [ ] **Step 2: Failing tests (API).** purchase without prior verify gives 409 `BETTING_ACCOUNT_NOT_VERIFIED`; purchase after verify creates a tx `processing`, debit once, response carries no account name from the client; same `Idempotency-Key` twice gives one tx; a different key for the same account while the first is in flight gives 409 (per-user lock `betting:purchase_lock:{user}`, fail closed on Redis error like gift cards); `expected_amount` wrong gives `PRICE_CHANGED` with `current_amount`; missing PIN token gives 401; old app build gives 426.
 - [ ] **Step 3: Failing tests (outcomes).** `transaction.completed` webhook sets `success` once and a repeat is `deduped`; `transaction.failed` then `transaction.refunded` creates exactly one `refund` row and one credit (second event is `already_processed`); `refunded` after `completed` goes to `needs_ops_review` and moves no money; webhook arriving before `bet_fund` returns (row-lock race) leaves one final state; unknown reference is acknowledged and ignored; bad signature gives 401.
 - [ ] **Step 4: Failing tests (sweep).** `test_sweep_replays_unacknowledged_after_30_min_with_same_key`; `test_sweep_404_on_acknowledged_holds_and_never_refunds`; `test_stuck_after_24h_flags_ops_review` (the `9999` sandbox case); `test_sweep_skips_ops_flagged_rows_and_isolates_errors`.
@@ -189,6 +216,10 @@ Gate for Tasks 4 and 5. The OpenAPI file shows two webhook shapes (`{transaction
 - [ ] **Step 9:** notification labels (`betting_funding` → "Betting funding") and success push "Your betting account was funded"; failure uses the existing refund push. Add tile flag to `SERVICE_FLAGS` and `/bills/services`.
 - [ ] **Step 10:** migration (enum values `betting_funding` and `epin` in one file, autocommit block, no-op downgrade). Local checks, commit `feat(betting): fund betting accounts through Sogo`.
 
+### Task 5b (inside PR4): Exam PIN tab on VTPass
+
+- [ ] **Step 1:** find out which of WAEC, NECO, JAMB and NABTEB the VTPass education catalogue lists (read-only sandbox call through `list_education_products`; names only). **Step 2:** tests `test_catalog_exam_items_come_from_vtpass` and `test_unknown_exam_item_400`. **Step 3:** the facade lists only items VTPass returns, with VTPass prices; missing ones are left out and the gap is reported to Adebayo.
+
 ### Task 5 (PR4, branch `feature/sogo-epin`): ePIN backend. **OPUS REVIEW** (secret storage, depends on Tasks 3 and 4)
 
 **Files:** `app/services/epin_service.py`, `app/api/v1/endpoints/epin.py`, `app/schemas/epin.py`, additions to `bill_service.py`, `sogo_bill_finaliser.py`, `sogo_bill_tasks.py`, config; tests `tests/services/test_epin_service.py`, `tests/api/test_epin_purchase.py`, `tests/api/test_epin_images.py`, `tests/workers/test_epin_fetch.py`.
@@ -197,7 +228,7 @@ Gate for Tasks 4 and 5. The OpenAPI file shows two webhook shapes (`{transaction
 - Settings `BILL_EPIN_ENABLED=False`, `EPIN_MAX_PER_TX_NGN=Decimal("20000")`, `EPIN_DAILY_LIMIT_NGN=Decimal("50000")`, `EPIN_DAILY_MAX_COUNT=5`, `EPIN_MIN_ACCOUNT_AGE_HOURS=24`.
 - `EpinService.stock() -> SogoEpinStock` (cache 60 s); `EpinService.price(denomination: int, quantity: int) -> Decimal` = `denomination * 10 * quantity` (face value, fee 0).
 - `BillService.purchase_epin(*, user, network, denomination, quantity, expected_amount) -> BillResult`.
-- Endpoints: `GET /bills/epin/stock`, `POST /bills/epin`, `GET /bills/epin/{reference}/packs/{index}/image` (owner only, `Cache-Control: no-store`, `Content-Type: image/webp`, decrypts on the fly).
+- Endpoints: `GET /bills/epin/catalog` (the facade of section 1b, airtime from Sogo stock, exam from the existing VTPass education catalogue), `GET /bills/epin/stock`, `POST /bills/epin` (routes `tab=airtime` to Sogo and `tab=exam` to the existing education purchase, no behaviour change to education), `GET /bills/epin/{reference}/packs/{index}/image` (owner only, `Cache-Control: no-store`, `Content-Type: image/webp`, decrypts on the fly).
 - Error codes: `INVALID_EPIN_REQUEST` 422, `EPIN_OUT_OF_STOCK` 409 (checked against stock before any debit), `EPIN_LIMIT` 422 (`details.reason`), `EPIN_PROVIDER_UNAVAILABLE` 503.
 - Transaction `meta`: `service_id:"epin"`, `network`, `denomination`, `quantity`, `pieces_per_pack:10`, `provider_cost` (from Sogo `amount.raw` on completion, for margin), `packs_status` (`pending | delivered | ops_review`), `pack_count`. The pack images themselves live only in `epin_packs`.
 
@@ -217,8 +248,8 @@ Gate for Tasks 4 and 5. The OpenAPI file shows two webhook shapes (`{transaction
 
 Design rules for all three: read `features/gift_cards/presentation/pages/gift_card_status_page.dart` and the electricity page first (verify then amount), use `AppText.*`, `AppButton`, `BrandTextField`, `AmountInput`, `BillChipGrid`, `ReceiptCard`, `PaymentSheet`, `context.semantic.*` for every colour. Grep must show near zero `Color(0x`, zero raw `Text(`, `ElevatedButton`, `TextField` in the new presentation files. Poll `GET /transactions/{reference}` at the gift card cadence (3 s for 30 s, then 15 s, stop after 2 minutes with a "taking longer than usual, we will tell you" state). Wallet only, no `PendingBillIntent`.
 
-- **M1 betting** (`features/betting/`): screen 1 operator grid (14 logos or letters, search); screen 2 account id (`BrandTextField`) with a **Verify** step that shows the account holder's name; screen 3 amount with quick chips (₦500, ₦1,000, ₦2,000, ₦5,000), the ₦50 fee line and the minimum from verify; confirm through `PaymentSheet` (PIN once per 5 minutes); status page (processing, success, failed with "refunded to your wallet" and the refund row); receipt; tile hidden for under-18s and when the flag is off. Tests: widget tests with fake repository for every state.
-- **M2 ePIN** (`features/epin/`): network chips, denomination chips (₦100 to ₦1,000), pack stepper 1 to 5 with the total, out-of-stock chips greyed from `/stock`, confirm through `PaymentSheet`, status page, receipt that shows each pack image full width with **Save to photos** and **Share** (never pushed, never cached on disk beyond the user's explicit save; fetch the image with the bearer token through the image endpoint into memory).
+- **M1 betting** (`features/betting/`, screens exactly as section 1b): site picker grid, user ID field with the live "Account found: NAME" line, amount with the four quick chips, "Fund account"; confirm through `PaymentSheet` (PIN once per 5 minutes); status page (processing, success, failed with "refunded to your wallet" and the refund row); receipt; tile hidden for under-18s and when the flag is off. Tests: widget tests with fake repository for every state.
+- **M2 ePIN** (`features/epin/`, screen exactly as section 1b): tabs Airtime PIN and Exam PIN from `GET /bills/epin/catalog`; Airtime tab network chips, value chips, quantity stepper (packs if N13 ships packs), header card showing item and total; Exam tab item cards with price; buy through `PaymentSheet`; status page; success shows text PINs in `DeliveredItemsList` (exam) or each pack image full width with **Save to photos** and **Share** (packs; never pushed, fetched with the bearer token into memory, saved only on the user's explicit tap).
 - **M3 history and pay again:** transaction rows get titles and icons for the two types ("Betting funding, Bet9ja, ending 5678", "Recharge cards, MTN ₦500 x 1 pack"); the receipt page has **Pay again** (opens the flow prefilled; betting re-runs verify first); a "Recent accounts" row at the top of the betting account screen from `GET /bills/betting/recent`.
 
 ## 7. Review focus (inputs the spec does not mention but a user will hit)
@@ -229,41 +260,75 @@ Design rules for all three: read `features/gift_cards/presentation/pages/gift_ca
 4. **Key rotation and bad tokens.** An old encryption key id must still open old data; a corrupt token must not 500 the transaction page (Task 3 step 1).
 5. **Double tap and two devices.** Same key returns the same transaction; a second purchase while one is in flight is refused politely (Task 4 step 2).
 
-## 8. Cashback on bills (plan note)
+## 8. Cashback and the Earn tab (plan note)
 
-**Idea:** a user who pays for airtime, data, cable or electricity gets a small part of VTPass's commission back as wallet money. It is our own product funded from commission, paid as a `reward` transaction (the type phase 4 already added), voided on refund.
+**Idea:** the handoff Earn tab collects money the user earned (cashback on bills, referral rewards, milestone and task bonuses) in one pot, with a **Move to balance** button. Cashback is funded from the commission VTPass pays us; referral and task money is marketing budget. Everything is stored in one ledger and paid out as a single `reward` transaction (the type phase 4 already added), so nothing touches Anchor until the user moves it.
 
-**What we store today: nothing.** VTPass returns `commission` and `commission_details` (`amount`, `rate`, `rate_type`, `computation_type`) on every success; the sync client drops them (`grep commission app/` finds no code). Our own captures show:
+### 8.1 What the Earn screen needs (from the prototype)
 
-| Service | Rate seen | Source |
+| Part | Prototype |
+|---|---|
+| Header | "Your earnings" total = cashback + referral + bonus; **Move to balance** (disabled at ₦0). |
+| Cashback rules (5 lines) | Paid into Earn when the payment succeeds. Airtime and data: 2% of what you pay, up to ₦200 a day. Electricity: ₦50 on each token of ₦5,000 or more. Cable TV: 1% on each renewal. Card payments: 1% online and in store, up to ₦1,000 a month. Removed if the payment is reversed or refunded. |
+| Referrals | ₦1,000 for each friend who opens an account and sends ₦5,000 (first transfer). Milestone strip at 1, 3, 5, 10 friends with labels ₦1,000, ₦3,000, ₦5,000, ₦15,000 and the line "N more to reach ₦X". Code (example `IFEANYI24`), invited and joined counters. Rules: one referral per person; same BVN, phone or device does not count. |
+| Weekly tasks | Turn on Night Shield ₦100, Make your first transfer ₦50, Create a savings pocket ₦100. Progress "x/3". Buttons Start, Claim, Claimed. Reset every Monday 00:00, claim once a week. |
+| Pockets teaser | "15% a year" (see the feasibility note: do not ship that line unchecked). |
+
+### 8.2 What we know about commission, and the rates that are at risk
+
+We store no commission today. VTPass returns `commission` and `commission_details` (`amount`, `rate`, `rate_type`, `computation_type`) on every success and the sync client drops them (`grep commission app/` finds no code). What our own captures show (**sandbox**; real rates come from Adebayo's VTPass sheet):
+
+| Service | Rate in our captures | Source |
 |---|---|---|
-| Airtime | 3.5% to 4.0% percent | `docs/captures/vtpass-ambiguous-codes/*`, `vtpass-intl-airtime/*` |
-| JAMB, WAEC | flat ₦100 | `docs/captures/vtpass-education/*` |
-| WAEC registration | flat ₦150 | same |
-| Showmax | 1% | same |
+| Airtime | 3.5% to 4.0% | `docs/captures/vtpass-ambiguous-codes/*`, `vtpass-intl-airtime/*` |
+| Data, electricity, cable | **not captured** | none |
+| JAMB, WAEC | flat ₦100; WAEC registration ₦150 | `docs/captures/vtpass-education/*` |
+| Showmax (a cable-like subscription) | 1% | same |
 
-Watch out: **the amount differs between the pay answer and the requery answer for the same transaction** (airtime ₦50: ₦1.75 then ₦2; ₦15: ₦0.60 then ₦1.00), so a stored amount is noisy. Store the **rate and rate type** and compute our own amount: `commission = delivered_amount × rate / 100` for percent, `rate` for flat.
+Watch out: the commission **amount differs between the pay answer and the requery answer** for one transaction (airtime ₦50: ₦1.75 then ₦2; ₦15: ₦0.60 then ₦1.00). Store the **rate and rate type** and compute our own amount: percent gives `delivered_amount × rate / 100`, flat gives `rate`.
 
-**Rule (defaults in N11):**
-- Eligible: airtime, data, cable, electricity (percent-based). Not eligible: education and Showmax (flat or tiny), gift cards, betting, ePIN, international airtime, transfers.
-- `cashback = min( floor_to_kobo(commission × 30%), ₦100 )`. The user always gets well under half of the commission, we keep at least 70%. Skip when below ₦1.
-- Caps: ₦100 per bill, ₦1,000 per user per calendar month (Lagos), plus a global kill switch app setting `CASHBACK_ENABLED` (default off) and a monthly budget alarm when total cashback passes 50% of that month's commission.
-- When paid: only after the bill is `success`. Refund before success pays nothing.
-- Void on refund: a refund row on a bill that already paid cashback creates a `reward_clawback` debit (the type exists; deferred when the balance is short, like referral clawbacks in `referral_tasks.py`).
-- Idempotent: one reward per original reference (`meta.original_reference`, lookup like `_find_reward_tx` in `referral_service.py`).
-- Funding: Master to user book transfer through `AnchorMoneyService.stage_credit(purpose=BookPurpose.reward, …)`; the user's wallet mirror credits when Anchor confirms (phase 4 flow, same as referral rewards).
-- Where it shows in the app: a line on the bill receipt ("Cashback ₦X, on its way" then "Cashback ₦X received"), a history row titled "Cashback", a push "You earned ₦X cashback", and a total on the Earn tab. Words are "cashback", never "bonus". No dashes in copy.
-- AML: cashback is bounded by the caps; the AML session's rules can treat `reward` rows as non-cash-out.
+Handoff rate against that evidence. Rule used for the flags: we should keep at least half of the commission.
 
-**Tasks (small, backend first):**
-- [ ] **C1 (ship first, collects data):** `BillPurchaseResponse` gains `commission_rate: Decimal | None`, `commission_rate_type: str | None`; `apply_provider_result` stores `tx.meta.provider_commission = {"rate","rate_type","computed_amount"}` on success. Tests from the capture files (`test_commission_from_airtime_capture`, `test_flat_commission_education`, `test_requery_after_pay_keeps_first_rate`). This PR changes no money. Start today so we have real data before the rate is set.
-- [ ] **C2:** `CashbackService.compute(tx) -> Decimal` (pure) and `CashbackService.award(tx)` (staged `reward` tx plus book transfer), caps, kill switch, idempotency. **OPUS REVIEW** (money out).
-- [ ] **C3:** clawback on refund, monthly budget alarm, admin overview line "cashback paid vs commission earned".
-- [ ] **C4:** FE guide section from staging captures, mobile receipt line, history row, Earn tab total (design system only).
+| Handoff cashback | Against what we know | Flag |
+|---|---|---|
+| Airtime 2% (cap ₦200 a day) | Captures show 3.5% to 4%. At 3.5% the user gets 57% of the commission and we keep 1.5%. At 4% it is exactly half. | **Over at 3.5%.** Clipped to 1.75% there. |
+| Data 2% | Data commission never captured. Data usually pays less than airtime. | **Unknown, likely over.** Needs the real rate. |
+| Electricity ₦50 on tokens of ₦5,000 or more | Not captured. Sogo's public rates (a proxy only) are 0.5% to 1.5% by DisCo. ₦50 on ₦5,000 is 1%, so it is worse at the lowest token and cheap on big ones (₦50 on ₦50,000 is 0.1%). | **Likely over for DisCos at 0.5% to 0.8%** at the ₦5,000 edge. |
+| Cable 1% | Showmax shows 1%; Sogo's public cable rates are 1% to 1.5%. 1% cashback would be all of the commission. | **Over.** Clipped to half the real rate. |
+| Card payments 1% (cap ₦1,000 a month) | Anchor shares no revenue with us and card interchange for us is unknown. | **No source of money known.** Off until Anchor answers. |
+| Referral ₦1,000, milestones up to ₦15,000, tasks ₦50 to ₦100 | Not commission. Marketing budget. | Needs a monthly budget cap (below). |
+
+### 8.3 Rule (defaults in N14)
+
+- Cashback for a bill = `min(handoff_rate × amount, max_commission_share × stored_commission)` with `max_commission_share = 0.50`, then the daily and monthly caps. If a service has no stored commission yet (data and electricity until C1 has run), cashback for it stays **off**, never guessed.
+- Eligible: airtime, data, cable, electricity (and card payments later). Not eligible: education, Showmax, gift cards, betting, ePIN, international airtime, transfers.
+- Accrued only after the bill is `success`. A refund before success earns nothing. A refund after: the accrued row is voided, or if already moved to balance a `reward_clawback` debit is created (deferred when the balance is short, like `referral_tasks.py`).
+- **Copy follows the rules table.** The five rule lines in the app are generated from the `cashback_rules` rows, so the app never promises "2%" while the engine pays 1.75%. This is a deliberate small gap from handoff parity: say so to Adebayo.
+- Kill switches: `CASHBACK_ENABLED`, `TASKS_ENABLED` (default off). Monthly alarm when cashback paid passes 50% of that month's commission, and when referral plus task money passes a set budget (default ₦500,000, Adebayo to set).
+
+### 8.4 Data model
+
+- `cashback_rules(service_key pk, mode percent|flat, rate numeric, min_amount numeric, cap_group text, daily_cap numeric null, monthly_cap numeric null, max_commission_share numeric default 0.50, enabled bool)`. Seed with the handoff values (`airtime` and `data` share `cap_group="airtime_data"` with a ₦200 daily cap; `electricity` flat ₦50 with `min_amount` 5000; `cable` 1%; `card` 1% with a ₦1,000 monthly cap, `enabled=false`).
+- `earnings(id, user_id, kind cashback|referral|milestone|task, amount numeric(14,2), status accrued|moved|void, source_reference text, period_key text, created_at, moved_at null, moved_tx_id null, void_reason null)` with a unique key on `(user_id, kind, source_reference, period_key)` so a repeated webhook or sweep can never accrue twice.
+- `earn_task_claims(user_id, task_id, week_key)` unique; the task list itself is config (id, title, reward, rule), reset by the Lagos Monday `week_key`.
+- `referral_milestones(user_id, count, paid_at)` unique on `(user_id, count)`.
+- **Move to balance:** `POST /earn/move`. In one commit under the user's money lock: lock the user's `accrued` rows, sum them, set them `moved`, create one `reward` tx (`meta.kind="earnings_move"`, row count) in `processing` and stage the Master to user book transfer (`BookPurpose.reward`), exactly as `pay_reward` does for Anchor wallets in `app/services/referral_service.py`. The mirror credits when Anchor confirms. A wallet over its KYC cap gets the same pre-check and refusal referrals have (`projected_cap_headroom`).
+- **Endpoints that feed the screen:** `GET /earn` → `{"totals":{"cashback","referral","bonus","total"},"can_move":bool,"cashback_lines":[{"service","text"}],"referral":{"code","invited","joined","per_friend","milestones":[{"count","reward","reached"}],"next_text"},"tasks":[{"id","title","reward","state":"start|claim|claimed"}],"tasks_progress":"1/3"}`, `POST /earn/tasks/{id}/claim`, `POST /earn/move`. The receipt gets `cashback` (amount and `accrued|void`) and history shows nothing extra until the move (then one "Earnings moved to balance" row).
+- Referral: the existing referral service pays the per-friend reward; the handoff adds the "friend sends ₦5,000" trigger check (verify against the current qualifying rule), milestones and the BVN, phone, device match rule (BVN match exists; device match is new).
+- Task abuse controls: tasks need a verified (BVN) account of age 24 hours or more; "first transfer" counts only a transfer to a different person and a different BVN; each task pays once a week; the tasks "Turn on Night Shield" and "Create a savings pocket" appear only once those features exist.
+
+### 8.5 Tasks (small, backend first)
+
+- [ ] **C1 (ship first, collects data):** `BillPurchaseResponse` gains `commission_rate: Decimal | None` and `commission_rate_type: str | None`; `apply_provider_result` stores `tx.meta.provider_commission = {"rate","rate_type","computed_amount"}` on success. Tests from the capture files (`test_commission_from_airtime_capture`, `test_flat_commission_education`, `test_requery_after_pay_keeps_first_rate`). No money moves. Start today so real data exists before any rate is switched on.
+- [ ] **C2:** `cashback_rules`, `earnings`, `CashbackService.compute(tx) -> Decimal` (pure, uses the rule above) and `accrue(tx)`; hooked after bill success; idempotent. **OPUS REVIEW** (money rules).
+- [ ] **C3:** `POST /earn/move`, void on refund, `reward_clawback` path, monthly budget alarms, admin overview line "cashback paid vs commission earned". **OPUS REVIEW** (money out).
+- [ ] **C4:** referral trigger and milestones, weekly tasks, `GET /earn`, claim endpoint, FE guide section from staging captures.
+- [ ] **C5 (mobile, direct to `main`):** Earn tab at 100% parity with `docs/UI-handoff/Timpbills App.html` (header, move to balance, the five rule lines from `cashback_lines`, referral strip, tasks, pockets teaser), receipt cashback line, `AppText`, `AppButton`, `context.semantic.*` only.
 
 ## 9. Self-review
 
-- **Coverage:** betting (verify, fund, webhook, sweep, refund, limits, AML, admin, notification, mobile), ePIN (stock, buy, encrypted storage, image endpoint, mobile), encryption prerequisite, key scope, commission and cashback, FE guide, SOP, checklist: each has a task. Admin visibility is through the existing transaction list plus masking (Task 4 step 8, Task 6 step 4); no new admin endpoint.
+- **Coverage:** betting (verify, fund, webhook, sweep, refund, limits, AML, admin, notification, mobile), ePIN (stock, buy, encrypted storage, image endpoint, mobile), encryption prerequisite, key scope, handoff parity for the Betting, ePIN and Earn screens (section 1b and 8), commission and cashback, FE guide, SOP, checklist: each has a task. Admin visibility is through the existing transaction list plus masking (Task 4 step 8, Task 6 step 4); no new admin endpoint.
 - **Names checked:** `find_sogo_tx`, `SogoBillFinaliser.apply_sogo_status`, `read_delivered_items`, `store_pack`, `read_pack`, `purchase_betting`, `purchase_epin`, error codes and settings names are used the same way in every task.
 - **Unknown on purpose, resolved by a probe or by Sogo:** real `epin_cards` field list, bills webhook shape (Task 2), key scope (Task 1), Sogo max amount and wallet funding (section 4).
+- **Parity gaps stated openly:** MSport is not on Sogo (N12), Airtime PIN as single text PINs is not possible on Sogo (N13), Earn copy follows the rules table instead of the handoff's fixed numbers (8.3), the Pockets "15% a year" line and the Cards and Escrow screens are decided in their own files.
 - **Not in scope:** selling to Sogo, exam PINs on Sogo (VTPass keeps WAEC and JAMB), saved betting accounts table, card-funded purchases (cut at the public switch), production keys.

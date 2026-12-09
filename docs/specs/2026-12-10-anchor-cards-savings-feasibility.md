@@ -41,7 +41,7 @@ Research notes, not a plan. Read-only study of Anchor's public docs on 2026-12-0
 ## 5. Data model sketch
 
 Pockets (option A):
-- `savings_pockets(id, user_id, name, target_amount null, locked_until null, balance numeric(14,2), status active|closed, created_at, closed_at)`.
+- `savings_pockets(id, user_id, name, color, target_amount null, locked_until null, balance numeric(14,2), status active|closed, created_at, closed_at)`.
 - `savings_pocket_entries(id, pocket_id, direction in|out, amount, transaction_id, created_at)` (append-only ledger; the pocket balance is the sum).
 - New transaction types `pocket_deposit`, `pocket_withdrawal` (history rows). Invariant checked in the wallet debit path: after any spend, `wallet.balance >= sum(open pocket balances)`.
 - Rules to settle: withdraw whenever (default) versus lock until a date; a closed pocket pays back to the wallet; per-pocket and total caps by KYC tier; pockets count as the user's own money for AML (no outbound limit use).
@@ -83,3 +83,50 @@ This swaps the order Adebayo gave (cards, then savings) only because savings has
 7. How do we **close an account** by API, and what are the per-tier balance and transaction limits (including the open tier 2 maximum balance question)?
 8. May the app call the card **reveal** host directly with the reveal token (so our servers never see card numbers)?
 9. Anchor's **AML requirements list** from the 2026-12-09 meeting (also needed by the AML admin work).
+
+## 9. The 2026-12-09 UI handoff against Anchor (precise answers)
+
+Prototype: `docs/UI-handoff/Timpbills App.html`, inventory `docs/UI-handoff/SCREEN-INVENTORY-2026-12-09.md`.
+
+### 9.1 Interest-bearing pockets: can Anchor do it, and who pays the 15%?
+
+**Short answer: Anchor's API cannot do it today, and as the handoff is written Timpbills would pay the 15% itself.** This is a big economics question for Adebayo, not a build detail.
+
+- **API:** no interest, yield, lock or goal field anywhere in the deposit account, sub-account or book transfer docs. `SAVINGS` is a label. Anchor's marketing page lists "interest bearing accounts", target savings and fixed deposits with no API docs and no rates, so any such product is a sales conversation (question 6).
+- **Who pays today:** nobody. Anchor shares no revenue with us, so our users' balances earn us nothing at Anchor (confirm in question 10). If the app shows "15% a year, paid every day", the interest has to come out of Timpbills money, unless a partner (Anchor, a partner bank or an investment platform) funds it.
+- **The prototype's formula** is `daily interest = balance × 0.15 / 365`, simple interest, shown as "+₦X today" and paid daily into the pocket.
+
+| Pocket money held | Interest we would pay per day | Per year |
+|---|---|---|
+| ₦45,000 (the prototype's demo data) | ₦18.49 | ₦6,750 |
+| ₦1,000,000 | ₦410.96 | ₦150,000 |
+| ₦100,000,000 | ₦41,096 | ₦15,000,000 |
+
+- **Where such a yield normally comes from** is lending or investing the money (treasury bills, commercial paper, bank placements). Doing that with customer deposits needs a licence or a licensed partner; paying interest on wallet balances can look like deposit-taking. **Counsel must answer this before any "interest" copy ships.** The inventory flag 2 already asks it.
+- **Options for Adebayo:**
+  1. **No interest (recommended default).** Pockets are "set money aside for a goal", target and colour as the handoff shows, with the interest line and the daily "+₦X today" removed. No cost, no licence question.
+  2. **Partner-funded rate.** Ask Anchor (question 6) and an investment partner what they can pay and who holds the money. Show "up to X%" only when a partner confirms in writing.
+  3. **Timpbills-funded promotion.** A capped rate (for example on the first ₦200,000 per user, for 3 months) paid from Master as a marketing cost with an explicit monthly budget and a kill switch. Technically easy with option A pockets: a daily job pays interest from Master to the user's account (book transfer, `reward` type) and adds it to the pocket.
+- Pockets in the handoff map fully to option A: name, target, colour, add money, move to balance, take everything out. The Pockets teaser on Earn and the home "Pockets" tile read the same totals.
+
+### 9.2 Cards: does each handoff element map to Anchor's API?
+
+| Handoff card screen | Anchor API (docs read 2026-12-09) | Maps? |
+|---|---|---|
+| "Naira virtual card" (card number looks like a Mastercard) | Docs and the 2026 press show a USD virtual Mastercard. Naira appears only on a marketing page. | **Unconfirmed.** Question 1. |
+| Create with a **₦1,000 one-time fee**, needs ₦1,000 in the balance | Create card is `POST /api/v1/cards`. The fee is not an Anchor feature for cards (the custom-fee endpoint is documented for deposit accounts only). | **Yes, on our side:** a normal wallet debit to Master as a fee transaction before the create call; refund the fee if the create fails. |
+| "It spends straight from your balance" | The docs describe debit cards (spend from a linked account balance) and prepaid cards (their own balance), decided by the enabled `productName`. The examples show a prefunded card balance filled by `POST /api/v1/card-transfers`. | **Depends on the product Anchor enables.** A linked-debit product matches the handoff. A prefunded product means we must top up the card from the balance (an "add to card" step the handoff does not have) and cannot do it in real time at the till (no authorisation hook is documented). Question 3. |
+| Show or hide number, expiry, CVV; PIN row with Copy | `POST /cards/:id/reveal-token` then `GET /cards/details` returns `pan, cvv, expiryMonth, expiryYear, pin`. | **Yes.** Our servers need not hold the number if the app can call the reveal host (question 8). |
+| Freeze, one tap | `POST /cards/:id/freeze` and `/unfreeze`. | **Yes.** |
+| Change PIN | Only the `pin` field in the reveal answer is documented; no set or change PIN endpoint. | **Not documented.** Question 3. |
+| "Spent this month" and the card payments list | `GET /card-payments`, events `cardPayment.authorized/settled/refunded/declined`; amounts in minor units. | **Yes.** |
+| **Limit ₦200,000** | No per-card or monthly limit endpoint documented. | **Not as an Anchor control.** We can only enforce it by capping what we put on a prefunded card, or not at all on a linked-debit card. Question 3. |
+| **Online payments** toggle (websites and apps) | No channel or toggle control documented; freeze is all or nothing. | **Not documented.** Needs a channel control from Anchor, or the toggle is an app-only wish. |
+| **Night Shield "also protects card payments"** and **Large amount check** on cards | Needs an approve or decline decision at authorisation time. The docs list only after-the-fact events. | **Not possible** without a real-time authorisation hook (question 5). Until then it cannot stop a card payment. |
+| **1% cashback** on card payments | No source of money known. Anchor shares no revenue; card interchange and fees are not public. | **No funding known.** Off until Anchor answers question 4. |
+
+### 9.3 Added questions for Anchor
+
+10. Do you share any revenue or pay interest on the balances our users hold, and could you pay interest on a pocket product (and at what rate)?
+11. Linked-debit or prefunded: which card product will you enable for us, and is spending a card authorised against the live account balance?
+12. Per-card controls: monthly limit, channel switches (online, ATM, POS) and a real-time authorisation decision webhook. Which exist and which are planned?
