@@ -276,6 +276,36 @@ async def test_verify_underage_and_missing_dob(client, db_session):
 
 
 @pytest.mark.asyncio
+async def test_verify_refused_for_new_account(client, db_session, monkeypatch):
+    monkeypatch.setattr(settings, "BETTING_MIN_ACCOUNT_AGE_HOURS", 24)
+    _, headers = await _seed_logged_in_user(client)
+    _fund(db_session)
+    r = await _verify(client, headers)
+    assert r.status_code == 422
+    assert r.json()["error"]["details"]["reason"] == "account_age"
+    assert get_fake_sogo().bet_verify_calls == []
+
+
+@pytest.mark.asyncio
+async def test_dob_locked_after_kyc(client, db_session):
+    from app.db.models.user import KycLevel
+
+    _, headers = await _seed_logged_in_user(client)
+    user = _fund(db_session, dob=date(2015, 1, 1))
+    new = {"date_of_birth": "1990-01-01"}
+    user.kyc_level = KycLevel.tier_1
+    db_session.commit()
+    r = await client.patch("/api/v1/auth/me", json=new, headers=headers)
+    assert r.status_code == 409
+    assert r.json()["error"]["code"] == "DATE_OF_BIRTH_LOCKED"
+    # before verification it can still be set, and an unchanged value is fine
+    user.kyc_level = KycLevel.tier_0
+    db_session.commit()
+    r = await client.patch("/api/v1/auth/me", json=new, headers=headers)
+    assert r.status_code == 200
+
+
+@pytest.mark.asyncio
 async def test_services_list_hides_betting_for_minor(client, db_session):
     _, headers = await _seed_logged_in_user(client)
     _fund(db_session)
@@ -349,6 +379,7 @@ async def test_purchase_total_mismatch_no_tx(client, db_session):
     r = await client.post(URL, json=_body(expected_amount="900"), headers=_hdrs(headers, pin))
     assert r.status_code == 409
     assert r.json()["error"]["code"] == "PRICE_CHANGED"
+    assert r.json()["error"]["details"]["current_amount"] == "1000.00"
     assert _txs(db_session) == []
     assert get_fake_sogo().bet_fund_calls == []
 
@@ -392,8 +423,8 @@ async def test_purchase_fractional_amount_rejected(client, db_session):
 
 @pytest.mark.asyncio
 async def test_purchase_new_account_blocked_24h(client, db_session, monkeypatch):
+    headers, pin = await _ready(client, db_session)  # verified while the rule was off
     monkeypatch.setattr(settings, "BETTING_MIN_ACCOUNT_AGE_HOURS", 24)
-    headers, pin = await _ready(client, db_session)
     r = await client.post(URL, json=_body(), headers=_hdrs(headers, pin))
     assert r.status_code == 422
     assert r.json()["error"]["details"]["reason"] == "account_age"

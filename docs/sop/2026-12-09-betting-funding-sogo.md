@@ -26,6 +26,7 @@ Betting funding is a high-volume bill in Nigeria and Sogo already serves us (gif
 | Per-user purchase lock `betting:purchase_lock:{user}` (120 s), fail closed if Redis errors | Limits are read-then-act |
 | AML: if 3 or more distinct users funded one account in 24 h, `meta.aml_flags = ["shared_betting_account"]` and an error log. Flag only, never block, never shown to the customer (`INTERNAL_META_KEYS`) | No tipping off; compliance reviews |
 | Account id stored in `meta.account_id` (needed to replay), masked to last four for admin views and in the purchase response; `account_fp` is a keyed hash (blind index) | Never log or show the full id outside the owner's own recent list |
+| Opus adversarial review (no critical or high): the 18+ rule trusts `date_of_birth`, so `PATCH /auth/me` now refuses a DOB change once the user is KYC verified (409 `DATE_OF_BIRTH_LOCKED`); verify also applies the 24 h account-age rule so a fresh account cannot harvest holder names | Closes the cheapest age-gate bypass and the name-enumeration route |
 | Sweep every 2 minutes (`reconcile_betting`); Sogo still `processing` after 6 h raises an ops alert (`sogo_bill_unresolved`), never a refund | Stuck is a human decision |
 
 ## What's involved
@@ -47,6 +48,11 @@ Not yet verified live: Sogo's real bills webhook body and the sandbox outcomes (
 - Sogo float exhausted: the purchase logs `sogo float exhausted` and the user is refunded.
 
 ## Follow-ups
+- **Decision for Adebayo:** before KYC the date of birth is still self-declared, so the 18+ rule is only as strong as that field. Option: require KYC tier 1 for betting.
+- Shared daily total is checked under the betting lock, not `anchor:money:<user>`, so a simultaneous transfer and betting funding can overshoot the daily total by one funding (max ₦50,000). Fix needs the Anchor lock around check and insert in `_execute_bill`.
+- An Anchor debit that settles late can leave a betting tx `processing` with no Sogo call; the sweep flags it after 30 minutes for ops (same as gift cards). Auto-refund after a grace period.
+- A tx flagged for ops (Sogo `processing` over 6 h) leaves the sweep; only the webhook or admin requery finishes it.
+- Daily cap on verify calls per user.
 - Capture the real sandbox bills webhook and outcomes on staging, then write the FE guide from those captures.
 - Live Sogo operator catalogue fetch (the list of 14 is static today).
 - Production needs Sogo live keys and Agent Tier (Adebayo's word only).

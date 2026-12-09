@@ -299,7 +299,9 @@ async def fund_betting_account(
                 detail={
                     "code": "PRICE_CHANGED",
                     "message": "The total has changed. Please review it.",
-                    "details": {"current_amount": str(exc.current_amount)},
+                    "details": {
+                        "current_amount": str(exc.current_amount.quantize(Decimal("0.01")))
+                    },
                 },
             )
         except WalletSpendLocked as exc:

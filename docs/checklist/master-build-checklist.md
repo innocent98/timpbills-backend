@@ -25,7 +25,8 @@ Plan: `docs/superpowers/plans/2026-12-10-sogo-betting-epin.md` (betting, ePIN, c
   - [ ] Real sandbox bills webhook body captured on staging (the webhook handler accepts `data` flat or nested under `data.transaction` until then)
 - [ ] PR2 encrypt delivered secrets at rest: ePIN packs, gift card codes, WAEC and JAMB PINs, backfill script (Task 3, Opus review)
 - [x] Betting funding backend built on `feature/sogo-betting` (2026-12-09): verify, fund, recent, config, providers, webhook routing, 2-minute sweep, admin requery, N3 limits, N5 18 plus, N4 shared daily total, shared-account AML flag, `betting_funded` push. SOP `docs/sop/2026-12-09-betting-funding-sogo.md`
-  - [ ] Opus adversarial review findings fixed, PR open to `develop`, CI green
+  - [x] Opus adversarial review done (no critical or high; DOB lock after KYC and verify account-age fixed, rest in SOP follow-ups)
+  - [ ] PR open to `develop`, CI green
   - [ ] Staging: flag `BILL_BETTING_ENABLED` on, live captures against the Sogo sandbox, FE guide `docs/fe-integration-guide-sogo-betting-epin.md`
 - [ ] PR4 ePIN (recharge card packs) backend and image endpoint (Task 5, Opus review)
 - [ ] PR5 staging captures, FE guide `docs/fe-integration-guide-sogo-betting-epin.md`, SOP (Task 6)

@@ -140,6 +140,17 @@ def check_age(user: User, *, today: date | None = None) -> None:
         raise BettingLimitExceeded("underage")
 
 
+def check_account_age(user: User) -> None:
+    """No betting in the first ``BETTING_MIN_ACCOUNT_AGE_HOURS`` of an account."""
+    created = user.created_at
+    if created is None:
+        return
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=UTC)
+    if datetime.now(UTC) - created < timedelta(hours=settings.BETTING_MIN_ACCOUNT_AGE_HOURS):
+        raise BettingLimitExceeded("account_age")
+
+
 def is_known_minor(user: User, *, today: date | None = None) -> bool:
     """True only when the date of birth on file says under 18 (unknown is not
     a minor here: the verify step refuses with ``dob_missing`` instead)."""
@@ -203,6 +214,7 @@ class BettingService:
         provider = self.require_provider(provider_slug)
         account_id = normalise_account_id(raw_account_id)
         check_age(user)
+        check_account_age(user)  # also stops a fresh account harvesting holder names
         fp = account_fingerprint(provider.slug, account_id)
         cached = await self._read_marker(user, provider.slug, fp, account_id)
         if cached is not None:
@@ -289,13 +301,7 @@ class BettingService:
         """Raise ``BettingLimitExceeded`` for the first rule broken. Callers run
         it inside the per-user purchase lock so two requests cannot both pass."""
         check_age(user)
-        created = user.created_at
-        if created is not None:
-            if created.tzinfo is None:
-                created = created.replace(tzinfo=UTC)
-            min_age = timedelta(hours=settings.BETTING_MIN_ACCOUNT_AGE_HOURS)
-            if datetime.now(UTC) - created < min_age:
-                raise BettingLimitExceeded("account_age")
+        check_account_age(user)
         floor = max(settings.BETTING_MIN_NGN, min_amount or Decimal("0"))
         if amount < floor:
             raise BettingLimitExceeded("min_amount", limit=floor)
