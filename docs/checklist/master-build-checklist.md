@@ -16,31 +16,6 @@ GitHub task lists so progress is visible at a glance. Complements the SOPs
   the admin surface and grows as areas are worked. Treat unlisted modules as
   "not yet mapped here", not "not built".
 
-## 🟨 UI redesign backend gaps (planned and started 2026-12-09; ledger `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`)
-
-One small PR per item to `develop`, each with SOP, FE guide `docs/fe-integration-guide-ui-<topic>.md` and live captures.
-
-- [ ] Gap 1 and 2: recent Timpbills recipients and favourites (`feature/ui-recents-favourites`; SOP `docs/sop/2026-12-09-ui-recents-favourites.md`)
-  - [x] `GET /transfers/p2p/recents`, derived from the caller's own p2p history, masked phone, `recipient_ref` reuse
-  - [x] `/favourites` list, add (timpbills, bank typed, bank from resolve), delete, cap 50, idempotent
-  - [x] `favourites` table and migration `202612180001`; anonymisation purge
-  - [x] Anonymisation purge follows the own bank code (row's stored code, else `ANCHOR_OWN_BANK_CODE`), not Providus
-  - [x] `logo_url` on every favourite (bank: hosted logo or null; timpbills: null); recents list people only, so no bank logo there
-  - [x] Tests, local captures, FE guide, SOP
-  - [ ] Privacy review recorded, CI green, merged
-- [ ] Gap 6: spend summary (`feature/ui-spend-summary`)
-- [ ] Gap 7: statements (`feature/ui-statements`)
-- [ ] Gap 8: account limits (`feature/ui-account-limits`)
-- [ ] Gaps 3, 4, 5, 9 to 13: later, by priority
-
-## 🟨 UI redesign backend gaps, spend summary (`feature/ui-spend-summary`, 2026-12-09; ledger `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`)
-
-- [ ] Gap 6 and the stored part of gap 5: spend summary and transfer category (SOP `docs/sop/2026-12-09-ui-spend-summary.md`)
-  - [x] `GET /transactions/summary` over the whole range, Lagos days, 93 day cap, zero-filled days, by_category
-  - [x] `transactions.category` + migration `202612180002`; `category` on send bodies and transaction views
-  - [x] Tests, local captures, FE guide, SOP
-  - [ ] CI green, merged
-
 ## 🟦 Post-Anchor products on staging (approved 2026-12-09 with defaults N1 to N14; betting backend in review, rest not built): betting funding, ePIN, cashback, savings pockets, virtual cards
 
 Plan: `docs/superpowers/plans/2026-12-10-sogo-betting-epin.md` (betting, ePIN, cashback note; approved with defaults N1 to N14, 2026-12-09). Anchor study: `docs/specs/2026-12-10-anchor-cards-savings-feasibility.md`. Escrow plan: `docs/superpowers/plans/2026-12-10-escrow-scope.md` (delivered by the Weysure partner link in the in-app browser, no API, no native escrow; decided 2026-12-10). Bills (airtime, data, electricity, cable, education) stay on VTPass.
@@ -54,11 +29,7 @@ Plan: `docs/superpowers/plans/2026-12-10-sogo-betting-epin.md` (betting, ePIN, c
   - [ ] PR open to `develop`, CI green
   - [x] Staging: flag `BILL_BETTING_ENABLED` on (#121), live captures against the Sogo sandbox (2026-12-09, one ₦100 order, `docs/captures/betting-staging/`), FE guide Part 1 updated
   - [ ] Real Sogo bills webhook body (staging logs) and the refunded/stuck sandbox outcomes
-- [x] PR4 ePIN (recharge card packs) built on `feature/sogo-epin` (2026-12-09, stacked on `feature/sogo-betting` #100 and the encryption PR #95): catalogue (airtime tab from Sogo stock, exam tab WAEC from VTPass), buy, sealed packs (AES-GCM, `epin_packs`), owner-only image endpoint, pack fetch and 24 h ops give-up, 2-minute sweep, N9 limits, `epin_ready` push. SOP `docs/sop/2026-12-09-epin-recharge-cards-sogo.md`, FE guide Part 2, captures `docs/captures/epin/`
-  - [x] Task 5b: NECO and NABTEB are not in the VTPass catalogue (sandbox and production, 2026-12-09), so the exam tab is WAEC only
-  - [x] Opus adversarial review of the secret storage done (no critical or high; pack identity, SVG allow-list, exam 422, index range fixed)
-  - [ ] PR open to `develop`, CI green, merges right after #130 (stacked on it)
-  - [ ] Staging: `BILL_EPIN_ENABLED` on with item encryption keys set, captures against the Sogo sandbox, first live purchase to confirm real card images and retention
+- [ ] PR4 ePIN (recharge card packs) backend and image endpoint (Task 5, Opus review)
 - [ ] PR5 staging captures, FE guide `docs/fe-integration-guide-sogo-betting-epin.md`, SOP (Task 6)
 - [ ] Mobile M1 betting, M2 ePIN, M3 history and pay again (after backend on staging)
 - [x] C1 store VTPass commission rate per bill (2026-12-09, `feature/commission-capture`, SOP `docs/sop/2026-12-09-vtpass-commission-capture.md`; no money moves, collects data)
@@ -596,9 +567,6 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
     - [x] CI green, merged (#120)
     - [ ] Union Bank `000018` and Titan Trust `000025` (Union site blocks automated download; Titan Trust merged into Union)
 
-  - [x] Same field on frequent banks (#115) and favourites (#109) (recents are people only, no bank)
-  - [ ] Logo files from design
-
 ## ✅ Own bank code setting (`fix/own-bank-code-setting`, 2026-12-09)
 
 - [x] `ANCHOR_OWN_BANK_CODE` replaces the Providus constant in the free route and the NIP guard (SOP `docs/sop/2026-12-09-own-bank-code-setting.md`)
@@ -622,37 +590,3 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
   - [x] Both fields, `ANCHOR_PARTNER_BANK_NAME` setting, tests, local captures, FE guide, SOP
   - [x] Wording confirmed: staging `Providus Bank`, production `9PSB` (env values in PR #116)
   - [ ] CI green, merged
-
-## 🟨 anchor_accounts account number index and uniqueness (`fix/anchor-accounts-bank-number-unique`, 2026-12-09)
-
-- [ ] Migration `202612180003`: index on `account_number`, partial unique `(bank_code, account_number)` and unique number with no stored bank (SOP `docs/sop/2026-12-09-anchor-account-number-unique.md`)
-  - [x] Model indexes, duplicate guard, tests; Postgres round trip and guard proved on a scratch DB
-  - [ ] Re-chained onto the develop head at merge time (lead), CI green, merged
-
-## 🟨 Notifications inbox, UI gap 16 (`feature/notifications-inbox`, 2026-12-09; ledger `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`)
-
-- [ ] In-app inbox from the push copy (SOP `docs/sop/2026-12-09-notifications-inbox.md`, FE guide `docs/fe-integration-guide-notifications-inbox.md`)
-  - [x] `notifications` table, migration `202612180004` (re-chain at merge)
-  - [x] Written by `NotificationService.dispatch`, best effort, regardless of push preferences
-  - [x] `GET /notifications` (keyset cursor), `GET /notifications/unread-count`, `POST /notifications/{id}/read`, `POST /notifications/read-all`
-  - [x] Deleted accounts' rows purged by the anonymisation job
-  - [x] Tests, local captures, FE guide, SOP
-  - [ ] CI green, merged
-  - [ ] Retention job (follow-up)
-- [ ] Gap 17: help FAQ and support contacts content endpoint (next)
-- [ ] Gaps 18 (terms short version) and 19 (BVN-locked profile fields): proposals in the ledger, waiting on Adebayo
-
-## 🟨 Tier limits of 2026-12-09 (`feature/tier-limits-2026-12`; Adebayo: t0/1 50k a day and 200k max, t2 200k/500k, t3 5m/unlimited)
-
-- [ ] New tier table enforced (SOP `docs/sop/2026-12-09-tier-limits.md`, FE guide `docs/fe-integration-guide-ui-account-limits.md`)
-  - [x] Outbound limits: t0/1 50k per transfer and 50k a day; t2 and t3 unchanged
-  - [x] Settings split `*_tier0_2` into `*_tier0_1` and `*_tier2`; migration 202612180005 moves stored rows (round trip on scratch PG)
-  - [x] Balance caps t0 = t1 = 200k; card funding pre-check, `GET /wallet` and admin detail read the live tier cap
-  - [x] `/account/limits` follows approved setting changes
-  - [x] Over-cap bank credits: existing LOCK behaviour pinned by tests
-  - [x] Decision (a), Adebayo 2026-12-09: over the cap stays spend-locked until tier 2; lock state, 423 and the required Upgrade UX captured live and written into the FE guide and SOP
-  - [x] Counts-only report `scripts/report_tier_cap_exposure.py`
-  - [x] Tests, captures re-run, FE guide, SOP
-  - [ ] CI green, merged
-  - [ ] Staging and production counts; any notice to tier 1 users above 200k (lead)
-
