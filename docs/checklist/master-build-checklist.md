@@ -39,7 +39,7 @@ Plan: `docs/superpowers/plans/2026-12-10-anchor-phase7-cutover.md` (approved 202
 - [ ] Finding (h): warn old store builds before the minimum is raised (plan `timp/docs/ledgers/2026-12-10-anchor-phase7-cutover/finding-h-plan.md`, SOP `docs/sop/2026-12-09-app-build-last-seen-adoption.md`)
   - [x] 1. Last seen build recorded by the auth gate (`users.last_seen_app_build`, `last_seen_app_platform`, `last_seen_at`; hourly, best effort; migration `202612110001`) (PR open, branch `feature/app-build-last-seen`)
   - [x] 2. `scripts/app_build_adoption.py` (read only totals, go/no-go against 5%)
-  - [ ] 3. `app_update` notice kind in `send_anchor_notices.py` (after #87 merges)
+  - [x] 3. `app_update` notice kind in `send_anchor_notices.py` (`--target-build`, `--raise-date`, `--reminder`; first notice refused under 7 days lead) (PR #88; not yet sent live to a staging user)
   - [x] 4. Runbook Stage 2b (sequence) and draft R1 store release note
   - [ ] Adebayo: upload R1 to both stores with the release note; pick the raise date (at least 7 days after the first notice, reminder at 3 days)
 - [ ] Task 14 production readiness
