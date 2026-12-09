@@ -24,6 +24,8 @@ One small PR per item to `develop`, each with SOP, FE guide `docs/fe-integration
   - [x] `GET /transfers/p2p/recents`, derived from the caller's own p2p history, masked phone, `recipient_ref` reuse
   - [x] `/favourites` list, add (timpbills, bank typed, bank from resolve), delete, cap 50, idempotent
   - [x] `favourites` table and migration `202612180001`; anonymisation purge
+  - [x] Anonymisation purge follows the own bank code (row's stored code, else `ANCHOR_OWN_BANK_CODE`), not Providus
+  - [x] `logo_url` on every favourite (bank: hosted logo or null; timpbills: null); recents list people only, so no bank logo there
   - [x] Tests, local captures, FE guide, SOP
   - [ ] Privacy review recorded, CI green, merged
 - [ ] Gap 6: spend summary (`feature/ui-spend-summary`)
@@ -573,7 +575,7 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
   - [x] `logo_url` on `GET /transfers/banks` and the resolve bank route; `meta.bank_logo_url` on transactions
   - [x] Tests, local captures, FE guide, SOP
   - [x] CI green, merged (#119, 2026-12-09)
-  - [ ] Same field on frequent banks (#115) and recents/favourites (#109) after they merge
+  - [x] Same field on frequent banks (#115) and favourites (#109) (recents are people only, no bank)
   - [ ] Logo files from design
 
 ## 🟨 Own bank code setting (`fix/own-bank-code-setting`, 2026-12-09)
@@ -584,4 +586,5 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
   - [ ] Env values in the encrypted env files (lead), merged before this PR
   - [x] Opus review (HIGH + 2 MEDIUM + LOW fixed)
   - [ ] CI green, merged
-  - [ ] #109 favourites purge switched to the setting after this lands
+  - [x] CI green, merged (#117, 2026-12-09)
+  - [x] #109 favourites purge switched to the setting (pushed to #109)

@@ -49,3 +49,15 @@ The anonymisation job deletes third-party **bank** favourites that point at the 
 - otherwise `ANCHOR_OWN_BANK_CODE` (production 9PSB `120001`, staging Providus `000023`).
 
 The same digits at another bank are someone else's account and are kept. Change in `app/workers/tasks/account_tasks.py`. Tests in `tests/workers/test_anonymize_deleted_accounts.py` cover the configured code and a stored code that differs from the setting; both fail on the old fixed-Providus rule.
+
+## Update: `logo_url` on favourites (2026-12-09)
+
+Every favourite now carries `logo_url` (eighth key, always present):
+- **bank** favourites get our hosted logo for `bank_code`, built at read time by `bank_logo_url` (`app/services/bank_logos.py`, from #119), or `null` when we have no file;
+- **timpbills** favourites get `null` (a person, not a bank).
+
+The URL is never stored on the row, so a logo added later shows on old favourites. Change: `_with_logo` in `app/api/v1/endpoints/favourites.py` (list and add) and `FavouriteOut.logo_url` in `app/schemas/favourites.py`.
+
+Recents are not changed: `GET /transfers/p2p/recents` lists Timpbills people only and has no bank code.
+
+Tests: `test_logo_url_on_bank_favourites_null_on_timpbills` and `test_bank_favourite_without_a_logo_file_is_null` in `tests/api/test_favourites.py`. Both failed before the change. Captures re-run (`docs/captures/ui-recents-favourites/`, every `logo_url` is `null` because no logo files have shipped yet), FE guide regenerated.

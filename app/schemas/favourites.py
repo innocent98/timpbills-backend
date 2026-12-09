@@ -83,6 +83,8 @@ class FavouriteOut(BaseModel):
     bank_name: str | None
     # timpbills only: a fresh signed ref that sends without a lookup.
     recipient_ref: str | None
+    # bank only: our hosted logo for bank_code, or null (show initials). Read time.
+    logo_url: str | None = None
 
 
 class FavouritesResponse(BaseModel):

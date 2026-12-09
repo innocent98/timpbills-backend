@@ -16,16 +16,17 @@
     "body": {
       "success": true,
       "data": {
-        "id": "fd3b6d20-c16d-4584-805e-8fcdbbc06452",
+        "id": "fbd7affc-c66c-4715-a4d1-518ac34fe01c",
         "kind": "bank",
         "name": "TEST ACCOUNT NAME",
         "account_number": "0123456789",
         "bank_code": "000014",
         "bank_name": "ACCESS BANK",
-        "recipient_ref": null
+        "recipient_ref": null,
+        "logo_url": null
       },
       "error": null,
-      "request_id": "9a72e0ed87e0431da61a30c5e76a7918"
+      "request_id": "f87e5b2f5cc04818a38d1c2b6fffe57b"
     }
   }
 }

@@ -16,16 +16,17 @@
     "body": {
       "success": true,
       "data": {
-        "id": "e332ae82-8262-440f-b9ba-b402b47807c6",
+        "id": "bff91104-ca2e-4166-b316-4cc3656b8495",
         "kind": "timpbills",
         "name": "Ada Chinwe Obi",
         "account_number": "******0011",
         "bank_code": null,
         "bank_name": null,
-        "recipient_ref": "PLACEHOLDER-RECIPIENT-REF"
+        "recipient_ref": "PLACEHOLDER-RECIPIENT-REF",
+        "logo_url": null
       },
       "error": null,
-      "request_id": "49355bfbb43645c18fe8b56240276a65"
+      "request_id": "f28745ad4e2144d4816513bfec48dc95"
     }
   }
 }

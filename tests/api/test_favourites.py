@@ -345,3 +345,37 @@ async def test_user_row_survives_and_favourites_cascade_rules(client, db_session
     await client.delete(f"{URL}/{fav['id']}", headers=headers)
     db_session.refresh(other)
     assert other.anchor_account is not None
+
+
+@pytest.mark.asyncio
+async def test_logo_url_on_bank_favourites_null_on_timpbills(client, db_session, tmp_path, monkeypatch):
+    from app.services import bank_logos
+    from app.services.bank_logos import BankLogoRegistry
+
+    (tmp_path / f"{BANK}.png").write_bytes(b"\x89PNG\r\n\x1a\nplaceholder-bytes")  # not a real image
+    reg = BankLogoRegistry(tmp_path)
+    monkeypatch.setattr(bank_logos, "default_registry", lambda: reg)
+    me, headers = await login_caller(client, db_session)
+    added = _data(await client.post(URL, json=_bank_body(), headers=headers), 201)
+    assert added["logo_url"] == reg.url(BANK, "http://test/")
+    assert added["logo_url"].startswith(f"http://test/static/bank-logos/{BANK}.png?v=")
+    other = make_user(db_session, first="Tolu", last="Adeyemi")
+    body = {"kind": "timpbills", "recipient_ref": _ref(db_session, client, me, other)}
+    person = _data(await client.post(URL, json=body, headers=headers), 201)
+    assert person["logo_url"] is None  # a person, not a bank
+    listed = {f["kind"]: f for f in _data(await client.get(URL, headers=headers))["favourites"]}
+    assert listed["bank"]["logo_url"] == added["logo_url"]
+    assert listed["timpbills"]["logo_url"] is None
+    stored = db_session.query(Favourite).filter_by(kind="bank").one()
+    assert not hasattr(stored, "logo_url")  # computed at read time, never stored
+
+
+@pytest.mark.asyncio
+async def test_bank_favourite_without_a_logo_file_is_null(client, db_session, tmp_path, monkeypatch):
+    from app.services import bank_logos
+    from app.services.bank_logos import BankLogoRegistry
+
+    monkeypatch.setattr(bank_logos, "default_registry", lambda: BankLogoRegistry(tmp_path))
+    _, headers = await login_caller(client, db_session)
+    fav = _data(await client.post(URL, json=_bank_body(), headers=headers), 201)
+    assert fav["logo_url"] is None
