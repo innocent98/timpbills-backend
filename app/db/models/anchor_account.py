@@ -8,7 +8,7 @@ re-verifies it.
 import enum
 import uuid
 
-from sqlalchemy import Column, DateTime, Enum, ForeignKey, Integer, String, Text
+from sqlalchemy import Column, DateTime, Enum, ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 
@@ -29,8 +29,35 @@ class AnchorAccountStatus(str, enum.Enum):
     frozen = "frozen"
 
 
+_NUMBERED_AT_BANK = "bank_code IS NOT NULL AND account_number IS NOT NULL"
+_NUMBERED_NO_BANK = "bank_code IS NULL AND account_number IS NOT NULL"
+
+
 class AnchorAccount(Base, TimestampMixin):
     __tablename__ = "anchor_accounts"
+    # One row per account number at a bank. Money routing (own_bank) decides
+    # "is this typed account one of ours" from (bank_code, account_number), so
+    # two rows for the same account would make the recipient ambiguous. A row
+    # with no stored bank is taken to be at the configured bank, so those
+    # cannot share a number either. Rows without a number are unconstrained.
+    __table_args__ = (
+        Index("ix_anchor_accounts_account_number", "account_number"),
+        Index(
+            "uq_anchor_accounts_bank_code_account_number",
+            "bank_code",
+            "account_number",
+            unique=True,
+            postgresql_where=text(_NUMBERED_AT_BANK),
+            sqlite_where=text(_NUMBERED_AT_BANK),
+        ),
+        Index(
+            "uq_anchor_accounts_account_number_no_bank",
+            "account_number",
+            unique=True,
+            postgresql_where=text(_NUMBERED_NO_BANK),
+            sqlite_where=text(_NUMBERED_NO_BANK),
+        ),
+    )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id = Column(
@@ -88,5 +115,9 @@ class AnchorAccount(Base, TimestampMixin):
 
     # When the balance reconciler last compared this account to the mirror.
     reconciled_at = Column(DateTime(timezone=True), nullable=True, index=True)
+    # AML Task 5b: set only when WE froze the account because the user was
+    # suspended or closed; we only ever unfreeze accounts we froze.
+    compliance_frozen_at = Column(DateTime(timezone=True), nullable=True)
+    compliance_freeze_error = Column(String(64), nullable=True)
 
     user = relationship("User", back_populates="anchor_account")

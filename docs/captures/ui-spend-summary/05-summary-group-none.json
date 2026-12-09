@@ -1,0 +1,61 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_spend_summary.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/transactions/summary?from=2026-12-07&to=2026-12-13&group=none",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "from": "2026-12-07",
+        "to": "2026-12-13",
+        "currency": "NGN",
+        "money_in": "124000.00",
+        "money_out": "50660.00",
+        "days": null,
+        "by_category": [
+          {
+            "category": "rent",
+            "out": "30000.00"
+          },
+          {
+            "category": "bills",
+            "out": "9000.00"
+          },
+          {
+            "category": "shopping",
+            "out": "5000.00"
+          },
+          {
+            "category": "food",
+            "out": "4000.00"
+          },
+          {
+            "category": "transport",
+            "out": "1000.00"
+          },
+          {
+            "category": "family",
+            "out": "900.00"
+          },
+          {
+            "category": "other",
+            "out": "700.00"
+          },
+          {
+            "category": "fees",
+            "out": "60.00"
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "a5c8a064e68a43468d439134885a4a7c"
+    }
+  }
+}

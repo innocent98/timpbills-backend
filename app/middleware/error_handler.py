@@ -8,6 +8,11 @@ from fastapi.responses import JSONResponse
 from slowapi.errors import RateLimitExceeded
 
 from app.core.logger import log
+from app.services.user_access_errors import (
+    ACCOUNT_SUSPENDED_CODE,
+    ACCOUNT_SUSPENDED_MESSAGE,
+    AccountSuspended,
+)
 
 
 def _retry_after_seconds(request: Request) -> int | None:
@@ -109,6 +114,23 @@ def install_error_handlers(app: FastAPI) -> None:
                     "code": "VALIDATION_ERROR",
                     "message": "Validation failed",
                     "details": jsonable_encoder(_scrub_pii_inputs(exc.errors())),
+                },
+                "request_id": getattr(request.state, "request_id", None),
+            },
+        )
+
+    @app.exception_handler(AccountSuspended)
+    async def account_suspended_handler(request: Request, exc: AccountSuspended):
+        # One mapping for every sign-in path and the token gate (AML Task 5a).
+        return JSONResponse(
+            status_code=status.HTTP_403_FORBIDDEN,
+            content={
+                "success": False,
+                "data": None,
+                "error": {
+                    "code": ACCOUNT_SUSPENDED_CODE,
+                    "message": ACCOUNT_SUSPENDED_MESSAGE,
+                    "details": None,
                 },
                 "request_id": getattr(request.state, "request_id", None),
             },

@@ -1,0 +1,37 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_recents_favourites.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. Ada can no longer receive: she is left out of recents.",
+  "request": {
+    "method": "GET",
+    "path": "/transfers/p2p/recents",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "recipients": [
+          {
+            "recipient_ref": "PLACEHOLDER-RECIPIENT-REF",
+            "name": "Kemi Bakare",
+            "phone_masked": "800 *** 0013",
+            "account_number": "9000000013",
+            "last_sent_at": "2026-12-07T22:37:01.466497Z"
+          },
+          {
+            "recipient_ref": "PLACEHOLDER-RECIPIENT-REF",
+            "name": "Bayo Eze",
+            "phone_masked": "800 *** 0012",
+            "account_number": "9000000012",
+            "last_sent_at": "2026-12-06T22:37:01.466497Z"
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "7640c1edfbbc4e0192285bcc9ae7a854"
+    }
+  }
+}

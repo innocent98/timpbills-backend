@@ -1,6 +1,7 @@
 """Account deletion x Anchor: freeze the deposit account, keep encrypted
 BVN/NIN for 5 years (CBN AML), scrub other PII, purge on schedule."""
 
+import itertools
 import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -32,6 +33,8 @@ class _StubAnchor:
         if self.fail:
             raise RuntimeError("anchor down")
 
+
+_numbers = itertools.count(1)
 
 def _user(
     db, *, days_ago=31, bvn=True, deposit="auto", status=AnchorAccountStatus.active, customer=True
@@ -66,7 +69,7 @@ def _user(
             status=status,
             customer_id=f"cust-{tag}" if customer else None,
             deposit_account_id=deposit,
-            account_number="0123456789",
+            account_number=f"01{next(_numbers):08d}",  # placeholders, unique per user
             account_name="REAL NAME",
             bank_name="Anchor MFB",
             bank_code="999",
@@ -195,10 +198,11 @@ def test_pii_field_nulled_on_anchor_row(db_session, field):
 
 def test_non_pii_anchor_fields_kept(db_session):
     u = _user(db_session)
+    number = _acct(db_session, u.id).account_number
     _run(db_session, "anonymize_deleted_accounts")
     a = _acct(db_session, u.id)
     assert a.customer_id and a.deposit_account_id.startswith("dep-")
-    assert a.account_number == "0123456789" and a.bank_name == "Anchor MFB"
+    assert a.account_number == number and a.bank_name == "Anchor MFB"
     assert a.bank_code == "999"
     assert a.bvn_phone_ciphertext == "enc-phone"
 

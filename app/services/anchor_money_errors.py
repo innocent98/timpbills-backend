@@ -18,10 +18,11 @@ BVN_REQUIRED_MESSAGE = "Verify your BVN to use your balance. Your money is safe.
 BALANCE_MOVING_MESSAGE = (
     "We are moving your balance to your new account. This usually takes a few minutes."
 )
+# Trigger-neutral: a bank credit, a refund or the move of the old balance to
+# the new account (no new money) can all lock the wallet.
 WALLET_SPEND_LOCKED_MESSAGE = (
-    "Your wallet is on hold because a recent transfer put "
-    "your balance above your KYC limit. Upgrade your KYC to "
-    "spend from your wallet."
+    "Your wallet is on hold because your balance is above your KYC limit. "
+    "Upgrade your KYC to spend from your wallet."
 )
 CARD_FUNDING_RETIRED_MESSAGE = "Card top up is no longer available. Add money by bank transfer."
 
@@ -105,7 +106,14 @@ def spend_locked_error(exc: Exception) -> tuple[int, str, str]:
     over-cap lock keeps 423 and the KYC copy. One place for bills, gift cards
     and P2P."""
     from app.db.models._enums import SpendLockReason  # noqa: PLC0415
+    from app.services.user_access_errors import (  # noqa: PLC0415
+        ACCOUNT_RESTRICTED_CODE,
+        ACCOUNT_RESTRICTED_MESSAGE,
+    )
+    from app.services.wallet_service import AccountRestricted  # noqa: PLC0415
 
+    if isinstance(exc, AccountRestricted):
+        return 423, ACCOUNT_RESTRICTED_CODE, ACCOUNT_RESTRICTED_MESSAGE
     if getattr(exc, "reason", None) is SpendLockReason.migrating:
         return 409, "BALANCE_MOVING", BALANCE_MOVING_MESSAGE
     return 423, "WALLET_SPEND_LOCKED", WALLET_SPEND_LOCKED_MESSAGE

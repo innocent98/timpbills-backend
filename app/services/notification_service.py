@@ -132,6 +132,11 @@ class NotificationEvent(str, Enum):
     frozen_balance_reminder         = "frozen_balance_reminder"
     # Finding (h): warn old store builds before min_app_build_* is raised.
     app_update_required             = "app_update_required"
+    # AML Task 5a: admin access changes (push + email, category security).
+    # Copy never says why (no tipping off).
+    account_restricted              = "account_restricted"
+    account_suspended               = "account_suspended"
+    account_reactivated             = "account_reactivated"
 
 
 # ─── Notification categories (Sprint 5c · Task 5.2) ─────────────────────────
@@ -201,6 +206,9 @@ EVENT_CATEGORY: dict[NotificationEvent, NotificationCategory] = {
     NotificationEvent.dva_retiring_reminder:       NotificationCategory.security,
     NotificationEvent.frozen_balance_reminder:     NotificationCategory.security,
     NotificationEvent.app_update_required:         NotificationCategory.security,
+    NotificationEvent.account_restricted:          NotificationCategory.security,
+    NotificationEvent.account_suspended:           NotificationCategory.security,
+    NotificationEvent.account_reactivated:         NotificationCategory.security,
 }
 
 
@@ -234,6 +242,25 @@ class _ResolvedPrefs:
 
 
 _DEFAULT_PREFS = _ResolvedPrefs()
+
+
+# AML Task 5a, plan 4.9: (title, body) for push and email. Neutral on purpose:
+# never AML, alert, case, review, suspicion or investigation, and no dashes.
+ACCESS_COPY: dict[NotificationEvent, tuple[str, str]] = {
+    NotificationEvent.account_restricted: (
+        "Some actions on your account are limited",
+        "We have limited some actions on your account. You can still receive money. "
+        "Please contact support to continue.",
+    ),
+    NotificationEvent.account_suspended: (
+        "Your account is on hold",
+        "Your account is on hold. Please contact support.",
+    ),
+    NotificationEvent.account_reactivated: (
+        "Your account is active again",
+        "Your account is active again. Thank you for your patience.",
+    ),
+}
 
 
 def _resolve_prefs(db: "Session | None", user_id: str) -> _ResolvedPrefs:
@@ -320,6 +347,9 @@ _EMAIL_TEMPLATES: dict[NotificationEvent, str | None] = {
     NotificationEvent.dva_retiring_reminder:       "dva_retiring_reminder",
     NotificationEvent.frozen_balance_reminder:     "frozen_balance_reminder",
     NotificationEvent.app_update_required:         "app_update_required",
+    NotificationEvent.account_restricted:          "account_restricted",
+    NotificationEvent.account_suspended:           "account_suspended",
+    NotificationEvent.account_reactivated:         "account_reactivated",
 }
 
 
@@ -536,6 +566,9 @@ def _push_copy(event: NotificationEvent, ctx: dict[str, Any]) -> _PushCopy | Non
         )
     if event is NotificationEvent.app_update_required:
         return _app_update_push(ctx)
+    if event in ACCESS_COPY:
+        title, body = ACCESS_COPY[event]
+        return _PushCopy(title=title, body=body)
     if event is NotificationEvent.bank_transfer_successful:
         return _PushCopy(
             title="Transfer successful",
@@ -653,6 +686,10 @@ class NotificationService:
         email channel. Both lookups go through ``_resolve_prefs`` which
         falls back to spec defaults on any miss/error so a transient DB
         blip never silently drops a transactional push."""
+        # In-app inbox first: it is the history, so it does not depend on the
+        # user's push preferences or on a device being registered.
+        self._record_inbox(user_id=user_id, event=event, context=context)
+
         prefs = _resolve_prefs(self._db, user_id)
         category = EVENT_CATEGORY.get(event)
 
@@ -675,6 +712,47 @@ class NotificationService:
         if push_allowed:
             await self._maybe_push(
                 user_id=user_id, event=event, context=context,
+            )
+
+    def _record_inbox(
+        self, *, user_id: str, event: NotificationEvent, context: dict[str, Any]
+    ) -> None:
+        """One inbox row with the push copy (UI gap 16). Best effort: an
+        inbox write must never cost the user their push or email."""
+        if self._db is None:
+            return
+        copy = _push_copy(event, context)
+        if copy is None:
+            return
+        try:
+            from app.db.models.user import User  # noqa: PLC0415
+            from app.services.inbox_service import InboxService  # noqa: PLC0415
+
+            uid = UUID(str(user_id))
+            # Erasure runs once per user: a late webhook, retry or broadcast
+            # must not write PII back for an anonymised account. Users inside
+            # the deletion grace still get rows (they can cancel; the purge
+            # removes them when the account is anonymised).
+            anonymized = (
+                self._db.query(User.anonymized_at).filter(User.id == uid).scalar()
+            )
+            if anonymized is not None:
+                return
+            InboxService(self._db).record(
+                user_id=uid,
+                event=event.value,
+                title=copy.title,
+                body=copy.body,
+                reference=str(context.get("reference") or "") or None,
+            )
+        except Exception as exc:  # noqa: BLE001
+            try:
+                self._db.rollback()
+            except Exception:  # noqa: BLE001, S110
+                pass
+            log.warning(
+                "notify: inbox write failed event=%s user=%s err=%s",
+                event.value, user_id, type(exc).__name__,
             )
 
     # ── Best-effort audit logging (Task 13) ──────────────────────────────
@@ -922,6 +1000,8 @@ def _email_subject(event: NotificationEvent, ctx: dict[str, Any]) -> str:
         return "Your old Timpbills account number stops soon"
     if event is NotificationEvent.frozen_balance_reminder:
         return "Your Timpbills balance is waiting for you"
+    if event in ACCESS_COPY:
+        return ACCESS_COPY[event][0]
     if event is NotificationEvent.app_update_required:
         if ctx.get("reminder"):
             return f"Reminder: please update Timpbills before {ctx['date']}"

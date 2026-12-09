@@ -1,0 +1,37 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_spend_summary.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/transactions/summary?from=2026-02-30&to=2026-03-01",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "VALIDATION_ERROR",
+        "message": "Validation failed",
+        "details": [
+          {
+            "type": "date_from_datetime_parsing",
+            "loc": [
+              "query",
+              "from"
+            ],
+            "msg": "Input should be a valid date or datetime, day value is outside expected range",
+            "input": "2026-02-30",
+            "ctx": {
+              "error": "day value is outside expected range"
+            }
+          }
+        ]
+      },
+      "request_id": "4678d3dfbfed4eb38a30004355157791"
+    }
+  }
+}

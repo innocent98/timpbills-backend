@@ -1,6 +1,6 @@
 # FE integration guide: account limits (UI redesign gap 8)
 
-Backend PRs: `feature/ui-account-limits`, then `feature/tier-limits-2026-12` (tier table of 2026-12-09; captures re-run). Every body below is copied from `docs/captures/ui-account-limits/NN-*.json`, captured from the running app (local uvicorn, scratch Postgres + Redis, FAKE Anchor client) by `scripts/capture_ui_account_limits.py`. One seeded user was moved between tiers in the scratch DB between calls; the transactions were inserted straight into the DB; every response is real. Tokens and seeded identity are placeholders. This is a local capture, not staging. Anything not exercised live is marked **NOT LIVE**.
+Backend PRs: `feature/ui-account-limits`, then `feature/tier-limits-2026-12` (tier table of 2026-12-09; captures re-run). Every body below is copied from `docs/captures/ui-account-limits/NN-*.json`, captured from the running app (local uvicorn, scratch Postgres + Redis, FAKE Anchor client) by `scripts/capture_ui_account_limits.py`. One seeded user was moved between tiers in the scratch DB between calls; the transactions were inserted straight into the DB; every response is real. Tokens and seeded identity are placeholders. This is a local capture, not staging. Captures 08 to 10 (2026-12-09, re-run after the message change) are **local-harness captures, not staging**: the same script against local uvicorn on a throwaway local Postgres 17 with the schema built from the models (Docker's disk was full), the tier 1 user pushed over the cap by a credit in that local DB only. No staging data was touched. Anything not exercised live is marked **NOT LIVE**.
 
 Paths are under `/api/v1`. Envelope `{ "success", "data", "error", "request_id" }`. Auth: bearer access token. No PIN token. No build gate (`426`).
 
@@ -213,6 +213,61 @@ Body:
 }
 ```
 
+## Over the wallet maximum: spending locked until tier 2 (DECIDED)
+
+**Decision (Adebayo, 2026-12-09, "a"):** a tier 0 or 1 wallet whose balance is over the maximum is **spend-locked until the user upgrades to tier 2**. There is no spend-down and no grandfathering. Money is never lost: it stays in the wallet, visible, and unlocks the moment the upgrade passes.
+
+### What locks the wallet
+The balance going over the maximum through money the user did not send:
+* a bank transfer in, or money from another Timpbills user;
+* a refund of a failed purchase or transfer;
+* **the move of their old balance to their new account (Paystack to Anchor). This can lock the wallet with no new money arriving**: a tier 1 user who held, say, 250000.00 under the old 300000.00 maximum is locked the moment the move completes. **UX note:** the user did nothing, so never phrase it as "a transfer put you over". Say their balance is above the tier 1 maximum.
+
+Card top up never locks: it is refused before payment instead (`422 KYC_LIMIT_EXCEEDED`, wallet guide).
+
+### How the app knows
+1. **`GET /wallet`, on load (no failed send needed).** Capture `08-wallet-tier-1-over-cap-locked` (status 200; other wallet keys trimmed, values verbatim). Tier 1 at 190000.00, then a 20000.00 credit landed through the same call the bank-in, P2P and refund paths make:
+```json
+{
+  "success": true,
+  "data": {
+    "balance": "210000.00",
+    "balance_cap": "200000.00",
+    "currency": "NGN",
+    "provider": "anchor",
+    "spend_locked": true,
+    "spend_locked_reason": "over_cap"
+  },
+  "error": null,
+  "request_id": "42b6e2374f3042c48529a1d82e902683"
+}
+```
+`spend_locked: true` with `spend_locked_reason: "over_cap"` is the locked state. (`spend_locked_reason: "migrating"` is different: the balance move is still running. It answers `409 BALANCE_MOVING` and clears by itself; do not show the upgrade prompt for it.)
+
+2. **Any money out while locked** (bills, airtime, P2P, bank transfer, betting funding) answers **423 `WALLET_SPEND_LOCKED`**. Capture `09-airtime-while-over-cap-locked` (status 423), an airtime purchase:
+```json
+{
+  "success": false,
+  "data": null,
+  "error": {
+    "code": "WALLET_SPEND_LOCKED",
+    "message": "Your wallet is on hold because your balance is above your KYC limit. Upgrade your KYC to spend from your wallet.",
+    "details": null
+  },
+  "request_id": "78f4c29169714c1a8a2f7af1e822e2ed"
+}
+```
+`details` is `null`; the code is the signal.
+
+3. `GET /account/limits` for the same user (capture `10-limits-tier-1-while-locked`) shows `next_tier` 2 with `wallet_balance_max` `"500000.00"`: the numbers for the upgrade card.
+
+### What the app and support must do
+* **Never show this as a generic error** or a toast. On `spend_locked_reason == "over_cap"` (wallet load) or a `423 WALLET_SPEND_LOCKED` (any send), show a dedicated state: **"Upgrade to Tier 2 to unlock your wallet"**, with the balance, the Tier 1 maximum (`wallet_balance_max`) and an **Upgrade** button that opens the BVN step (`/kyc`).
+* Use **your own copy** keyed on the code, with the Upgrade action. The server `message` is trigger-neutral (since 2026-12-09 it no longer says "a recent transfer"), so it is safe as a fallback line, but on its own it is not the required Upgrade state.
+* Keep the balance visible and say the money is safe. Disable the send buttons up front while `spend_locked` is true, rather than letting the user fill a form and fail at the PIN.
+* After the BVN upgrade passes, reload `GET /wallet`: the lock clears on the server at the upgrade (no app call needed).
+* Support script: "Your money is safe. Your balance is above the Tier 1 maximum of 200,000 naira, so spending is paused. Upgrade to Tier 2 in the app (BVN and a selfie) and it unlocks straight away." Spending down is not possible while locked, by decision.
+
 ## Errors
 Only the 401 above. There is no other expected error shape; a 5xx is the normal server error. The limit **errors a send returns** (`TRANSFER_LIMIT_EXCEEDED` with `details.limit` `per_transaction` or `daily`) are documented, with captures, in `docs/fe-integration-guide-anchor-p2p.md`; this endpoint lets the Send screen warn before the user hits them.
 
@@ -222,7 +277,7 @@ Only the 401 above. There is no other expected error shape; a 5xx is the normal 
 * **Tiers 0 and 1 are the same.** Going from tier 0 to tier 1 (phone number) raises nothing on this screen. Do not promise more for that step; compare `next_tier` with the current numbers and only show what actually rises. Tier 2 (BVN) raises all three; tier 3 (NIN) raises the limits and removes the maximum.
 * **The wallet maximum is a hard cap on what the wallet can hold.** Money that would take the balance over it can lock spending until the user upgrades or the balance is within the cap (see the wallet guide for the spend lock). Show `wallet_balance_max` near the balance on the limits screen, and `null` as "No limit".
 * `wallet_balance_max` here and `balance_cap` on `GET /wallet` are both read from the tier now, so both are right immediately after an upgrade or a cap change (capture `07`: a wallet whose stored cap was still the old 300000.00 shows `"balance_cap": "200000.00"`). Tier 3's `balance_cap` on `GET /wallet` is a very large number, not null; use this endpoint's `null` for "No limit".
-* **A tier 0 or 1 user above 200000.00 is not blocked from what they hold**, but money arriving from a bank or a refund locks spending until they upgrade or their balance is back within the maximum. Card funding that would go over is refused before payment with `KYC_LIMIT_EXCEEDED` (wallet guide). If a user reports "I can't send", show the upgrade prompt.
+* **Over the maximum means spending is locked until tier 2** (decided): see "Over the wallet maximum" above for what triggers it, the `GET /wallet` flag, the 423 and the required Upgrade state. Card funding that would go over is refused before payment with `KYC_LIMIT_EXCEEDED` (wallet guide).
 * Refresh on screen open and after a send; there is nothing to poll.
 
 ## Verification table
@@ -235,7 +290,10 @@ Only the 401 above. There is no other expected error shape; a 5xx is the normal 
 | Tier table of 2026-12-09 at tiers 0 to 3 | live (local, captures 02 to 05) |
 | An approved limit change shows without re-login | live (capture 06, setting row written in the scratch DB; the admin approval flow itself is live in the admin security guide) |
 | `GET /wallet` `balance_cap` is the live tier cap, not the stored one | live (capture 07) |
-| Over-cap money from a bank locks spending; card funding refused before payment | automated tests (`tests/services/test_tier_limits_2026_12.py`, `tests/api/test_wallet_fund.py`); **NOT LIVE** here (needs a bank or Paystack round trip) |
+| Over-cap lock: `GET /wallet` shows `spend_locked` / `over_cap`; a send answers 423 `WALLET_SPEND_LOCKED`; limits show tier 2 | live (captures 08 to 10). The credit that caused the lock was made through `WalletService.credit(..., OverCapPolicy.LOCK)` in the scratch DB, the same call the bank-in path makes; a real bank transfer in is **NOT LIVE** here (needs Anchor) |
+| Lock from the Paystack-to-Anchor move with no new money | automated code path (`anchor_money_service._lift_migrating_lock`), **NOT LIVE** (needs a real balance move) |
+| Card funding refused before payment over the cap | automated test (`tests/api/test_wallet_fund.py`), **NOT LIVE** here (needs Paystack) |
+| Lock clears after the BVN upgrade | automated test (`test_upgrade_to_tier_2_clears_the_lock`), **NOT LIVE** (needs the KYC provider) |
 | Betting funding counted in `daily_used` | follows the shared counted types; **NOT LIVE** (no betting row in the seed) |
 | Another user's transactions never counted | automated test only, **NOT LIVE** (one live user) |
 | Upgrade changes the numbers with no re-login | live for the numbers (capture moved the same token across tiers); the real BVN or NIN upgrade is **NOT LIVE** here (needs the KYC provider) |

@@ -34,6 +34,7 @@ from app.services.p2p_errors import (
     SendingBalanceMoving,
     SendingFrozenUntilBvn,
 )
+from app.services.user_access_errors import NO_SIGN_IN_STATES
 
 REF_SCOPE = "p2p-recipient"
 REF_TTL_SECONDS = 600
@@ -102,6 +103,9 @@ class P2PRecipientService:
             .join(AnchorAccount, AnchorAccount.user_id == User.id)
             .filter(
                 User.is_active.is_(True),
+                # AML Task 5a: a suspended or closed user cannot be found or paid
+                # (a restricted user still receives money).
+                User.access_state.notin_(NO_SIGN_IN_STATES),
                 User.deleted_at.is_(None),
                 User.anonymized_at.is_(None),
                 Wallet.provider == WalletProvider.anchor,
@@ -109,6 +113,11 @@ class P2PRecipientService:
                 User.id != caller_id,
             )
         )
+
+    def reachable_users(self, caller_id: UUID):
+        """Query of everyone ``caller_id`` may send to (same rule as lookup).
+        Callers still apply ``anchor_enabled_for`` per row."""
+        return self._reachable(caller_id)
 
     def _gated(self, user: User | None) -> User:
         """Phase 7 L2: a recipient outside the rollout is not reachable (the

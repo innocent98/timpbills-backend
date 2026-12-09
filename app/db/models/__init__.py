@@ -10,10 +10,13 @@ from app.db.models.anchor_nip_transfer import AnchorNipTransfer  # noqa: F401
 from app.db.models.anchor_notice_send import AnchorNoticeSend  # noqa: F401
 from app.db.models.anchor_wallet_migration import AnchorWalletMigration  # noqa: F401
 from app.db.models.epin_pack import EpinPack  # noqa: F401
+from app.db.models.favourite import Favourite  # noqa: F401
+from app.db.models.inbox_notification import InboxNotification  # noqa: F401
 from app.db.models.kyc_record import KycRecord  # noqa: F401
 from app.db.models.money_request import MoneyRequest  # noqa: F401
 from app.db.models.notification_log import NotificationLog  # noqa: F401
 from app.db.models.notification_preference import NotificationPreference  # noqa: F401
 from app.db.models.transfer_report import TransferReport  # noqa: F401
+from app.db.models.user_access_event import UserAccessEvent  # noqa: F401
 from app.db.models.virtual_account import VirtualAccount  # noqa: F401
 from app.db.models.wallet_credit_key import WalletCreditKey  # noqa: F401

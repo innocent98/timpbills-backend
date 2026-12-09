@@ -292,3 +292,25 @@ async def test_admin_same_email_keeps_key(db_session, store):
         token_store=store,
     )
     assert _has_key(db_session, u.id)
+
+
+@pytest.mark.asyncio
+async def test_set_pin_first_time_refuses_suspended_user_before_writing(
+    db_session, store, fake_redis,
+):
+    """AML Task 5a: a held user cannot set a PIN or lose their key via setup."""
+    from app.db.models._enums import UserAccessState
+    from app.services.user_access_errors import AccountSuspended
+
+    u = _user(db_session, pin=None)
+    u.access_state = UserAccessState.suspended
+    db_session.commit()
+    tok = create_pin_setup_token(user_id=str(u.id))
+    with pytest.raises(AccountSuspended):
+        await _auth(db_session, store).set_pin_first_time(
+            scoped_token=tok, pin="2468",
+            revocation_svc=TokenRevocationService(redis=fake_redis),
+        )
+    db_session.refresh(u)
+    assert u.pin_hash is None
+    assert _has_key(db_session, u.id)

@@ -1,5 +1,6 @@
 """scripts/migrate_wallets_to_anchor.py: dry run by default, counts only, resumable."""
 
+import itertools
 import re
 from decimal import Decimal
 from types import SimpleNamespace
@@ -18,6 +19,8 @@ from app.db.models.wallet import Wallet
 from app.integrations.anchor.fake import FakeAnchorClient
 from app.services.transaction_service import TransactionService
 from scripts import migrate_wallets_to_anchor as script
+
+_numbers = itertools.count(1)
 
 MASTER = "master-acct-0001"
 
@@ -49,7 +52,7 @@ def _user(db, *, balance, active=True, name="Ada Obi"):
             user_id=u.id,
             status=AnchorAccountStatus.active if active else AnchorAccountStatus.kyc_pending,
             deposit_account_id=f"dep-{uuid4().hex[:8]}",
-            account_number="5500000001",
+            account_number=f"55{next(_numbers):08d}",  # placeholders, unique per user
         )
     )
     db.add(

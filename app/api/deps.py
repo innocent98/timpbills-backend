@@ -36,6 +36,7 @@ from app.services.gift_card_service import GiftCardService
 from app.services.money_request_service import MoneyRequestService
 from app.services.p2p_recipient_service import P2PRecipientService
 from app.services.token_store import RedisTokenStore, TokenStore
+from app.services.user_access_errors import ensure_can_sign_in
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login", auto_error=False)
 
@@ -211,6 +212,10 @@ async def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": "USER_NOT_FOUND", "message": "User not found"},
         )
+    # AML Task 5a: a suspended or closed user cannot use any token, including
+    # one minted after the suspension stamp. Checked before the revocation
+    # stamp so the app gets the clear 403 instead of a bare TOKEN_REVOKED.
+    ensure_can_sign_in(user)
     # Task 4.2: enforce "log me out everywhere". If the user's
     # ``tokens_revoked_at`` postdates this token's ``iat``, reject —
     # whether or not the specific jti is in the blocklist. Catches

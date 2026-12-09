@@ -5,6 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from app.services.spend_categories import TransferCategory
 from app.utils.phone import InvalidPhoneFormat, normalize_to_e164
 
 _ACCOUNT_NUMBER = re.compile(r"[0-9]{10}")
@@ -42,6 +43,8 @@ class P2PSendRequest(BaseModel):
     # No raw cap here: a schema error would echo the text. The 100 character
     # rule is enforced after cleaning, as NARRATION_TOO_LONG.
     narration: str | None = None
+    # What the money is for; kept on the transaction, never part of the idempotency hash.
+    category: TransferCategory | None = None
 
     @field_validator("amount", mode="before")
     @classmethod
@@ -58,3 +61,15 @@ class P2PSendResponse(BaseModel):
     recipient_name: str
     narration: str | None
     created_at: datetime
+
+
+class RecentRecipientOut(BaseModel):
+    recipient_ref: str
+    name: str
+    phone_masked: str
+    account_number: str | None
+    last_sent_at: datetime
+
+
+class RecentRecipientsResponse(BaseModel):
+    recipients: list[RecentRecipientOut]

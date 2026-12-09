@@ -1,0 +1,32 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_recents_favourites.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/favourites",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": {
+      "kind": "timpbills",
+      "recipient_ref": "PLACEHOLDER-RECIPIENT-REF"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "17b439eb-e983-4d45-8ccf-3500ca592c3e",
+        "kind": "timpbills",
+        "name": "Ada Chinwe Obi",
+        "account_number": "******0011",
+        "bank_code": null,
+        "bank_name": null,
+        "recipient_ref": "PLACEHOLDER-RECIPIENT-REF",
+        "logo_url": null
+      },
+      "error": null,
+      "request_id": "fc63fc935aa84ad7a21f0ce8fde66802"
+    }
+  }
+}

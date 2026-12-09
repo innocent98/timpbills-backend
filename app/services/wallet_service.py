@@ -15,6 +15,7 @@ from app.db.models._enums import SpendLockReason, WalletProvider
 from app.db.models.user import KycLevel, User
 from app.db.models.wallet import Wallet
 from app.db.models.wallet_credit_key import WalletCreditKey
+from app.services.user_access_errors import NO_MONEY_OUT_STATES
 
 # Naira max balance per KYC tier. Tier table decided by Adebayo on 2026-12-09
 # (tiers 0 and 1: 200k, tier 2: 500k, tier 3: unlimited); it replaced the PRD §13
@@ -107,6 +108,18 @@ class WalletSpendLocked(Exception):
     def __init__(self, *args: object, reason: SpendLockReason | None = None) -> None:
         super().__init__(*args)
         self.reason = reason
+
+
+class AccountRestricted(WalletSpendLocked):
+    """Outbound money-move by a user whose access state is not ``active``
+    (AML plan 4.1). A separate fact from the wallet's own lock: it is read from
+    ``users.access_state`` and never written into ``wallets.spend_locked``, so a
+    KYC upgrade or a migration unlock can never clear it, and lifting it never
+    touches an ``over_cap`` lock (Review Focus 2). Mapped to 423
+    ``ACCOUNT_RESTRICTED`` by ``spend_locked_error``."""
+
+    def __init__(self, *args: object) -> None:
+        super().__init__(*args, reason=None)
 
 
 class WalletService:
@@ -371,8 +384,16 @@ class WalletService:
         return cap - balance - Decimal(owed_kobo) / 100
 
     def raise_if_spend_locked(self, *, user_id: UUID) -> None:
-        """Guard for every outbound money-move. Raises WalletSpendLocked when
-        the wallet is locked (over-cap landed money awaiting a KYC upgrade)."""
+        """Guard for every outbound money-move. Raises ``AccountRestricted``
+        when an admin has restricted, suspended or closed the user (checked
+        first: it is the stronger fact), else ``WalletSpendLocked`` when the
+        wallet is locked (over-cap landed money awaiting a KYC upgrade, or a
+        balance migration)."""
+        state = (
+            self._db.query(User.access_state).filter(User.id == user_id).scalar()
+        )
+        if state in NO_MONEY_OUT_STATES:
+            raise AccountRestricted("user access state blocks money out")
         w = self._db.query(Wallet).filter(Wallet.user_id == user_id).first()
         if w is not None and w.spend_locked:
             raise WalletSpendLocked(

@@ -10,7 +10,10 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.logger import log
+from app.db.models._enums import UserAccessState
 from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
+from app.db.models.favourite import Favourite
+from app.db.models.inbox_notification import InboxNotification
 from app.db.models.kyc_record import KycRecord
 from app.db.models.otp import OtpCode
 from app.db.models.push_token import PushToken
@@ -20,6 +23,7 @@ from app.db.models.wallet import Wallet
 from app.db.session import SessionLocal
 from app.services.account_deletion_service import GRACE_DAYS
 from app.services.biometric_revocation import delete_biometric_key
+from app.services.own_bank import own_bank_code
 from app.workers.celery_app import celery_app
 
 _DELETED_PASSWORD = "!ACCOUNT_DELETED!"  # not a valid hash; never verifies
@@ -106,8 +110,13 @@ def _freeze_anchor_accounts(db: Session) -> int:
         return 0
     for user_id, deposit_id, customer_id in rows:
         try:
+            # Hold the row while freezing, so the compliance freeze (Task 5b),
+            # which locks the same row, cannot unfreeze between our call and
+            # our status update.
+            db.query(AnchorAccount).filter(AnchorAccount.user_id == user_id).with_for_update().first()
             stored_id = asyncio.run(_freeze_then_close(client, deposit_id, customer_id))
-            values: dict = {"status": AnchorAccountStatus.frozen}
+            # Deletion's freeze replaces ours: drop the compliance claim.
+            values: dict = {"status": AnchorAccountStatus.frozen, "compliance_frozen_at": None}
             if deposit_id is None and stored_id is not None:
                 values["deposit_account_id"] = stored_id
             db.query(AnchorAccount).filter(AnchorAccount.user_id == user_id).update(values)
@@ -153,6 +162,15 @@ def anonymize_deleted_accounts() -> dict:
                 deleted_at = deleted_at.replace(tzinfo=UTC)
             if deleted_at is None or deleted_at > cutoff:
                 continue
+            # A held account keeps its records: a restriction or suspension
+            # placed during the grace window may be backing an open AML
+            # alert, and anonymising would destroy the evidence (Task 5a).
+            if locked.access_state != UserAccessState.active:
+                log.warning(
+                    "anonymize: skipped user=%s held state=%s",
+                    locked.id, locked.access_state.value,
+                )
+                continue
             try:
                 # Money can still land via the still-live DVA during the
                 # grace window -- the funding webhook's wallet_service.credit
@@ -174,6 +192,31 @@ def anonymize_deleted_accounts() -> dict:
                     continue
                 # Delete PII child rows.
                 db.query(PushToken).filter(PushToken.user_id == locked.id).delete()
+                # Saved send targets: theirs, and other people's pointing at them.
+                db.query(Favourite).filter(
+                    (Favourite.user_id == locked.id)
+                    | (Favourite.counterparty_user_id == locked.id)
+                ).delete(synchronize_session=False)
+                # A third party may have saved this user's Timpbills number as a
+                # plain bank favourite (name from the NIP name enquiry). The
+                # account's bank is the row's stored code, or the configured own
+                # bank when none is stored (same rule as app/services/own_bank.py),
+                # so the same digits at another bank (someone else) are kept.
+                own = (
+                    db.query(AnchorAccount.account_number, AnchorAccount.bank_code)
+                    .filter(AnchorAccount.user_id == locked.id)
+                    .first()
+                )
+                if own is not None and own.account_number:
+                    db.query(Favourite).filter(
+                        Favourite.kind == "bank",
+                        Favourite.bank_code == (own.bank_code or own_bank_code()),
+                        Favourite.account_number == own.account_number,
+                    ).delete(synchronize_session=False)
+                # In-app inbox: bodies carry names, numbers and amounts.
+                db.query(InboxNotification).filter(
+                    InboxNotification.user_id == locked.id
+                ).delete(synchronize_session=False)
                 delete_biometric_key(db, locked.id)
                 db.query(OtpCode).filter(OtpCode.user_id == locked.id).delete()
                 db.query(KycRecord).filter(KycRecord.user_id == locked.id).delete()

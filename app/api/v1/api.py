@@ -10,15 +10,18 @@ from app.api.v1.endpoints import (
     admin_auth,
     admin_security,
     admin_settings,
+    admin_user_access,
     anchor_account,
     auth,
     betting,
     bills,
     biometric,
     epin,
+    favourites,
     gift_cards,
     health,
     kyc,
+    notifications,
     push_tokens,
     referrals,
     statements,
@@ -41,11 +44,13 @@ api_router.include_router(wallet.router)
 api_router.include_router(webhooks.router)
 api_router.include_router(transactions.router)
 api_router.include_router(statements.router)
+api_router.include_router(notifications.router)
 api_router.include_router(bills.router)
 api_router.include_router(gift_cards.router)
 api_router.include_router(betting.router)
 api_router.include_router(epin.router)
 api_router.include_router(transfers.router)
+api_router.include_router(favourites.router)
 api_router.include_router(push_tokens.router)
 api_router.include_router(referrals.router)
 api_router.include_router(users.router)
@@ -56,4 +61,5 @@ api_router.include_router(admin_2fa.router)
 api_router.include_router(admin_security.router)
 api_router.include_router(admin_approvals.router)
 api_router.include_router(admin_settings.router)
+api_router.include_router(admin_user_access.router)
 api_router.include_router(kyc.router)
