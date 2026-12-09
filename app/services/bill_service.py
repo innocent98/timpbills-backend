@@ -103,12 +103,21 @@ from app.services.anchor_money_service import (
     DebitOutcome,
 )
 from app.services.anchor_rollout import balance_moving, public_switch_on
+from app.services.betting_service import (
+    SHARED_ACCOUNT_THRESHOLD,
+    BettingLockUnavailable,
+    BettingPurchaseInProgress,
+    BettingService,
+    account_fingerprint,
+    mask_account_id,
+)
 from app.services.delivered_items import (
     DELIVERABLE_SERVICES,
     extract_delivered_items,
     extract_electricity_token_units,
 )
 from app.services.gift_card_service import (
+    SOGO_TX_TYPES,
     GiftCardLockUnavailable,
     GiftCardPurchaseInProgress,
     GiftCardService,
@@ -1397,6 +1406,139 @@ class BillService:
             provider_fn=_provider_fn,
         )
 
+    async def purchase_betting(
+        self,
+        *,
+        user: User,
+        provider: str,
+        account_id: str,
+        amount: Decimal,
+        expected_amount: Decimal,
+    ) -> BillResult:
+        """Fund a betting account from the wallet through Sogo. The operator,
+        account (verified within the last 15 minutes), age, limits and total
+        are all checked BEFORE a transaction row exists. Sogo's first answer is
+        always ``processing``: this call places the order and the webhook (or
+        the reconcile sweep) finishes it."""
+        from app.integrations.sogo.factory import select_sogo_client
+
+        if not self._anchor().uses_anchor(user.id):
+            self._guard_not_frozen(user.id)  # before any Sogo call
+        sogo = self._sogo or select_sogo_client()
+        betting = BettingService(db=self._db, redis=self._redis, sogo=sogo)
+        # Serialise per user: the limits are read-then-act. Fail closed, betting
+        # is a cash-out route.
+        lock_key = f"betting:purchase_lock:{user.id}"
+        lock_token = uuid4().hex
+        try:
+            acquired = await self._redis.set(lock_key, lock_token, nx=True, ex=120)
+        except RedisError as exc:
+            log.error("betting purchase lock unavailable: %s", type(exc).__name__)
+            raise BettingLockUnavailable() from exc
+        if not acquired:
+            raise BettingPurchaseInProgress()
+        try:
+            return await self._purchase_betting_locked(
+                betting=betting,
+                sogo=sogo,
+                user=user,
+                provider=provider,
+                account_id=account_id,
+                amount=amount,
+                expected_amount=expected_amount,
+            )
+        finally:
+            try:
+                await self._release_lock(lock_key, lock_token)
+            except RedisError as exc:
+                log.warning("betting purchase lock release failed: %s", type(exc).__name__)
+
+    async def _purchase_betting_locked(
+        self,
+        *,
+        betting: BettingService,
+        sogo,
+        user: User,
+        provider: str,
+        account_id: str,
+        amount: Decimal,
+        expected_amount: Decimal,
+    ) -> BillResult:
+        op = betting.require_provider(provider)
+        verified = await betting.require_verified(user, op.slug, account_id)
+        fee = settings.BETTING_FEE_NGN
+        total = amount + fee
+        if total != expected_amount:
+            raise PriceChanged(current_amount=total)
+        betting.check_limits(user, amount, total, min_amount=verified.min_amount)
+
+        fp = account_fingerprint(op.slug, verified.account_id)
+        meta: dict = {
+            "service_id": "betting",
+            "provider": "sogo",
+            "bet_provider": op.slug,
+            "bet_provider_label": op.name,
+            "account_id": verified.account_id,
+            "account_id_masked": mask_account_id(verified.account_id),
+            "account_name": verified.account_name,
+            "account_fp": fp,
+        }
+        others = betting.other_funders_of(user, fp)
+        if others + 1 >= SHARED_ACCOUNT_THRESHOLD:
+            # Flag, never block (AML): one betting account funded by many users.
+            meta["aml_flags"] = ["shared_betting_account"]
+            log.error(
+                "aml_flag shared_betting_account provider=%s distinct_funders=%d user=%s",
+                op.slug,
+                others + 1,
+                user.id,
+            )
+
+        async def _provider_fn(reference: str) -> BillPurchaseResponse:
+            key = sogo_idempotency_key(reference)
+            # Persist the key BEFORE the call: a crash mid-call must leave it
+            # findable for the webhook and the reconcile sweep.
+            row = self._db.execute(
+                select(Transaction).where(Transaction.reference == reference)
+            ).scalar_one()
+            row.meta = {**(row.meta or {}), "sogo_idempotency_key": key}
+            self._db.commit()
+            try:
+                stx = await sogo.bet_fund(
+                    provider=op.slug,
+                    account_id=verified.account_id,
+                    amount=amount,
+                    idempotency_key=key,
+                )
+            except SogoPermanentError as exc:
+                if exc.code == "insufficient_funds":
+                    log.error(
+                        "sogo float exhausted: bet_fund refused insufficient_funds tx=%s",
+                        reference,
+                    )
+                raise ProviderPermanentFailure(f"sogo:{exc.code}") from exc
+            except SogoTemporaryError as exc:
+                raise ProviderTemporaryFailure(f"sogo:{exc.code}") from exc
+            return BillPurchaseResponse(
+                request_id=reference,
+                transaction_id=stx.reference,
+                status=BillDeliveryStatus.pending,
+                code="sogo_processing",
+                requested_amount_ngn=amount,
+                delivered_amount_ngn=Decimal("0.00"),
+                description=f"sogo:{stx.status}",
+                raw={"sogo_status": stx.status},
+            )
+
+        return await self._execute_bill(
+            user_id=user.id,
+            tx_type=TransactionType.betting_funding,
+            amount=total,
+            fee=fee,
+            meta=meta,
+            provider_fn=_provider_fn,
+        )
+
     # ── Orchestration internals ─────────────────────────────────────────
 
     def _anchor(self) -> AnchorMoneyService:
@@ -1648,10 +1790,10 @@ class BillService:
         Assumes the caller has already verified the tx is not yet in a
         terminal state — calling this on an already-final tx raises
         InvalidStateTransition via TransactionService.transition."""
-        if tx.type is TransactionType.gift_card and result.status != BillDeliveryStatus.pending:
-            # Sogo outcomes only arrive through GiftCardFinaliser.apply_sogo_status
+        if tx.type in SOGO_TX_TYPES and result.status != BillDeliveryStatus.pending:
+            # Sogo outcomes only arrive through the Sogo finalisers
             # (Sogo webhook / reconcile / admin). A generic provider result must
-            # never finalise a gift card tx.
+            # never finalise a Sogo tx (gift card, betting, ePIN).
             tx.meta = {**(tx.meta or {}), "needs_ops_review": True}
             self._db.commit()
             log.error(
@@ -1733,7 +1875,7 @@ class BillService:
             _maybe_credit_referral(db=self._db, tx=tx, amount=amount)
             return BillResult(tx=tx, response=result)
 
-        if tx.type is TransactionType.gift_card and result.status == BillDeliveryStatus.pending:
+        if tx.type in SOGO_TX_TYPES and result.status == BillDeliveryStatus.pending:
             # Sogo accepted the order. Money is held; the webhook or the
             # gift card reconcile owns completion. Every Sogo status maps to
             # pending here; other statuses are delegated in a later task.

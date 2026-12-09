@@ -20,6 +20,7 @@ from app.integrations.sogo.errors import (
     SogoTemporaryError,
 )
 from app.integrations.sogo.schemas import (
+    SogoBetAccount,
     SogoCountry,
     SogoProduct,
     SogoQuote,
@@ -65,6 +66,13 @@ def _dec(v: Any) -> Decimal | None:
         return Decimal(str(v))
     except (InvalidOperation, ValueError):
         return None
+
+
+def _amount(v: Any) -> Decimal | None:
+    """A money field. Gift cards send a number, bills send ``{"raw": 2000, "formatted": ...}``."""
+    if isinstance(v, dict):
+        return _dec(v.get("raw"))
+    return _dec(v)
 
 
 def _unwrap(body: Any, *keys: str) -> Any:
@@ -205,15 +213,45 @@ def _parse_transaction(body: Any) -> SogoTransaction:
         # A 2xx we cannot read proves nothing about the outcome.
         raise SogoTemporaryError("unreadable_response", 200)
     codes = raw.get("gift_card_codes")
+    cards = raw.get("epin_cards")
+    amount = _amount(_first(raw, "amount_ngn", "total_amount_ngn", "amount"))
     return SogoTransaction(
         reference=str(reference),
         idempotency_key=_first(raw, "idempotency_key"),
         status=status,
-        amount_ngn=_dec(_first(raw, "amount_ngn", "total_amount_ngn", "amount")),
+        amount_ngn=amount,
         failure_reason=_first(raw, "failure_reason"),
         gift_card_codes=[c for c in codes if isinstance(c, dict)]
         if isinstance(codes, list)
         else [],
+        # Bills only: ``amount`` is the discounted debit, i.e. our cost.
+        provider_cost=_amount(raw.get("amount")) if isinstance(raw.get("amount"), dict) else None,
+        epin_cards=[c for c in cards if isinstance(c, dict)] if isinstance(cards, list) else [],
+    )
+
+
+def _parse_bet_account(body: Any) -> SogoBetAccount:
+    """Two documented verify shapes: ``validation{name, username,
+    account_identifier, provider, provider_label, min_payable_amount}`` and a
+    sandbox one with ``account_id``, ``account_name`` and ``is_valid``."""
+    raw = body.get("validation") if isinstance(body, dict) else None
+    if not isinstance(raw, dict):
+        raw = _unwrap(body)
+    if not isinstance(raw, dict):
+        raise SogoTemporaryError("unreadable_response", 200)
+    if raw.get("is_valid") is False:
+        raise SogoPermanentError("invalid_account", 422)
+    name = _first(raw, "name", "account_name", "username")
+    ident = _first(raw, "account_identifier", "account_id")
+    if not name or not ident:
+        raise SogoTemporaryError("unreadable_response", 200)
+    return SogoBetAccount(
+        name=str(name),
+        username=_first(raw, "username"),
+        account_identifier=str(ident),
+        provider=str(_first(raw, "provider") or ""),
+        provider_label=_first(raw, "provider_label", "label"),
+        min_payable_amount=_amount(_first(raw, "min_payable_amount", "min_amount")),
     )
 
 
@@ -221,6 +259,8 @@ class SogoClient:
     def __init__(self) -> None:
         self._base = settings.SOGO_BASE_URL.rstrip("/")
         self._key = settings.SOGO_SECRET_KEY or ""
+        # Bills may use a separate key; today the same key carries both scopes.
+        self._bills_key = settings.SOGO_BILLS_SECRET_KEY or self._key
 
     # ── public API ───────────────────────────────────────────────────────
     async def list_countries(self) -> list[SogoCountry]:
@@ -292,10 +332,48 @@ class SogoClient:
         body = await self._get(f"/transactions/{reference_or_key}", timeout=_READ_TIMEOUT)
         return _parse_transaction(body)
 
+    # ── bills (betting) ──────────────────────────────────────────────────
+    async def get_bill_transaction(self, ref_or_key: str, *, by_key: bool) -> SogoTransaction:
+        """A bills transaction by Sogo reference, or by OUR idempotency key (the
+        lost-response lookup: ``?type=bill_payment``, 404 means never created)."""
+        params = {"type": "bill_payment"} if by_key else None
+        body = await self._get(
+            f"/transactions/{ref_or_key}", params=params, timeout=_READ_TIMEOUT, bills=True
+        )
+        return _parse_transaction(body)
+
+    async def bet_verify_account(self, *, provider: str, account_id: str) -> SogoBetAccount:
+        body = await self._post(
+            "/bills/bet-funding/verify-account",
+            {"provider": provider, "account_id": account_id},
+            timeout=_READ_TIMEOUT,
+            bills=True,
+        )
+        return _parse_bet_account(body)
+
+    async def bet_fund(
+        self, *, provider: str, account_id: str, amount: Decimal, idempotency_key: str
+    ) -> SogoTransaction:
+        body = await self._post(
+            "/bills/bet-funding",
+            {"provider": provider, "account_id": account_id, "amount": _json_number(amount)},
+            timeout=_BUY_TIMEOUT,
+            idempotency_key=idempotency_key,
+            bills=True,
+        )
+        return _parse_transaction(body)
+
+    async def discount_rates(self) -> dict:
+        body = await self._get("/bills/discount-rates", timeout=_READ_TIMEOUT, bills=True)
+        data = _unwrap(body)
+        return data if isinstance(data, dict) else {}
+
     # ── transport ────────────────────────────────────────────────────────
-    def _headers(self, idempotency_key: str | None = None) -> dict[str, str]:
+    def _headers(
+        self, idempotency_key: str | None = None, *, bills: bool = False
+    ) -> dict[str, str]:
         h = {
-            "Authorization": f"Bearer {self._key}",
+            "Authorization": f"Bearer {self._bills_key if bills else self._key}",
             "Content-Type": "application/json",
         }
         if idempotency_key:
@@ -308,12 +386,13 @@ class SogoClient:
         *,
         params: dict[str, str] | None = None,
         timeout: float = _READ_TIMEOUT,
+        bills: bool = False,
     ) -> Any:
         try:
             r = await _http().get(
                 f"{self._base}{path}",
                 params=params,
-                headers=self._headers(),
+                headers=self._headers(bills=bills),
                 timeout=timeout,
             )
         except httpx.TransportError as exc:
@@ -327,12 +406,13 @@ class SogoClient:
         *,
         timeout: float,
         idempotency_key: str | None = None,
+        bills: bool = False,
     ) -> Any:
         try:
             r = await _http().post(
                 f"{self._base}{path}",
                 json=payload,
-                headers=self._headers(idempotency_key),
+                headers=self._headers(idempotency_key, bills=bills),
                 timeout=timeout,
             )
         except httpx.TransportError as exc:

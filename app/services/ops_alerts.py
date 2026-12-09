@@ -37,6 +37,8 @@ class OpsAlertKind(str, enum.Enum):
     delivered_after_finalized = "delivered_after_finalized"
     # A gift card order Sogo has not settled and the reconciler cannot decide.
     gift_card_unresolved = "gift_card_unresolved"
+    # A Sogo bills order (betting, ePIN) the reconciler cannot decide.
+    sogo_bill_unresolved = "sogo_bill_unresolved"
 
 
 _MAX_DETAIL = 200
