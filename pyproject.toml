@@ -12,11 +12,11 @@ packages = [{include = "app"}]
 
 [tool.poetry.dependencies]
 python = "^3.11"
-fastapi = "^0.115.0"
+fastapi = ">=0.133.0,<0.134"  # first line whose starlette bound allows 1.x (needed for starlette >=1.3.1 advisory fixes)
 uvicorn = {extras = ["standard"], version = "^0.32.0"}
 pydantic = "^2.11.0"
 pydantic-settings = "^2.9.0"
-python-multipart = "^0.0.20"
+python-multipart = ">=0.0.31,<0.1"  # ^0.0.x would pin one patch; 0.0.31 clears all open advisories
 python-dotenv = "^1.1.0"
 python-jose = {extras = ["cryptography"], version = "^3.3.0"}
 passlib = {extras = ["bcrypt", "argon2"], version = "^1.7.4"}
@@ -52,7 +52,7 @@ pytest = "^8.3.0"
 pytest-asyncio = "^0.24.0"
 pytest-cov = "^6.0.0"
 pytest-mock = "^3.14.0"
-black = "^24.10.0"
+black = ">=26.3.1,<27"  # CVE-2026-32274 fixed in 26.3.1
 flake8 = "^7.1.0"
 mypy = "^1.13.0"
 isort = "^5.13.0"
