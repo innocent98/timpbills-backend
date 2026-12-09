@@ -1,0 +1,33 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_recents_favourites.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. bank_name comes from the server's bank list, not the client.",
+  "request": {
+    "method": "POST",
+    "path": "/favourites",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": {
+      "kind": "bank",
+      "account_number": "3003386977",
+      "bank_code": "000013",
+      "name": "KEMI BAKARE STORES"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "29695a2a-bd55-4830-b1b8-833727f30f58",
+        "kind": "bank",
+        "name": "KEMI BAKARE STORES",
+        "account_number": "3003386977",
+        "bank_code": "000013",
+        "bank_name": "GTBANK PLC",
+        "recipient_ref": null
+      },
+      "error": null,
+      "request_id": "4356e0a0594e458693347c945c16c73f"
+    }
+  }
+}

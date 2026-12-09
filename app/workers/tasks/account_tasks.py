@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.logger import log
 from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
+from app.db.models.favourite import Favourite
 from app.db.models.kyc_record import KycRecord
 from app.db.models.otp import OtpCode
 from app.db.models.push_token import PushToken
@@ -19,6 +20,7 @@ from app.db.models.virtual_account import VirtualAccount
 from app.db.models.wallet import Wallet
 from app.db.session import SessionLocal
 from app.services.account_deletion_service import GRACE_DAYS
+from app.services.bank_transfer_lookup_service import PROVIDUS_CODE
 from app.services.biometric_revocation import delete_biometric_key
 from app.workers.celery_app import celery_app
 
@@ -174,6 +176,24 @@ def anonymize_deleted_accounts() -> dict:
                     continue
                 # Delete PII child rows.
                 db.query(PushToken).filter(PushToken.user_id == locked.id).delete()
+                # Saved send targets: theirs, and other people's pointing at them.
+                db.query(Favourite).filter(
+                    (Favourite.user_id == locked.id)
+                    | (Favourite.counterparty_user_id == locked.id)
+                ).delete(synchronize_session=False)
+                # A third party may have saved this user's Timpbills number as a
+                # plain bank favourite (name from the NIP name enquiry).
+                own_number = (
+                    db.query(AnchorAccount.account_number)
+                    .filter(AnchorAccount.user_id == locked.id)
+                    .scalar()
+                )
+                if own_number:
+                    db.query(Favourite).filter(
+                        Favourite.kind == "bank",
+                        Favourite.bank_code == PROVIDUS_CODE,
+                        Favourite.account_number == own_number,
+                    ).delete(synchronize_session=False)
                 delete_biometric_key(db, locked.id)
                 db.query(OtpCode).filter(OtpCode.user_id == locked.id).delete()
                 db.query(KycRecord).filter(KycRecord.user_id == locked.id).delete()

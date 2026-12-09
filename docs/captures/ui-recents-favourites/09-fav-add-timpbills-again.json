@@ -1,0 +1,31 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_recents_favourites.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. Same person again: 200 with the same row, nothing added.",
+  "request": {
+    "method": "POST",
+    "path": "/favourites",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": {
+      "kind": "timpbills",
+      "recipient_ref": "PLACEHOLDER-RECIPIENT-REF"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "e332ae82-8262-440f-b9ba-b402b47807c6",
+        "kind": "timpbills",
+        "name": "Ada Chinwe Obi",
+        "account_number": "******0011",
+        "bank_code": null,
+        "bank_name": null,
+        "recipient_ref": "PLACEHOLDER-RECIPIENT-REF"
+      },
+      "error": null,
+      "request_id": "49355bfbb43645c18fe8b56240276a65"
+    }
+  }
+}

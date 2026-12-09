@@ -1,0 +1,24 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_recents_favourites.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "DELETE",
+    "path": "/favourites/e332ae82-8262-440f-b9ba-b402b47807c6",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 404,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "FAVOURITE_NOT_FOUND",
+        "message": "Favourite not found.",
+        "details": null
+      },
+      "request_id": "32ee596c7db44dccb50a9e7f8cd10663"
+    }
+  }
+}

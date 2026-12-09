@@ -1,0 +1,44 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_recents_favourites.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. Ada was sent to twice: one row, newest first.",
+  "request": {
+    "method": "GET",
+    "path": "/transfers/p2p/recents",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "recipients": [
+          {
+            "recipient_ref": "PLACEHOLDER-RECIPIENT-REF",
+            "name": "Ada Chinwe Obi",
+            "phone_masked": "800 *** 0011",
+            "account_number": "9000000011",
+            "last_sent_at": "2026-12-08T18:17:51.260574Z"
+          },
+          {
+            "recipient_ref": "PLACEHOLDER-RECIPIENT-REF",
+            "name": "Kemi Bakare",
+            "phone_masked": "800 *** 0013",
+            "account_number": "9000000013",
+            "last_sent_at": "2026-12-07T18:17:51.260574Z"
+          },
+          {
+            "recipient_ref": "PLACEHOLDER-RECIPIENT-REF",
+            "name": "Bayo Eze",
+            "phone_masked": "800 *** 0012",
+            "account_number": "9000000012",
+            "last_sent_at": "2026-12-06T18:17:51.260574Z"
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "2fcb71e14fc1485eaf98b30cf9f71144"
+    }
+  }
+}

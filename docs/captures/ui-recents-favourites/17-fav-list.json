@@ -1,0 +1,50 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_recents_favourites.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/favourites",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "favourites": [
+          {
+            "id": "fd3b6d20-c16d-4584-805e-8fcdbbc06452",
+            "kind": "bank",
+            "name": "TEST ACCOUNT NAME",
+            "account_number": "0123456789",
+            "bank_code": "000014",
+            "bank_name": "ACCESS BANK",
+            "recipient_ref": null
+          },
+          {
+            "id": "29695a2a-bd55-4830-b1b8-833727f30f58",
+            "kind": "bank",
+            "name": "KEMI BAKARE STORES",
+            "account_number": "3003386977",
+            "bank_code": "000013",
+            "bank_name": "GTBANK PLC",
+            "recipient_ref": null
+          },
+          {
+            "id": "e332ae82-8262-440f-b9ba-b402b47807c6",
+            "kind": "timpbills",
+            "name": "Ada Chinwe Obi",
+            "account_number": "******0011",
+            "bank_code": null,
+            "bank_name": null,
+            "recipient_ref": "PLACEHOLDER-RECIPIENT-REF"
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "ab5a060be06740529ae4b7f0d1a15846"
+    }
+  }
+}
