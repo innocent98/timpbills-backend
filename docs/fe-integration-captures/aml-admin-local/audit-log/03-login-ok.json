@@ -4,7 +4,7 @@
     "path": "/api/v1/admin/login",
     "body": {
       "email": "capture.admin@example.com",
-      "password": "capture-pass-123"
+      "password": "<generated per run>"
     }
   },
   "response": {

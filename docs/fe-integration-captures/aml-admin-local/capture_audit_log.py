@@ -10,7 +10,9 @@ edits are the session cookie (never stored) and the CSRF token value, replaced
 by "<csrf-token>". Test identities are placeholders (example.com).
 """
 import json
+import os
 import pathlib
+import secrets
 import sys
 
 import httpx
@@ -24,7 +26,7 @@ BASE = sys.argv[1].rstrip("/") + "/api/v1/admin"
 OUT = pathlib.Path(__file__).parent / "audit-log"
 OUT.mkdir(exist_ok=True)
 EMAIL = "capture.admin@example.com"
-PASSWORD = "capture-pass-123"  # throwaway local test password
+PASSWORD = os.environ.get("CAPTURE_ADMIN_PASSWORD") or secrets.token_urlsafe(16)  # throwaway, per run
 n = 0
 csrf_value = None
 
