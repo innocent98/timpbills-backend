@@ -604,6 +604,13 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
   - [ ] CI green, merged
 - [ ] Gap 4 (bank health) deliberately not built: no real per-bank measure; needs a product decision
 
+## 🟨 UI redesign backend gaps, account bank intro fields (`feature/ui-account-bank-fields`, 2026-12-09; ledger `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`)
+
+- [ ] Gaps 11 and 12: partner `bank_name` before the account exists; `resend_available_in` on phone start (SOP `docs/sop/2026-12-09-ui-account-bank-fields.md`)
+  - [x] Both fields, `ANCHOR_PARTNER_BANK_NAME` setting, tests, local captures, FE guide, SOP
+  - [x] Wording confirmed: staging `Providus Bank`, production `9PSB` (env values in PR #116)
+  - [ ] CI green, merged
+
 ## 🟨 anchor_accounts account number index and uniqueness (`fix/anchor-accounts-bank-number-unique`, 2026-12-09)
 
 - [ ] Migration `202612180003`: index on `account_number`, partial unique `(bank_code, account_number)` and unique number with no stored bank (SOP `docs/sop/2026-12-09-anchor-account-number-unique.md`)
