@@ -413,7 +413,14 @@ async def test_purchase_new_account_blocked_24h(client, db_session, monkeypatch)
 
 @pytest.mark.asyncio
 async def test_purchase_daily_amount_limit(client, db_session):
+    from app.db.models.user import KycLevel
+
     headers, pin = await _ready(client, db_session, amount=Decimal("300000.00"))
+    # Tier 2 sends up to 200k a day, so betting's own 100k daily cap is what
+    # trips here (tiers 0 and 1 share a 50k daily total since the tier split).
+    user = db_session.query(User).filter(User.email == "e@e.co").one()
+    user.kyc_level = KycLevel.tier_2
+    db_session.commit()
     for _ in range(2):
         r = await client.post(
             URL,
