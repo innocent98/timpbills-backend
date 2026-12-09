@@ -58,6 +58,15 @@ class SpendLockReason(str, enum.Enum):
     migrating = "migrating"
 
 
+class UserAccessState(str, enum.Enum):
+    """AML plan 4.1. Separate from ``users.is_active`` (account deletion owns that
+    flag, and ``cancel_deletion`` must never undo a suspension)."""
+    active     = "active"
+    restricted = "restricted"   # signs in, receives money, cannot send or pay
+    suspended  = "suspended"    # cannot sign in; every session revoked
+    closed     = "closed"       # terminal
+
+
 class WalletProvider(str, enum.Enum):
     paystack = "paystack"
     anchor   = "anchor"

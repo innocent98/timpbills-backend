@@ -51,7 +51,8 @@ _S, _C, _U, _F = AdminRole.superadmin, AdminRole.compliance, AdminRole.support, 
 
 PERMISSIONS: dict[AdminRole, frozenset[str]] = {
     _S: frozenset({
-        "users.view", "users.edit", "users.restrict", "users.reactivate.approve",
+        "users.view", "users.edit", "users.restrict", "users.reactivate.request",
+        "users.reactivate.approve",
         "tx.view", "tx.requery", "tx.export", "payments.hold", "funds.hold",
         "refund.trigger", "refund.large.request", "refund.large.approve",
         "aml.work", "aml.export", "aml.rules.request", "aml.rules.approve",

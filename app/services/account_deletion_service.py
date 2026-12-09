@@ -7,11 +7,13 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy.orm import Session
 
 from app.core.security import verify_password_async
+from app.db.models._enums import UserAccessState
 from app.db.models.user import User
 from app.db.models.wallet import Wallet
 from app.services.biometric_revocation import delete_biometric_key
 from app.services.notification_service import NotificationEvent
 from app.services.token_store import TokenStore
+from app.services.user_access_errors import ensure_can_sign_in
 from app.utils.email import normalize_email
 from app.utils.phone import InvalidPhoneFormat, normalize_to_e164
 from app.workers.tasks.notification_tasks import dispatch_delay
@@ -70,6 +72,13 @@ class AccountDeletionService:
         # existing schedule without re-stamping or re-notifying.
         if user.deleted_at is not None:
             return _ensure_aware_utc(user.deleted_at) + timedelta(days=GRACE_DAYS)
+
+        # AML Task 5a: a user an admin has limited cannot delete the account
+        # (and its records) while that stands. Suspended or closed: the same 403
+        # as sign-in; restricted: the same 423 as a payment.
+        ensure_can_sign_in(user)
+        if user.access_state != UserAccessState.active:
+            raise ValueError("ACCOUNT_RESTRICTED")
 
         wallet = (
             self._db.query(Wallet)

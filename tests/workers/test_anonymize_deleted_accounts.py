@@ -137,6 +137,23 @@ def test_cancelled_deletion_between_select_and_lock_is_not_scrubbed(db_session):
     assert result["anonymized"] == 0
 
 
+def test_held_user_is_not_anonymized(db_session):
+    """AML Task 5a: a restriction or suspension placed in the grace window may
+    back an open alert, so the records stay until it is lifted."""
+    from app.db.models._enums import UserAccessState
+
+    u = _deleted_user(db_session, days_ago=31, email="held@e.co", phone="+2348100000039",
+                      referral_code="REFHELD1")
+    u.access_state = UserAccessState.suspended
+    u.access_reason_code = "aml_alert"
+    db_session.commit()
+    _run(db_session)
+    db_session.expire_all()
+    fresh = db_session.query(User).filter(User.id == u.id).one()
+    assert fresh.anonymized_at is None
+    assert fresh.email == "held@e.co" and fresh.full_name == "Real Name"
+
+
 def test_favourites_of_and_pointing_at_the_user_are_purged(db_session):
     from app.db.models.favourite import Favourite
 
