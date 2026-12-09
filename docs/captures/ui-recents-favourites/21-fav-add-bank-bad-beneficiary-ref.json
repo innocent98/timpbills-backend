@@ -1,0 +1,27 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_recents_favourites.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/favourites",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": {
+      "kind": "bank",
+      "beneficiary_ref": "PLACEHOLDER-BENEFICIARY-REF"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "BENEFICIARY_EXPIRED",
+        "message": "Check the account again.",
+        "details": null
+      },
+      "request_id": "b5e5738858994958819ff7d4e349c9ff"
+    }
+  }
+}

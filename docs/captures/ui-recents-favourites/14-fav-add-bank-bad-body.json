@@ -1,0 +1,41 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_recents_favourites.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/favourites",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": {
+      "kind": "bank",
+      "account_number": "123",
+      "bank_code": "000013",
+      "name": "X"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "VALIDATION_ERROR",
+        "message": "Validation failed",
+        "details": [
+          {
+            "type": "value_error",
+            "loc": [
+              "body",
+              "account_number"
+            ],
+            "msg": "Value error, account number must be 10 digits",
+            "ctx": {
+              "error": {}
+            }
+          }
+        ]
+      },
+      "request_id": "fb9a61c31fd5499994dfe4904b7a9220"
+    }
+  }
+}

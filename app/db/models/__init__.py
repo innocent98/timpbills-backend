@@ -6,6 +6,7 @@ from app.db.models.anchor_counterparty import AnchorCounterparty  # noqa: F401
 from app.db.models.anchor_nip_transfer import AnchorNipTransfer  # noqa: F401
 from app.db.models.anchor_notice_send import AnchorNoticeSend  # noqa: F401
 from app.db.models.anchor_wallet_migration import AnchorWalletMigration  # noqa: F401
+from app.db.models.favourite import Favourite  # noqa: F401
 from app.db.models.kyc_record import KycRecord  # noqa: F401
 from app.db.models.money_request import MoneyRequest  # noqa: F401
 from app.db.models.notification_log import NotificationLog  # noqa: F401

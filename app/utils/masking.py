@@ -169,3 +169,13 @@ def scrub_anchor_payload(payload: dict) -> dict:
     tokens include ``bvn``/``nin`` removed at every depth."""
     scrubbed: dict = _strip_identity(payload)
     return scrubbed
+
+
+def mask_phone(e164: str | None) -> str:
+    """A phone number shaped for a recipient row: "816 *** 6064" for a Nigerian
+    ``+234`` number, otherwise just the last four digits. Never the full number."""
+    digits = "".join(ch for ch in (e164 or "") if ch.isdigit())
+    if digits.startswith("234") and len(digits) == 13:
+        local = digits[3:]
+        return f"{local[:3]} *** {local[-4:]}"
+    return f"*** {digits[-4:]}" if len(digits) >= 4 else "***"

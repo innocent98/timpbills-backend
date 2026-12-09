@@ -110,6 +110,11 @@ class P2PRecipientService:
             )
         )
 
+    def reachable_users(self, caller_id: UUID):
+        """Query of everyone ``caller_id`` may send to (same rule as lookup).
+        Callers still apply ``anchor_enabled_for`` per row."""
+        return self._reachable(caller_id)
+
     def _gated(self, user: User | None) -> User:
         """Phase 7 L2: a recipient outside the rollout is not reachable (the
         same neutral not-found as an unactivated account)."""

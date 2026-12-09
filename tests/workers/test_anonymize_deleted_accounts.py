@@ -135,3 +135,25 @@ def test_cancelled_deletion_between_select_and_lock_is_not_scrubbed(db_session):
     assert fresh.email == "cancelled@y.co"
     assert fresh.is_active is True
     assert result["anonymized"] == 0
+
+
+def test_favourites_of_and_pointing_at_the_user_are_purged(db_session):
+    from app.db.models.favourite import Favourite
+
+    gone = _deleted_user(db_session, days_ago=31, email="fav@y.co", phone="+2348100000041",
+                         referral_code="REFFAV01")
+    keeper = _deleted_user(db_session, days_ago=1, email="keep@y.co", phone="+2348100000042",
+                           referral_code="REFFAV02")
+    db_session.add_all([
+        Favourite(user_id=gone.id, kind="bank", name="THIRD PARTY", account_number="3003386977",
+                  bank_code="000014", bank_name="B"),
+        Favourite(user_id=keeper.id, kind="timpbills", counterparty_user_id=gone.id,
+                  name="Real Name"),
+        Favourite(user_id=keeper.id, kind="bank", name="UNRELATED", account_number="3003386978",
+                  bank_code="000014", bank_name="B"),
+    ])
+    db_session.commit()
+    _run(db_session)
+    db_session.expire_all()
+    left = db_session.query(Favourite).all()
+    assert [f.name for f in left] == ["UNRELATED"]
