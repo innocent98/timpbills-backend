@@ -461,3 +461,105 @@ async def test_admin_refund_refuses_bank_transfer_types(admin_ctx, login_admin, 
     assert r.json()["error"]["code"] == "SETTLED_BY_ANCHOR"
     db.expire_all()
     assert db.query(Transaction).filter_by(type=TransactionType.refund).count() == 0
+
+
+# ── 7. AML plan Task 0: P2P and non-failed guards ───────────────────────
+
+
+async def _post_refund(client, csrf, reference, **body):
+    body.setdefault("reason", "Customer says it never arrived, checked")
+    return await client.post(
+        f"/api/v1/admin/refunds/{reference}/trigger",
+        json=body,
+        headers={"X-CSRF-Token": csrf},
+    )
+
+
+def _seed_tx_of(db, target, *, tx_type, status):
+    tx = _seed_failed_bill_tx(db, target.id)
+    tx.type = tx_type
+    tx.status = status
+    db.commit()
+    return tx
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tx_type", [TransactionType.p2p_sent, TransactionType.p2p_received])
+@pytest.mark.parametrize("status", [TransactionStatus.failed, TransactionStatus.success])
+async def test_refund_p2p_rejected(admin_ctx, login_admin, tx_type, status):
+    """P2P moves money between two wallets; a manual refund would mint
+    money. Rejected for every status, even with the override flag."""
+    client, db, _redis = admin_ctx
+    csrf = await login_admin()
+    target = _seed_target_user(db)
+    tx = _seed_tx_of(db, target, tx_type=tx_type, status=status)
+
+    r = await _post_refund(
+        client, csrf, tx.reference,
+        allow_non_failed=True, reason="Operator override attempt on a transfer",
+    )
+    assert r.status_code == 409, r.text
+    assert r.json()["error"]["code"] == "USE_RECALL_FLOW"
+    db.expire_all()
+    assert db.query(Transaction).filter_by(type=TransactionType.refund).count() == 0
+    assert db.query(Wallet).filter(Wallet.user_id == target.id).one().balance == Decimal("0.00")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "status", [TransactionStatus.success, TransactionStatus.pending, TransactionStatus.processing]
+)
+async def test_refund_success_tx_requires_flag(admin_ctx, login_admin, status):
+    client, db, _redis = admin_ctx
+    csrf = await login_admin()
+    target = _seed_target_user(db)
+    tx = _seed_tx_of(db, target, tx_type=TransactionType.airtime, status=status)
+
+    r = await _post_refund(client, csrf, tx.reference)
+    assert r.status_code == 409, r.text
+    assert r.json()["error"]["code"] == "TRANSACTION_NOT_FAILED"
+    db.expire_all()
+    assert db.query(Transaction).filter_by(type=TransactionType.refund).count() == 0
+    assert db.query(Wallet).filter(Wallet.user_id == target.id).one().balance == Decimal("0.00")
+
+
+@pytest.mark.asyncio
+async def test_refund_non_failed_flag_needs_long_reason(admin_ctx, login_admin):
+    client, db, _redis = admin_ctx
+    csrf = await login_admin()
+    target = _seed_target_user(db)
+    tx = _seed_tx_of(db, target, tx_type=TransactionType.airtime, status=TransactionStatus.success)
+
+    r = await _post_refund(client, csrf, tx.reference, allow_non_failed=True, reason="too short")
+    assert r.status_code == 422, r.text
+    assert r.json()["error"]["code"] == "REASON_TOO_SHORT"
+    db.expire_all()
+    assert db.query(Transaction).filter_by(type=TransactionType.refund).count() == 0
+
+
+@pytest.mark.asyncio
+async def test_refund_non_failed_with_flag_and_long_reason_works(admin_ctx, login_admin):
+    client, db, _redis = admin_ctx
+    csrf = await login_admin()
+    target = _seed_target_user(db)
+    tx = _seed_tx_of(db, target, tx_type=TransactionType.airtime, status=TransactionStatus.success)
+
+    r = await _post_refund(
+        client, csrf, tx.reference,
+        allow_non_failed=True,
+        reason="Provider confirmed token was never delivered, ticket 4411",
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["data"]["was_created"] is True
+
+
+@pytest.mark.asyncio
+async def test_refund_failed_tx_still_works(admin_ctx, login_admin):
+    client, db, _redis = admin_ctx
+    csrf = await login_admin()
+    target = _seed_target_user(db)
+    tx = _seed_failed_bill_tx(db, target.id)
+
+    r = await _post_refund(client, csrf, tx.reference)
+    assert r.status_code == 200, r.text
+    assert r.json()["data"]["transaction_status"] == "refunded"
