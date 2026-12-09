@@ -54,6 +54,7 @@ from app.integrations.paystack.base import PaymentProvider
 from app.integrations.vtpass.base import BillProvider
 from app.schemas.admin_user_update import AdminUserUpdateRequest
 from app.schemas.transfer_reports import ResolveReportRequest
+from app.services.admin_audit_service import AdminAuditService
 from app.services.admin_service import AdminService
 from app.services.auth_service import AuthService
 from app.services.bill_service import BillService
@@ -269,6 +270,7 @@ async def admin_trigger_refund(
     # An Anchor wallet gets a ``processing`` refund + a staged Master -> user
     # book transfer here (``refund_router``); the money, the refund's success and
     # the original's walk to ``refunded`` all happen when Anchor confirms.
+    status_before = tx.status.value
     credit = credit_refund_ex(
         db,
         original_tx=tx,
@@ -311,7 +313,28 @@ async def admin_trigger_refund(
             context={"actor_admin_user_id": str(admin.id)},
             commit=False,
         )
-    db.commit()
+    # Audit row in the SAME commit as the refund, outbox row and event: if the
+    # audit insert fails nothing above is kept.
+    try:
+        AdminAuditService.record(
+            db,
+            actor=admin,
+            action="refund.trigger",
+            target_type="transaction",
+            target_id=tx.reference,
+            before={"status": status_before},
+            after={
+                "refund_reference": refund.reference,
+                "refund_was_created": was_created,
+                "amount": tx.amount,
+            },
+            reason=body.reason,
+            request=request,
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
 
     # If we just created the refund row AND the original tx isn't yet
     # in a refund-related state, walk it through success/failed →
@@ -389,6 +412,23 @@ async def admin_resend_verification_email(
             status_code=404,
             detail={"code": "USER_NOT_FOUND", "message": "User not found"},
         )
+
+    # Audit first and commit: sending an email cannot be rolled back, so the
+    # record must exist before the side effect happens.
+    try:
+        AdminAuditService.record(
+            db,
+            actor=admin,
+            action="user.resend_verification",
+            target_type="user",
+            target_id=str(user.id),
+            after={"already_verified": bool(user.email_verified)},
+            request=request,
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
 
     if user.email_verified:
         return success(
@@ -546,6 +586,8 @@ async def admin_requery_transaction(
         actor_admin_id=admin.id,
         bill_provider=vtpass,
         payment_provider=paystack,
+        actor=admin,
+        request=request,
     )
     if result is None:
         raise HTTPException(
@@ -735,7 +777,7 @@ async def admin_anchor_book_transfer_retry(
     outbox sweep sends it on its next tick."""
     try:
         data = AdminService(db=db).retry_anchor_book_transfer(
-            transfer_id=transfer_id, admin=admin
+            transfer_id=transfer_id, admin=admin, request=request
         )
     except ValueError as exc:
         code = str(exc)
@@ -772,7 +814,7 @@ async def admin_anchor_drift_acknowledge(
     that still mismatches opens a fresh suspect row."""
     try:
         data = AdminService(db=db).acknowledge_anchor_drift(
-            drift_id=drift_id, note=body.note.strip(), admin=admin
+            drift_id=drift_id, note=body.note.strip(), admin=admin, request=request
         )
     except ValueError as exc:
         code = str(exc)
@@ -823,7 +865,10 @@ async def admin_transfer_report_resolve(
     """Resolve an open report with a note. Moves no money."""
     try:
         data = AdminService(db=db).resolve_transfer_report(
-            report_id=report_id, resolution_note=body.resolution_note.strip(), admin=admin
+            report_id=report_id,
+            resolution_note=body.resolution_note.strip(),
+            admin=admin,
+            request=request,
         )
     except ValueError as exc:
         code = str(exc)
@@ -856,6 +901,21 @@ async def admin_user_detail(
             status_code=404,
             detail={"code": "USER_NOT_FOUND", "message": "User not found"},
         )
+    # Reading a profile exposes PII, so the view itself is an audited event
+    # (list pages are not). The audit write is a commit of its own.
+    try:
+        AdminAuditService.record(
+            db,
+            actor=admin,
+            action="user.view",
+            target_type="user",
+            target_id=data["id"] if isinstance(data, dict) and "id" in data else user_id,
+            request=request,
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
     return success(data, request_id=getattr(request.state, "request_id", None))
 
 
@@ -893,6 +953,7 @@ async def admin_update_user(
             patch=body.model_dump(exclude_unset=True),
             actor=admin,
             token_store=token_store,
+            request=request,
         )
     except ValueError as exc:
         code = str(exc)
