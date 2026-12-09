@@ -486,7 +486,8 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
       and `tests/core/test_config_dojah.py` fail locally on `.env` config
       defaults (unrelated to feature work; confirmed red before the edit-user change).
 - [x] CI latent break fixed: pinned `sqlalchemy <2.1` (2.1 defaults `postgresql://` to
-      psycopg 3, not installed). Follow-up: commit `poetry.lock` (currently gitignored).
+      psycopg 3, not installed). Follow-up: commit `poetry.lock` (currently gitignored): decided NOT yet, CI uses Poetry 1.8.4 vs Docker 2.2.1 (PR 6, SOP `docs/sop/2026-12-09-electricity-rows-backfill.md`); steps: bump CI to 2.2.1, commit lock, `poetry check --lock` in CI.
+- [x] Old electricity rows: script `scripts/backfill_electricity_rows.py` (dry run default, `--apply`, `--requery`), PR 6 2026-12-09; [ ] run on staging, then prod (needs Adebayo's yes)
 - [ ] Termii delivery reports (store `message_id`, consume DLR) so `notification_logs.sent` means delivered; ask Termii about `C-Alert` route rejections.
 - [x] Forgot-password: background send (timing enumeration); `is_phone_verified` checked before SMS; grace-window (soft-deleted) accounts blocked (PR `fix/auth-hardening`, SOP `2026-12-09-auth-hardening.md`)
 - [x] Stamp `tokens_revoked_at` in the refresh-token-replay paths (same PR)
