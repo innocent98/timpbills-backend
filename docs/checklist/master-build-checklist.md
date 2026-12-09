@@ -38,15 +38,15 @@ Plan: `docs/superpowers/plans/2026-12-10-sogo-betting-epin.md` (betting, ePIN, c
 - [ ] Virtual cards: Anchor answers (naira or USD, sandbox, fees, disputes) first; our side can be built against a fake client
 - [ ] Live later, on Adebayo's word only: Sogo Agent Tier and live keys, live webhook, Anchor card programme
 
-## 🟦 AML controls and admin back-office (PLANNED 2026-12-09, plan awaiting Adebayo's approval; nothing built, nothing in production)
+## 🟦 AML controls and admin back-office (PLAN APPROVED 2026-12-09, build starting on staging; nothing in production)
 
 Why: Anchor requires AML controls and a real admin back-office before approving live access. Audit: `docs/research/2026-12-10-aml-admin-audit.md`. Plan and decisions N1 to N21: `docs/superpowers/plans/2026-12-10-aml-admin-backoffice.md`. Controls page for Anchor (skeleton, nothing claimed yet): `docs/compliance/aml-controls-summary.md`. Everything is built and proven on staging.
 
 - [x] Audit of what exists (2026-12-09, read-only)
 - [x] Design and implementation plan written
-- [ ] Adebayo approval of the plan and N1 to N21 ("approve with defaults")
+- [x] Adebayo approval of the plan and N1 to N21 ("approve with defaults", 2026-12-09 17:38 WAT, confirmed again 18:00 WAT)
 - [ ] Anchor answers Q1 to Q11 and the AML requirement list pasted into the plan
-- [ ] Task 0 manual refund guards (PR `fix/admin-refund-guards`)
+- [x] Task 0 manual refund guards (PR #93 `fix/admin-refund-guards`, merged 2026-12-09)
 - [ ] Task 1 admin audit log, hash chained, append only (`feature/aml-audit-log`)
 - [ ] Task 2 admin roles and permissions, default deny (`feature/aml-admin-rbac`)
 - [ ] Task 3 two-factor login and session rules (`feature/aml-admin-2fa-sessions`)

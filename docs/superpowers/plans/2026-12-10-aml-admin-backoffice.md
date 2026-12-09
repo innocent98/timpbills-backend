@@ -1,6 +1,6 @@
 # AML Controls and Admin Back-Office (Implementation Plan)
 
-> **STATUS: DRAFT, awaiting Adebayo.** Reply "approve with defaults" and the build starts exactly as written. Every call that is his is in section 1 as **NEEDS ADEBAYO**, each with a recommended default. Nothing in this plan changes production; everything is built and proven on staging.
+> **STATUS: APPROVED 2026-12-09 17:38 WAT by Adebayo ("Approve with defaults"): N1 to N21 = the recommended defaults, plan as written.** Open items that do not block the build: Anchor's answers (section 2), his lawyer's text (N17, N20), a second admin (N2, break-glass until then). Original wording: Reply "approve with defaults" and the build starts exactly as written. Every call that is his is in section 1 as **NEEDS ADEBAYO**, each with a recommended default. Nothing in this plan changes production; everything is built and proven on staging.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. Every task follows the same loop (write the failing test, run it and see it fail, write the code, run it and see it pass, commit); the loop is stated once here and in Global Constraints and not repeated per task.
 
