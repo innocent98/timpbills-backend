@@ -1,0 +1,23 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_account_bank_fields.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. resend_available_in is the server cooldown in seconds; the SMS went to the fake provider.",
+  "request": {
+    "method": "POST",
+    "path": "/account/bank/phone/start",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": {}
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "sent": true,
+        "resend_available_in": 60
+      },
+      "error": null,
+      "request_id": "95de4b1ca67544dd99a2ad44618772fe"
+    }
+  }
+}

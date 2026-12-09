@@ -214,6 +214,9 @@ class Settings(BaseSettings):
     ANCHOR_API_KEY: str | None = None
     ANCHOR_WEBHOOK_SECRET: str | None = None
     ANCHOR_ENABLED: bool = False
+    # Shown on the account intro screen before the account exists (the row's own
+    # bank_name replaces it once Anchor returns one).
+    ANCHOR_PARTNER_BANK_NAME: str = "Providus Bank"
     # Comma-separated source IPs allowed to POST /webhooks/anchor (checked
     # against the proxy-resolved client address, before the signature).
     # Default is Anchor's published webhook egress IP.

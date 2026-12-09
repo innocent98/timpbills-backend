@@ -1,0 +1,32 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_account_bank_fields.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. Once the account exists the bank's own bank_name is returned, not the setting.",
+  "request": {
+    "method": "GET",
+    "path": "/account/bank",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "enabled": true,
+        "status": "active",
+        "account_number": "9000000001",
+        "account_name": "TEST USER",
+        "bank_name": "PROVIDUS BANK",
+        "bvn_phone_masked": null,
+        "needs_phone_input": false,
+        "message": null,
+        "bvn_step_available": true,
+        "activation_available": false,
+        "receiving_enabled": true
+      },
+      "error": null,
+      "request_id": "7d694e23fa6041b0a64c52ab1d0b7804"
+    }
+  }
+}
