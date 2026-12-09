@@ -1,0 +1,1194 @@
+{
+  "step": "93-transfers-banks-u3-after-restore",
+  "user": "test user 3",
+  "note": "anchor_rollout back to public",
+  "elapsed_s": 0.64,
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/transfers/banks",
+    "headers": {
+      "X-App-Version": "1.2.8+11",
+      "X-App-Platform": "ios",
+      "Authorization": "PLACEHOLDER_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": [
+        {
+          "code": "110005",
+          "name": "3LINE CARD MANAGEMENT LIMITED"
+        },
+        {
+          "code": "120001",
+          "name": "9 Payment Service Bank"
+        },
+        {
+          "code": "090270",
+          "name": "AB MICROFINANCE BANK"
+        },
+        {
+          "code": "070010",
+          "name": "ABBEY MORTGAGE BANK"
+        },
+        {
+          "code": "090260",
+          "name": "ABOVE ONLY MICROFINANCE BANK"
+        },
+        {
+          "code": "090197",
+          "name": "ABU MICROFINANCE BANK"
+        },
+        {
+          "code": "90202",
+          "name": "ACCELEREX NETWORK LIMITED"
+        },
+        {
+          "code": "000014",
+          "name": "ACCESS BANK"
+        },
+        {
+          "code": "100013",
+          "name": "ACCESS MONEY"
+        },
+        {
+          "code": "100052",
+          "name": "ACCESS YELLO & BETA"
+        },
+        {
+          "code": "000005",
+          "name": "ACCESS(DIAMOND) BANK"
+        },
+        {
+          "code": "090134",
+          "name": "ACCION MICROFINANCE BANK"
+        },
+        {
+          "code": "090160",
+          "name": "ADDOSSER MICROFINANCE BANK"
+        },
+        {
+          "code": "090268",
+          "name": "ADEYEMI COLLEGE STAFF MICROFINANCE BANK"
+        },
+        {
+          "code": "90155",
+          "name": "ADVANS LA FAYETTE  MICROFINANCE BANK"
+        },
+        {
+          "code": "090292",
+          "name": "AFEKHAFE MICROFINANCE BANK"
+        },
+        {
+          "code": "100028",
+          "name": "AG MORTGAGE BANK"
+        },
+        {
+          "code": "090371",
+          "name": "AGOSASA MICROFINANCE BANK"
+        },
+        {
+          "code": "090133",
+          "name": "AL-BARAKAH MICROFINANCE BANK"
+        },
+        {
+          "code": "090277",
+          "name": "AL-HAYAT MICROFINANCE BANK"
+        },
+        {
+          "code": "090259",
+          "name": "ALEKUN MICROFINANCE BANK"
+        },
+        {
+          "code": "090297",
+          "name": "ALERT MICROFINANCE BANK"
+        },
+        {
+          "code": "090131",
+          "name": "ALLWORKERS MICROFINANCE BANK"
+        },
+        {
+          "code": "090169",
+          "name": "ALPHA KAPITAL MICROFINANCE BANK"
+        },
+        {
+          "code": "090394",
+          "name": "AMAC MICROFINANCE BANK"
+        },
+        {
+          "code": "090180",
+          "name": "AMJU UNIQUE MICROFINANCE BANK"
+        },
+        {
+          "code": "090116",
+          "name": "AMML MICROFINANCE BANK"
+        },
+        {
+          "code": "090143",
+          "name": "APEKS MICROFINANCE BANK"
+        },
+        {
+          "code": "090376",
+          "name": "APPLE MICROFINANCE BANK"
+        },
+        {
+          "code": "090282",
+          "name": "ARISE MICROFINANCE BANK"
+        },
+        {
+          "code": "090001",
+          "name": "ASO SAVINGS"
+        },
+        {
+          "code": "090287",
+          "name": "ASSETMATRIX MICROFINANCE BANK"
+        },
+        {
+          "code": "090172",
+          "name": "ASTRAPOLARIS MICROFINANCE BANK"
+        },
+        {
+          "code": "090264",
+          "name": "AUCHI MICROFINANCE BANK"
+        },
+        {
+          "code": "090188",
+          "name": "BAINES CREDIT MICROFINANCE BANK"
+        },
+        {
+          "code": "090326",
+          "name": "BALOGUN GAMBARI MICROFINANCE BANK"
+        },
+        {
+          "code": "090316",
+          "name": "BAYERO UNIVERSITY MICROFINANCE BANK"
+        },
+        {
+          "code": "090127",
+          "name": "BC KASH MICROFINANCE BANK"
+        },
+        {
+          "code": "090336",
+          "name": "BIPC MICROFINANCE BANK"
+        },
+        {
+          "code": "090117",
+          "name": "BOCTRUST MICROFINANCE BANK LIMITED"
+        },
+        {
+          "code": "090395",
+          "name": "BORGU  MICROFINANCE BANK"
+        },
+        {
+          "code": "090176",
+          "name": "BOSAK MICROFINANCE BANK"
+        },
+        {
+          "code": "090148",
+          "name": "BOWEN MICROFINANCE BANK"
+        },
+        {
+          "code": "070015",
+          "name": "BRENT MORTGAGE BANK"
+        },
+        {
+          "code": "090293",
+          "name": "BRETHREN MICROFINANCE BANK"
+        },
+        {
+          "code": "090393",
+          "name": "BRIDGEWAY MICROFINANACE BANK"
+        },
+        {
+          "code": "090308",
+          "name": "BRIGHTWAY MICROFINANCE BANK"
+        },
+        {
+          "code": "090406",
+          "name": "BUSINESS SUPPORT MICROFINANCE BANK"
+        },
+        {
+          "code": "100026",
+          "name": "CARBON"
+        },
+        {
+          "code": "090360",
+          "name": "CASHCONNECT MICROFINANCE BANK"
+        },
+        {
+          "code": "100005",
+          "name": "CELLULANT"
+        },
+        {
+          "code": "090154",
+          "name": "CEMCS MICROFINANCE BANK"
+        },
+        {
+          "code": "100015",
+          "name": "CHAMS MOBILE"
+        },
+        {
+          "code": "090141",
+          "name": "CHIKUM MICROFINANCE BANK"
+        },
+        {
+          "code": "090144",
+          "name": "CIT MICROFINANCE BANK"
+        },
+        {
+          "code": "000009",
+          "name": "CITI BANK"
+        },
+        {
+          "code": "090374",
+          "name": "COASTLINE MICROFINANCE BANK"
+        },
+        {
+          "code": "090130",
+          "name": "CONSUMER MICROFINANCE BANK"
+        },
+        {
+          "code": "070021",
+          "name": "COOP MORTGAGE BANK"
+        },
+        {
+          "code": "090365",
+          "name": "CORESTEP MICROFINANCE BANK"
+        },
+        {
+          "code": "060001",
+          "name": "CORONATION MERCHANT BANK"
+        },
+        {
+          "code": "070006",
+          "name": "COVENANT MFB"
+        },
+        {
+          "code": "090159",
+          "name": "CREDIT AFRIQUE MICROFINANCE BANK"
+        },
+        {
+          "code": "110014",
+          "name": "CYBERSPACE LIMITED"
+        },
+        {
+          "code": "090391",
+          "name": "DAVODANI  MICROFINANCE BANK"
+        },
+        {
+          "code": "090167",
+          "name": "DAYLIGHT MICROFINANCE BANK"
+        },
+        {
+          "code": "090156",
+          "name": "E-BARCS MICROFINANCE BANK"
+        },
+        {
+          "code": "090294",
+          "name": "EAGLE FLIGHT MICROFINANCE BANK"
+        },
+        {
+          "code": "100021",
+          "name": "EARTHOLEUM"
+        },
+        {
+          "code": "000010",
+          "name": "ECOBANK"
+        },
+        {
+          "code": "100008",
+          "name": "ECOBANK XPRESS ACCOUNT"
+        },
+        {
+          "code": "100030",
+          "name": "ECOMOBILE"
+        },
+        {
+          "code": "090310",
+          "name": "EDFIN MICROFINANCE BANK"
+        },
+        {
+          "code": "090389",
+          "name": "EK-RELIABLE MICROFINANCE BANK"
+        },
+        {
+          "code": "090097",
+          "name": "EKONDO MICROFINANCE BANK"
+        },
+        {
+          "code": "090273",
+          "name": "EMERALD MICROFINANCE BANK"
+        },
+        {
+          "code": "090114",
+          "name": "EMPIRE TRUST MICROFINANCE BANK"
+        },
+        {
+          "code": "000019",
+          "name": "ENTERPRISE BANK"
+        },
+        {
+          "code": "090189",
+          "name": "ESAN MICROFINANCE BANK"
+        },
+        {
+          "code": "090166",
+          "name": "ESO-E MICROFINANCE BANK"
+        },
+        {
+          "code": "090304",
+          "name": "EVANGEL MICROFINANCE BANK"
+        },
+        {
+          "code": "090332",
+          "name": "EVERGREEN MICROFINANCE BANK"
+        },
+        {
+          "code": "090328",
+          "name": "EYOWO"
+        },
+        {
+          "code": "090179",
+          "name": "FAST MICROFINANCE BANK"
+        },
+        {
+          "code": "060002",
+          "name": "FBNQUEST MERCHANT BANK"
+        },
+        {
+          "code": "100031",
+          "name": "FCMB MOBILE"
+        },
+        {
+          "code": "090290",
+          "name": "FCT MICROFINANCE BANK"
+        },
+        {
+          "code": "090398",
+          "name": "FEDERAL POLYTECHNIC NEKEDE MICROFINANCE BANK"
+        },
+        {
+          "code": "090318",
+          "name": "FEDERAL UNIVERSITY DUTSE MICROFINANCE BANK"
+        },
+        {
+          "code": "090298",
+          "name": "FEDPOLY NASARAWA MICROFINANCE BANK"
+        },
+        {
+          "code": "100001",
+          "name": "FETS"
+        },
+        {
+          "code": "090153",
+          "name": "FFS MICROFINANCE BANK"
+        },
+        {
+          "code": "000007",
+          "name": "FIDELITY BANK"
+        },
+        {
+          "code": "100019",
+          "name": "FIDELITY MOBILE"
+        },
+        {
+          "code": "090126",
+          "name": "FIDFUND MICROFINANCE Bank"
+        },
+        {
+          "code": "090111",
+          "name": "FINATRUST MICROFINANCE BANK"
+        },
+        {
+          "code": "090400",
+          "name": "FINCA MICROFINANCE BANK"
+        },
+        {
+          "code": "090366",
+          "name": "FIRMUS MICROFINANCE BANK"
+        },
+        {
+          "code": "110004",
+          "name": "FIRST APPLE LIMITED"
+        },
+        {
+          "code": "000016",
+          "name": "FIRST BANK OF NIGERIA"
+        },
+        {
+          "code": "000003",
+          "name": "FIRST CITY MONUMENT BANK"
+        },
+        {
+          "code": "070014",
+          "name": "FIRST GENERATION MORTGAGE BANK"
+        },
+        {
+          "code": "090285",
+          "name": "FIRST OPTION MICROFINANCE BANK"
+        },
+        {
+          "code": "090164",
+          "name": "FIRST ROYAL MICROFINANCE BANK"
+        },
+        {
+          "code": "090107",
+          "name": "FIRST TRUST MORTGAGE BANK PLC"
+        },
+        {
+          "code": "100014",
+          "name": "FIRSTMONIE WALLET"
+        },
+        {
+          "code": "110002",
+          "name": "FLUTTERWAVE TECHNOLOGY SOLUTIONS LIMITED"
+        },
+        {
+          "code": "070002",
+          "name": "FORTIS MICROFINANCE BANK"
+        },
+        {
+          "code": "100016",
+          "name": "FORTIS MOBILE"
+        },
+        {
+          "code": "400001",
+          "name": "FSDH"
+        },
+        {
+          "code": "090145",
+          "name": "FULLRANGE MICROFINANCE BANK"
+        },
+        {
+          "code": "090158",
+          "name": "FUTO MICROFINANCE BANK"
+        },
+        {
+          "code": "090168",
+          "name": "GASHUA MICROFINANCE BANK"
+        },
+        {
+          "code": "070009",
+          "name": "GATEWAY MORTGAGE BANK"
+        },
+        {
+          "code": "090186",
+          "name": "GIREI MICROFINANACE BANK"
+        },
+        {
+          "code": "000027",
+          "name": "GLOBUS BANK"
+        },
+        {
+          "code": "090278",
+          "name": "GLORY MICROFINANCE BANK"
+        },
+        {
+          "code": "090408",
+          "name": "GMB MICROFINANCE BANK"
+        },
+        {
+          "code": "090122",
+          "name": "GOWANS MICROFINANCE BANK"
+        },
+        {
+          "code": "090178",
+          "name": "GREENBANK MICROFINANCE BANK"
+        },
+        {
+          "code": "090269",
+          "name": "GREENVILLE MICROFINANCE BANK"
+        },
+        {
+          "code": "090195",
+          "name": "GROOMING MICROFINANCE BANK"
+        },
+        {
+          "code": "100009",
+          "name": "GT MOBILE"
+        },
+        {
+          "code": "000013",
+          "name": "GTBANK PLC"
+        },
+        {
+          "code": "090385",
+          "name": "GTI MICROFINANCE BANK"
+        },
+        {
+          "code": "090147",
+          "name": "HACKMAN MICROFINANCE BANK"
+        },
+        {
+          "code": "070017",
+          "name": "HAGGAI MORTGAGE BANK LIMITED"
+        },
+        {
+          "code": "090121",
+          "name": "HASAL MICROFINANCE BANK"
+        },
+        {
+          "code": "090363",
+          "name": "HEADWAY MICROFINANCE BANK"
+        },
+        {
+          "code": "100017",
+          "name": "HEDONMARK"
+        },
+        {
+          "code": "000020",
+          "name": "HERITAGE BANK"
+        },
+        {
+          "code": "120002",
+          "name": "HOPEPSB"
+        },
+        {
+          "code": "090118",
+          "name": "IBILE MICROFINANCE BANK"
+        },
+        {
+          "code": "090324",
+          "name": "IKENNE MICROFINANCE BANK"
+        },
+        {
+          "code": "090275",
+          "name": "IKIRE MICROFINANCE BANK"
+        },
+        {
+          "code": "090370",
+          "name": "ILISAN MICROFINANCE BANK"
+        },
+        {
+          "code": "090258",
+          "name": "IMO STATE MICROFINANCE BANK"
+        },
+        {
+          "code": "100024",
+          "name": "IMPERIAL HOMES MORTGAGE BANK"
+        },
+        {
+          "code": "090772",
+          "name": "INDULGE MICROFINANCE BANK"
+        },
+        {
+          "code": "090157",
+          "name": "INFINITY MICROFINANCE BANK"
+        },
+        {
+          "code": "070016",
+          "name": "INFINITY TRUST MORTGAGE BANK"
+        },
+        {
+          "code": "100029",
+          "name": "INNOVECTIVES KESH"
+        },
+        {
+          "code": "100027",
+          "name": "INTELLIFIN"
+        },
+        {
+          "code": "090386",
+          "name": "INTERLAND MICROFINANCE BANK"
+        },
+        {
+          "code": "110003",
+          "name": "INTERSWITCH LIMITED"
+        },
+        {
+          "code": "090149",
+          "name": "IRL MICROFINANCE BANK"
+        },
+        {
+          "code": "090377",
+          "name": "ISALEOYO MICROFINANCE BANK"
+        },
+        {
+          "code": "000006",
+          "name": "JAIZ BANK"
+        },
+        {
+          "code": "090003",
+          "name": "JUBILEE LIFE"
+        },
+        {
+          "code": "090320",
+          "name": "KADPOLY MICROFINANCE BANK"
+        },
+        {
+          "code": "090191",
+          "name": "KCMB MICROFINANCE BANK"
+        },
+        {
+          "code": "000002",
+          "name": "KEYSTONE BANK"
+        },
+        {
+          "code": "090299",
+          "name": "KONTAGORA MICROFINANCE BANK"
+        },
+        {
+          "code": "090380",
+          "name": "KREDI MONEY MICROFINANCE BANK"
+        },
+        {
+          "code": "090267",
+          "name": "KUDA MICROFINANCE BANK"
+        },
+        {
+          "code": "070012",
+          "name": "LAGOS BUILDING AND INVESTMENT COMPANY"
+        },
+        {
+          "code": "090177",
+          "name": "LAPO MICROFINANCE BANK"
+        },
+        {
+          "code": "090271",
+          "name": "LAVENDER MICROFINANCE BANK"
+        },
+        {
+          "code": "090372",
+          "name": "LEGEND MICROFINANCE BANK"
+        },
+        {
+          "code": "070007",
+          "name": "LIVINGTRUST MORTGAGE BANK PLC"
+        },
+        {
+          "code": "090265",
+          "name": "LOVONUS MICROFINANCE BANK"
+        },
+        {
+          "code": "100035",
+          "name": "M36"
+        },
+        {
+          "code": "090323",
+          "name": "MAINLAND MICROFINANCE BANK"
+        },
+        {
+          "code": "090171",
+          "name": "MAINSTREET MICROFINANCE BANK"
+        },
+        {
+          "code": "090174",
+          "name": "MALACHY MICROFINANCE BANK"
+        },
+        {
+          "code": "090383",
+          "name": "MANNY MICROFINANCE BANK"
+        },
+        {
+          "code": "090410",
+          "name": "MARITIME MICROFINANCE BANK"
+        },
+        {
+          "code": "090321",
+          "name": "MAYFAIR MICROFINANCE BANK"
+        },
+        {
+          "code": "070019",
+          "name": "MAYFRESH MORTGAGE BANK"
+        },
+        {
+          "code": "090280",
+          "name": "MEGAPRAISE MICROFINANCE BANK"
+        },
+        {
+          "code": "090136",
+          "name": "MICROCRED MICROFINANCE BANK"
+        },
+        {
+          "code": "090113",
+          "name": "MICROVIS MICROFINANCE BANK"
+        },
+        {
+          "code": "090192",
+          "name": "MIDLAND MICROFINANCE BANK"
+        },
+        {
+          "code": "090281",
+          "name": "MINT-FINEX MFB"
+        },
+        {
+          "code": "100011",
+          "name": "MKUDI"
+        },
+        {
+          "code": "090362",
+          "name": "MOLUSI MICROFINANCE BANK"
+        },
+        {
+          "code": "100020",
+          "name": "MONEY BOX"
+        },
+        {
+          "code": "090129",
+          "name": "MONEY TRUST MICROFINANCE BANK"
+        },
+        {
+          "code": "090392",
+          "name": "MOZFIN MICROFINANCE BANK"
+        },
+        {
+          "code": "090190",
+          "name": "MUTUAL BENEFITS MICROFINANCE BANK"
+        },
+        {
+          "code": "090151",
+          "name": "MUTUAL TRUST MICROFINANCE BANK"
+        },
+        {
+          "code": "090152",
+          "name": "NAGARTA MICROFINANCE BANK"
+        },
+        {
+          "code": "090128",
+          "name": "NDIORAH MICROFINANCE BANK"
+        },
+        {
+          "code": "090329",
+          "name": "NEPTUNE MICROFINANCE BANK"
+        },
+        {
+          "code": "090205",
+          "name": "NEW DAWN MICROFINANCE BANK"
+        },
+        {
+          "code": "090378",
+          "name": "NEW GOLDEN PASTURES MICROFINANCE BANK"
+        },
+        {
+          "code": "090108",
+          "name": "NEW PRUDENTIAL BANK"
+        },
+        {
+          "code": "090263",
+          "name": "NIGERIAN NAVY MICROFINANCE BANK"
+        },
+        {
+          "code": "999999",
+          "name": "NIP VIRTUAL BANK"
+        },
+        {
+          "code": "090194",
+          "name": "NIRSAL NATIONAL MICROFINANCE BANK"
+        },
+        {
+          "code": "090283",
+          "name": "NNEW WOMEN MICROFINANCE BANK"
+        },
+        {
+          "code": "060003",
+          "name": "NOVA MERCHANT BANK"
+        },
+        {
+          "code": "100032",
+          "name": "NOWNOW DIGITAL SYSTEMS LIMITED"
+        },
+        {
+          "code": "070001",
+          "name": "NPF MICROFINANCE BANK"
+        },
+        {
+          "code": "090364",
+          "name": "NUTURE MICROFINANCE BANK"
+        },
+        {
+          "code": "090399",
+          "name": "NWANNEGADI MICROFINANCE BANK"
+        },
+        {
+          "code": "090333",
+          "name": "OCHE MICROFINANCE BANK"
+        },
+        {
+          "code": "090119",
+          "name": "OHAFIA MICROFINANCE BANK"
+        },
+        {
+          "code": "090161",
+          "name": "OKPOGA MICROFINANCE BANK"
+        },
+        {
+          "code": "090272",
+          "name": "OLABISI ONABANJO UNIVERSITY MICROFINANCE"
+        },
+        {
+          "code": "090404",
+          "name": "OLOWOLAGBA MICROFINANCE BANK"
+        },
+        {
+          "code": "090295",
+          "name": "OMIYE MICROFINANCE BANK"
+        },
+        {
+          "code": "100004",
+          "name": "OPAY"
+        },
+        {
+          "code": "090396",
+          "name": "OSCOTECH MICROFINANCE BANK"
+        },
+        {
+          "code": "100002",
+          "name": "PAGA"
+        },
+        {
+          "code": "070008",
+          "name": "PAGE MFBank"
+        },
+        {
+          "code": "100033",
+          "name": "PALMPAY"
+        },
+        {
+          "code": "324003",
+          "name": "PAPSS"
+        },
+        {
+          "code": "999309",
+          "name": "PAPSS BANK"
+        },
+        {
+          "code": "999326",
+          "name": "PAPSS BANK -2"
+        },
+        {
+          "code": "999037",
+          "name": "PAPSS BANK -4"
+        },
+        {
+          "code": "288019",
+          "name": "PAPSS BANK-3"
+        },
+        {
+          "code": "288020",
+          "name": "PAPSS BANK-4"
+        },
+        {
+          "code": "100003",
+          "name": "PARKWAY-READYCASH"
+        },
+        {
+          "code": "090317",
+          "name": "PATRICKGOLD MICROFINANCE BANK"
+        },
+        {
+          "code": "110001",
+          "name": "PAYATTITUDE ONLINE"
+        },
+        {
+          "code": "110006",
+          "name": "PAYSTACK PAYMENT LIMITED"
+        },
+        {
+          "code": "090137",
+          "name": "PECANTRUST MICROFINANCE BANK"
+        },
+        {
+          "code": "090196",
+          "name": "PENNYWISE MICROFINANCE BANK"
+        },
+        {
+          "code": "090135",
+          "name": "PERSONAL TRUST MICROFINANCE BANK"
+        },
+        {
+          "code": "90165",
+          "name": "PETRA MICROFINANCE BANK"
+        },
+        {
+          "code": "090289",
+          "name": "PILLAR MICROFINANCE BANK"
+        },
+        {
+          "code": "070013",
+          "name": "PLATINUM MORTGAGE BANK"
+        },
+        {
+          "code": "000008",
+          "name": "POLARIS BANK"
+        },
+        {
+          "code": "090296",
+          "name": "POLYUNWANA MICROFINANCE BANK"
+        },
+        {
+          "code": "090274",
+          "name": "PRESTIGE MICROFINANCE BANK"
+        },
+        {
+          "code": "000023",
+          "name": "PROVIDUS BANK"
+        },
+        {
+          "code": "090303",
+          "name": "PURPLEMONEY MICROFINANCE BANK"
+        },
+        {
+          "code": "090986",
+          "name": "Paystack MFB"
+        },
+        {
+          "code": "090261",
+          "name": "QUICKFUND MICROFINANCE BANK"
+        },
+        {
+          "code": "000024",
+          "name": "RAND MERCHANT BANK"
+        },
+        {
+          "code": "070011",
+          "name": "REFUGE MORTGAGE BANK"
+        },
+        {
+          "code": "090125",
+          "name": "REGENT MICROFINANCE BANK"
+        },
+        {
+          "code": "090173",
+          "name": "RELIANCE MICROFINANCE BANK"
+        },
+        {
+          "code": "090198",
+          "name": "RENMONEY MICROFINANCE BANK"
+        },
+        {
+          "code": "090322",
+          "name": "REPHIDIM MICROFINANCE BANK"
+        },
+        {
+          "code": "090132",
+          "name": "RICHWAY MICROFINANCE BANK"
+        },
+        {
+          "code": "090405",
+          "name": "ROLEZ MICROFINANCE BANK"
+        },
+        {
+          "code": "090138",
+          "name": "ROYAL EXCHANGE MICROFINANCE BANK"
+        },
+        {
+          "code": "090175",
+          "name": "RUBIES MICROFINANCE BANK"
+        },
+        {
+          "code": "090286",
+          "name": "SAFE HAVEN MICROFINANCE BANK"
+        },
+        {
+          "code": "090006",
+          "name": "SAFETRUST"
+        },
+        {
+          "code": "090140",
+          "name": "SAGAMU MICROFINANCE BANK"
+        },
+        {
+          "code": "090369",
+          "name": "SEEDVEST MICROFINANCE BANK"
+        },
+        {
+          "code": "090401",
+          "name": "SHERPERD TRUST MICROFINANCE BANK"
+        },
+        {
+          "code": "090325",
+          "name": "SPARKLE"
+        },
+        {
+          "code": "100007",
+          "name": "STANBIC IBTC @Ease WALLET"
+        },
+        {
+          "code": "000012",
+          "name": "STANBIC IBTC BANK"
+        },
+        {
+          "code": "000021",
+          "name": "STANDARD CHARTERED BANK"
+        },
+        {
+          "code": "090162",
+          "name": "STANFORD MICROFINANCE BANK"
+        },
+        {
+          "code": "090262",
+          "name": "STELLAS MICROFINANCE BANK"
+        },
+        {
+          "code": "000001",
+          "name": "STERLING BANK"
+        },
+        {
+          "code": "100022",
+          "name": "STERLING MOBILE"
+        },
+        {
+          "code": "090305",
+          "name": "SULSPAP MICROFINANCE BANK"
+        },
+        {
+          "code": "000022",
+          "name": "SUNTRUST BANK"
+        },
+        {
+          "code": "100023",
+          "name": "TAGPAY"
+        },
+        {
+          "code": "000026",
+          "name": "TAJ BANK"
+        },
+        {
+          "code": "090115",
+          "name": "TCF MICROFINANCE BANK"
+        },
+        {
+          "code": "110007",
+          "name": "TEAMAPT LIMITED"
+        },
+        {
+          "code": "100010",
+          "name": "TEASY MOBILE"
+        },
+        {
+          "code": "090373",
+          "name": "THINK FINANCE MICROFINANCE BANK"
+        },
+        {
+          "code": "000025",
+          "name": "TITAN TRUST BANK"
+        },
+        {
+          "code": "090146",
+          "name": "TRIDENT MICROFINANCE BANK"
+        },
+        {
+          "code": "090327",
+          "name": "TRUST MICROFINANCE BANK"
+        },
+        {
+          "code": "090123",
+          "name": "TRUSTBANC J6 MICROFINANCE BANK LIMITED"
+        },
+        {
+          "code": "090005",
+          "name": "TRUSTBOND MORTGAGE BANK"
+        },
+        {
+          "code": "090276",
+          "name": "TRUSTFUND MICROFINANCE BANK"
+        },
+        {
+          "code": "090315",
+          "name": "U & C MICROFINANCE BANK"
+        },
+        {
+          "code": "090331",
+          "name": "UNAAB MICROFINANCE BANK"
+        },
+        {
+          "code": "090266",
+          "name": "UNIBEN MICROFINANCE BANK"
+        },
+        {
+          "code": "090193",
+          "name": "UNICAL MICROFINANCE BANK"
+        },
+        {
+          "code": "51316",
+          "name": "UNILAG MICROFINANCE BANK"
+        },
+        {
+          "code": "000018",
+          "name": "UNION BANK"
+        },
+        {
+          "code": "000004",
+          "name": "UNITED BANK FOR AFRICA"
+        },
+        {
+          "code": "000011",
+          "name": "UNITY BANK"
+        },
+        {
+          "code": "090251",
+          "name": "UNIVERSITY OF NIGERIA, NSUKKA MICROFINANCE BANK"
+        },
+        {
+          "code": "110009",
+          "name": "VENTURE GARDEN NIGERIA LIMITED"
+        },
+        {
+          "code": "090110",
+          "name": "VFD MFB"
+        },
+        {
+          "code": "090150",
+          "name": "VIRTUE MICROFINANCE BANK"
+        },
+        {
+          "code": "090139",
+          "name": "VISA MICROFINANCE BANK"
+        },
+        {
+          "code": "100012",
+          "name": "VT NETWORKS"
+        },
+        {
+          "code": "000017",
+          "name": "WEMA BANK"
+        },
+        {
+          "code": "090120",
+          "name": "WETLAND  MICROFINANCE BANK"
+        },
+        {
+          "code": "090124",
+          "name": "XSLNCE MICROFINANCE BANK"
+        },
+        {
+          "code": "090142",
+          "name": "YES MICROFINANCE BANK"
+        },
+        {
+          "code": "090252",
+          "name": "YOBE MICROFINANCE  BANK"
+        },
+        {
+          "code": "000015",
+          "name": "ZENITH BANK"
+        },
+        {
+          "code": "100034",
+          "name": "ZENITH EASY WALLET"
+        },
+        {
+          "code": "100018",
+          "name": "ZENITH MOBILE"
+        },
+        {
+          "code": "100025",
+          "name": "ZINTERNET - KONGAPAY"
+        },
+        {
+          "code": "999998",
+          "name": "eBillsPay"
+        },
+        {
+          "code": "100006",
+          "name": "eTRANZACT"
+        }
+      ],
+      "error": null,
+      "request_id": "4ad6b32fa33b4e23a675ede66190a1bd"
+    }
+  }
+}

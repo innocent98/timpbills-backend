@@ -1,0 +1,33 @@
+{
+  "step": "70-wallet-u3-no-header-min11",
+  "user": "test user 3",
+  "note": "min_app_build_ios/android = 11; no version headers (what pre-R1 store builds send)",
+  "elapsed_s": 0.51,
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/wallet",
+    "headers": {
+      "Authorization": "PLACEHOLDER_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "balance": "900.00",
+        "balance_cap": "500000.00",
+        "currency": "NGN",
+        "provider": "anchor",
+        "card_funding_enabled": false,
+        "frozen_until_bvn": false,
+        "bank_transfers_enabled": true,
+        "spend_locked": false,
+        "spend_locked_reason": null
+      },
+      "error": null,
+      "request_id": "da048e5cf0ca4b3ebac4740d83acbcf8"
+    }
+  }
+}

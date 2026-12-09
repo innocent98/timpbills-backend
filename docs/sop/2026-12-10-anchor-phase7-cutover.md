@@ -80,12 +80,13 @@ Alternatives rejected: an Alembic data migration to move balances (money never m
   - After the retry: account `active` 2 s after the 200, and the auto-migration of ₦1,000 in 2 s. The book transfer, the mirror and the Anchor balance all match, and both emails were sent.
   - The migrate script is idempotent after the auto-move (`already_done=1`).
   - A bill paid from the moved balance, and a failed bill refunded through Anchor.
-- **Task 12:** with min build 0 a header-less call passes. Raising the minimum on staging was declined, so the 426 was not seen.
+- **Task 12:** with min build 0 a header-less call passes. In a follow-up run (min build 11 for 5 min, then restored) the 426 was captured live. The old iOS build 1.2.7+10 renders it as "confirming your payment", not an update screen (sim pass finding h).
+- **Staff mode** (43 s on staging, then restored): staff unchanged; non-staff users with an active Anchor account lose the account card and get 503 on P2P and bank sends (finding i).
 - **Staging data edits (approved):** test user 3 was seeded. Later its `l5_reentries` was reset and its KYC BVN tail was changed, to get past the spent sandbox BVN.
 - **NOT verified live:**
   - 409 `BALANCE_MOVING` / `spend_locked_reason: "migrating"`. The window was not observed: rejections release the BVN at once, and the successful move took 2 s.
-  - 426 and old-build rendering, on iOS and Android.
-  - Staff mode.
+  - Old-build 426 rendering on Android.
+  - Staff mode in the R1 app.
   - DVA credit forwarding.
   - Notices `--apply` and DVA deactivation `--apply`: dry runs only, because neither script has a user filter.
   - The real Paystack DVA deactivation and its effect on senders.
@@ -144,6 +145,7 @@ Full cut-over order, watches and gates: `docs/deployment/anchor-cutover-runbook.
 |---|---|
 | Staff mode | Keep `staff` or set `off`; env flag off if needed. Public never saw anything |
 | Public, no batch run | `anchor_rollout = staff`: card top-up and Paystack spending return for everyone; new Anchor signups stay on Anchor |
+| Caution for both rows above | Users already on Anchor who are not on the staff list lose their account card and get 503 on P2P and bank sends under `staff` (verified on staging 2026-12-09, finding i). Add moved users to `anchor_staff_user_ids` first |
 | Public, batches started | **Forward-fix only.** Stop batches; `anchor_money_out_enabled = false` stops Anchor spends without a deploy; `anchor_bank_out_enabled = false` for bank-out alone |
 | Code | Revert the merges on develop then main; keep the migration and enum values (enum adds are irreversible); wait until no migration row is `staged` and no outbox row is `sending` |
 
@@ -154,7 +156,7 @@ Full cut-over order, watches and gates: `docs/deployment/anchor-cutover-runbook.
 - Inbound Anchor stamp duty on ₦10,000 credits could push users into `needs_ops` through the balance check: confirm in the live proof (Task 15 step 2).
 - Store builds unconfirmed; mobile R1 bumped to 1.2.8+11 on the assumption the stores hold 1.2.7+10 or lower. iOS "Update now" opens an App Store search until `--dart-define=APP_STORE_URL=...` is set.
 - Pre-existing dependency CVEs in `poetry.lock` (starlette, python-multipart, python-jose, ecdsa, black), not from this phase.
-- Tasks 14 to 17 (production readiness, live proof, public cut-over, window close and PR C / mobile R2). The live proof should cover what staging could not show: `BALANCE_MOVING`, 426 on an old build, staff mode, a forwarded DVA credit.
+- Tasks 14 to 17 (production readiness, live proof, public cut-over, window close and PR C / mobile R2). The live proof should cover what staging could not show: `BALANCE_MOVING` and a forwarded DVA credit.
 - Notices and DVA deactivation scripts need a `--user-id` filter so they can be exercised on staging without reaching real users.
 - Mobile findings from the 2026-12-09 sim pass:
   - the "Opening your account" card does not refresh after a rejection;
@@ -162,3 +164,5 @@ Full cut-over order, watches and gates: `docs/deployment/anchor-cutover-runbook.
   - "+ Fund" is shown on a frozen wallet;
   - the PROFILE_INCOMPLETE error stays after the fields are filled;
   - the failed airtime page says "Amount delivered".
+- (h) Old store builds (1.2.7+10 and earlier) show a 426 as "confirming your payment, do not pay again" and never show an update screen. Before raising `min_app_build_*` in production, plan how to tell those users to update (store note, push, email).
+- (i) Staff mode hides the account card of moved users who are not on the staff list, and P2P and bank sends return 503 for them. Matters for a rollback from `public` (see the rollback table). Also check whether `off` behaves the same.

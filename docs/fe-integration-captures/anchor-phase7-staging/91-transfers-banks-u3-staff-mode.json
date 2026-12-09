@@ -1,0 +1,29 @@
+{
+  "step": "91-transfers-banks-u3-staff-mode",
+  "user": "test user 3",
+  "note": "anchor_rollout=staff, anchor_staff_user_ids = test user 2 only; non-staff bank list",
+  "elapsed_s": 0.52,
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/transfers/banks",
+    "headers": {
+      "X-App-Version": "1.2.8+11",
+      "X-App-Platform": "ios",
+      "Authorization": "PLACEHOLDER_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 503,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "PAYMENTS_UNAVAILABLE",
+        "message": "Payments are paused for a moment. No money left your account. Please try again shortly.",
+        "details": null
+      },
+      "request_id": "a5d671d91b244073ba4d6d1f8c0cf8bf"
+    }
+  }
+}

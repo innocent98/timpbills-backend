@@ -1,0 +1,38 @@
+{
+  "step": "82-kyc-status-u3-staff-mode",
+  "user": "test user 3",
+  "note": "anchor_rollout=staff, anchor_staff_user_ids = test user 2 only; u3 is non-staff, Anchor wallet active",
+  "elapsed_s": 0.51,
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/kyc/status",
+    "headers": {
+      "X-App-Version": "1.2.8+11",
+      "X-App-Platform": "ios",
+      "Authorization": "PLACEHOLDER_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "tier": 2,
+        "records": [
+          {
+            "verification_type": "bvn",
+            "status": "success",
+            "reference": "KYC-BVN-SEED-767457",
+            "liveness_passed": true,
+            "face_match": true,
+            "created_at": "2026-12-09T07:10:07.694128Z",
+            "failure_reason": null
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "bcffbf5d922e4924a5e5a8da67764ab8"
+    }
+  }
+}
