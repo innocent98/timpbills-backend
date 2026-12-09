@@ -197,6 +197,8 @@ class SogoSweepSpec:
     build_replay: Callable[[Transaction, dict, str], dict]
     # (sogo, **kwargs) -> SogoTransaction: the same call that placed the order.
     send_replay: Callable[..., Awaitable]
+    # Tell ops when Sogo itself keeps answering "processing" for hours.
+    flag_stuck_processing: bool = False
 
 
 async def _gift_card_lookup(sogo, ref, key):
@@ -305,6 +307,14 @@ async def reconcile_sogo_orders_impl(db: Session, sogo, spec: SogoSweepSpec) -> 
             out["skipped"] += 1
             return
         if not not_found:
+            if (
+                spec.flag_stuck_processing
+                and normalise_sogo_status(stx.status) == "processing"
+                and _age(tx) >= _HELD_ALERT_AFTER
+            ):
+                out["escalated"] += int(
+                    _flag_ops(db, tx, "sogo_processing_held", spec.alert_kind)
+                )
             apply(tx, stx.status, stx.reference)
             return
 
