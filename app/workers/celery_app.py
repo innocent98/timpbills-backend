@@ -20,6 +20,7 @@ celery_app = Celery(
         "app.workers.tasks.referral_tasks",
         "app.workers.tasks.account_tasks",
         "app.workers.tasks.gift_card_tasks",
+        "app.workers.tasks.sogo_bill_tasks",
         "app.workers.tasks.anchor_tasks",
         "app.workers.tasks.ops_tasks",
     ],
@@ -47,6 +48,10 @@ celery_app.conf.beat_schedule = {
     },
     "reconcile-gift-cards-every-2min": {
         "task": "app.workers.tasks.gift_card_tasks.reconcile_gift_cards",
+        "schedule": crontab(minute="*/2"),
+    },
+    "reconcile-betting-every-2min": {
+        "task": "app.workers.tasks.sogo_bill_tasks.reconcile_betting",
         "schedule": crontab(minute="*/2"),
     },
     "fetch-pending-gift-card-codes-every-2min": {
