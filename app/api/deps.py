@@ -382,9 +382,11 @@ async def require_admin_csrf(
     ``X-CSRF-Token`` header AND the secret stored inside the server-side session
     must all be equal, so a token from one session is useless in another."""
     header = request.headers.get("X-CSRF-Token")
-    ok = bool(admin_csrf and header and admin_session) and hmac.compare_digest(
-        header or "", admin_csrf or ""
-    )
+    # All three must be present and non-empty (explicit checks, no bool() cast of
+    # request input: Semgrep nan-injection).
+    ok = False
+    if admin_csrf and header and admin_session:
+        ok = hmac.compare_digest(header, admin_csrf)
     if ok:
         data = await store.get(admin_session)  # type: ignore[arg-type]
         ok = data is not None and hmac.compare_digest(str(data.get("csrf", "")), header or "")
