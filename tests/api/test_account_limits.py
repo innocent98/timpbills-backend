@@ -51,7 +51,7 @@ async def test_daily_used_matches_what_the_send_check_counts(client, db_session)
     d = (await client.get(URL, headers=headers)).json()["data"]
     assert d["daily_used"] == "15000.00"
     assert d["daily_used"] == str(OutboundLimitService(db_session).spent_today(user.id).quantize(Decimal("0.01")))
-    assert d["daily_remaining"] == "185000.00"
+    assert d["daily_remaining"] == "35000.00"  # tier 1: 50k a day since 2026-12-09
 
 
 @pytest.mark.asyncio

@@ -96,7 +96,7 @@ After a ₦100 bill [P7-34]:
 | `card_funding_enabled` | `false` means hide card top-up. Add money is by bank transfer to the account number. |
 | `bank_transfers_enabled` | shows "Send to bank" (phase 6). |
 | `spend_locked` / `spend_locked_reason` | a separate lock, see trap 4.2. Always `false` / `null` in this run. |
-| `balance_cap` | **can change** after activation: `300000.00` in [P7-31], `500000.00` in [P7-34], same user, minutes apart. Always render it from the latest read. |
+| `balance_cap` | **can change** after activation: `300000.00` in [P7-31], `500000.00` in [P7-34], same user, minutes apart. Always render it from the latest read. (Captured before 2026-12-09, when tier 1 capped at 300000.00; today tiers 0 and 1 cap at 200000.00, see `fe-integration-guide-ui-account-limits.md`.) |
 
 ### 3.2 `GET /api/v1/account/bank`
 

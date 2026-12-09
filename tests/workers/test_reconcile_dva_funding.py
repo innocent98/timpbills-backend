@@ -230,8 +230,8 @@ def test_orphaned_non_dva_backlog_does_not_starve_genuine_recovery(db_session):
 def test_over_cap_stuck_tx_credits_full_and_locks(db_session):
     """Over-cap landed money is never rejected: the sweep credits in full and
     spend-locks the wallet (LOCK policy), same as the live DVA path."""
-    # Balance ₦48k, cap ₦50k, funding ₦5k -> ₦53k over cap.
-    user, wallet = _seed_user_wallet(db_session, balance="48000.00", cap="50000.00")
+    # Balance ₦198k, cap ₦200k, funding ₦5k -> ₦203k over cap.
+    user, wallet = _seed_user_wallet(db_session, balance="198000.00", cap="200000.00")
     tx = _seed_funding_tx(db_session, user, amount="5000.00")
 
     result = _run_sweep(db_session)
@@ -239,7 +239,7 @@ def test_over_cap_stuck_tx_credits_full_and_locks(db_session):
     assert result["recovered"] == 1
     db_session.expire_all()
     w = db_session.query(Wallet).filter(Wallet.user_id == user.id).one()
-    assert w.balance == Decimal("53000.00")
+    assert w.balance == Decimal("203000.00")
     assert w.spend_locked is True
     fresh = db_session.query(Transaction).filter(Transaction.id == tx.id).one()
     assert fresh.status == TransactionStatus.success

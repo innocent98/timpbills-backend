@@ -42,7 +42,7 @@ from app.services.virtual_account_service import (
     VirtualAccountService,
     WalletOnAnchor,
 )
-from app.services.wallet_service import WalletService
+from app.services.wallet_service import WalletService, live_cap_value
 from app.utils.responses import success
 
 log = logging.getLogger(__name__)
@@ -75,7 +75,8 @@ async def get_wallet(
     public = public_switch_on(db)
     body = WalletResponse(
         balance=w.balance,
-        balance_cap=w.balance_cap,
+        # The tier's cap now, not the stored column (it lags until a credit).
+        balance_cap=live_cap_value(user.kyc_level),
         provider=provider,
         card_funding_enabled=w.provider is not WalletProvider.anchor and not public,
         frozen_until_bvn=(
@@ -191,9 +192,14 @@ async def fund_wallet(
         # client a clear error + a `remaining_headroom` to drive an "Upgrade
         # KYC" CTA.
         wallet_row = wallet_svc.get_or_create(user_id=user.id)
+        # The live tier cap, the same one the charge.success credit re-reads. The
+        # stored column lags until a credit lands (2026-12: a tier 1 wallet can
+        # still say 300k when the cap is 200k), and passing here on a stale cap
+        # would leave the user's money at Paystack behind a refused credit.
+        cap = live_cap_value(user.kyc_level)
         projected = wallet_row.balance + body.amount
-        if projected > wallet_row.balance_cap:
-            remaining = max(wallet_row.balance_cap - wallet_row.balance, Decimal("0"))
+        if projected > cap:
+            remaining = max(cap - wallet_row.balance, Decimal("0"))
             raise HTTPException(
                 status_code=422,
                 detail={
@@ -204,7 +210,7 @@ async def fund_wallet(
                     ),
                     "details": {
                         "remaining_headroom": str(remaining),
-                        "balance_cap":        str(wallet_row.balance_cap),
+                        "balance_cap":        str(cap),
                     },
                 },
             )

@@ -298,7 +298,7 @@ def test_apply_does_not_commit_when_user_has_no_wallet(db_session):
     assert res.outcome is InboundOutcome.credited
     assert _bal(db_session, user) == Decimal("1000.00")
     assert db_session.query(Wallet).filter_by(user_id=user.id).one().balance_cap == Decimal(
-        "300000.00"
+        "200000.00"
     )
 
 

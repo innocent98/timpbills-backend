@@ -16,12 +16,13 @@ from app.db.models.user import KycLevel, User
 from app.db.models.wallet import Wallet
 from app.db.models.wallet_credit_key import WalletCreditKey
 
-# Naira caps per KYC tier, from PRD §13 (spec §2 — 4-tier table). Only the
-# max-balance cap is enforced here; per-txn/daily limits are display-only
-# and live elsewhere. tier_3 is unlimited: `None` means "no cap enforced".
+# Naira max balance per KYC tier. Tier table decided by Adebayo on 2026-12-09
+# (tiers 0 and 1: 200k, tier 2: 500k, tier 3: unlimited); it replaced the PRD §13
+# caps (t0 50k, t1 300k). Only the max-balance cap is enforced here; per-transfer
+# and daily limits live in ``outbound_limit_service``. `None` means "no cap".
 _KYC_CAPS: dict[KycLevel, Decimal | None] = {
-    KycLevel.tier_0: Decimal("50000.00"),
-    KycLevel.tier_1: Decimal("300000.00"),
+    KycLevel.tier_0: Decimal("200000.00"),
+    KycLevel.tier_1: Decimal("200000.00"),
     KycLevel.tier_2: Decimal("500000.00"),
     KycLevel.tier_3: None,
 }
@@ -42,6 +43,19 @@ def _resolve_cap(kyc_level: KycLevel) -> Decimal | None:
 def balance_cap_for(kyc_level: KycLevel) -> Decimal | None:
     """Public read of a tier's max wallet balance (``None``: unlimited, tier 3)."""
     return _resolve_cap(kyc_level)
+
+
+def live_cap_value(kyc_level: KycLevel) -> Decimal:
+    """The tier's cap in the shape of the ``wallets.balance_cap`` column (the
+    unlimited sentinel for tier 3).
+
+    Use this, never a wallet row's stored ``balance_cap``: the column is
+    rewritten only when a credit lands, so it keeps an old cap after a tier
+    change or a change to ``_KYC_CAPS`` (2026-12: t0 50k to 200k, t1 300k to
+    200k) until the next credit.
+    """
+    cap = _resolve_cap(kyc_level)
+    return cap if cap is not None else _UNLIMITED_CAP
 
 
 class InsufficientBalance(Exception):
@@ -103,7 +117,7 @@ class WalletService:
         w = self._db.query(Wallet).filter(Wallet.user_id == user_id).first()
         if w is None:
             user = self._db.query(User).filter(User.id == user_id).first()
-            cap = _resolve_cap(user.kyc_level) if user else Decimal("50000.00")
+            cap = _resolve_cap(user.kyc_level if user else KycLevel.tier_0)
             w = Wallet(
                 user_id=user_id,
                 balance=Decimal("0.00"),
@@ -316,7 +330,7 @@ class WalletService:
         if self._db.query(Wallet.id).filter(Wallet.user_id == user_id).first():
             return
         user = self._db.query(User).filter(User.id == user_id).first()
-        cap = _resolve_cap(user.kyc_level) if user else Decimal("50000.00")
+        cap = _resolve_cap(user.kyc_level if user else KycLevel.tier_0)
         self._db.add(
             Wallet(
                 user_id=user_id,

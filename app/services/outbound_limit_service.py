@@ -29,16 +29,28 @@ MIN_TRANSFER = Decimal("50.00")
 
 # (per transfer, per day), N1. These are the DEFAULTS: the live values are read
 # from ``app_settings`` (keys below, changed through the approval flow) and fall
-# back to these when no row exists, so behaviour is unchanged until someone sets one.
-_LOW_TIER = (Decimal("100000.00"), Decimal("200000.00"))
+# back to these when no row exists.
+#
+# Tier table decided by Adebayo on 2026-12-09 ("max daily trans for tier 0/1
+# should be 50k ... tier 2 should be 200k/500k, and tier 3 should be
+# 5m/unlimited"). Tiers 0 and 1 send 50k per transfer because a single transfer
+# can never exceed the daily total. Balance caps live in ``wallet_service``.
+_TIER_0_1 = (Decimal("50000.00"), Decimal("50000.00"))
+_TIER_2 = (Decimal("100000.00"), Decimal("200000.00"))
 _TIER_3 = (Decimal("5000000.00"), Decimal("5000000.00"))
-_LOW_KEYS = ("outbound_limit_per_tx_tier0_2", "outbound_limit_per_day_tier0_2")
-_TIER_3_KEYS = ("outbound_limit_per_tx_tier3", "outbound_limit_per_day_tier3")
 TIER_LIMITS: dict[KycLevel, tuple[Decimal, Decimal]] = {
-    KycLevel.tier_0: _LOW_TIER,
-    KycLevel.tier_1: _LOW_TIER,
-    KycLevel.tier_2: _LOW_TIER,
+    KycLevel.tier_0: _TIER_0_1,
+    KycLevel.tier_1: _TIER_0_1,
+    KycLevel.tier_2: _TIER_2,
     KycLevel.tier_3: _TIER_3,
+}
+# Setting keys per tier, (per transfer, per day). Tiers 0 and 1 share one pair.
+_TIER_0_1_KEYS = ("outbound_limit_per_tx_tier0_1", "outbound_limit_per_day_tier0_1")
+TIER_KEYS: dict[KycLevel, tuple[str, str]] = {
+    KycLevel.tier_0: _TIER_0_1_KEYS,
+    KycLevel.tier_1: _TIER_0_1_KEYS,
+    KycLevel.tier_2: ("outbound_limit_per_tx_tier2", "outbound_limit_per_day_tier2"),
+    KycLevel.tier_3: ("outbound_limit_per_tx_tier3", "outbound_limit_per_day_tier3"),
 }
 
 COUNTED_TYPES: tuple[TransactionType, ...] = (
@@ -60,10 +72,15 @@ class OutboundLimitService:
         self._settings = AppSettingService(db=db, ttl_seconds=60)
 
     def limits_for(self, user: User) -> tuple[Decimal, Decimal]:
-        """(per transfer, per day) for the user's tier, from settings (cached 60 s
-        per service instance) with the N1 defaults as fallback."""
-        default = TIER_LIMITS.get(user.kyc_level, _LOW_TIER)
-        keys = _TIER_3_KEYS if default is _TIER_3 else _LOW_KEYS
+        """(per transfer, per day) for the user's tier."""
+        return self.limits_for_level(user.kyc_level)
+
+    def limits_for_level(self, level: KycLevel) -> tuple[Decimal, Decimal]:
+        """(per transfer, per day) for a tier, from settings (cached 60 s per
+        service instance) with the defaults above as fallback. Unknown tiers get
+        the strictest pair."""
+        default = TIER_LIMITS.get(level, _TIER_0_1)
+        keys = TIER_KEYS.get(level, _TIER_0_1_KEYS)
         per_tx, per_day = (
             read_bounded_decimal(
                 self._settings, key, default=fallback, lo=Decimal("1000"), hi=Decimal("20000000")

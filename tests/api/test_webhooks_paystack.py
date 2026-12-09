@@ -252,7 +252,7 @@ async def test_charge_success_over_kyc_cap_does_not_commit_partial_state(
 
     _tokens, headers = await _seed_logged_in_user(client)
 
-    # Seed wallet near tier-0 cap (₦50,000). A ₦5,000 funding will overshoot.
+    # Seed wallet near tier-0 cap (₦200,000). A ₦5,000 funding will overshoot.
     user_row = db_session.query(User).filter(User.email == "e@e.co").one()
     existing_wallet = (
         db_session.query(Wallet).filter(Wallet.user_id == user_row.id).first()
@@ -260,12 +260,12 @@ async def test_charge_success_over_kyc_cap_does_not_commit_partial_state(
     if existing_wallet is None:
         existing_wallet = Wallet(
             user_id=user_row.id,
-            balance=Decimal("46000.00"),
-            balance_cap=Decimal("50000.00"),
+            balance=Decimal("196000.00"),
+            balance_cap=Decimal("200000.00"),
         )
         db_session.add(existing_wallet)
     else:
-        existing_wallet.balance = Decimal("46000.00")
+        existing_wallet.balance = Decimal("196000.00")
     db_session.commit()
 
     # Seed the tx + payment directly, bypassing the pre-flight gate.
@@ -301,7 +301,7 @@ async def test_charge_success_over_kyc_cap_does_not_commit_partial_state(
     # Wallet balance unchanged — no partial credit committed.
     db_session.expire_all()
     w = db_session.query(Wallet).filter(Wallet.user_id == user_row.id).one()
-    assert w.balance == Decimal("46000.00")
+    assert w.balance == Decimal("196000.00")
 
     # No refund tx was created.
     list_r = await client.get("/api/v1/transactions", headers=headers)
@@ -397,13 +397,13 @@ async def test_charge_failed_refund_over_kyc_cap_credits_in_full_and_locks(db_se
     if wallet is None:
         wallet = Wallet(
             user_id=user_id,
-            balance=Decimal("48000.00"),
-            balance_cap=Decimal("50000.00"),
+            balance=Decimal("198000.00"),
+            balance_cap=Decimal("200000.00"),
         )
         db_session.add(wallet)
     else:
-        wallet.balance = Decimal("48000.00")
-        wallet.balance_cap = Decimal("50000.00")
+        wallet.balance = Decimal("198000.00")
+        wallet.balance_cap = Decimal("200000.00")
     db_session.commit()
 
     # Original outbound tx: ₦5000 airtime that was debited from the wallet
@@ -434,7 +434,7 @@ async def test_charge_failed_refund_over_kyc_cap_credits_in_full_and_locks(db_se
 
     db_session.expire_all()
     w = db_session.query(Wallet).filter(Wallet.user_id == user_id).one()
-    assert w.balance == Decimal("53000.00")
+    assert w.balance == Decimal("203000.00")
     assert w.spend_locked is True
 
     list_r = await client.get("/api/v1/transactions", headers=headers)

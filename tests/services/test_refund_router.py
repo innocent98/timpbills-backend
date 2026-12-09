@@ -185,12 +185,12 @@ def test_paystack_refund_over_cap_credits_in_full_and_locks_spend(db_session):
     """Refunded money is the user's own: a refund that lands above the KYC cap
     (wallet funded meanwhile, or tier lowered) must credit in full and lock
     outbound spend, never raise and leave the refund pending forever."""
-    e = _env(db_session, provider=WalletProvider.paystack, balance="49500.00")
+    e = _env(db_session, provider=WalletProvider.paystack, balance="199500.00")
     orig = _original(e, amount="5000.00", status=TransactionStatus.failed)
     out = credit_refund_ex(db_session, original_tx=orig, amount=Decimal("5000.00"), reason="r")
     assert out.was_created and not out.deferred
     assert out.refund.status is TransactionStatus.success
-    assert _mirror(e) == Decimal("54500.00")
+    assert _mirror(e) == Decimal("204500.00")
     w = db_session.query(Wallet).filter_by(user_id=e.user.id).one()
     assert w.spend_locked is True
     assert w.spend_locked_reason.value == "over_cap"

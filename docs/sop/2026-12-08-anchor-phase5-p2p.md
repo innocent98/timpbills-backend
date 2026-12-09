@@ -20,7 +20,7 @@ Phase 4 moved money out to bills. Users still could not pay each other. A Timpbi
 Owner decisions (Adebayo, 2026-12-07):
 | # | Decision |
 |---|---|
-| N1 | Tier 2 and below: N100,000 per transfer, N200,000 per day. Tier 3: N5,000,000 and N5,000,000. Minimum N50 |
+| N1 | Tier 2 and below: N100,000 per transfer, N200,000 per day. Tier 3: N5,000,000 and N5,000,000. Minimum N50. **Superseded 2026-12-09** for tiers 0 and 1 (N50,000 per transfer and per day): see `docs/sop/2026-12-09-tier-limits.md` |
 | N2 | P2P counts toward the one shared daily total (phase 6 bank transfers join it); bills and gift cards do not |
 | N3 | Find a person by phone number or Timpbills account number (the Providus NUBAN). No tags (no column) |
 | N4 | The FULL BVN-verified name is shown (lookup, confirm sheet, receipts, push). No phone, account number or user id is returned |

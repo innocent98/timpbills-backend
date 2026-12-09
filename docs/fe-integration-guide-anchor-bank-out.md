@@ -219,7 +219,7 @@ Push bodies (from the backend code, `app/services/notification_service.py`; **NO
 Push routing: all three open the transaction by `reference`. The iOS simulator pass (plan Task 11) covers the device side.
 
 ## Caveats
-- **Staging only:** the sender is test user 2, tier 1, linked to sandbox probe B by a staging script. Tier 1 limits apply (₦100,000 per transfer, ₦200,000 a day).
+- **Staging only:** the sender is test user 2, tier 1, linked to sandbox probe B by a staging script. Tier 1 limits applied at capture time (₦100,000 per transfer, ₦200,000 a day); since the tier table of 2026-12-09 tier 1 sends ₦50,000 per transfer and ₦50,000 a day.
 - The run leaves test user 2's mirror about ₦160 above Anchor (two simulated reversals, and the ₦50 duty the sandbox never took). Expected; see the captures README.
 - The real `nip.transfer.initiated` and `.successful` webhooks reached staging and carry ids only [P6-81], [P6-82]. The FE never depends on a webhook.
 - `999999` "NIP VIRTUAL BANK" is a real entry in Anchor's bank list and resolves 200; use a code outside the list to see `BANK_NOT_SUPPORTED` [P6-07].

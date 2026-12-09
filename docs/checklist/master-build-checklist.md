@@ -586,3 +586,17 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
   - [x] Route, service, tests, local captures, FE guide, SOP
   - [ ] CI green, merged
 - [ ] Gap 4 (bank health) deliberately not built: no real per-bank measure; needs a product decision
+
+## 🟨 Tier limits of 2026-12-09 (`feature/tier-limits-2026-12`; Adebayo: t0/1 50k a day and 200k max, t2 200k/500k, t3 5m/unlimited)
+
+- [ ] New tier table enforced (SOP `docs/sop/2026-12-09-tier-limits.md`, FE guide `docs/fe-integration-guide-ui-account-limits.md`)
+  - [x] Outbound limits: t0/1 50k per transfer and 50k a day; t2 and t3 unchanged
+  - [x] Settings split `*_tier0_2` into `*_tier0_1` and `*_tier2`; migration 202612180005 moves stored rows (round trip on scratch PG)
+  - [x] Balance caps t0 = t1 = 200k; card funding pre-check, `GET /wallet` and admin detail read the live tier cap
+  - [x] `/account/limits` follows approved setting changes
+  - [x] Over-cap bank credits: existing LOCK behaviour pinned by tests
+  - [x] Counts-only report `scripts/report_tier_cap_exposure.py`
+  - [x] Tests, captures re-run, FE guide, SOP
+  - [ ] CI green, merged
+  - [ ] Staging and production counts; any notice to tier 1 users above 200k (lead)
+
