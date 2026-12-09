@@ -7,39 +7,18 @@
     }
   },
   "response": {
-    "status": 202,
+    "status": 200,
     "body": {
       "success": true,
       "data": {
-        "approval_required": true,
-        "approval": {
-          "id": "f68bf3a9-f82e-4633-84e6-15a4329fdd5f",
-          "action_type": "refund.large",
-          "summary": {
-            "reference": "APR-DEMO-BIG",
-            "amount": "75000.00",
-            "allow_non_failed": false
-          },
-          "status": "pending",
-          "reason": "Provider failed, charged",
-          "requested_by": {
-            "id": "dde7c6de-13d7-4726-9297-31dbf2d63fa1",
-            "email": "finance@approvals.example.com",
-            "full_name": "Finance Capture"
-          },
-          "requested_at": "2026-12-09T18:27:08.409964+00:00",
-          "expires_at": "2026-12-10T18:27:08.409964+00:00",
-          "decided_by": null,
-          "decided_at": null,
-          "decision_reason": null,
-          "self_approved": false,
-          "executed_at": null,
-          "you_can_approve": false,
-          "you_can_reject": false
-        }
+        "transaction_reference": "APR-DEMO-BIG",
+        "transaction_status": "refunded",
+        "refund_reference": "202612091933TMPR73e9f2ENYMGQZYB0",
+        "refund_amount": "75000.00",
+        "was_created": false
       },
       "error": null,
-      "request_id": "8002d186f4ba49e0b5f030c9f4ca46f7"
+      "request_id": "899d3e0a762841139519e70c8c355e06"
     }
   }
 }

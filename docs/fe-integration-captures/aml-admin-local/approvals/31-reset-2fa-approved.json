@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/approvals/f2451426-afd7-45af-b7dd-677d1f7b1c4d/approve",
+    "body": {}
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "f2451426-afd7-45af-b7dd-677d1f7b1c4d",
+        "action_type": "admin.reset_2fa",
+        "summary": {
+          "admin": "victim@approvals.example.com"
+        },
+        "status": "executed",
+        "reason": "Lost their phone",
+        "requested_by": {
+          "id": "7e2ecad5-ad8f-4e01-956f-9377f07da73e",
+          "email": "boss@approvals.example.com",
+          "full_name": "Boss Capture"
+        },
+        "requested_at": "2026-12-09T18:33:26.908811+00:00",
+        "expires_at": "2026-12-10T18:33:26.908811+00:00",
+        "decided_by": {
+          "id": "b2334ed1-a8ab-494a-a6f1-ee0c945fab5f",
+          "email": "second@approvals.example.com",
+          "full_name": "Second Capture"
+        },
+        "decided_at": "2026-12-09T18:33:26.918351+00:00",
+        "decision_reason": null,
+        "self_approved": false,
+        "executed_at": "2026-12-09T18:33:26.918351+00:00",
+        "you_can_approve": false,
+        "you_can_reject": false,
+        "sessions_revoked": true
+      },
+      "error": null,
+      "request_id": "3146dc479bf744b6a3ff8060eb167bd2"
+    }
+  }
+}

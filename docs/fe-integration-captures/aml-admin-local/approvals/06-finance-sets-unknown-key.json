@@ -12,7 +12,7 @@
     "body": {
       "success": false,
       "data": null,
-      "request_id": "3727f863e40641eb9ea53b665b46e522",
+      "request_id": "414ccd359208491581dd5011fcbf12dd",
       "error": {
         "code": "SETTING_UNKNOWN",
         "message": "That setting does not exist.",

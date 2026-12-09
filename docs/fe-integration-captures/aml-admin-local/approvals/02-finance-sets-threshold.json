@@ -14,7 +14,7 @@
       "data": {
         "approval_required": true,
         "approval": {
-          "id": "4ad792c6-8ee8-4bc4-a4da-dc8cc5149218",
+          "id": "27726288-6bdf-46f1-806a-63b4186eeb4d",
           "action_type": "setting.change",
           "summary": {
             "setting": "refund_approval_threshold",
@@ -23,12 +23,12 @@
           "status": "pending",
           "reason": "Volume grew, raise the review line",
           "requested_by": {
-            "id": "dde7c6de-13d7-4726-9297-31dbf2d63fa1",
+            "id": "52d1f421-a534-44ab-83a6-dc1c6bb4bd8b",
             "email": "finance@approvals.example.com",
             "full_name": "Finance Capture"
           },
-          "requested_at": "2026-12-09T18:27:07.634260+00:00",
-          "expires_at": "2026-12-10T18:27:07.634260+00:00",
+          "requested_at": "2026-12-09T18:33:26.445269+00:00",
+          "expires_at": "2026-12-10T18:33:26.445269+00:00",
           "decided_by": null,
           "decided_at": null,
           "decision_reason": null,
@@ -39,7 +39,7 @@
         }
       },
       "error": null,
-      "request_id": "ff105f1ddbb94c86babaf893dca182b4"
+      "request_id": "012fbb9f2d59427590a0bdcc6c9d8370"
     }
   }
 }

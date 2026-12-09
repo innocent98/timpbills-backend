@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "POST",
-    "path": "/api/v1/admin/approvals/eb9d5409-b13c-4c8a-b295-70fa2df8f56e/approve",
+    "path": "/api/v1/admin/approvals/517eb279-d536-499a-a254-ef692171998e/approve",
     "body": {
       "break_glass": true,
       "reason": "Out of hours: second approver unreachable, ticket 1042"
@@ -12,7 +12,7 @@
     "body": {
       "success": true,
       "data": {
-        "id": "eb9d5409-b13c-4c8a-b295-70fa2df8f56e",
+        "id": "517eb279-d536-499a-a254-ef692171998e",
         "action_type": "setting.change",
         "summary": {
           "setting": "refund_approval_threshold",
@@ -21,26 +21,26 @@
         "status": "executed",
         "reason": "Urgent, second approver unavailable",
         "requested_by": {
-          "id": "1433a071-653c-4d78-84b3-140c201666d3",
+          "id": "7e2ecad5-ad8f-4e01-956f-9377f07da73e",
           "email": "boss@approvals.example.com",
           "full_name": "Boss Capture"
         },
-        "requested_at": "2026-12-09T18:27:08.533254+00:00",
-        "expires_at": "2026-12-10T18:27:08.533254+00:00",
+        "requested_at": "2026-12-09T18:33:26.937837+00:00",
+        "expires_at": "2026-12-10T18:33:26.937837+00:00",
         "decided_by": {
-          "id": "1433a071-653c-4d78-84b3-140c201666d3",
+          "id": "7e2ecad5-ad8f-4e01-956f-9377f07da73e",
           "email": "boss@approvals.example.com",
           "full_name": "Boss Capture"
         },
-        "decided_at": "2026-12-09T18:27:08.555076+00:00",
+        "decided_at": "2026-12-09T18:33:26.964848+00:00",
         "decision_reason": "Out of hours: second approver unreachable, ticket 1042",
         "self_approved": true,
-        "executed_at": "2026-12-09T18:27:08.555076+00:00",
+        "executed_at": "2026-12-09T18:33:26.964848+00:00",
         "you_can_approve": false,
         "you_can_reject": false
       },
       "error": null,
-      "request_id": "9e405f59291440b8bdbe28dac5da1ac2"
+      "request_id": "e62b0150579f4685944c2a5b3badea9f"
     }
   }
 }

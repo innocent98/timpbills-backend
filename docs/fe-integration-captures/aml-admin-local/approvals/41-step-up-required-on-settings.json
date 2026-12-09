@@ -12,7 +12,7 @@
     "body": {
       "success": false,
       "data": null,
-      "request_id": "7b1025c457ec4d1183491547608a3622",
+      "request_id": "0408adce3e0d49e2bdc2ce02bcf40dd6",
       "error": {
         "code": "STEP_UP_REQUIRED",
         "message": "Confirm with your authenticator code to continue",

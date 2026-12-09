@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "POST",
-    "path": "/api/v1/admin/approvals/4ad792c6-8ee8-4bc4-a4da-dc8cc5149218/approve",
+    "path": "/api/v1/admin/approvals/27726288-6bdf-46f1-806a-63b4186eeb4d/approve",
     "body": {}
   },
   "response": {
@@ -9,7 +9,7 @@
     "body": {
       "success": false,
       "data": null,
-      "request_id": "4afa10f5d3ab4183a20257cc7217a8c8",
+      "request_id": "fc36a144ca0748969425261f7a7b4ac4",
       "error": {
         "code": "APPROVAL_NOT_PENDING",
         "message": "This request is already executed.",

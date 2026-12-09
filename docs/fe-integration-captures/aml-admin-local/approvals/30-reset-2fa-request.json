@@ -5,7 +5,7 @@
     "body": {
       "action_type": "admin.reset_2fa",
       "payload": {
-        "admin_id": "bd09e87b-1e9b-44ba-b4a1-912bed54cafb"
+        "admin_id": "7d629acd-c0f7-46ed-bd58-7f182ba77e2c"
       },
       "reason": "Lost their phone"
     }
@@ -15,7 +15,7 @@
     "body": {
       "success": true,
       "data": {
-        "id": "7b008825-0a7d-4074-883d-72e11acc6eea",
+        "id": "f2451426-afd7-45af-b7dd-677d1f7b1c4d",
         "action_type": "admin.reset_2fa",
         "summary": {
           "admin": "victim@approvals.example.com"
@@ -23,12 +23,12 @@
         "status": "pending",
         "reason": "Lost their phone",
         "requested_by": {
-          "id": "1433a071-653c-4d78-84b3-140c201666d3",
+          "id": "7e2ecad5-ad8f-4e01-956f-9377f07da73e",
           "email": "boss@approvals.example.com",
           "full_name": "Boss Capture"
         },
-        "requested_at": "2026-12-09T18:27:08.518607+00:00",
-        "expires_at": "2026-12-10T18:27:08.518607+00:00",
+        "requested_at": "2026-12-09T18:33:26.908811+00:00",
+        "expires_at": "2026-12-10T18:33:26.908811+00:00",
         "decided_by": null,
         "decided_at": null,
         "decision_reason": null,
@@ -38,7 +38,7 @@
         "you_can_reject": true
       },
       "error": null,
-      "request_id": "d7f1e41d01004ef79ef1bce4f8182e27"
+      "request_id": "f4361132bd454681a2476856951ab661"
     }
   }
 }

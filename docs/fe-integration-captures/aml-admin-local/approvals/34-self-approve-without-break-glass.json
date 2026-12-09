@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "POST",
-    "path": "/api/v1/admin/approvals/226b83b7-ff07-47a7-89f6-38ade249e86d/approve",
+    "path": "/api/v1/admin/approvals/517eb279-d536-499a-a254-ef692171998e/approve",
     "body": {}
   },
   "response": {
@@ -9,7 +9,7 @@
     "body": {
       "success": false,
       "data": null,
-      "request_id": "e4f653c96e1d43e9a98296e8f613d660",
+      "request_id": "c8a9d9dc48454c4eb6a50aeeec53448e",
       "error": {
         "code": "APPROVAL_SELF_APPROVE",
         "message": "A different admin must approve your request.",

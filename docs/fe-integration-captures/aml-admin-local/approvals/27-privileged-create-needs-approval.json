@@ -5,7 +5,7 @@
     "body": {
       "email": "third@approvals.example.com",
       "full_name": "Third Admin",
-      "role": "superadmin",
+      "role": "finance",
       "password": "<generated per run>"
     }
   },
@@ -16,22 +16,22 @@
       "data": {
         "approval_required": true,
         "approval": {
-          "id": "caa55434-bb97-444a-a886-9833032d8abc",
-          "action_type": "admin.create_superadmin",
+          "id": "020b35b5-2ce1-4f4c-8d76-b967a1af8ee0",
+          "action_type": "admin.create_privileged",
           "summary": {
             "email": "third@approvals.example.com",
             "full_name": "Third Admin",
-            "role": "superadmin"
+            "role": "finance"
           },
           "status": "pending",
-          "reason": "Create super admin third@approvals.example.com",
+          "reason": "Create finance admin third@approvals.example.com",
           "requested_by": {
-            "id": "1433a071-653c-4d78-84b3-140c201666d3",
+            "id": "7e2ecad5-ad8f-4e01-956f-9377f07da73e",
             "email": "boss@approvals.example.com",
             "full_name": "Boss Capture"
           },
-          "requested_at": "2026-12-09T18:27:08.472765+00:00",
-          "expires_at": "2026-12-10T18:27:08.472765+00:00",
+          "requested_at": "2026-12-09T18:33:26.867544+00:00",
+          "expires_at": "2026-12-10T18:33:26.867544+00:00",
           "decided_by": null,
           "decided_at": null,
           "decision_reason": null,
@@ -42,7 +42,7 @@
         }
       },
       "error": null,
-      "request_id": "b7a469b2777d465fbdebda54c299b17d"
+      "request_id": "da96c91777a24decb8318371ec8d7af3"
     }
   }
 }

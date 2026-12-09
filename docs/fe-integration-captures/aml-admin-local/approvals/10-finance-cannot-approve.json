@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "POST",
-    "path": "/api/v1/admin/approvals/4ad792c6-8ee8-4bc4-a4da-dc8cc5149218/approve",
+    "path": "/api/v1/admin/approvals/27726288-6bdf-46f1-806a-63b4186eeb4d/approve",
     "body": {}
   },
   "response": {
@@ -9,7 +9,7 @@
     "body": {
       "success": false,
       "data": null,
-      "request_id": "4153271a98004535a5cc5294bc872917",
+      "request_id": "2677518d464c4a87b79a1b67593322cd",
       "error": {
         "code": "ADMIN_FORBIDDEN",
         "message": "Your role does not allow this action",

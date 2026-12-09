@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "POST",
-    "path": "/api/v1/admin/approvals/e024725f-53a4-43e3-be2c-016c8d14429e/reject",
+    "path": "/api/v1/admin/approvals/f68f34bb-4465-4d7d-8798-645cd0186261/reject",
     "body": {
       "reason": "no"
     }
@@ -11,7 +11,7 @@
     "body": {
       "success": false,
       "data": null,
-      "request_id": "30bfa9c035124a5aa17a0b2fca9b8250",
+      "request_id": "652ec7806c054097bfa6507963edc5ea",
       "error": {
         "code": "VALIDATION_ERROR",
         "message": "Validation failed",

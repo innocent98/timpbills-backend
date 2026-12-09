@@ -54,7 +54,7 @@ Why: Anchor requires AML controls and a real admin back-office before approving 
 - [ ] Task 1 admin audit log, hash chained, append only (`feature/aml-admin-audit-log`): built, PR #104 open (replaces closed #96), not merged; ticks when merged and CI green
 - [ ] Task 2 admin roles and permissions, default deny (`feature/aml-admin-roles`): built, PR #105 open (replaces closed #101), stacked on #104, not merged
 - [ ] Task 3 two-factor login and session rules (`feature/aml-admin-2fa`): built, PR open, stacked on #105, not merged
-- [ ] Task 4 settings write path and two-person approvals (`feature/aml-approvals-settings`)
+- [ ] Task 4 settings write path and two-person approvals (`feature/aml-approvals-settings`): built, PR open (stacked on #106), not merged; maker-checker with break-glass, settings registry, limits and refund threshold from settings, expiry sweep, FE guide section 9 with 42 live captures, Opus reviewed (SOP `2026-12-10-aml-approvals-settings.md`)
 - [ ] Task 5a user access states: restrict, suspend, reactivate, close (`feature/aml-user-access-state`)
 - [ ] Task 5b Anchor freeze and unfreeze, frozen-state reconcile (`feature/aml-anchor-freeze`)
 - [ ] Task 6a transaction facts, device capture, extended search (`feature/aml-transaction-facts`)

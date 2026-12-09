@@ -13,7 +13,7 @@
       "data": {
         "approval_required": true,
         "approval": {
-          "id": "92f4ea25-0ce4-4a35-a1ef-11249f66ce05",
+          "id": "d706ad65-191f-4168-9785-ad7dc711ffc5",
           "action_type": "refund.large",
           "summary": {
             "reference": "APR-DEMO-BIG",
@@ -23,12 +23,12 @@
           "status": "pending",
           "reason": "Provider failed, customer charged",
           "requested_by": {
-            "id": "dde7c6de-13d7-4726-9297-31dbf2d63fa1",
+            "id": "52d1f421-a534-44ab-83a6-dc1c6bb4bd8b",
             "email": "finance@approvals.example.com",
             "full_name": "Finance Capture"
           },
-          "requested_at": "2026-12-09T18:27:08.308875+00:00",
-          "expires_at": "2026-12-10T18:27:08.308875+00:00",
+          "requested_at": "2026-12-09T18:33:26.686151+00:00",
+          "expires_at": "2026-12-10T18:33:26.686151+00:00",
           "decided_by": null,
           "decided_at": null,
           "decision_reason": null,
@@ -39,7 +39,7 @@
         }
       },
       "error": null,
-      "request_id": "7620c69a0ae04ebc8a6bb502b84a7177"
+      "request_id": "1a3ac11910704b4380a18ca960d93cc0"
     }
   }
 }

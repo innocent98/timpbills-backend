@@ -144,11 +144,11 @@ sup.req("support-sets-forbidden", "PUT", "/settings/refund_approval_threshold",
 r = fin.req("finance-approvals-mine", "GET", "/approvals/mine")
 aid = r.json()["data"]["items"][0]["id"]
 boss.req("boss-approvals-pending", "GET", "/approvals", params={"status": "pending"})
-fin.req("finance-approves-own-refused", "POST", f"/approvals/{aid}/approve", {})
+fin.req("finance-cannot-approve", "POST", f"/approvals/{aid}/approve", {})
 sup.req("support-approvals-forbidden", "GET", "/approvals")
 r = fin.req("finance-requests-again-same-change", "PUT", "/settings/refund_approval_threshold",
             {"value": "60000.00", "reason": "asking twice"})
-boss.req("boss-approve-without-recent-step-up-ok", "POST", f"/approvals/{aid}/approve", {"reason": "agreed"})
+boss.req("boss-approves", "POST", f"/approvals/{aid}/approve", {"reason": "agreed"})
 boss.req("boss-approve-again", "POST", f"/approvals/{aid}/approve", {})
 fin.req("settings-list-after-approval", "GET", "/settings")
 
@@ -190,12 +190,16 @@ fin.req("refund-large-after-executed", "POST", "/refunds/APR-DEMO-BIG/trigger", 
 r = boss.req("role-change-needs-approval", "PATCH", f"/admins/{victim_id}",
              {"role": "compliance", "reason": "Moved to the compliance desk"})
 role_aid = r.json()["data"]["approval"]["id"]
+boss.req("support-create-direct", "POST", "/admins",
+         {"email": "desk@approvals.example.com", "full_name": "Desk Agent", "role": "support", "password": PW})
 boss.req("privileged-create-needs-approval", "POST", "/admins",
-         {"email": "third@approvals.example.com", "full_name": "Third Admin", "role": "superadmin", "password": PW})
+         {"email": "third@approvals.example.com", "full_name": "Third Admin", "role": "finance", "password": PW})
 boss.req("role-change-approve-by-requester-refused", "POST", f"/approvals/{role_aid}/approve", {})
 boss2.req("role-change-approved", "POST", f"/approvals/{role_aid}/approve", {"reason": "Confirmed with the team lead"})
 r = boss.req("reset-2fa-request", "POST", "/approvals",
              {"action_type": "admin.reset_2fa", "payload": {"admin_id": victim_id}, "reason": "Lost their phone"})
+reset_aid = r.json()["data"]["id"]
+boss2.req("reset-2fa-approved", "POST", f"/approvals/{reset_aid}/approve", {})
 boss.req("approvals-bad-action-type", "POST", "/approvals",
          {"action_type": "refund.manual", "payload": {}, "reason": "should be refused"})
 
@@ -204,12 +208,12 @@ r = boss.quiet("POST", "/approvals", {"action_type": "setting.change",
                                       "payload": {"key": "refund_approval_threshold", "value": "65000.00"},
                                       "reason": "Urgent, second approver unavailable"})
 bg = r.json()["data"]["id"]
+fin.req("finance-break-glass-refused", "POST", f"/approvals/{bg}/approve", {"break_glass": True})
 boss.req("self-approve-without-break-glass", "POST", f"/approvals/{bg}/approve", {})
 boss.req("break-glass-without-reason", "POST", f"/approvals/{bg}/approve", {"break_glass": True})
 boss.req("break-glass-ok", "POST", f"/approvals/{bg}/approve",
          {"break_glass": True, "reason": "Out of hours: second approver unreachable, ticket 1042"})
 boss.req("approvals-self-approved-filter", "GET", "/approvals", params={"self_approved": "true"})
-fin.req("finance-break-glass-refused", "POST", f"/approvals/{bg}/approve", {"break_glass": True})
 
 # break-glass switched off, by a second person
 r = boss.quiet("PUT", "/settings/maker_checker_break_glass_enabled", {"value": False, "reason": "Staff now complete"})

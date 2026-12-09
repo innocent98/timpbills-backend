@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "POST",
-    "path": "/api/v1/admin/approvals/e024725f-53a4-43e3-be2c-016c8d14429e/reject",
+    "path": "/api/v1/admin/approvals/f68f34bb-4465-4d7d-8798-645cd0186261/reject",
     "body": {
       "reason": "Not before the audit review"
     }
@@ -11,7 +11,7 @@
     "body": {
       "success": true,
       "data": {
-        "id": "e024725f-53a4-43e3-be2c-016c8d14429e",
+        "id": "f68f34bb-4465-4d7d-8798-645cd0186261",
         "action_type": "setting.change",
         "summary": {
           "setting": "outbound_limit_per_day_tier0_2",
@@ -20,18 +20,18 @@
         "status": "rejected",
         "reason": "bigger day limit",
         "requested_by": {
-          "id": "dde7c6de-13d7-4726-9297-31dbf2d63fa1",
+          "id": "52d1f421-a534-44ab-83a6-dc1c6bb4bd8b",
           "email": "finance@approvals.example.com",
           "full_name": "Finance Capture"
         },
-        "requested_at": "2026-12-09T18:27:08.025423+00:00",
-        "expires_at": "2026-12-10T18:27:08.025423+00:00",
+        "requested_at": "2026-12-09T18:33:26.554158+00:00",
+        "expires_at": "2026-12-10T18:33:26.554158+00:00",
         "decided_by": {
-          "id": "1433a071-653c-4d78-84b3-140c201666d3",
+          "id": "7e2ecad5-ad8f-4e01-956f-9377f07da73e",
           "email": "boss@approvals.example.com",
           "full_name": "Boss Capture"
         },
-        "decided_at": "2026-12-09T18:27:08.077955+00:00",
+        "decided_at": "2026-12-09T18:33:26.623146+00:00",
         "decision_reason": "Not before the audit review",
         "self_approved": false,
         "executed_at": null,
@@ -39,7 +39,7 @@
         "you_can_reject": false
       },
       "error": null,
-      "request_id": "0ac304a2964847aba5e081cd210de534"
+      "request_id": "0cdff33bfc25487a81490e31b1b61380"
     }
   }
 }
