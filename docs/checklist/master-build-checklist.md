@@ -542,3 +542,9 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
   - [x] Tier, per-transfer and daily limits, usage today, balance max (live from the tier), next tier, tiers table, built on the enforced tables
   - [x] Tests, local captures, FE guide, SOP
   - [ ] CI green, merged
+
+## 🟨 anchor_accounts account number index and uniqueness (`fix/anchor-accounts-bank-number-unique`, 2026-12-09)
+
+- [ ] Migration `202612180003`: index on `account_number`, partial unique `(bank_code, account_number)` and unique number with no stored bank (SOP `docs/sop/2026-12-09-anchor-account-number-unique.md`)
+  - [x] Model indexes, duplicate guard, tests; Postgres round trip and guard proved on a scratch DB
+  - [ ] Re-chained onto the develop head at merge time (lead), CI green, merged
