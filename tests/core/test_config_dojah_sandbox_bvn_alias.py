@@ -20,6 +20,7 @@ _BASE = {
     "DATABASE_URL": "sqlite:///:memory:",
     "FORCE_FAKE_PROVIDERS": False,
     "DOJAH_API_KEY": "real-key",
+    "ITEM_ENCRYPTION_KEYS": "k1:QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE=",  # placeholder test key, not a secret
     "TERMII_API_KEY": "tm-key",
     "RESEND_API_KEY": "re-key",
 }
