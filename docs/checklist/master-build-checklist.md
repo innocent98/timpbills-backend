@@ -591,9 +591,6 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
   - [x] Wording confirmed: staging `Providus Bank`, production `9PSB` (env values in PR #116)
   - [ ] CI green, merged
 
-  - [ ] Same field on frequent banks (#115) and recents/favourites (#109) after they merge
-  - [ ] Logo files from design
-
 ## 🟨 anchor_accounts account number index and uniqueness (`fix/anchor-accounts-bank-number-unique`, 2026-12-09)
 
 - [ ] Migration `202612180003`: index on `account_number`, partial unique `(bank_code, account_number)` and unique number with no stored bank (SOP `docs/sop/2026-12-09-anchor-account-number-unique.md`)
