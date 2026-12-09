@@ -204,3 +204,17 @@ def test_oversized_client_supplied_fields_are_bounded(db_session):
     assert len(row.request_id) == 64 and len(row.ip_address) == 45
     assert len(row.user_agent) == 256 and len(row.target_id) == 64 and len(row.target_type) == 32
     assert AdminAuditService.verify_chain(db_session).ok is True
+
+
+def test_pii_tag_is_keyed_so_a_table_copy_cannot_confirm_a_guess(monkeypatch):
+    """The 6 character tag is an HMAC under a server-held pepper: without the
+    key an attacker cannot hash a guessed email or phone to test for a match."""
+    import hashlib
+
+    from app.core.config import settings
+
+    value = "ada.obi@example.com"
+    tag = mask_for_audit("email", value).split("~")[1]
+    assert tag != hashlib.sha256(value.encode()).hexdigest()[:6]  # not a bare sha256
+    monkeypatch.setattr(settings, "SECRET_KEY", "a-different-server-key")
+    assert mask_for_audit("email", value).split("~")[1] != tag

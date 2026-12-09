@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_admin_session_store, get_db
 from app.core.config import settings
 from app.core.limiter import limiter
+from app.core.logger import log
 from app.core.security import hash_password, verify_password_async
 from app.db.models.admin_user import AdminUser
 from app.services.admin_audit_service import AdminAuditService
@@ -173,9 +174,13 @@ async def admin_logout(
     ] = None,
 ):
     if admin_session:
-        # Logout stays open to a stale cookie (it only clears it); the audit
-        # row is written only when the session still resolves to an admin.
+        # Logout stays open to a stale cookie (it only clears it). Revocation
+        # always wins: the session is deleted FIRST and the audit row is
+        # written afterwards on a best effort basis (only when the session
+        # still resolved to an admin), so an audit failure can never leave a
+        # session alive that the admin asked to end.
         data = await store.get(admin_session)
+        await store.delete(admin_session)
         admin = None
         if data is not None:
             try:
@@ -195,8 +200,7 @@ async def admin_logout(
                 db.commit()
             except Exception:
                 db.rollback()
-                raise
-        await store.delete(admin_session)
+                log.error("admin logout audit write failed admin_id=%s", admin.id)
     response.delete_cookie(
         settings.ADMIN_SESSION_COOKIE_NAME,
         path="/",

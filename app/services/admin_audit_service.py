@@ -10,6 +10,7 @@ for as short a time as possible and never while waiting on a row lock.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -21,6 +22,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.db.models.admin_audit_log import AdminAuditLog
 from app.db.models.admin_user import AdminUser
 
@@ -56,14 +58,22 @@ class ChainReport:
     checked: int
 
 
+def _pii_key() -> bytes:
+    """Server-held pepper for the PII tags, derived from SECRET_KEY, so a copy
+    of the audit table alone cannot be used to confirm a guessed email or
+    phone number."""
+    return hmac.new(settings.SECRET_KEY.encode(), b"admin-audit-pii-v1", hashlib.sha256).digest()
+
+
 def _hash6(value: str) -> str:
-    return hashlib.sha256(value.strip().lower().encode()).hexdigest()[:6]
+    return hmac.new(_pii_key(), value.strip().lower().encode(), hashlib.sha256).hexdigest()[:6]
 
 
 def mask_for_audit(field: str, value: str) -> str:
     """Mask a PII value for storage: ``a***@e***.com~3f2a1b`` (email),
     ``***567~3f2a1b`` (phone), ``A** O**~3f2a1b`` (name). The 6 character
-    suffix is a sha256 prefix of the normalised value."""
+    suffix is a keyed (HMAC-SHA256, server pepper) prefix of the normalised
+    value: whoever holds the value AND the server key can verify a row."""
     key = field.lower()
     if key in _FORBIDDEN_KEYS:
         raise AuditPiiError(f"field {field!r} must never be written to the audit log")

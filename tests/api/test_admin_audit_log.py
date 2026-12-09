@@ -354,3 +354,18 @@ async def test_audit_log_endpoints_require_admin(admin_ctx):
     client, _, _ = admin_ctx
     assert (await client.get(f"{API}/audit-log")).status_code == 401
     assert (await client.get(f"{API}/audit-log/verify")).status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_logout_revokes_session_even_if_audit_write_fails(admin_ctx, login_admin):
+    from app.core.config import settings
+
+    client, db, redis = admin_ctx
+    await login_admin()
+    sid = client.cookies.get(settings.ADMIN_SESSION_COOKIE_NAME)
+    assert await redis.get(f"admin_session:{sid}") is not None
+    with patch.object(AdminAuditService, "record", side_effect=RuntimeError("audit down")):
+        r = await client.post(f"{API}/logout")
+    assert r.status_code == 200
+    assert await redis.get(f"admin_session:{sid}") is None  # session is gone
+    assert _rows(db) == []  # and nothing was half-written
