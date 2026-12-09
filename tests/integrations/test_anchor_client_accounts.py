@@ -372,7 +372,7 @@ async def test_freeze_account_body_probe_p13(make_client):
         seen.update(path=request.url.path, body=json.loads(request.content))
         return httpx.Response(200, json={"data": {"id": ACCT, "attributes": {"frozen": True}}})
 
-    assert await make_client(handler).freeze_account(ACCT, "account_closed") is None
+    assert await make_client(handler).freeze_account(ACCT, "account_closed") is True
     assert seen["path"] == f"/api/v1/accounts/{ACCT}/freeze"
     assert seen["body"] == {
         "data": {

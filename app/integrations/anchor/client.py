@@ -776,12 +776,16 @@ class AnchorClient:
 
     async def freeze_account(
         self, deposit_account_id: str, reason: str, *, freeze_reason: str = "OTHER"
-    ) -> None:
+    ) -> bool:
         """Freeze a deposit account: money out AND money in fail at Anchor
         (``ACCOUNT_FROZEN`` / ``ACCOUNT_FROZEN_DESTINATION``). ``reason`` is the
         description we store at Anchor (never customer text). Idempotent: Anchor's
         400 "Account is already frozen" counts as success (sandbox capture
-        2026-12-09-aml-5b/03); the reason set first is kept."""
+        2026-12-09-aml-5b/03); the reason set first is kept.
+
+        Returns True when THIS call froze the account, False when it was already
+        frozen. Anchor decides that atomically, so a caller that records "we froze
+        it" only on True can never claim a freeze someone else placed."""
         if freeze_reason not in FREEZE_REASONS:
             raise ValueError(f"freeze_reason must be one of {sorted(FREEZE_REASONS)}")
         payload = {
@@ -797,8 +801,9 @@ class AnchorClient:
             )
         except AnchorError as exc:
             if exc.status == 400 and "already frozen" in exc.detail.lower():
-                return
+                return False
             raise
+        return True
 
     async def unfreeze_account(self, deposit_account_id: str) -> None:
         """Lift a freeze. The id goes in the body (``/accounts/{id}/unfreeze`` is a
@@ -811,8 +816,9 @@ class AnchorClient:
                 return
             raise
 
-    async def get_account_frozen(self, deposit_account_id: str) -> bool:
-        """Anchor's ``frozen`` flag for one deposit account (``GET /accounts/{id}``)."""
+    async def get_account_freeze(self, deposit_account_id: str) -> tuple[bool, str | None]:
+        """Anchor's ``frozen`` flag and ``freezeDescription`` for one deposit
+        account (``GET /accounts/{id}``; capture 04 echoes the description)."""
         body = await self._request(
             "GET", f"/api/v1/accounts/{quote(deposit_account_id, safe='')}"
         )
@@ -821,7 +827,11 @@ class AnchorClient:
         frozen = attrs.get("frozen") if isinstance(attrs, dict) else None
         if not isinstance(frozen, bool):
             raise _unreadable()
-        return frozen
+        desc = attrs.get("freezeDescription")
+        return frozen, (desc if isinstance(desc, str) and frozen else None)
+
+    async def get_account_frozen(self, deposit_account_id: str) -> bool:
+        return (await self.get_account_freeze(deposit_account_id))[0]
 
     # ── transport ────────────────────────────────────────────────────────
     async def _request(

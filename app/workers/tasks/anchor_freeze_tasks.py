@@ -67,10 +67,8 @@ def check_anchor_freeze(user_id: str) -> bool | None:
         db.close()
 
 
-async def reconcile_impl(db, client: Any) -> dict[str, int]:
-    """Check every account that should be frozen by us, or that we froze, or whose
-    last attempt failed; on a mismatch (or a stored failure) converge it."""
-    rows = (
+def _candidate_page(db, after: UUID | None, limit: int) -> list[UUID]:
+    q = (
         db.query(AnchorAccount.user_id)
         .join(User, User.id == AnchorAccount.user_id)
         .filter(AnchorAccount.deposit_account_id.isnot(None))
@@ -84,29 +82,41 @@ async def reconcile_impl(db, client: Any) -> dict[str, int]:
                 AnchorAccount.compliance_freeze_error.isnot(None),
             )
         )
-        .order_by(AnchorAccount.user_id)
-        .limit(RECONCILE_BATCH)
-        .all()
     )
+    if after is not None:
+        q = q.filter(AnchorAccount.user_id > after)
+    return [uid for (uid,) in q.order_by(AnchorAccount.user_id).limit(limit).all()]
+
+
+async def reconcile_impl(db, client: Any) -> dict[str, int]:
+    """Check EVERY account that should be frozen by us, or that we froze, or whose
+    last attempt failed (keyset pages of ``RECONCILE_BATCH``, so no row is ever
+    starved); on a mismatch or a stored failure, converge it."""
     counts = {"checked": 0, "agreed": 0, "repaired": 0, "failed": 0, "unknown": 0}
-    for (user_id,) in rows:
-        counts["checked"] += 1
-        had_error = (
-            db.query(AnchorAccount.compliance_freeze_error)
-            .filter(AnchorAccount.user_id == user_id)
-            .scalar()
-        )
-        agreed = await afs.check(db, client, user_id)
-        db.commit()
-        if agreed is True and not had_error:
-            counts["agreed"] += 1
-            continue
-        if agreed is None and not had_error:
-            counts["unknown"] += 1
-            continue
-        outcome = await afs.converge(db, client, user_id)
-        counts["failed" if outcome is afs.FreezeOutcome.failed else "repaired"] += 1
-    return counts
+    after: UUID | None = None
+    while True:
+        page = _candidate_page(db, after, RECONCILE_BATCH)
+        db.commit()  # end the read transaction between pages
+        if not page:
+            return counts
+        after = page[-1]
+        for user_id in page:
+            counts["checked"] += 1
+            had_error = (
+                db.query(AnchorAccount.compliance_freeze_error)
+                .filter(AnchorAccount.user_id == user_id)
+                .scalar()
+            )
+            agreed = await afs.check(db, client, user_id)
+            db.commit()
+            if agreed is True and not had_error:
+                counts["agreed"] += 1
+                continue
+            if agreed is None and not had_error:
+                counts["unknown"] += 1
+                continue
+            outcome = await afs.converge(db, client, user_id)
+            counts["failed" if outcome is afs.FreezeOutcome.failed else "repaired"] += 1
 
 
 @celery_app.task(name="app.workers.tasks.anchor_freeze_tasks.reconcile_anchor_freezes")

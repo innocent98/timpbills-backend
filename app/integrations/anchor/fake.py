@@ -655,15 +655,18 @@ class FakeAnchorClient:
 
     async def freeze_account(
         self, deposit_account_id: str, reason: str, *, freeze_reason: str = "OTHER"
-    ) -> None:
-        """Like the sandbox: idempotent, blocks money out and money in, and an
-        unknown id is 400 "Invalid Account Id."."""
+    ) -> bool:
+        """Like the sandbox: idempotent (True only when this call froze it), blocks
+        money out and money in, and an unknown id is 400 "Invalid Account Id."."""
         self._maybe_fail()
         if deposit_account_id not in self._accounts:
             raise AnchorError(400, "Invalid Account Id.")
-        self.frozen.setdefault(deposit_account_id, reason)
+        if deposit_account_id in self.frozen:
+            return False
+        self.frozen[deposit_account_id] = reason
         self.frozen_destination.add(deposit_account_id)
-        self.freeze_reasons.setdefault(deposit_account_id, freeze_reason)
+        self.freeze_reasons[deposit_account_id] = freeze_reason
+        return True
 
     async def unfreeze_account(self, deposit_account_id: str) -> None:
         self._maybe_fail()
@@ -673,8 +676,11 @@ class FakeAnchorClient:
         self.frozen_destination.discard(deposit_account_id)
         self.freeze_reasons.pop(deposit_account_id, None)
 
-    async def get_account_frozen(self, deposit_account_id: str) -> bool:
+    async def get_account_freeze(self, deposit_account_id: str) -> tuple[bool, str | None]:
         self._maybe_fail()
         if deposit_account_id not in self._accounts:
             raise AnchorError(400, "Invalid Account Id.")
-        return deposit_account_id in self.frozen
+        return deposit_account_id in self.frozen, self.frozen.get(deposit_account_id)
+
+    async def get_account_frozen(self, deposit_account_id: str) -> bool:
+        return (await self.get_account_freeze(deposit_account_id))[0]

@@ -10,8 +10,11 @@ and again by the daily reconcile:
 - any other state: we unfreeze ONLY an account we froze ourselves
   (``compliance_frozen_at`` set). A freeze placed by Anchor, by the dashboard or
   by account deletion is never lifted here.
-- an account that was already frozen by someone else when we came to freeze it
-  is not claimed as ours (so a later reactivation cannot lift it); ops is told.
+- we claim a freeze only when OUR call froze it (Anchor answers "already
+  frozen" atomically), so a freeze someone else placed first is never claimed,
+  and a later reactivation cannot lift it; ops is told.
+- before lifting, we read the description back from Anchor and lift only an
+  ``aml_*`` freeze (ours), in case ours was lifted and someone re-froze it.
 
 A failure never undoes or blocks the suspension: the user stays suspended
 locally, the error is stored on the row and ops is alerted. Ids and enums only
@@ -60,6 +63,10 @@ def freeze_description(reason_code: str | None) -> str:
     return f"aml_{reason_code or 'other'}"
 
 
+def is_our_description(desc: str | None) -> bool:
+    return isinstance(desc, str) and desc.startswith("aml_")
+
+
 def ops_alert(kind: str, user_id: Any, detail: str = "") -> None:
     """ERROR log (Sentry) plus a best-effort ops email. Ids and enums only."""
     log.error("ops_alert kind=%s user_id=%s detail=%s", kind, user_id, detail)
@@ -103,23 +110,36 @@ async def converge(db: Session, client: Any, user_id: UUID) -> FreezeOutcome:
     want_frozen = user.access_state in FREEZE_STATES
     try:
         if want_frozen:
-            if acct.compliance_frozen_at is None and await client.get_account_frozen(account_id):
-                acct.compliance_freeze_error = None
-                db.commit()
-                ops_alert("anchor_frozen_elsewhere", user_id,
-                          "account already frozen at Anchor; not ours to lift later")
-                return FreezeOutcome.frozen_elsewhere
-            await client.freeze_account(
+            froze = await client.freeze_account(
                 account_id, freeze_description(user.access_reason_code),
                 freeze_reason=anchor_freeze_reason(user.access_reason_code),
             )
-            if acct.compliance_frozen_at is None:
-                acct.compliance_frozen_at = datetime.now(UTC)
             acct.compliance_freeze_error = None
+            if froze or acct.compliance_frozen_at is not None:
+                # Ours: this call froze it, or we already hold it (a repeat).
+                if acct.compliance_frozen_at is None:
+                    acct.compliance_frozen_at = datetime.now(UTC)
+                db.commit()
+                return FreezeOutcome.frozen
+            # Anchor said "already frozen" and we hold no claim: someone else's
+            # freeze. The money is stopped either way, but we must never lift it.
             db.commit()
-            return FreezeOutcome.frozen
+            ops_alert("anchor_frozen_elsewhere", user_id,
+                      "account already frozen at Anchor; not ours to lift later")
+            return FreezeOutcome.frozen_elsewhere
         if acct.compliance_frozen_at is not None:
-            await client.unfreeze_account(account_id)
+            frozen, desc = await client.get_account_freeze(account_id)
+            if frozen and not is_our_description(desc):
+                # Our freeze was lifted (e.g. in the dashboard) and someone froze
+                # it again for their own reason: drop our claim, leave theirs.
+                acct.compliance_frozen_at = None
+                acct.compliance_freeze_error = None
+                db.commit()
+                ops_alert("anchor_frozen_elsewhere", user_id,
+                          "freeze at Anchor is no longer ours; left in place")
+                return FreezeOutcome.frozen_elsewhere
+            if frozen:
+                await client.unfreeze_account(account_id)
             acct.compliance_frozen_at = None
             acct.compliance_freeze_error = None
             db.commit()

@@ -283,3 +283,57 @@ def test_restrict_through_the_service_does_not_freeze(db_session, user, wired):
     comp = _admin(db_session, "comp5b3@example.com")
     UserAccessService.restrict(db_session, actor=comp, user_id=user.id, reason_code="aml_alert")
     assert ACCT not in wired.frozen
+
+
+# ----- ownership races and paging (security review) --------------------------------
+
+async def test_freeze_placed_between_check_and_call_is_not_claimed(db_session, user, fake, alerts):
+    """No read-then-freeze window: ownership comes from the freeze call's own answer."""
+    real = fake.freeze_account
+
+    async def racing_freeze(acct_id, desc, *, freeze_reason="OTHER"):
+        await real(acct_id, "dashboard_hold")  # someone else wins the race
+        return await real(acct_id, desc, freeze_reason=freeze_reason)
+
+    fake.freeze_account = racing_freeze
+    _set_state(db_session, user, UserAccessState.suspended)
+    assert await afs.converge(db_session, fake, user.id) is FO.frozen_elsewhere
+    assert _acct(db_session, user).compliance_frozen_at is None
+    _set_state(db_session, user, UserAccessState.active, None)
+    await afs.converge(db_session, fake, user.id)
+    assert fake.frozen[ACCT] == "dashboard_hold"  # never lifted
+
+
+async def test_refrozen_by_someone_else_is_not_unfrozen(db_session, user, fake, alerts):
+    """Ours was lifted in the dashboard, then frozen again for another reason:
+    reactivation drops our claim and leaves their freeze."""
+    _set_state(db_session, user, UserAccessState.suspended)
+    await afs.converge(db_session, fake, user.id)
+    await fake.unfreeze_account(ACCT)
+    await fake.freeze_account(ACCT, "court_order")
+    _set_state(db_session, user, UserAccessState.active, None)
+    assert await afs.converge(db_session, fake, user.id) is FO.frozen_elsewhere
+    assert fake.frozen[ACCT] == "court_order"
+    assert _acct(db_session, user).compliance_frozen_at is None
+    assert ("anchor_frozen_elsewhere", user.id) in alerts
+
+
+async def test_reconcile_pages_through_every_row(db_session, user, fake, alerts, monkeypatch):
+    monkeypatch.setattr(tasks, "RECONCILE_BATCH", 1)
+    others = []
+    for i in range(2):
+        acct_id = fake.add_deposit_account(f"fake-aml5b-p{i}-anc_acc")
+        u = User(email=f"pg{i}@example.com", phone=f"+23480000006{i:02d}", full_name="Page",
+                 password_hash=hash_password("pw"), kyc_level=KycLevel.tier_1,
+                 email_verified=True, referral_code=f"FRZPG00{i}",
+                 access_state=UserAccessState.suspended, access_reason_code="aml_alert")
+        db_session.add(u)
+        db_session.commit()
+        db_session.add(AnchorAccount(user_id=u.id, status=AnchorAccountStatus.active,
+                                     deposit_account_id=acct_id))
+        db_session.commit()
+        others.append(acct_id)
+    _set_state(db_session, user, UserAccessState.suspended)
+    counts = await tasks.reconcile_impl(db_session, fake)
+    assert counts["checked"] == 3 and counts["repaired"] == 3
+    assert all(a in fake.frozen for a in [ACCT, *others])

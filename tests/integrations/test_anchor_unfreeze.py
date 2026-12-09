@@ -62,7 +62,10 @@ async def test_freeze_sends_the_chosen_reason(make_client):
         seen.update(path=request.url.path, body=json.loads(request.content))
         return httpx.Response(200, json=_account(True))
 
-    await make_client(handler).freeze_account(ACCT, "aml_fraud_suspected", freeze_reason="FRAUD")
+    froze = await make_client(handler).freeze_account(
+        ACCT, "aml_fraud_suspected", freeze_reason="FRAUD"
+    )
+    assert froze is True  # this call froze it
     assert seen["path"] == f"/api/v1/accounts/{ACCT}/freeze"
     assert seen["body"] == {"data": {"type": "DepositAccount", "attributes": {
         "freezeReason": "FRAUD", "freezeDescription": "aml_fraud_suspected"}}}
@@ -80,9 +83,10 @@ async def test_freeze_defaults_to_other(make_client):
 
 
 async def test_freeze_an_already_frozen_account_is_success(make_client):
-    """Capture 03: 400 "Account is already frozen" means the goal is met."""
+    """Capture 03: 400 "Account is already frozen" means the goal is met, but the
+    freeze is someone else's (or an earlier one): False, so the caller never claims it."""
     client = make_client(lambda r: httpx.Response(400, json=_err("Account is already frozen")))
-    assert await client.freeze_account(ACCT, "aml_other") is None
+    assert await client.freeze_account(ACCT, "aml_other") is False
 
 
 async def test_freeze_rejects_a_reason_outside_the_enum_before_calling():
@@ -138,6 +142,13 @@ async def test_get_account_frozen_reads_the_flag(make_client, frozen):
     assert seen == {"method": "GET", "path": f"/api/v1/accounts/{ACCT}"}
 
 
+async def test_get_account_freeze_returns_flag_and_description(make_client):
+    body = _account(True)
+    body["data"]["attributes"]["freezeDescription"] = "aml_mule_activity"
+    client = make_client(lambda r: httpx.Response(200, json=body))
+    assert await client.get_account_freeze(ACCT) == (True, "aml_mule_activity")
+
+
 async def test_get_account_frozen_unreadable_raises(make_client):
     client = make_client(lambda r: httpx.Response(200, json={"data": {"id": ACCT}}))
     with pytest.raises(AnchorError):
@@ -150,9 +161,9 @@ async def test_fake_freeze_and_unfreeze_are_idempotent_and_block_both_ways():
     fake = FakeAnchorClient()
     acct = fake.add_deposit_account("fake-aml-1-anc_acc")
     assert await fake.get_account_frozen(acct) is False
-    await fake.freeze_account(acct, "aml_other")
-    await fake.freeze_account(acct, "aml_other")  # already frozen: no error
-    assert await fake.get_account_frozen(acct) is True
+    assert await fake.freeze_account(acct, "aml_other") is True
+    assert await fake.freeze_account(acct, "other_desc") is False  # already frozen: no error
+    assert await fake.get_account_freeze(acct) == (True, "aml_other")  # first one kept
     assert acct in fake.frozen and acct in fake.frozen_destination  # out and in blocked
     await fake.unfreeze_account(acct)
     await fake.unfreeze_account(acct)  # not frozen: no error
