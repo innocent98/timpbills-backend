@@ -26,7 +26,7 @@ Per transfer for tiers 0 and 1 equals their daily limit, because one transfer ca
   - New `limits_for_level(level)`; `limits_for(user)` calls it.
   - Unknown tiers fall back to the strictest pair.
 - **Settings** (`app/services/app_setting_admin_service.py`): the `*_tier0_2` specs are replaced by `outbound_limit_per_{tx,day}_tier0_1` (default 50000.00 each) and `outbound_limit_per_{tx,day}_tier2` (100000.00 / 200000.00). The same ordering rule applies within each pair.
-- **Migration `202612180005`** (data only, revises `202612170001`):
+- **Migration `202612180005`** (data only, revises `202612180002`, #110; chain agreed with the lead (2026-12-09): `202612170001 -> 202612200001 (#122) -> 202612200002 (#128) -> 202612180003 (#118) -> 202612180004 (#124) -> 202612180001 (#109) -> 202612180002 (#110) -> 202612180005 (#130)`, merged in that order.):
   - A stored `*_tier0_2` row is renamed to `*_tier2`. Tier 2's values are the ones that stay, so an approved change keeps applying to tier 2.
   - Tiers 0 and 1 get no row, so they read the new defaults.
   - If a `*_tier2` row already exists, it wins and the old row is dropped.

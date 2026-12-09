@@ -11,7 +11,7 @@ changes; no balance, wallet or approval row is touched. An approval still
 pending on an old key fails closed when approved (404 SETTING_UNKNOWN).
 
 Revision ID: 202612180005
-Revises: 202612170001
+Revises: 202612180002
 """
 
 import sqlalchemy as sa
@@ -19,7 +19,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "202612180005"
-down_revision = "202612170001"
+down_revision = "202612180002"
 branch_labels = None
 depends_on = None
 
