@@ -145,6 +145,35 @@ def _case_setting_put(db):
     return f"{API}/settings/refund_approval_threshold", {"value": "70000", "reason": "raise it"}
 
 
+def _case_restrict(db):
+    u = _plain_user(db)
+    return f"{API}/users/{u.id}/restrict", {"reason_code": "aml_alert", "note": "pattern"}
+
+
+def _case_suspend(db):
+    u = _plain_user(db)
+    return f"{API}/users/{u.id}/suspend", {"reason_code": "fraud_suspected"}
+
+
+def _case_reactivate(db):
+    from app.db.models._enums import UserAccessState
+
+    u = _plain_user(db)
+    u.access_state, u.access_reason_code = UserAccessState.restricted, "customer_request"
+    db.commit()
+    return f"{API}/users/{u.id}/reactivate", {"note": "customer called back"}
+
+
+def _case_close(db):
+    u = _plain_user(db)
+    return f"{API}/users/{u.id}/close", {"note": "customer asked to close"}
+
+
+def _case_revoke(db):
+    u = _plain_user(db)
+    return f"{API}/users/{u.id}/revoke-sessions", {"reason": "lost phone"}
+
+
 WRITE_CASES = {
     ("POST", "/api/v1/admin/admins"): ("admin.create", _case_admin_create),
     ("PATCH", "/api/v1/admin/admins/{admin_id}"): ("approval.requested", _case_admin_update),
@@ -165,6 +194,12 @@ WRITE_CASES = {
     ("POST", "/api/v1/admin/transfer-reports/{report_id}/resolve"): (
         "transfer_report.resolve", _case_report),
     ("PATCH", "/api/v1/admin/users/{user_id}"): ("user.update", _case_update_user),
+    ("POST", "/api/v1/admin/users/{user_id}/restrict"): ("user.restrict", _case_restrict),
+    ("POST", "/api/v1/admin/users/{user_id}/suspend"): ("user.suspend", _case_suspend),
+    ("POST", "/api/v1/admin/users/{user_id}/reactivate"): ("user.reactivate", _case_reactivate),
+    ("POST", "/api/v1/admin/users/{user_id}/close"): ("approval.requested", _case_close),
+    ("POST", "/api/v1/admin/users/{user_id}/revoke-sessions"): (
+        "user.revoke_sessions", _case_revoke),
 }
 
 # Auth routes audit themselves in dedicated tests (below and in test_admin_login_2fa.py).

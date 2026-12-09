@@ -53,6 +53,7 @@ from app.services.token_store import (
     revoked_since_rotation,
     stamp_tokens_revoked,
 )
+from app.services.user_access_errors import ensure_can_sign_in
 from app.utils.email import normalize_email
 
 _ACCESS_EXPIRE = timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
@@ -592,6 +593,7 @@ class AuthService:
                 pin_setup_token=token,
             )
 
+        ensure_can_sign_in(user)  # AML Task 5a: no token for a suspended user
         tokens, jti = _issue_token_pair(str(user.id))
         await self._tokens.save(
             user_id=str(user.id), jti=jti, ttl_seconds=REFRESH_TOKEN_TTL_SECONDS,
@@ -675,6 +677,7 @@ class AuthService:
                 next_action="pin_setup_required",
                 pin_setup_token=create_pin_setup_token(user_id=str(user.id)),
             )
+        ensure_can_sign_in(user)  # AML Task 5a: no token for a suspended user
         tokens, jti = _issue_token_pair(str(user.id))
         await self._tokens.save(
             user_id=str(user.id), jti=jti, ttl_seconds=REFRESH_TOKEN_TTL_SECONDS,
@@ -846,6 +849,7 @@ class AuthService:
         user.is_phone_verified = True
         self._db.commit()
 
+        ensure_can_sign_in(user)  # AML Task 5a: no token for a suspended user
         tokens, jti = _issue_token_pair(str(user.id))
         await self._tokens.save(user_id=str(user.id), jti=jti, ttl_seconds=REFRESH_TOKEN_TTL_SECONDS)
         return VerifyOtpResponse(tokens=tokens, pin_set=user.pin_hash is not None)
@@ -889,6 +893,7 @@ class AuthService:
         user.is_phone_verified = True
         self._db.commit()
 
+        ensure_can_sign_in(user)  # AML Task 5a: no token for a suspended user
         tokens, jti = _issue_token_pair(str(user.id))
         await self._tokens.save(user_id=str(user.id), jti=jti, ttl_seconds=REFRESH_TOKEN_TTL_SECONDS)
         return VerifyOtpResponse(tokens=tokens, pin_set=user.pin_hash is not None)
@@ -926,6 +931,7 @@ class AuthService:
             raise ValueError("INVALID_CREDENTIALS")
         if not user.is_active:
             raise ValueError("ACCOUNT_DISABLED")
+        ensure_can_sign_in(user)
 
         # Transparent rehash: legacy bcrypt hash → argon2id on next successful
         # login. New users go straight to argon2id at register.
@@ -997,6 +1003,7 @@ class AuthService:
                 None,
             )
 
+        ensure_can_sign_in(user)  # AML Task 5a: no token for a suspended user
         tokens, jti = _issue_token_pair(str(user.id), bsid)
         await self._tokens.save(
             user_id=str(user.id),
@@ -1089,6 +1096,7 @@ class AuthService:
         user = self._load_user_or_raise(user_uuid, payload)
         revoked_before = user.tokens_revoked_at
 
+        ensure_can_sign_in(user)  # AML Task 5a: no token for a suspended user
         new_tokens, new_jti = _issue_token_pair(str(user.id), bsid_from_claims(payload))
         # Save the new pair BEFORE revoking the old jti (see commit_rotation):
         # a failure here must not burn the caller's only valid token.
@@ -1185,6 +1193,7 @@ class AuthService:
         exp = int(claims.get("exp", 0))
         await revocation_svc.revoke(jti=jti, exp_unix_seconds=exp)
 
+        ensure_can_sign_in(user)  # AML Task 5a: no token for a suspended user
         tokens, refresh_jti = _issue_token_pair(str(user.id))
         await self._tokens.save(
             user_id=str(user.id),

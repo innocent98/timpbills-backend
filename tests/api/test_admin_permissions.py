@@ -124,6 +124,12 @@ GOLDEN = {
     ("POST", "/api/v1/admin/approvals/{approval_id}/reject"): "approvals.view",
     ("GET", "/api/v1/admin/settings"): "settings.view",
     ("PUT", "/api/v1/admin/settings/{key}"): "settings.view",
+    ("GET", "/api/v1/admin/users/{user_id}/access"): "users.restrict",
+    ("POST", "/api/v1/admin/users/{user_id}/restrict"): "users.restrict",
+    ("POST", "/api/v1/admin/users/{user_id}/suspend"): "users.restrict",
+    ("POST", "/api/v1/admin/users/{user_id}/reactivate"): "users.restrict",
+    ("POST", "/api/v1/admin/users/{user_id}/close"): "users.reactivate.request",
+    ("POST", "/api/v1/admin/users/{user_id}/revoke-sessions"): "users.restrict",
 }
 
 
@@ -165,6 +171,8 @@ REPRESENTATIVE = {
     "approvals.view": ("GET", f"{API}/approvals", None),
     "approvals.view_own": ("GET", f"{API}/approvals/mine", None),
     "settings.view": ("GET", f"{API}/settings", None),
+    "users.restrict": ("GET", f"{API}/users/{U}/access", None),
+    "users.reactivate.request": ("POST", f"{API}/users/{U}/close", {"note": "abc"}),
 }
 
 
