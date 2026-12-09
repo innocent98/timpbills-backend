@@ -1078,6 +1078,8 @@ class AdminService:
         """
         import uuid
 
+        from app.services.wallet_service import live_cap_value as _live_cap
+
         try:
             uid = uuid.UUID(user_id)
         except (TypeError, ValueError):
@@ -1107,7 +1109,8 @@ class AdminService:
             "status": "deleted" if u.deleted_at else ("active" if u.is_active else "disabled"),
             "created_at": u.created_at.isoformat(),
             "wallet_balance": f"{(w.balance if w else 0):.2f}",
-            "wallet_cap": f"{(w.balance_cap if w else 0):.2f}",
+            # The tier's cap now; the stored column lags until a credit lands.
+            "wallet_cap": f"{_live_cap(u.kyc_level):.2f}",
             "referral": {"code": u.referral_code, "referred_count": referred_count},
             "recent_transactions": [
                 {

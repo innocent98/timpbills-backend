@@ -85,15 +85,18 @@ def test_fee_and_levy_rows_never_count(db_session):
     assert _svc(db_session).spent_today(u.id) == Decimal("0")
 
 
-@pytest.mark.parametrize("tier", [KycLevel.tier_0, KycLevel.tier_1, KycLevel.tier_2])
-def test_per_transaction_limit_low_tiers(db_session, tier):
+@pytest.mark.parametrize(
+    ("tier", "limit"),
+    [(KycLevel.tier_0, "50000.00"), (KycLevel.tier_1, "50000.00"), (KycLevel.tier_2, "100000.00")],
+)
+def test_per_transaction_limit_low_tiers(db_session, tier, limit):
     u = _user(db_session, tier)
     s = _svc(db_session)
-    s.check(u, Decimal("100000.00"))
+    s.check(u, Decimal(limit))
     with pytest.raises(LimitExceeded) as e:
-        s.check(u, Decimal("100000.01"))
+        s.check(u, Decimal(limit) + Decimal("0.01"))
     assert e.value.kind == "per_transaction"
-    assert e.value.limit == Decimal("100000.00")
+    assert e.value.limit == Decimal(limit)
 
 
 def test_per_transaction_limit_tier_3(db_session):

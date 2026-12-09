@@ -50,15 +50,24 @@ class SettingSpec:
 _MONEY_MIN, _MONEY_MAX = Decimal("1000"), Decimal("20000000")
 
 EDITABLE_SETTINGS: dict[str, SettingSpec] = {
-    # Outbound limits (N1). Defaults equal the constants that were hard-coded in
-    # ``outbound_limit_service`` before this PR.
-    "outbound_limit_per_tx_tier0_2": SettingSpec(
-        "decimal", "100000.00", "Per-transfer limit, KYC tiers 0 to 2 (NGN)",
-        min=_MONEY_MIN, max=_MONEY_MAX, ordered=(("outbound_limit_per_day_tier0_2", "le"),),
+    # Outbound limits (N1). Defaults equal ``outbound_limit_service.TIER_LIMITS``
+    # (tier table of 2026-12-09). Tiers 0 and 1 share one pair; tier 2 has its own
+    # (it shared ``*_tier0_2`` with tiers 0 and 1 until migration 202612180005).
+    "outbound_limit_per_tx_tier0_1": SettingSpec(
+        "decimal", "50000.00", "Per-transfer limit, KYC tiers 0 and 1 (NGN)",
+        min=_MONEY_MIN, max=_MONEY_MAX, ordered=(("outbound_limit_per_day_tier0_1", "le"),),
     ),
-    "outbound_limit_per_day_tier0_2": SettingSpec(
-        "decimal", "200000.00", "Daily limit, KYC tiers 0 to 2 (NGN)",
-        min=_MONEY_MIN, max=_MONEY_MAX, ordered=(("outbound_limit_per_tx_tier0_2", "ge"),),
+    "outbound_limit_per_day_tier0_1": SettingSpec(
+        "decimal", "50000.00", "Daily limit, KYC tiers 0 and 1 (NGN)",
+        min=_MONEY_MIN, max=_MONEY_MAX, ordered=(("outbound_limit_per_tx_tier0_1", "ge"),),
+    ),
+    "outbound_limit_per_tx_tier2": SettingSpec(
+        "decimal", "100000.00", "Per-transfer limit, KYC tier 2 (NGN)",
+        min=_MONEY_MIN, max=_MONEY_MAX, ordered=(("outbound_limit_per_day_tier2", "le"),),
+    ),
+    "outbound_limit_per_day_tier2": SettingSpec(
+        "decimal", "200000.00", "Daily limit, KYC tier 2 (NGN)",
+        min=_MONEY_MIN, max=_MONEY_MAX, ordered=(("outbound_limit_per_tx_tier2", "ge"),),
     ),
     "outbound_limit_per_tx_tier3": SettingSpec(
         "decimal", "5000000.00", "Per-transfer limit, KYC tier 3 (NGN)",

@@ -30,22 +30,22 @@ def _seed_user(db, kyc=KycLevel.tier_0) -> User:
 
 
 def test_credit_raise_policy_unchanged(db_session):
-    u = _seed_user(db_session, kyc=KycLevel.tier_0)  # 50,000 cap
+    u = _seed_user(db_session, kyc=KycLevel.tier_0)  # 200,000 cap
     svc = WalletService(db=db_session)
     svc.get_or_create(user_id=u.id)
-    svc.credit(user_id=u.id, amount=Decimal("40000.00"))
+    svc.credit(user_id=u.id, amount=Decimal("190000.00"))
     with pytest.raises(KycCapExceeded):
         svc.credit(user_id=u.id, amount=Decimal("20000.00"))
 
 
 def test_credit_lock_policy_credits_full_and_locks(db_session):
-    u = _seed_user(db_session, kyc=KycLevel.tier_0)  # 50,000 cap
+    u = _seed_user(db_session, kyc=KycLevel.tier_0)  # 200,000 cap
     svc = WalletService(db=db_session)
     svc.get_or_create(user_id=u.id)
     new_balance = svc.credit(
-        user_id=u.id, amount=Decimal("70000.00"), over_cap=OverCapPolicy.LOCK
+        user_id=u.id, amount=Decimal("270000.00"), over_cap=OverCapPolicy.LOCK
     )
-    assert new_balance == Decimal("70000.00")  # gross, never rejected
+    assert new_balance == Decimal("270000.00")  # gross, never rejected
     w = db_session.query(Wallet).filter(Wallet.user_id == u.id).one()
     assert w.spend_locked is True
     assert w.spend_locked_reason == SpendLockReason.over_cap
@@ -67,9 +67,9 @@ def test_clear_spend_lock_when_within_new_cap(db_session):
     u = _seed_user(db_session, kyc=KycLevel.tier_0)
     svc = WalletService(db=db_session)
     svc.get_or_create(user_id=u.id)
-    svc.credit(user_id=u.id, amount=Decimal("70000.00"), over_cap=OverCapPolicy.LOCK)
-    # Simulate the tier upgrade to tier_1 (300,000 cap) that now covers 70,000.
-    u.kyc_level = KycLevel.tier_1
+    svc.credit(user_id=u.id, amount=Decimal("270000.00"), over_cap=OverCapPolicy.LOCK)
+    # Simulate the tier upgrade to tier_2 (500,000 cap) that now covers 270,000.
+    u.kyc_level = KycLevel.tier_2
     db_session.commit()
     cleared = svc.clear_spend_lock_if_within_cap(user_id=u.id)
     assert cleared is True
@@ -83,7 +83,7 @@ def test_clear_spend_lock_leaves_locked_when_still_over(db_session):
     svc = WalletService(db=db_session)
     svc.get_or_create(user_id=u.id)
     svc.credit(user_id=u.id, amount=Decimal("400000.00"), over_cap=OverCapPolicy.LOCK)
-    u.kyc_level = KycLevel.tier_1  # 300,000 cap still below 400,000
+    u.kyc_level = KycLevel.tier_1  # 200,000 cap still below 400,000
     db_session.commit()
     assert svc.clear_spend_lock_if_within_cap(user_id=u.id) is False
     w = db_session.query(Wallet).filter(Wallet.user_id == u.id).one()

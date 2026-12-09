@@ -1,7 +1,8 @@
 """What the signed-in user may move and hold at their KYC tier.
 
-Read-only. The numbers come from the same tables the money paths enforce:
-``OutboundLimitService`` (per transfer and per day) and the wallet balance cap
+Read-only. The numbers come from the same sources the money paths enforce:
+``OutboundLimitService.limits_for_level`` (per transfer and per day, including
+any change approved in ``app_settings``) and the wallet balance cap
 (``wallet_service.balance_cap_for``). Nothing here is a second copy of a limit.
 The wallet's stored ``balance_cap`` column is NOT used: it is refreshed only
 when a credit lands, so it can lag a tier upgrade.
@@ -16,7 +17,6 @@ from app.db.models.user import KycLevel, User
 from app.services.outbound_limit_service import (
     _LAGOS,
     MIN_TRANSFER,
-    TIER_LIMITS,
     OutboundLimitService,
 )
 from app.services.wallet_service import balance_cap_for
@@ -37,8 +37,8 @@ def _money(v: Decimal) -> str:
     return str(Decimal(v).quantize(Decimal("0.01")))
 
 
-def _tier_row(level: KycLevel) -> dict:
-    per_tx, daily = TIER_LIMITS[level]
+def _tier_row(level: KycLevel, limits: OutboundLimitService) -> dict:
+    per_tx, daily = limits.limits_for_level(level)
     cap = balance_cap_for(level)
     return {
         "tier": level.numeric,
@@ -63,11 +63,11 @@ class AccountLimitsService:
 
     def describe(self, user: User) -> dict:
         limits = OutboundLimitService(self._db, now=(lambda: self._now) if self._now else None)
-        row = _tier_row(user.kyc_level)
+        row = _tier_row(user.kyc_level, limits)
         used = limits.spent_today(user.id)
         daily = Decimal(row["daily"])
         i = _ORDER.index(user.kyc_level)
-        nxt = _tier_row(_ORDER[i + 1]) if i + 1 < len(_ORDER) else None
+        nxt = _tier_row(_ORDER[i + 1], limits) if i + 1 < len(_ORDER) else None
         return {
             "currency": "NGN",
             "tier": row["tier"],
@@ -80,5 +80,5 @@ class AccountLimitsService:
             "daily_resets_at": self._resets_at().strftime("%Y-%m-%dT%H:%M:%SZ"),
             "wallet_balance_max": row["wallet_balance_max"],
             "next_tier": nxt,
-            "tiers": [_tier_row(t) | {"current": t is user.kyc_level} for t in _ORDER],
+            "tiers": [_tier_row(t, limits) | {"current": t is user.kyc_level} for t in _ORDER],
         }

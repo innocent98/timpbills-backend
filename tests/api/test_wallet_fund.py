@@ -247,22 +247,22 @@ async def test_fund_wallet_over_kyc_cap_returns_422_preflight(client, db_session
     _, headers = await _seed_logged_in_user(client)
     pin_token = await _pin_token(client, headers)
 
-    # Seed near-cap balance to simulate tier-0 user (₦50k cap) with ₦46k in.
+    # Tier-0 user (₦200k cap since 2026-12; the stored ₦50k is stale) with ₦196k in.
     user_row = db_session.query(User).filter(User.email == "e@e.co").one()
     wallet = db_session.query(Wallet).filter(Wallet.user_id == user_row.id).first()
     if wallet is None:
         wallet = Wallet(
             user_id=user_row.id,
-            balance=Decimal("46000.00"),
-            balance_cap=Decimal("50000.00"),
+            balance=Decimal("196000.00"),
+            balance_cap=Decimal("50000.00"),  # stale stored cap
         )
         db_session.add(wallet)
     else:
-        wallet.balance = Decimal("46000.00")
-        wallet.balance_cap = Decimal("50000.00")
+        wallet.balance = Decimal("196000.00")
+        wallet.balance_cap = Decimal("50000.00")  # stale stored cap
     db_session.commit()
 
-    # Ask to fund ₦5000 — cap is ₦50000, current is ₦46000, headroom is ₦4000.
+    # Ask to fund ₦5000: cap ₦200000, current ₦196000, headroom ₦4000.
     r = await client.post(
         "/api/v1/wallet/fund",
         json={"amount": "5000.00"},
@@ -276,7 +276,7 @@ async def test_fund_wallet_over_kyc_cap_returns_422_preflight(client, db_session
     err = r.json()["error"]
     assert err["code"] == "KYC_LIMIT_EXCEEDED"
     assert err["details"]["remaining_headroom"] == "4000.00"
-    assert err["details"]["balance_cap"] == "50000.00"
+    assert err["details"]["balance_cap"] == "200000.00"
 
 
 @pytest.mark.asyncio
@@ -295,16 +295,16 @@ async def test_fund_wallet_exactly_at_cap_edge_is_accepted(client, db_session):
     if wallet is None:
         wallet = Wallet(
             user_id=user_row.id,
-            balance=Decimal("46000.00"),
-            balance_cap=Decimal("50000.00"),
+            balance=Decimal("196000.00"),
+            balance_cap=Decimal("50000.00"),  # stale stored cap
         )
         db_session.add(wallet)
     else:
-        wallet.balance = Decimal("46000.00")
-        wallet.balance_cap = Decimal("50000.00")
+        wallet.balance = Decimal("196000.00")
+        wallet.balance_cap = Decimal("50000.00")  # stale stored cap
     db_session.commit()
 
-    # Exactly ₦4000 = ₦50000 − ₦46000 → lands right at cap.
+    # Exactly ₦4000 = ₦200000 - ₦196000: lands right at cap.
     r = await client.post(
         "/api/v1/wallet/fund",
         json={"amount": "4000.00"},
@@ -315,3 +315,35 @@ async def test_fund_wallet_exactly_at_cap_edge_is_accepted(client, db_session):
         },
     )
     assert r.status_code == 200, r.text
+
+
+@pytest.mark.asyncio
+async def test_fund_preflight_uses_the_live_tier_cap_not_the_stored_one(client, db_session):
+    """Tier limits 2026-12: tier 1 now caps at 200k. A wallet whose stored cap is
+    still the old 300k must be refused before Paystack, or the charge.success
+    credit (which re-reads the live cap) would 422 and Paystack would retry."""
+    from decimal import Decimal
+    from app.db.models.user import KycLevel, User
+    from app.db.models.wallet import Wallet
+
+    _, headers = await _seed_logged_in_user(client)
+    pin_token = await _pin_token(client, headers)
+    user_row = db_session.query(User).filter(User.email == "e@e.co").one()
+    user_row.kyc_level = KycLevel.tier_1
+    wallet = db_session.query(Wallet).filter(Wallet.user_id == user_row.id).first()
+    if wallet is None:
+        wallet = Wallet(user_id=user_row.id)
+        db_session.add(wallet)
+    wallet.balance = Decimal("150000.00")
+    wallet.balance_cap = Decimal("300000.00")  # stale: last credit was before the cut
+    db_session.commit()
+    r = await client.post(
+        "/api/v1/wallet/fund", json={"amount": "60000.00"},
+        headers={**headers, "X-Pin-Token": pin_token, "Idempotency-Key": str(uuid4())},
+    )
+    assert r.status_code == 422, r.text
+    err = r.json()["error"]
+    assert err["code"] == "KYC_LIMIT_EXCEEDED"
+    assert err["details"] == {"remaining_headroom": "50000.00", "balance_cap": "200000.00"}
+    w = await client.get("/api/v1/wallet", headers=headers)
+    assert w.json()["data"]["balance_cap"] in ("200000.00", "200000")

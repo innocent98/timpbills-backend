@@ -160,6 +160,34 @@ def set_tier(level: str) -> None:
         db.close()
 
 
+def set_setting(key: str, value: str | None) -> None:
+    from app.db.models.app_setting import AppSetting
+    from app.db.session import SessionLocal
+
+    db = SessionLocal()
+    try:
+        db.query(AppSetting).filter(AppSetting.key == key).delete()
+        if value is not None:
+            db.add(AppSetting(key=key, value=value))
+        db.commit()
+    finally:
+        db.close()
+
+
+def set_stored_cap(value: str) -> None:
+    from app.db.models.user import User
+    from app.db.models.wallet import Wallet
+    from app.db.session import SessionLocal
+
+    db = SessionLocal()
+    try:
+        u = db.query(User).filter(User.phone == PHONE).one()
+        db.query(Wallet).filter(Wallet.user_id == u.id).one().balance_cap = Decimal(value)
+        db.commit()
+    finally:
+        db.close()
+
+
 def start_server() -> subprocess.Popen:
     log = open(os.environ.get("CAPTURE_API_LOG", "/tmp/ui-limits-api.log"), "ab")
     server = subprocess.Popen(
@@ -191,6 +219,17 @@ def main() -> int:
                 set_tier(level)
                 call(c, f"limits-{name}", "GET", "/account/limits", headers=h,
                      note=f"Same user, kyc_level set to {level} in the scratch DB between calls.")
+            # Tier limits 2026-12: the screen follows an approved setting change.
+            set_tier("tier_1")
+            set_setting("outbound_limit_per_day_tier0_1", "80000.00")
+            call(c, "limits-tier-1-after-setting-change", "GET", "/account/limits", headers=h,
+                 note="An app_settings row outbound_limit_per_day_tier0_1 = 80000.00 was written in the "
+                      "scratch DB, as an approved admin change leaves it.")
+            set_setting("outbound_limit_per_day_tier0_1", None)
+            # A wallet whose stored cap is the old tier 1 figure (300k): the API shows the live one.
+            set_stored_cap("300000.00")
+            call(c, "wallet-tier-1-stale-stored-cap", "GET", "/wallet", headers=h,
+                 note="Tier 1; the wallet row's stored balance_cap was set to the old 300000.00 in the scratch DB.")
     finally:
         server.send_signal(signal.SIGINT)
         try:

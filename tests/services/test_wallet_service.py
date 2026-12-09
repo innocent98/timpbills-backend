@@ -62,10 +62,10 @@ def test_debit_rejects_insufficient(db_session):
 
 
 def test_credit_blocked_by_kyc_cap(db_session):
-    # Tier 0 cap is 50,000 naira per our config defaults
+    # Tier 0 cap is 200,000 naira (tier table of 2026-12-09)
     u = _seed_user(db_session, kyc=KycLevel.tier_0)
     svc = WalletService(db=db_session)
     svc.get_or_create(user_id=u.id)
-    svc.credit(user_id=u.id, amount=Decimal("40000.00"))
+    svc.credit(user_id=u.id, amount=Decimal("190000.00"))
     with pytest.raises(KycCapExceeded):
         svc.credit(user_id=u.id, amount=Decimal("20000.00"))
