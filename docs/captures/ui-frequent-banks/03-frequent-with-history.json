@@ -16,16 +16,18 @@
         "banks": [
           {
             "code": "000013",
-            "name": "GTBANK PLC"
+            "name": "GTBANK PLC",
+            "logo_url": null
           },
           {
             "code": "000014",
-            "name": "ACCESS BANK"
+            "name": "ACCESS BANK",
+            "logo_url": null
           }
         ]
       },
       "error": null,
-      "request_id": "1b64dceba3d34554bd5422aeb0c39c97"
+      "request_id": "d0e9c31bb2cc42ed9187386759aa5288"
     }
   }
 }

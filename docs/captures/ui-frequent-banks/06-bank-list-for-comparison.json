@@ -15,27 +15,32 @@
       "data": [
         {
           "code": "000014",
-          "name": "ACCESS BANK"
+          "name": "ACCESS BANK",
+          "logo_url": null
         },
         {
           "code": "090365",
-          "name": "CORESTEP MICROFINANCE BANK"
+          "name": "CORESTEP MICROFINANCE BANK",
+          "logo_url": null
         },
         {
           "code": "000013",
-          "name": "GTBANK PLC"
+          "name": "GTBANK PLC",
+          "logo_url": null
         },
         {
           "code": "000023",
-          "name": "PROVIDUS BANK"
+          "name": "PROVIDUS BANK",
+          "logo_url": null
         },
         {
           "code": "000004",
-          "name": "UNITED BANK FOR AFRICA"
+          "name": "UNITED BANK FOR AFRICA",
+          "logo_url": null
         }
       ],
       "error": null,
-      "request_id": "c7c8d03391ab4b09b1e15782cd6045c4"
+      "request_id": "882b95ee11e443bd9e9a2242689d7161"
     }
   }
 }

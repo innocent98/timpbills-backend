@@ -16,12 +16,13 @@
         "banks": [
           {
             "code": "000013",
-            "name": "GTBANK PLC"
+            "name": "GTBANK PLC",
+            "logo_url": null
           }
         ]
       },
       "error": null,
-      "request_id": "2e27b441aa1a40a3944b33bdd612ffb4"
+      "request_id": "b8818e490f1d493e868ddc426babf6c7"
     }
   }
 }

@@ -11,7 +11,8 @@ The **"Frequently used" banks** strip at the top of Select bank (Send to bank). 
 * `limit` 1 to 20, default 5. Outside that range is 422.
 * **Same gate as `GET /transfers/banks`** (bank transfers switched on, account ready): when that returns 503 or 409 this does too. Call it right after the bank list, or skip it when the list failed.
 * Ranking: how often the bank was used in the user's last 200 bank transfers that are pending, processing or settled (failed and refunded sends do not count), ties to the most recent. Counts are not returned.
-* Each row is `{ "code", "name" }`, the same two fields and values as a row of `GET /transfers/banks`. The `name` is the bank's **current** name from that list. A bank the list no longer has is left out, so every row can be selected on the screen.
+* Each row is `{ "code", "name", "logo_url" }`, the same fields and values as a row of `GET /transfers/banks`. The `name` is the bank's **current** name from that list. A bank the list no longer has is left out, so every row can be selected on the screen.
+* `logo_url` is our own hosted logo for that bank, or `null` when we have no file: show the initials avatar. It is the same URL the bank list gives for that code; see `docs/fe-integration-guide-bank-logo-url.md`. The logo folder ships empty, so in these captures (and at launch) every value is `null`.
 * Transfers to a Timpbills (Providus) account are P2P sends, not bank transfers, so Providus appears here only if the user has bank-sent to it before the P2P route existed; the list never invents it.
 
 No token (capture `01-frequent-no-token`, status 401):
@@ -26,7 +27,7 @@ Body:
     "message": "Missing credentials",
     "details": null
   },
-  "request_id": "42ee45682db6457d97b6b6e7da1030b3"
+  "request_id": "b64716283046404f840a40bfee9dea13"
 }
 ```
 
@@ -40,7 +41,7 @@ Body:
     "banks": []
   },
   "error": null,
-  "request_id": "ea8ac8f04bc74b83ae339df8edcf881c"
+  "request_id": "3f7456184c5d46968ce330770b26c532"
 }
 ```
 
@@ -54,16 +55,18 @@ Body:
     "banks": [
       {
         "code": "000013",
-        "name": "GTBANK PLC"
+        "name": "GTBANK PLC",
+        "logo_url": null
       },
       {
         "code": "000014",
-        "name": "ACCESS BANK"
+        "name": "ACCESS BANK",
+        "logo_url": null
       }
     ]
   },
   "error": null,
-  "request_id": "1b64dceba3d34554bd5422aeb0c39c97"
+  "request_id": "d0e9c31bb2cc42ed9187386759aa5288"
 }
 ```
 
@@ -77,12 +80,13 @@ Body:
     "banks": [
       {
         "code": "000013",
-        "name": "GTBANK PLC"
+        "name": "GTBANK PLC",
+        "logo_url": null
       }
     ]
   },
   "error": null,
-  "request_id": "2e27b441aa1a40a3944b33bdd612ffb4"
+  "request_id": "b8818e490f1d493e868ddc426babf6c7"
 }
 ```
 
@@ -111,7 +115,7 @@ Body:
       }
     ]
   },
-  "request_id": "b8fab0e072be455d828bf3635eb61247"
+  "request_id": "91cf44dfad9c44fca15bfe59bf2970d7"
 }
 ```
 
@@ -129,7 +133,7 @@ Body:
     "message": "Payments are paused for a moment. No money left your account. Please try again shortly.",
     "details": null
   },
-  "request_id": "45df34fd1b464d25a8c157393db41d4c"
+  "request_id": "722491fc66544c9295223988ff9a143b"
 }
 ```
 
@@ -145,4 +149,5 @@ Body:
 | Ranking, ignoring failed sends and names from the live list, dropped unknown code, `limit`, 401, 422, 503 switch off | live (local, captures 01 to 07) and automated tests |
 | Ties go to the most recent; in-flight sends count; other users' sends never count | automated tests only (`tests/api/test_frequent_banks.py`), **NOT LIVE** |
 | 409 `ACCOUNT_NOT_READY` (account not open) | follows the shared gate; covered for the bank list in `tests/api/test_bank_resolve.py`, **NOT LIVE** here |
+| `logo_url` with a real URL on this endpoint | automated test (`test_logo_url_from_our_files_or_null`); the URL shape is captured live in the bank logo guide. Here every capture shows `null` (no files shipped) |
 | Real bank list size (292 banks on Anchor sandbox) | **NOT LIVE**: the fake list has five banks |

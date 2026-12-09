@@ -197,7 +197,11 @@ async def frequent_banks_endpoint(
         banks = await svc.banks()
     except BANK_LOOKUP_ERRORS as exc:
         raise http_error(exc) from None
-    rows = frequent_banks(db, user.id, banks, limit)
+    base = str(request.base_url)
+    rows = [
+        {**b, "logo_url": bank_logo_url(b["code"], base)}
+        for b in frequent_banks(db, user.id, banks, limit)
+    ]
     return success({"banks": rows}, request_id=getattr(request.state, "request_id", None))
 
 

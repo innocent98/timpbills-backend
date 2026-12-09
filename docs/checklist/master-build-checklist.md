@@ -558,7 +558,8 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
   - [x] `logo_url` on `GET /transfers/banks` and the resolve bank route; `meta.bank_logo_url` on transactions
   - [x] Tests, local captures, FE guide, SOP
   - [x] CI green, merged (#119, 2026-12-09)
-  - [ ] Same field on frequent banks (#115) and recents/favourites (#109) after they merge
+  - [x] Same field on frequent banks (#115)
+  - [ ] Same field on recents/favourites (#109) after it merges
   - [ ] Logo files from design
 
 ## 🟨 UI redesign backend gaps, frequent banks (`feature/ui-frequent-banks`, 2026-12-09; ledger `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`)

@@ -29,3 +29,7 @@ Nothing to deploy beyond the code. Revert to remove the route.
 
 ## Follow-ups
 - Gap 4 (bank or NIP health) is not built on purpose: the ledger says only if it is a real measure, and there is no per-bank success measure to back a percentage. The backend could expose per-bank `up/degraded/down` from Anchor transfer outcomes later; needs a product decision.
+
+## Update: `logo_url` (2026-12-09)
+
+Each row now also carries `logo_url`, the same value `GET /transfers/banks` gives for that code (our hosted file, or `null`), computed at read time with `bank_logo_url` from `app/services/bank_logos.py` (#119). Test `test_logo_url_from_our_files_or_null`; captures re-run (all `null`: no logo files shipped yet). See `docs/sop/2026-12-09-bank-logo-url.md`.

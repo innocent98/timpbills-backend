@@ -53,7 +53,7 @@ async def test_most_used_first_with_current_bank_names(client, db_session):
     names = {b["code"]: b["name"] for b in data["banks"]}
     fake_names = {b.code: b.name for b in await get_fake_anchor().list_banks()}
     assert names == {GTB: fake_names[GTB], ACCESS: fake_names[ACCESS]}  # names come from the live list
-    assert all(set(b) == {"code", "name"} for b in data["banks"])  # no counts, no account data
+    assert all(set(b) == {"code", "name", "logo_url"} for b in data["banks"])  # no counts, no account data
 
 
 async def test_ties_go_to_the_most_recent(client, db_session):
@@ -109,3 +109,21 @@ async def test_gated_like_the_bank_list_when_the_switch_is_off(client, db_sessio
     r = await client.get(URL, headers=headers)
     assert r.status_code == 503
     assert r.json()["error"]["code"] == "PAYMENTS_UNAVAILABLE"
+
+
+async def test_logo_url_from_our_files_or_null(client, db_session, tmp_path, monkeypatch):
+    from app.services import bank_logos
+    from app.services.bank_logos import BankLogoRegistry
+
+    png = b"\x89PNG\r\n\x1a\nplaceholder-bytes"  # not a real image
+    (tmp_path / f"{GTB}.png").write_bytes(png)
+    reg = BankLogoRegistry(tmp_path)
+    monkeypatch.setattr(bank_logos, "default_registry", lambda: reg)
+    user, headers = await br._caller(client, db_session)
+    _send(db_session, user, GTB, "x")
+    _send(db_session, user, ACCESS, "x")
+    banks = {b["code"]: b for b in (await client.get(URL, headers=headers)).json()["data"]["banks"]}
+    assert banks[GTB]["logo_url"] == reg.url(GTB, "http://test/")
+    assert banks[GTB]["logo_url"].startswith("http://test/static/bank-logos/000013.png?v=")
+    assert banks[ACCESS]["logo_url"] is None
+

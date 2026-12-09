@@ -55,6 +55,6 @@ To remove a logo, delete the file and deploy: that bank goes back to `null`.
 
 ## Follow-ups
 
-- Add `logo_url` to frequent banks (#115) and to transfer recents and favourites (#109) once they merge (same helper, read time).
+- Frequent banks: done in #115. Recents and favourites (#109): add once it merges (same helper, read time).
 - Logo files from design.
 - Check the URL host on the first staging response (expected `https://` plus the API host).
