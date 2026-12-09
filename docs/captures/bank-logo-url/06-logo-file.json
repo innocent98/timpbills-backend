@@ -1,8 +1,8 @@
 {
-  "_note": "Captured from the running app (local uvicorn) by scripts/capture_bank_logo_url.py. The placeholder file; no auth needed.",
+  "_note": "Captured from the running app (local uvicorn) by scripts/capture_bank_logo_url.py. The shipped 000023.png; no auth needed.",
   "request": {
     "method": "GET",
-    "path": "/static/bank-logos/000023.png?v=c4ba5f6b3b",
+    "path": "/static/bank-logos/000023.png?v=3c54c43208",
     "headers": {},
     "body": null
   },
@@ -10,11 +10,11 @@
     "status": 200,
     "headers": {
       "content-type": "image/png",
-      "content-length": "267",
+      "content-length": "10337",
       "cache-control": "public, max-age=86400",
       "x-content-type-options": "nosniff",
       "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox"
     },
-    "body": "<binary, 267 bytes>"
+    "body": "<binary, 10337 bytes>"
   }
 }

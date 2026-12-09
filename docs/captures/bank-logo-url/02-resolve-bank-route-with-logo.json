@@ -20,11 +20,11 @@
         "beneficiary_ref": "PLACEHOLDER-BENEFICIARY-REF",
         "account_name": "TEST ACCOUNT NAME",
         "bank_name": "PROVIDUS BANK",
-        "logo_url": "http://127.0.0.1:8021/static/bank-logos/000023.png?v=c4ba5f6b3b",
+        "logo_url": "http://127.0.0.1:8031/static/bank-logos/000023.png?v=3c54c43208",
         "expires_in": 600
       },
       "error": null,
-      "request_id": "4e0cd5686da9406fb6dac216e0cc242e"
+      "request_id": "f0e654f86b7144de91d6df7a66b8ee0c"
     }
   }
 }

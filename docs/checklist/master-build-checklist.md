@@ -559,14 +559,18 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
   - [x] Tests, local captures, FE guide, SOP
   - [x] CI green, merged (#119, 2026-12-09)
   - [ ] Same field on frequent banks (#115) and recents/favourites (#109) after they merge
-  - [ ] Logo files from design
+  - [ ] Logo files (`feature/bank-logo-files`, 2026-12-09): official logos from bank sites and Wikimedia, re-encoded 256x256 PNG, `SOURCES.md`
+    - [x] 38 files for 27 banks and fintechs (+ wallet and legacy codes); test guards format, size and a source row
+    - [x] Captures and FE guide refreshed with the real files
+    - [ ] CI green, merged
+    - [ ] Union Bank `000018` and Titan Trust `000025` (Union site blocks automated download; Titan Trust merged into Union)
 
 ## 🟨 Own bank code setting (`fix/own-bank-code-setting`, 2026-12-09)
 
 - [ ] `ANCHOR_OWN_BANK_CODE` replaces the Providus constant in the free route and the NIP guard (SOP `docs/sop/2026-12-09-own-bank-code-setting.md`)
   - [x] Required outside dev/test (boot refuses), six digits; row-stored bank code also counts as ours
   - [x] Tests, SOP; codes from Anchor's bank list: staging `000023` (Providus), production `120001` (9PSB)
-  - [ ] Env values in the encrypted env files (lead), merged before this PR
+  - [x] Env values in the encrypted env files (lead, #116), merged before this PR
   - [x] Opus review (HIGH + 2 MEDIUM + LOW fixed)
-  - [ ] CI green, merged
+  - [x] CI green, merged (#117)
   - [ ] #109 favourites purge switched to the setting after this lands
