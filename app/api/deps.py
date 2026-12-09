@@ -1,4 +1,5 @@
 import hmac
+import math
 import time
 from uuid import UUID
 
@@ -407,7 +408,15 @@ def require_step_up(max_age_seconds: int = 300):
     ) -> AdminUser:
         data = await store.get(admin_session) if admin_session else None
         mfa_at = data.get("mfa_at") if data else None
-        if mfa_at is None or store.now() - float(mfa_at) > max_age_seconds:
+        # ``mfa_at`` is written by the server (a float timestamp); anything else, a
+        # missing, non-numeric or non-finite value, counts as "no recent proof".
+        fresh = (
+            isinstance(mfa_at, int | float)
+            and not isinstance(mfa_at, bool)
+            and math.isfinite(mfa_at)
+            and store.now() - mfa_at <= max_age_seconds
+        )
+        if not fresh:
             raise HTTPException(
                 status_code=403,
                 detail={
