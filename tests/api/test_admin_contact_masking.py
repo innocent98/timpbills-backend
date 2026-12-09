@@ -12,14 +12,24 @@ from decimal import Decimal
 
 import pytest
 from fastapi import FastAPI, Request
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import PlainTextResponse, Response
 from fastapi.routing import APIRoute
 from httpx import ASGITransport, AsyncClient
 
 from app.core.config import settings
-from app.db.models._enums import TransactionStatus, TransactionType
+from datetime import UTC, datetime
+
+from app.db.models._enums import (
+    BookDirection,
+    BookPurpose,
+    BookStatus,
+    TransactionStatus,
+    TransactionType,
+)
 from app.db.models.admin_user import AdminRole
 from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
+from app.db.models.anchor_balance_drift import AnchorBalanceDrift, DriftStatus
+from app.db.models.anchor_book_transfer import AnchorBookTransfer
 from app.db.models.transaction import Transaction
 from app.db.models.user import User
 from app.main import app
@@ -59,6 +69,23 @@ def test_mask_contacts_every_key_variant():
     assert out["items"][0]["payer"]["contact"] == {"phone": None, "email": None}
 
 
+def test_identity_exemption_is_top_level_only_and_actor_email_is_kept():
+    """Deep server-built blobs (audit before/after, event context) are masked even
+    under an identity-shaped key; an event's actor_admin_email stays."""
+    body = {"success": True, "data": {
+        "admin": {"email": "me@ops.x"},
+        "items": [{"actor": {"email": "a@ops.x"},
+                   "before": {"actor": {"email": "deep@x.com"}, "admin": {"phone": "+2349"}}}],
+        "events": [{"context": {"actor_admin_email": "ops@ops.x", "user_email": "c@x.com"}}],
+    }}
+    out = mask_contacts(body)["data"]
+    assert out["admin"]["email"] == "me@ops.x"
+    assert out["items"][0]["actor"]["email"] == "a@ops.x"
+    assert out["items"][0]["before"]["actor"]["email"] is None
+    assert out["items"][0]["before"]["admin"]["phone"] is None
+    assert out["events"][0]["context"] == {"actor_admin_email": "ops@ops.x", "user_email": None}
+
+
 def test_admin_identity_subtrees_are_kept():
     """The signed-in admin, an audit actor and an approval's requester or decider are
     admins, not customers; their emails stay readable."""
@@ -91,9 +118,19 @@ def _mini_app() -> FastAPI:
         return body
 
     @mini.get(f"{API}/csv")
-    async def csv(request: Request):
-        request.state.admin_role = AdminRole.finance
+    async def csv(role: str, request: Request):
+        request.state.admin_role = AdminRole(role)
         return PlainTextResponse(f"email\n{CUSTOMER_EMAIL}\n")
+
+    @mini.get(f"{API}/broken-json")
+    async def broken(request: Request):
+        request.state.admin_role = AdminRole.finance
+        return Response(f'{{"email": "{CUSTOMER_EMAIL}"', media_type="application/json")
+
+    @mini.get(f"{API}/empty")
+    async def empty(request: Request):
+        request.state.admin_role = AdminRole.finance
+        return Response(status_code=204)
 
     @mini.get(f"{settings.API_V1_STR}/users/thing")
     async def customer_route():
@@ -102,9 +139,10 @@ def _mini_app() -> FastAPI:
     return mini
 
 
-async def _get(path: str):
-    async with AsyncClient(transport=ASGITransport(app=_mini_app()), base_url="http://t") as c:
-        return await c.get(path)
+async def _get(path: str, root_path: str = ""):
+    transport = ASGITransport(app=_mini_app(), root_path=root_path)
+    async with AsyncClient(transport=transport, base_url="http://t") as c:
+        return await c.get(root_path + path)
 
 
 @pytest.mark.asyncio
@@ -130,11 +168,35 @@ async def test_middleware_fails_closed_without_a_recorded_role():
 
 
 @pytest.mark.asyncio
-async def test_middleware_leaves_non_admin_and_non_json_alone():
+async def test_middleware_leaves_non_admin_routes_alone():
     r = await _get(f"{settings.API_V1_STR}/users/thing")
     assert r.json()["data"]["user_phone"] == CUSTOMER_PHONE
-    r = await _get(f"{API}/csv")
-    assert CUSTOMER_EMAIL in r.text  # CSV is not JSON; exports must mask themselves
+
+
+@pytest.mark.asyncio
+async def test_non_json_is_refused_for_roles_without_users_view():
+    """A CSV export cannot be masked by key, so it is refused unless the export masks
+    itself; roles with users.view get it as is."""
+    r = await _get(f"{API}/csv?role=finance")
+    assert r.status_code == 403 and r.json()["error"]["code"] == "RESPONSE_NOT_MASKABLE"
+    assert CUSTOMER_EMAIL not in r.text
+    r = await _get(f"{API}/csv?role=support")
+    assert r.status_code == 200 and CUSTOMER_EMAIL in r.text
+
+
+@pytest.mark.asyncio
+async def test_unparseable_json_is_refused_and_empty_body_passes():
+    r = await _get(f"{API}/broken-json")
+    assert r.status_code == 403 and CUSTOMER_EMAIL not in r.text
+    r = await _get(f"{API}/empty")
+    assert r.status_code == 204
+
+
+@pytest.mark.asyncio
+async def test_root_path_does_not_bypass_the_mask():
+    r = await _get(f"{API}/thing?role=finance", root_path="/proxied")
+    assert r.status_code == 200, r.text
+    assert CUSTOMER_PHONE not in r.text
 
 
 # ----- 3. every admin GET route, every role ---------------------------------------
@@ -150,7 +212,27 @@ def _seed(db) -> dict[str, str]:
         status=TransactionStatus.success, amount=Decimal("100.00"), fee=Decimal("0.00"),
         meta={"phone": CUSTOMER_PHONE},
     ))
-    db.add(AnchorAccount(user_id=u.id, status=AnchorAccountStatus.kyc_rejected))
+    acct = AnchorAccount(user_id=u.id, status=AnchorAccountStatus.kyc_rejected)
+    db.add(acct)
+    db.commit()
+    now = datetime.now(UTC)
+    db.add(AnchorBalanceDrift(
+        user_id=u.id, anchor_account_id=acct.id, status=DriftStatus.open,
+        anchor_available_kobo=150_000, mirror_kobo=100_000, diff_kobo=50_000,
+        first_seen_at=now, last_seen_at=now, passes=3,
+    ))
+    btx = Transaction(
+        user_id=u.id, reference="TX-MASK-2", type=TransactionType.airtime,
+        status=TransactionStatus.processing, amount=Decimal("50.00"), fee=Decimal("0.00"),
+        meta={},
+    )
+    db.add(btx)
+    db.commit()
+    db.add(AnchorBookTransfer(
+        user_id=u.id, transaction_id=btx.id, direction=BookDirection.credit,
+        purpose=BookPurpose.refund, status=BookStatus.queued, amount_kobo=5_000,
+        base_reference="bk-mask0001", last_attempt=0, next_attempt_at=now, created_at=now,
+    ))
     db.commit()
     return {"user_id": str(u.id), "reference": "TX-MASK-1"}
 

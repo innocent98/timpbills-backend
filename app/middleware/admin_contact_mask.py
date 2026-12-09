@@ -6,7 +6,11 @@ are broader than that, so any payload they unlock is masked here, centrally,
 instead of route by route: a new field or a new endpoint cannot forget it.
 
 Rules:
-- Applies to JSON responses under ``{API_V1_STR}/admin``.
+- Applies to every response under ``{API_V1_STR}/admin`` (``root_path`` ignored).
+  For a caller who may not see contacts, a JSON body is masked, an empty body
+  passes, and any other body (CSV, text, unparseable JSON) is refused with 403
+  ``RESPONSE_NOT_MASKABLE``: a future export must mask its own columns and opt
+  out explicitly rather than leak by default.
 - The caller's role is recorded by ``require_admin`` in ``request.state``. If no
   role was recorded (sign-in routes, or a route that skipped ``require_admin``)
   the response is masked: fail closed.
@@ -14,7 +18,12 @@ Rules:
   lists too) is set to ``null``, unless its value is a boolean (``email_verified``
   is a fact, not a contact detail). Keys stay, so the response shape never changes.
 - Subtrees under ``ADMIN_IDENTITY_KEYS`` describe admins (the signed-in admin,
-  an audit actor, an approval's requester or decider) and are left as is.
+  an audit actor, an approval's requester or decider) and are left as is, but
+  only near the top of the body (``data.X``, ``data.items[].X``,
+  ``data.approval.X``): deeper, server-built blobs such as audit ``before`` /
+  ``after`` or event ``context`` are masked like everything else.
+- ``ADMIN_EMAIL_KEYS`` name leaf keys that hold an admin's own email
+  (``actor_admin_email`` in transaction event context) and are kept.
 """
 
 from __future__ import annotations
@@ -29,6 +38,10 @@ from app.services.admin_permissions import has_permission
 
 CONTACT_MARKERS = ("email", "phone")
 ADMIN_IDENTITY_KEYS = frozenset({"admin", "actor", "requested_by", "decided_by"})
+ADMIN_EMAIL_KEYS = frozenset({"actor_admin_email", "actor_email"})
+# The envelope is depth 0 and ``data`` depth 1, so identities may sit in a dict at
+# depth 1 (``data``) or 2 (``data.items[]``, ``data.approval``).
+_IDENTITY_MAX_DEPTH = 2
 STATE_ROLE_KEY = "admin_role"
 
 
@@ -37,20 +50,23 @@ def is_contact_key(key: str) -> bool:
     return any(m in k for m in CONTACT_MARKERS)
 
 
-def mask_contacts(data: Any) -> Any:
+def mask_contacts(data: Any, _depth: int = 0) -> Any:
     """Return ``data`` with every contact-shaped value set to None."""
     if isinstance(data, dict):
         out = {}
         for k, v in data.items():
-            if isinstance(k, str) and k in ADMIN_IDENTITY_KEYS:
+            key = k if isinstance(k, str) else ""
+            if key in ADMIN_IDENTITY_KEYS and _depth <= _IDENTITY_MAX_DEPTH:
                 out[k] = v
-            elif isinstance(k, str) and is_contact_key(k) and not isinstance(v, bool):
+            elif key in ADMIN_EMAIL_KEYS:
+                out[k] = v
+            elif is_contact_key(key) and not isinstance(v, bool):
                 out[k] = None
             else:
-                out[k] = mask_contacts(v)
+                out[k] = mask_contacts(v, _depth + 1)
         return out
     if isinstance(data, list):
-        return [mask_contacts(v) for v in data]
+        return [mask_contacts(v, _depth) for v in data]
     return data
 
 
@@ -65,7 +81,7 @@ class AdminContactMaskMiddleware:
         self.prefix = f"{settings.API_V1_STR}/admin"
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or not scope.get("path", "").startswith(self.prefix):
+        if scope["type"] != "http" or not _route_path(scope).startswith(self.prefix):
             await self.app(scope, receive, send)
             return
 
@@ -77,7 +93,7 @@ class AdminContactMaskMiddleware:
             nonlocal start, buffering
             if message["type"] == "http.response.start":
                 # The endpoint has run, so require_admin has recorded the role.
-                buffering = _is_json(message) and not caller_sees_contacts(scope)
+                buffering = not caller_sees_contacts(scope)
                 if not buffering:
                     await send(message)
                 else:
@@ -89,7 +105,7 @@ class AdminContactMaskMiddleware:
             chunks.append(message.get("body", b""))
             if message.get("more_body", False):
                 return
-            body = _mask_body(b"".join(chunks))
+            body, start = _masked(start or {}, b"".join(chunks))
             headers = [
                 (k, v) for k, v in (start or {}).get("headers", [])
                 if k.lower() != b"content-length"
@@ -101,6 +117,14 @@ class AdminContactMaskMiddleware:
         await self.app(scope, receive, _send)
 
 
+def _route_path(scope: Scope) -> str:
+    path = scope.get("path", "")
+    root = scope.get("root_path", "")
+    if root and path.startswith(root):
+        path = path[len(root):]
+    return path
+
+
 def _is_json(start: Message) -> bool:
     for k, v in start.get("headers", []):
         if k.lower() == b"content-type":
@@ -108,14 +132,29 @@ def _is_json(start: Message) -> bool:
     return False
 
 
-def _mask_body(body: bytes) -> bytes:
+_NOT_MASKABLE = json.dumps({
+    "success": False, "data": None,
+    "error": {"code": "RESPONSE_NOT_MASKABLE",
+              "message": "This response cannot be shown to your role.", "details": None},
+    "request_id": None,
+}, separators=(",", ":")).encode()
+
+
+def _masked(start: Message, body: bytes) -> tuple[bytes, Message]:
+    """The body to send to a caller who may not see contacts, and its start message."""
     if not body:
-        return body
-    try:
-        payload = json.loads(body)
-    except ValueError:
-        return body
-    # Same encoding as Starlette's JSONResponse.
-    return json.dumps(
-        mask_contacts(payload), ensure_ascii=False, allow_nan=False, separators=(",", ":"),
-    ).encode("utf-8")
+        return body, start
+    if _is_json(start):
+        try:
+            payload = json.loads(body)
+        except ValueError:
+            payload = None
+        else:
+            # Same encoding as Starlette's JSONResponse.
+            return json.dumps(
+                mask_contacts(payload), ensure_ascii=False, allow_nan=False,
+                separators=(",", ":"),
+            ).encode("utf-8"), start
+    headers = [(k, v) for k, v in start.get("headers", []) if k.lower() != b"content-type"]
+    headers.append((b"content-type", b"application/json"))
+    return _NOT_MASKABLE, {**start, "status": 403, "headers": headers}

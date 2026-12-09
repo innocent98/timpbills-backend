@@ -148,9 +148,15 @@ Finance, `GET /transactions/{reference}` (`contact-masking/01-finance-tx-detail-
 ```
 Support sees the same object with the real values (`04-support-tx-detail-contact-shown.json`). Finance on `/anchor/drifts` gets `"user_email": null` (`02`).
 
-**Admins are not masked.** Objects that describe an admin keep their email: the signed-in admin under `admin` (`GET /me`, `03-finance-me-own-email-shown.json`, and the login response), an audit `actor`, and an approval's `requested_by` / `decided_by`.
+**Admins are not masked.** Objects that describe an admin keep their email when they sit near the top of the response:
+- the signed-in admin under `admin` (`GET /me`, `03-finance-me-own-email-shown.json`, and the login response);
+- an audit `actor`;
+- an approval's `requested_by` / `decided_by`;
+- `actor_admin_email` in a transaction event's `context`.
 
-**CSV exports are not covered** by this rule (it applies to JSON only). There is no export endpoint yet; when one ships it must mask the same columns itself.
+Email-shaped keys deeper inside audit `before`/`after` are `null` for these roles.
+
+**Non-JSON for these roles is refused:** a CSV or other non-JSON body is answered 403 `RESPONSE_NOT_MASKABLE` "This response cannot be shown to your role." (tests only, not captured live; no such route exists yet). An export endpoint will opt out once it masks its own columns.
 
 ### `GET /admin/audit-log` now depends on the role
 Without `audit.view` (support, finance) the server returns only that admin's own rows and **ignores the `actor` filter** (capture `17-support-sees-only-own-audit-rows.json`: three rows, all the caller's). `/audit-log/verify` is 403 for them.
