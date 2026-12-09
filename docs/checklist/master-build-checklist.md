@@ -532,3 +532,11 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
 - [x] Stamp `tokens_revoked_at` in the refresh-token-replay paths (same PR)
 - [x] Boot-time "missing key" validation for `TERMII_API_KEY` / `RESEND_API_KEY` (PR 3, 2026-12-09; prod `.env` must have both before release);
       consolidate per-factory `_FAKE_ELIGIBLE_ENVS` onto `app.core.config.FAKE_ELIGIBLE_ENVS`.
+
+## 🟨 UI redesign backend gaps, statements (`feature/ui-statements`, 2026-12-09; ledger `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`)
+
+- [ ] Gap 7: account statements as CSV or PDF (SOP `docs/sop/2026-12-09-ui-statements.md`)
+  - [x] `GET /statements` month list and `GET /statements/download` (366 day and 5000 row caps, owner only, 10 per hour)
+  - [x] Dependency free PDF writer (`app/utils/simple_pdf.py`), CSV with formula injection guard, meta whitelist
+  - [x] Tests, local captures, FE guide, SOP
+  - [ ] CI green, merged
