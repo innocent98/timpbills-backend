@@ -312,8 +312,8 @@ Compliance and super admins can stop a customer:
 |---|---|---|---|---|
 | `active` | yes | yes | yes | normal |
 | `restricted` | yes (the app shows a neutral banner) | **no**: 423 `ACCOUNT_RESTRICTED` | yes | kept |
-| `suspended` | **no**: 403 `ACCOUNT_SUSPENDED` | no | blocked at Anchor once Task 5b ships (today money in still lands) | all ended at once |
-| `closed` | no | no | no | ended; final, cannot be lifted |
+| `suspended` | **no**: 403 `ACCOUNT_SUSPENDED` | no | **no**: the Anchor account is frozen, so bank transfers in bounce back to the sender (section 11.7) | all ended at once |
+| `closed` | no | no | no (frozen at Anchor, section 11.7) | ended; final, cannot be lifted |
 
 Restrict and suspend happen **at once** (stopping harm is never delayed). **Lifting** happens at once only when every change since the customer was last active used `kyc_failure` or `customer_request`; otherwise it becomes a `user.reactivate` request for a second admin. **Closing** is always a `user.close` request. Requests appear in the approvals inbox (section 9).
 
@@ -387,7 +387,43 @@ Push and email, neutral, never the reason: restricted "We have limited some acti
 4. Closed is final: hide every action except viewing history. The close dialog needs the reason list too; show `close_reason` on the approval card.
 7. Lifting and closing always need a second admin, even for a super admin: hide the break-glass option on `user.reactivate` and `user.close` requests.
 5. Ask for the step-up code before the first write; on `STEP_UP_REQUIRED` prompt and retry once.
-6. Until Task 5b ships, a suspended customer can still receive bank transfers into their account: say so in the suspend dialog.
+6. Say in the suspend dialog that money sent to the customer's account number will bounce back to the sender while they are suspended (section 11.7).
+
+### 11.7 Anchor freeze while suspended or closed (added by the Anchor freeze PR, Task 5b)
+**What it is.** When a customer is suspended or closed, the backend also freezes their bank account at Anchor (the partner bank). A frozen account cannot send money, and money sent **to** it is bounced back to the sender. When the customer is reactivated, the backend lifts the freeze, but only a freeze it placed itself. Restricting does **not** freeze (a restricted customer still receives money). The freeze runs in the background a second or two after the state change commits. It never delays or blocks the suspension: if Anchor is down, the customer is still suspended, the failure is stored and ops gets an alert, and a daily check (03:17) retries it.
+
+**One new field, on `GET /admin/users/{id}/access` only** (compliance and super admin). Captured live (`docs/fe-integration-captures/aml-admin-local/anchor-freeze/04-access-after-suspend-frozen.json`):
+```json
+"anchor_freeze": {
+  "frozen_by_us_at": "2026-12-09T21:49:24.953857+00:00",
+  "last_error": null,
+  "closed_by_deletion": false
+}
+```
+After the approved reactivation (`08-access-after-reactivate-unfrozen.json`):
+```json
+"anchor_freeze": {
+  "frozen_by_us_at": null,
+  "last_error": null,
+  "closed_by_deletion": false
+}
+```
+And before any action (`02-access-before.json`) it has the same shape with `frozen_by_us_at: null`.
+
+**Field traps.**
+- `anchor_freeze` is **`null`** (not an object) when the customer has no Anchor bank account yet. Don't read its fields without checking.
+- `frozen_by_us_at` is set **a moment after** the suspend response, not in it: the suspend response (`03-suspend-mule-activity.json`) has no `anchor_freeze` field at all. Re-read `/access` to see it.
+- `last_error` is an internal code such as `"AnchorUnavailable:503"` (error type and status, never a message). Not captured live: no failure was forced against the sandbox; the value format is from `tests/services/test_anchor_frozen_reconcile.py::test_freeze_failure_still_suspends_and_alerts`.
+- `closed_by_deletion: true` means the account was frozen by the account deletion flow; the freeze logic never touches those.
+- No new error codes and no new endpoints: suspend, reactivate and the approval calls are unchanged (`03`, `06` 202, `07` 200).
+
+**What Anchor shows** (read straight from the sandbox, `05-anchor-B-frozen.json`, trimmed): `"frozen": true, "freezeReason": "FRAUD", "freezeDescription": "aml_mule_activity"`. We send `FRAUD` for `fraud_suspected` and `mule_activity`, `OTHER` for every other reason, and the description is `aml_<reason_code>`: never the admin's note.
+
+**UX instructions.**
+1. On the access page, show "Bank account frozen at partner bank" with the time when `frozen_by_us_at` is set, and nothing when it is null.
+2. If the customer is suspended or closed and `frozen_by_us_at` is still null **after about a minute**, or `last_error` is set, show a warning: "The bank account freeze has not taken effect yet. Ops has been alerted; the system retries daily." Don't offer a retry button (there is no endpoint for it).
+3. Right after a suspend, re-fetch `/access` once after 2 to 3 seconds to show the freeze; don't poll in a loop.
+4. If the account was frozen by someone else (for example in Anchor's dashboard), `frozen_by_us_at` stays null and ops gets an alert; reactivating will not lift that freeze. Nothing to show beyond the warning in point 2.
 
 ## 10. Verification table
 | Behaviour | Status |
@@ -416,3 +452,6 @@ Push and email, neutral, never the reason: restricted "We have limited some acti
 | Push and email delivered | **not exercised live** (fake providers); copy verified by `test_customer_response_has_no_aml_words`; queued after commit, verified by tests |
 | PIN and biometric sign-in refused, P2P, bank and gift card refused, suspended recipient unreachable, restricted recipient still receives, deletion refused, `APPROVAL_STALE`, sticky approval after a softer re-suspend, break-glass refused on a lift, held users skipped by the deletion anonymiser, PIN setup refused for a held user, audit failure rolls back | **not captured live** (need Anchor or device keys); verified by `tests/services/test_user_access_service.py`, `tests/api/test_admin_user_controls.py` and the per-path endpoint tests |
 | Anything on staging | **not run** (needs Adebayo's typed permission and a staging test admin) |
+| Suspend (`mule_activity`) freezes the real Anchor sandbox account within seconds through a Celery worker (`FRAUD`, `aml_mule_activity`), `anchor_freeze` on `/access`, AML lift as 202, second admin approves, account unfrozen at Anchor | **verified live** (local app, local Celery worker, **real Anchor sandbox**, scratch Postgres and Redis, 2026-12-09; `anchor-freeze/` captures; script `capture_anchor_freeze.py`) |
+| Freeze failure stored as `last_error` with an ops alert, daily reconcile repairing drift (dashboard unfreeze, missed sync, stored failure), never lifting a freeze we did not place, `account.frozen`, `account.unfrozen` and `account.closed` webhooks (compare and alert only) | **not captured live** (would need Anchor to fail on demand, or a dashboard action, or webhooks whose payload is not documented); verified by `tests/services/test_anchor_frozen_reconcile.py` and `tests/integrations/test_anchor_unfreeze.py` with a fake built from the sandbox captures in `docs/research/anchor-sandbox-freeze-unfreeze.md` |
+| The customer's push during the capture | failed in the capture worker only (no push keys with fake providers off); not part of this feature |

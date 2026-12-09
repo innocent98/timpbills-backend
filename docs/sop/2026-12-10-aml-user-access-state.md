@@ -52,13 +52,13 @@ Anchor requires a real admin back-office before live access: suspend or reactiva
 
 ## Operate / roll back
 - Deploy: additive migration (enum, four columns with default `active`, one table, a partial index). No env var, no setting.
-- Stop a user now: `POST /admin/users/{id}/suspend` (or `restrict`) with a reason code. Anchor freeze follows in Task 5b.
+- Stop a user now: `POST /admin/users/{id}/suspend` (or `restrict`) with a reason code. The Anchor freeze follows automatically (Task 5b, `docs/sop/2026-12-10-aml-anchor-freeze.md`).
 - Roll back: revert the PR. The downgrade refuses while any user is not `active` (dropping it would put a suspended person back in business); reactivate them first.
 
 ## Follow-ups
 | Item | Note |
 |---|---|
-| Anchor freeze on suspend, unfreeze on reactivate, frozen-state reconcile | Task 5b (`feature/aml-anchor-freeze`); until then a suspended user's Anchor account still accepts inbound money |
+| Anchor freeze on suspend, unfreeze on reactivate, frozen-state reconcile | Done in Task 5b (`feature/aml-anchor-freeze`, `docs/sop/2026-12-10-aml-anchor-freeze.md`) |
 | Mobile handling of `ACCOUNT_SUSPENDED`, `ACCOUNT_RESTRICTED`, `access_state` banner | Task 12 (mobile) |
 | Admin console screens | FE-2 in the marketing repo |
 | Paying out a closed account's balance | Needs the finance request plus approval flow (plan 4.1), later task |
