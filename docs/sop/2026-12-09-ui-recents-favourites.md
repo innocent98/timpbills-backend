@@ -63,4 +63,4 @@ The URL is never stored on the row, so a logo added later shows on old favourite
 
 Recents are not changed: `GET /transfers/p2p/recents` lists Timpbills people only and has no bank code.
 
-Tests: `test_logo_url_on_bank_favourites_null_on_timpbills` and `test_bank_favourite_without_a_logo_file_is_null` in `tests/api/test_favourites.py`. Both failed before the change. Captures re-run (`docs/captures/ui-recents-favourites/`, every `logo_url` is `null` because no logo files have shipped yet), FE guide regenerated.
+Tests: `test_logo_url_on_bank_favourites_null_on_timpbills` and `test_bank_favourite_without_a_logo_file_is_null` in `tests/api/test_favourites.py`. Both failed before the change. Captures re-run (`docs/captures/ui-recents-favourites/`), first before the logo files shipped (all `null`), then again on 2026-12-09 after #120: GTBank `000013` and Access `000014` favourites now show real URLs, the person row `null`. FE guide regenerated. That recapture built the schema from the models (`Base.metadata.create_all`), because this branch alone cannot run `alembic upgrade` once `202612180001` revises `202612180004` (#124).

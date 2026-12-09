@@ -15,27 +15,27 @@
       "data": {
         "favourites": [
           {
-            "id": "fbd7affc-c66c-4715-a4d1-518ac34fe01c",
+            "id": "7ffdfebe-b4d8-45c8-b7de-57a079fa4ebf",
             "kind": "bank",
             "name": "TEST ACCOUNT NAME",
             "account_number": "0123456789",
             "bank_code": "000014",
             "bank_name": "ACCESS BANK",
             "recipient_ref": null,
-            "logo_url": null
+            "logo_url": "http://127.0.0.1:8016/static/bank-logos/000014.png?v=8dfb27c112"
           },
           {
-            "id": "99509a8e-e451-470f-8836-e6c86e5e27e3",
+            "id": "f7d1ec4b-1c7a-4757-9a90-d6bacf76ea58",
             "kind": "bank",
             "name": "KEMI BAKARE STORES",
             "account_number": "3003386977",
             "bank_code": "000013",
             "bank_name": "GTBANK PLC",
             "recipient_ref": null,
-            "logo_url": null
+            "logo_url": "http://127.0.0.1:8016/static/bank-logos/000013.png?v=60fc091911"
           },
           {
-            "id": "bff91104-ca2e-4166-b316-4cc3656b8495",
+            "id": "17b439eb-e983-4d45-8ccf-3500ca592c3e",
             "kind": "timpbills",
             "name": "Ada Chinwe Obi",
             "account_number": "******0011",
@@ -47,7 +47,7 @@
         ]
       },
       "error": null,
-      "request_id": "24369e7d8a7a4c868a51c43ef106b736"
+      "request_id": "8e01b44f5c2d40918e1dd9e1d05c347b"
     }
   }
 }

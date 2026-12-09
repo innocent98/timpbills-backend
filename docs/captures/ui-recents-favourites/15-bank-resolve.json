@@ -20,11 +20,11 @@
         "beneficiary_ref": "PLACEHOLDER-BENEFICIARY-REF",
         "account_name": "TEST ACCOUNT NAME",
         "bank_name": "ACCESS BANK",
-        "logo_url": null,
+        "logo_url": "http://127.0.0.1:8016/static/bank-logos/000014.png?v=8dfb27c112",
         "expires_in": 600
       },
       "error": null,
-      "request_id": "38279127a686410e893f86222a305eaf"
+      "request_id": "434e216274794edd8a4f7debe21842f8"
     }
   }
 }

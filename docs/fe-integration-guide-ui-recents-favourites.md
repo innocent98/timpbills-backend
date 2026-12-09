@@ -22,26 +22,26 @@ Real response (capture `02-recents`, status 200). Ada was sent to twice in the s
         "name": "Ada Chinwe Obi",
         "phone_masked": "800 *** 0011",
         "account_number": "9000000011",
-        "last_sent_at": "2026-12-08T20:47:29.029846Z"
+        "last_sent_at": "2026-12-08T22:37:01.466497Z"
       },
       {
         "recipient_ref": "PLACEHOLDER-RECIPIENT-REF",
         "name": "Kemi Bakare",
         "phone_masked": "800 *** 0013",
         "account_number": "9000000013",
-        "last_sent_at": "2026-12-07T20:47:29.029846Z"
+        "last_sent_at": "2026-12-07T22:37:01.466497Z"
       },
       {
         "recipient_ref": "PLACEHOLDER-RECIPIENT-REF",
         "name": "Bayo Eze",
         "phone_masked": "800 *** 0012",
         "account_number": "9000000012",
-        "last_sent_at": "2026-12-06T20:47:29.029846Z"
+        "last_sent_at": "2026-12-06T22:37:01.466497Z"
       }
     ]
   },
   "error": null,
-  "request_id": "2512f136cdc648138838680ee8817675"
+  "request_id": "10a752ac5160417dba8649146002ce84"
 }
 ```
 * `recipient_ref` is a fresh signed token bound to this user, valid **600 seconds** (same as a lookup). It is accepted by `POST /transfers/p2p` as `recipient_ref` with no lookup first. **NOT LIVE** over HTTP (the fake Anchor balances live inside the server process, so the capture script cannot fund a send); covered by the automated test `test_real_send_then_recents_ref_sends_again`, which sends through the real endpoint, reads recents, and sends again with the recents ref. If the send answers `400 RECIPIENT_EXPIRED` (the screen sat open more than 10 minutes), reload recents or do a lookup.
@@ -74,7 +74,7 @@ Real response (capture `02-recents`, status 200). Ada was sent to twice in the s
       }
     ]
   },
-  "request_id": "5195b6ae3e97400a8f9efb2c73bb4734"
+  "request_id": "8b0baf5597734cde927bf153f73611ee"
 }
 ```
 Without a token (capture `01-recents-no-token`, status 401):
@@ -87,7 +87,7 @@ Without a token (capture `01-recents-no-token`, status 401):
     "message": "Missing credentials",
     "details": null
   },
-  "request_id": "df5749f1206549e191d4869efc185e91"
+  "request_id": "b8a330303c364ef89e097e4e9bc94bdf"
 }
 ```
 
@@ -102,19 +102,19 @@ After the first person is deleted, recents drops her (capture `18-recents-after-
         "name": "Kemi Bakare",
         "phone_masked": "800 *** 0013",
         "account_number": "9000000013",
-        "last_sent_at": "2026-12-07T20:47:29.029846Z"
+        "last_sent_at": "2026-12-07T22:37:01.466497Z"
       },
       {
         "recipient_ref": "PLACEHOLDER-RECIPIENT-REF",
         "name": "Bayo Eze",
         "phone_masked": "800 *** 0012",
         "account_number": "9000000012",
-        "last_sent_at": "2026-12-06T20:47:29.029846Z"
+        "last_sent_at": "2026-12-06T22:37:01.466497Z"
       }
     ]
   },
   "error": null,
-  "request_id": "6cf098eed3be44eaa4a24c612d1ee266"
+  "request_id": "7640c1edfbbc4e0192285bcc9ae7a854"
 }
 ```
 
@@ -146,7 +146,7 @@ Empty (capture `06-fav-list-empty`):
     "favourites": []
   },
   "error": null,
-  "request_id": "81f7ab2576ee4c81ba442051095151e8"
+  "request_id": "7ecb1eb7366244ecb93bb8954eb54fd8"
 }
 ```
 After saving two bank accounts and one person (capture `17-fav-list`), newest first:
@@ -156,27 +156,27 @@ After saving two bank accounts and one person (capture `17-fav-list`), newest fi
   "data": {
     "favourites": [
       {
-        "id": "fbd7affc-c66c-4715-a4d1-518ac34fe01c",
+        "id": "7ffdfebe-b4d8-45c8-b7de-57a079fa4ebf",
         "kind": "bank",
         "name": "TEST ACCOUNT NAME",
         "account_number": "0123456789",
         "bank_code": "000014",
         "bank_name": "ACCESS BANK",
         "recipient_ref": null,
-        "logo_url": null
+        "logo_url": "http://127.0.0.1:8016/static/bank-logos/000014.png?v=8dfb27c112"
       },
       {
-        "id": "99509a8e-e451-470f-8836-e6c86e5e27e3",
+        "id": "f7d1ec4b-1c7a-4757-9a90-d6bacf76ea58",
         "kind": "bank",
         "name": "KEMI BAKARE STORES",
         "account_number": "3003386977",
         "bank_code": "000013",
         "bank_name": "GTBANK PLC",
         "recipient_ref": null,
-        "logo_url": null
+        "logo_url": "http://127.0.0.1:8016/static/bank-logos/000013.png?v=60fc091911"
       },
       {
-        "id": "bff91104-ca2e-4166-b316-4cc3656b8495",
+        "id": "17b439eb-e983-4d45-8ccf-3500ca592c3e",
         "kind": "timpbills",
         "name": "Ada Chinwe Obi",
         "account_number": "******0011",
@@ -188,7 +188,7 @@ After saving two bank accounts and one person (capture `17-fav-list`), newest fi
     ]
   },
   "error": null,
-  "request_id": "24369e7d8a7a4c868a51c43ef106b736"
+  "request_id": "8e01b44f5c2d40918e1dd9e1d05c347b"
 }
 ```
 No token: 401, as in capture `07-fav-no-token`.
@@ -206,7 +206,7 @@ Response, status 201 (a new favourite):
 {
   "success": true,
   "data": {
-    "id": "bff91104-ca2e-4166-b316-4cc3656b8495",
+    "id": "17b439eb-e983-4d45-8ccf-3500ca592c3e",
     "kind": "timpbills",
     "name": "Ada Chinwe Obi",
     "account_number": "******0011",
@@ -216,7 +216,7 @@ Response, status 201 (a new favourite):
     "logo_url": null
   },
   "error": null,
-  "request_id": "adc322fe5ecd452ead2a628553462005"
+  "request_id": "fc63fc935aa84ad7a21f0ce8fde66802"
 }
 ```
 Saving the same person again answers **200** with the same `id` (capture `09-fav-add-timpbills-again`, status 200). Nothing is added. Treat 201 and 200 both as success.
@@ -236,17 +236,17 @@ Response, status 201:
 {
   "success": true,
   "data": {
-    "id": "99509a8e-e451-470f-8836-e6c86e5e27e3",
+    "id": "f7d1ec4b-1c7a-4757-9a90-d6bacf76ea58",
     "kind": "bank",
     "name": "KEMI BAKARE STORES",
     "account_number": "3003386977",
     "bank_code": "000013",
     "bank_name": "GTBANK PLC",
     "recipient_ref": null,
-    "logo_url": null
+    "logo_url": "http://127.0.0.1:8016/static/bank-logos/000013.png?v=60fc091911"
   },
   "error": null,
-  "request_id": "9c59364375e14315b6db9de04c67c722"
+  "request_id": "13a87efa96a84c6483481bd859b83c96"
 }
 ```
 Saving the same account at the same bank again answers 200 and the **first** saved name stays (capture `12-fav-add-bank-again`, sent with the name "A different label", status 200):
@@ -254,17 +254,17 @@ Saving the same account at the same bank again answers 200 and the **first** sav
 {
   "success": true,
   "data": {
-    "id": "99509a8e-e451-470f-8836-e6c86e5e27e3",
+    "id": "f7d1ec4b-1c7a-4757-9a90-d6bacf76ea58",
     "kind": "bank",
     "name": "KEMI BAKARE STORES",
     "account_number": "3003386977",
     "bank_code": "000013",
     "bank_name": "GTBANK PLC",
     "recipient_ref": null,
-    "logo_url": null
+    "logo_url": "http://127.0.0.1:8016/static/bank-logos/000013.png?v=60fc091911"
   },
   "error": null,
-  "request_id": "14b32c49f1374fdeb8eefac6e9d2836e"
+  "request_id": "9357c0f122b14ec5b6f6f5eb0c068942"
 }
 ```
 The same account number at a different bank is a separate favourite.
@@ -281,17 +281,17 @@ Take the `beneficiary_ref` of `POST /transfers/bank/resolve` (capture `15-bank-r
 {
   "success": true,
   "data": {
-    "id": "fbd7affc-c66c-4715-a4d1-518ac34fe01c",
+    "id": "7ffdfebe-b4d8-45c8-b7de-57a079fa4ebf",
     "kind": "bank",
     "name": "TEST ACCOUNT NAME",
     "account_number": "0123456789",
     "bank_code": "000014",
     "bank_name": "ACCESS BANK",
     "recipient_ref": null,
-    "logo_url": null
+    "logo_url": "http://127.0.0.1:8016/static/bank-logos/000014.png?v=8dfb27c112"
   },
   "error": null,
-  "request_id": "f87e5b2f5cc04818a38d1c2b6fffe57b"
+  "request_id": "b3f9aff3059042f28a8bdd0b8ad54de7"
 }
 ```
 The `beneficiary_ref` lives 600 seconds and only works for the user it was issued to. If resolve answers `route: "timpbills"` (a Timpbills account number typed in "To bank"), save it as kind `timpbills` with that `recipient_ref`, not as a bank favourite. **NOT LIVE**: the capture's resolve returned the bank route.
@@ -302,11 +302,11 @@ Real response (capture `22-fav-delete`, status 200):
 {
   "success": true,
   "data": {
-    "id": "bff91104-ca2e-4166-b316-4cc3656b8495",
+    "id": "17b439eb-e983-4d45-8ccf-3500ca592c3e",
     "deleted": true
   },
   "error": null,
-  "request_id": "b54023397d61400190ff71ae99afaa1f"
+  "request_id": "48bb75d1368a4892acc2dba9f764e7a4"
 }
 ```
 Deleting again, deleting a garbage id and deleting someone else's id all answer the same 404 (captures `23-fav-delete-again`, `24-fav-delete-garbage-id`):
@@ -319,7 +319,7 @@ Deleting again, deleting a garbage id and deleting someone else's id all answer 
     "message": "Favourite not found.",
     "details": null
   },
-  "request_id": "6e2cd6958ab449edb90df841cb359765"
+  "request_id": "f2c18cda82d84cbab7684e0cdcda9eb3"
 }
 ```
 
@@ -348,7 +348,7 @@ Adding a person who has become unreachable answers 404 with the neutral code (ca
     "message": "We could not find a Timpbills account that can receive money with these details.",
     "details": null
   },
-  "request_id": "817d7c41b0194b51be18608d1a6d98db"
+  "request_id": "ab2bf440238e4ee48cb79eee5b2375f7"
 }
 ```
 
@@ -374,7 +374,7 @@ Bodies of the 404 `RECIPIENT_NOT_FOUND`, the 400s and the 409:
     "message": "We could not find a Timpbills account that can receive money with these details.",
     "details": null
   },
-  "request_id": "817d7c41b0194b51be18608d1a6d98db"
+  "request_id": "ab2bf440238e4ee48cb79eee5b2375f7"
 }
 ```
 ```json
@@ -386,7 +386,7 @@ Bodies of the 404 `RECIPIENT_NOT_FOUND`, the 400s and the 409:
     "message": "Check the account again.",
     "details": null
   },
-  "request_id": "3e2241a584e1497482bdf2aa0f9df424"
+  "request_id": "34622fc87e014f05950e9236251d0d16"
 }
 ```
 ```json
@@ -398,7 +398,7 @@ Bodies of the 404 `RECIPIENT_NOT_FOUND`, the 400s and the 409:
     "message": "You can save up to 50 favourites. Remove one to add another.",
     "details": null
   },
-  "request_id": "7f686bc86721432b81ba6ecb6054e880"
+  "request_id": "7e56c526c21044dba570b244f47ad569"
 }
 ```
 Validation 422 (capture `14`):
@@ -423,7 +423,7 @@ Validation 422 (capture `14`):
       }
     ]
   },
-  "request_id": "72be2898ec5a4f0e9cf34911b10e5bea"
+  "request_id": "4dabf388e8e54440ad6e00a679afed7e"
 }
 ```
 Unknown bank (capture `13`):
@@ -436,7 +436,7 @@ Unknown bank (capture `13`):
     "message": "This bank is not supported.",
     "details": null
   },
-  "request_id": "2bb8ba41ef4641faa7d6470c9e74bd73"
+  "request_id": "3974ee6626f44a0ea73291dc21dbd29f"
 }
 ```
 The ref error for a Timpbills favourite (capture `10`):
@@ -449,7 +449,7 @@ The ref error for a Timpbills favourite (capture `10`):
     "message": "Search for the person again.",
     "details": null
   },
-  "request_id": "e2e58b2cef8e43c5badc84c2eb733ef4"
+  "request_id": "0f6111439b1c475bb5413ecbe6937832"
 }
 ```
 
@@ -469,7 +469,7 @@ The ref error for a Timpbills favourite (capture `10`):
 | Recents ref works for `POST /transfers/p2p` without a lookup | automated test only, **NOT LIVE** |
 | Favourite add (timpbills, bank typed, bank from resolve), idempotent 200, delete, 404s | live (captures 08 to 25) |
 | Neutral favourite for an unreachable person | live (capture 19, 20) |
-| `logo_url` on favourites: null for people; for banks the hosted URL or null | live: every capture shows `null` (no logo files shipped yet). A real URL on a bank favourite: automated test `test_logo_url_on_bank_favourites_null_on_timpbills`; the URL shape is captured live in the bank logo guide |
+| `logo_url` on favourites: null for people; for banks the hosted URL or null | live: captures re-run after the logo files landed (#120): GTBank `000013` and Access `000014` favourites show real URLs (captures `11`, `16`, `17`), the person row `null`. A bank with no file stays `null`: automated test `test_logo_url_on_bank_favourites_null_on_timpbills` |
 | 50 cap | live (capture 25, filler rows seeded straight into the DB) |
 | Timpbills number typed in "To bank" saved as kind timpbills | **NOT LIVE** (rule from the resolve route; the fake resolve returned the bank route) |
 | Rollout gate 503 on recents | **NOT LIVE** (shared dependency; existing rollout tests) |

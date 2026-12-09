@@ -18,17 +18,17 @@
     "body": {
       "success": true,
       "data": {
-        "id": "99509a8e-e451-470f-8836-e6c86e5e27e3",
+        "id": "f7d1ec4b-1c7a-4757-9a90-d6bacf76ea58",
         "kind": "bank",
         "name": "KEMI BAKARE STORES",
         "account_number": "3003386977",
         "bank_code": "000013",
         "bank_name": "GTBANK PLC",
         "recipient_ref": null,
-        "logo_url": null
+        "logo_url": "http://127.0.0.1:8016/static/bank-logos/000013.png?v=60fc091911"
       },
       "error": null,
-      "request_id": "9c59364375e14315b6db9de04c67c722"
+      "request_id": "13a87efa96a84c6483481bd859b83c96"
     }
   }
 }
