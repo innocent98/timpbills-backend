@@ -88,7 +88,9 @@ async def login_caller(client, db, *, anchor=True, kyc=KycLevel.tier_2) -> tuple
             AnchorAccount(
                 user_id=user.id,
                 status=AnchorAccountStatus.active,
-                account_number="9000000001",
+                # Outside make_user's 90xxxxxxxx range: account numbers are
+                # unique since 202612180003, so the two must never collide.
+                account_number="9100000001",
             )
         )
     db.commit()
