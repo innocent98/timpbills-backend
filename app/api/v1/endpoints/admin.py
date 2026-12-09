@@ -60,6 +60,7 @@ from app.services.admin_permissions import has_permission
 from app.services.admin_service import AdminService
 from app.services.auth_service import AuthService
 from app.services.bill_service import BillService
+from app.services.gift_card_service import SOGO_TX_TYPES
 from app.services.refund_router import credit_refund_ex
 from app.services.token_store import TokenStore
 from app.utils.responses import success
@@ -243,7 +244,7 @@ async def admin_trigger_refund(
 
     # A gift card that Sogo may still deliver must not be refunded by hand:
     # the refund would stack on a later `completed` (card AND money).
-    if tx.type is TransactionType.gift_card and tx.status in (
+    if tx.type in SOGO_TX_TYPES and tx.status in (
         TransactionStatus.pending,
         TransactionStatus.processing,
     ):
@@ -252,7 +253,7 @@ async def admin_trigger_refund(
             detail={
                 "code": "GIFT_CARD_IN_FLIGHT",
                 "message": (
-                    "This gift card order is still in flight at Sogo. Requery it first; "
+                    "This Sogo order is still in flight. Requery it first; "
                     "refund only after Sogo reports it failed."
                 ),
             },

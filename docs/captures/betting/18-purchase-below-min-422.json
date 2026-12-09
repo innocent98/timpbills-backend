@@ -1,0 +1,35 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Sogo client) by scripts/capture_betting.py. Not a Sogo sandbox or live capture. Tokens, PINs, signatures, gift card codes and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/bills/betting",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN",
+      "X-Pin-Token": "PLACEHOLDER-PIN-TOKEN",
+      "Idempotency-Key": "capture-bet-0004",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "provider": "bet9ja",
+      "account_id": "ACCT-PLACEHOLDER-8",
+      "amount": "50",
+      "expected_amount": "50"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "BETTING_LIMIT",
+        "message": "The amount is below the minimum for this account.",
+        "details": {
+          "reason": "min_amount",
+          "limit": "100"
+        }
+      },
+      "request_id": "e85c6c91a44f4a4495a16ef0439e27fa"
+    }
+  }
+}

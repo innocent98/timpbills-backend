@@ -1,6 +1,6 @@
 # SOP: Admin audit log, hash-chained and append-only (AML plan Task 1, 2026-12-10)
 
-> Status: **PR open to `develop`, not merged** (PR number in the PR list: branch `feature/aml-audit-log`). Migration `202612120001`. Staging and production change only when this is merged and deployed; nothing in production was touched while building it.
+> Status: **PR open to `develop`, not merged** (PR #104, branch `feature/aml-admin-audit-log`, which replaces the closed #96). Migration `202612140001`. Staging and production change only when this is merged and deployed; nothing in production was touched while building it.
 
 ## What shipped
 Every admin write, admin login, logout and failed login, and every view of a user's detail page now leaves a row in a tamper-evident table, `admin_audit_log`, written in the same database transaction as the action. Nobody (including the app's own database role, see Follow-ups) can edit or delete a row through normal paths, and `GET /api/v1/admin/audit-log/verify` proves the chain is intact.
@@ -33,7 +33,7 @@ Anchor and the CBN Baseline Standards (5.9) ask for a tamper-proof audit trail o
 | Read endpoints | `app/api/v1/endpoints/admin_audit.py` (`GET /admin/audit-log`, `GET /admin/audit-log/verify`, 6 per minute) |
 | Wired routes | `app/api/v1/endpoints/admin.py`, `admin_auth.py`, `app/services/admin_service.py` |
 | Schema | `app/schemas/admin_user_update.py` (optional `reason`) |
-| Migration | `alembic/versions/202612120001_admin_audit_log.py` |
+| Migration | `alembic/versions/202612140001_admin_audit_log.py` |
 | Tests | `tests/services/test_admin_audit_service.py`, `tests/api/test_admin_audit_log.py`, `tests/pg/test_admin_audit_trigger.py` (and `tests/pg/conftest.py`: the audit table is never truncated) |
 
 ## Verification

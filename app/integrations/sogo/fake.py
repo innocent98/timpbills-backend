@@ -10,6 +10,7 @@ from app.integrations.sogo.errors import (
     SogoTemporaryError,
 )
 from app.integrations.sogo.schemas import (
+    SogoBetAccount,
     SogoCountry,
     SogoProduct,
     SogoQuote,
@@ -56,6 +57,22 @@ _PRODUCTS = [
 ]
 
 
+def bet_outcome_for(account_id: str) -> str:
+    """Sogo's sandbox rule for bills: the last four digits of ``account_id``
+    pick the outcome (0000 refunded, 9999 stuck, anything else completed)."""
+    tail = account_id[-4:]
+    if tail == "0000":
+        return "refunded"
+    if tail == "9999":
+        return "stuck"
+    return "completed"
+
+
+def _new_bill_reference() -> str:
+    alphabet = string.ascii_uppercase + string.digits
+    return "BILL" + "".join(secrets.choice(alphabet) for _ in range(10))
+
+
 def _new_reference() -> str:
     alphabet = string.ascii_uppercase + string.digits
     return "SBXGC" + "".join(secrets.choice(alphabet) for _ in range(8))
@@ -67,6 +84,9 @@ class FakeSogoClient:
         self._transactions: dict[str, SogoTransaction] = {}
         self._fail: dict[str, str] = {}
         self._timeout: set[str] = set()
+        self.bet_fund_calls: list[dict] = []
+        self.bet_verify_calls: list[dict] = []
+        self.bet_fund_raises: Exception | None = None
 
     # ── test hooks ───────────────────────────────────────────────────────
     def will_fail_buy(self, key: str, code: str) -> None:
@@ -144,3 +164,58 @@ class FakeSogoClient:
         if tx is None:
             raise SogoNotFound("not_found")
         return tx
+
+    # ── bills (betting) ──────────────────────────────────────────────────
+    async def bet_verify_account(self, *, provider: str, account_id: str) -> SogoBetAccount:
+        self.bet_verify_calls.append({"provider": provider, "account_id": account_id})
+        if account_id.endswith("0000"):
+            # Sogo's sandbox answers 422 {message, errors} for this id.
+            raise SogoPermanentError(None, 422)
+        return SogoBetAccount(
+            name="Sandbox Account",
+            username=f"user{account_id[-4:]}",
+            account_identifier=account_id,
+            provider=provider,
+            provider_label=provider.title(),
+            min_payable_amount=Decimal("100"),
+        )
+
+    async def bet_fund(
+        self, *, provider: str, account_id: str, amount: Decimal, idempotency_key: str
+    ) -> SogoTransaction:
+        self.bet_fund_calls.append(
+            {
+                "provider": provider,
+                "account_id": account_id,
+                "amount": amount,
+                "idempotency_key": idempotency_key,
+            }
+        )
+        if self.bet_fund_raises is not None:
+            raise self.bet_fund_raises
+        if idempotency_key in self._timeout:
+            raise SogoTemporaryError(None, 0)
+        if idempotency_key in self._fail:
+            raise SogoPermanentError(self._fail[idempotency_key], 422)
+        existing = self._transactions.get(idempotency_key)
+        if existing is not None:
+            return existing
+        tx = SogoTransaction(
+            reference=_new_bill_reference(),
+            idempotency_key=idempotency_key,
+            status="processing",  # Sogo's first answer for bills is always processing
+            amount_ngn=amount,
+            provider_cost=amount,
+        )
+        self._transactions[idempotency_key] = tx
+        self._transactions[tx.reference] = tx
+        return tx
+
+    async def get_bill_transaction(self, ref_or_key: str, *, by_key: bool) -> SogoTransaction:
+        tx = self._transactions.get(ref_or_key)
+        if tx is None:
+            raise SogoNotFound("not_found")
+        return tx
+
+    async def discount_rates(self) -> dict:
+        return {"tier": "silver", "rates": {}}

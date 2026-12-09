@@ -29,6 +29,7 @@ from app.services.admin_session_store import AdminSessionStore
 from app.services.app_build_tracker import record_last_seen
 from app.services.auth_service import AuthService
 from app.services.bank_transfer_lookup_service import BankTransferLookupService
+from app.services.betting_service import BettingService
 from app.services.gift_card_service import GiftCardService
 from app.services.money_request_service import MoneyRequestService
 from app.services.p2p_recipient_service import P2PRecipientService
@@ -689,6 +690,7 @@ SERVICE_FLAGS: dict[str, str] = {
     "jamb": "BILL_JAMB_ENABLED",
     "international_airtime": "BILL_INTL_AIRTIME_ENABLED",
     "gift_card": "BILL_GIFT_CARDS_ENABLED",
+    "betting": "BILL_BETTING_ENABLED",
 }
 
 
@@ -730,6 +732,15 @@ def get_gift_card_service(
     from app.integrations.sogo.factory import select_sogo_client
 
     return GiftCardService(db=db, redis=redis, sogo=select_sogo_client())
+
+
+def get_betting_service(
+    db: Session = Depends(get_db),
+    redis: Redis = Depends(get_redis),
+) -> BettingService:
+    from app.integrations.sogo.factory import select_sogo_client
+
+    return BettingService(db=db, redis=redis, sogo=select_sogo_client())
 
 
 def get_p2p_recipient_service(

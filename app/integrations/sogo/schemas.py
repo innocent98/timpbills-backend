@@ -42,3 +42,17 @@ class SogoTransaction(_Frozen):
     amount_ngn: Decimal | None = None
     failure_reason: str | None = None
     gift_card_codes: list[dict] = []
+    # Bills (betting, ePIN): what Sogo debited us, after our agent discount.
+    provider_cost: Decimal | None = None
+    epin_cards: list[dict] = []
+
+
+class SogoBetAccount(_Frozen):
+    """A betting account as Sogo's verify step reports it."""
+
+    name: str
+    username: str | None = None
+    account_identifier: str
+    provider: str
+    provider_label: str | None = None
+    min_payable_amount: Decimal | None = None
