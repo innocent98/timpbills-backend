@@ -574,3 +574,13 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
   - [x] Opus review (HIGH + 2 MEDIUM + LOW fixed)
   - [x] CI green, merged (#117)
   - [ ] #109 favourites purge switched to the setting after this lands
+
+## 🟨 Help centre content, UI gap 17 (`feature/help-content`, 2026-12-09; ledger `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`)
+
+- [ ] `GET /help`: FAQ, categories and support contacts from `app/content/help.json` (SOP `docs/sop/2026-12-09-help-content.md`, FE guide `docs/fe-integration-guide-help-content.md`)
+  - [x] Strict schema, shipped-file test in CI, ETag 304, public with per-IP limit
+  - [x] Contacts from published values; FAQ list empty until wording is approved
+  - [x] Tests, local captures, FE guide, SOP
+  - [ ] CI green, merged
+  - [ ] FAQ wording from Adebayo; support hours
+
