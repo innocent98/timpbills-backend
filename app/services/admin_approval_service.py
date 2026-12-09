@@ -63,6 +63,10 @@ class ActionSpec:
     target: Callable[[dict], tuple[str, str]]
     # The admin the action is about (the approver may not be them), if any.
     subject_admin: Callable[[dict], str | None] = lambda payload: None  # noqa: E731
+    # Payload keys left out of ``payload_hash``: values that differ on every call
+    # for the same intent (a freshly salted password hash). Without this, the
+    # pending-duplicate guard never matches a repeated request.
+    unhashed_fields: frozenset[str] = frozenset()
 
 
 def _actions() -> dict[str, ActionSpec]:
@@ -71,9 +75,10 @@ def _actions() -> dict[str, ActionSpec]:
     return ACTIONS
 
 
-def payload_hash(action_type: str, payload: dict) -> str:
+def payload_hash(action_type: str, payload: dict, unhashed: frozenset[str] = frozenset()) -> str:
+    hashed = {k: v for k, v in payload.items() if k not in unhashed}
     blob = json.dumps(
-        {"action": action_type, "payload": payload},
+        {"action": action_type, "payload": hashed},
         sort_keys=True, separators=(",", ":"), ensure_ascii=True,
     )
     return hashlib.sha256(blob.encode()).hexdigest()
@@ -108,7 +113,8 @@ class AdminApprovalService:
         clean = spec.validate(db, payload, actor)
         now = now or datetime.now(UTC)
         approval = AdminApproval(
-            action_type=action_type, payload=clean, payload_hash=payload_hash(action_type, clean),
+            action_type=action_type, payload=clean,
+            payload_hash=payload_hash(action_type, clean, spec.unhashed_fields),
             status="pending", requested_by=actor.id, requested_at=now,
             expires_at=now + timedelta(hours=EXPIRY_HOURS), reason=reason,
         )
@@ -154,7 +160,12 @@ class AdminApprovalService:
                 cls._expire_one(db, approval, now)
                 db.commit()
                 raise AdminApprovalError("APPROVAL_EXPIRED", 409, "This request has expired. Ask again.")
-            if payload_hash(approval.action_type, approval.payload) != approval.payload_hash:
+            if approval.payload_hash not in (
+                payload_hash(approval.action_type, approval.payload, spec.unhashed_fields),
+                # Rows asked before ``unhashed_fields`` existed hashed every field
+                # (a stricter check), so they stay approvable after deploy.
+                payload_hash(approval.action_type, approval.payload),
+            ):
                 raise AdminApprovalError(
                     "APPROVAL_PAYLOAD_CHANGED", 409,
                     "This request was altered after it was made. Ask again.",

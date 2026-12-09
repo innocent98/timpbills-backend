@@ -279,7 +279,7 @@ Refunds at or below the threshold, creating a support admin, and deactivating an
 | value not valid for the setting | 422 `SETTING_INVALID` | "Must be a number." / "Must be at least 1000." / "Cannot be above outbound_limit_per_day_tier0_2 (currently 200000.00)." (`details.key` holds the key) | `03`, `04`, `05` |
 | unknown setting | 404 `SETTING_UNKNOWN` | "That setting does not exist." | `06` |
 | role cannot do it | 403 `ADMIN_FORBIDDEN` | "Your role does not allow this action", `details.permission` names the permission | `07`, `10`, `11`, `22`, `33` |
-| same request already waiting | 409 `APPROVAL_ALREADY_PENDING` | "The same request is already waiting for approval." | `12`, `21` |
+| same request already waiting | 409 `APPROVAL_ALREADY_PENDING` | "The same request is already waiting for approval." | `12`, `21`; admin creation: `admin-create-dedupe/02`, `03`, `04` |
 | request no longer pending | 409 `APPROVAL_NOT_PENDING` | "This request is already executed." (or `rejected`; `details.status`) | `14`, `18` |
 | approving your own request | 403 `APPROVAL_SELF_APPROVE` | "A different admin must approve your request." | `28`, `34` |
 | break-glass without a written reason | 422 `BREAK_GLASS_REASON_REQUIRED` | "Self-approval needs a written reason of at least 20 characters." | `35` |
@@ -287,6 +287,9 @@ Refunds at or below the threshold, creating a support admin, and deactivating an
 | request expired | 409 `APPROVAL_EXPIRED` | "This request has expired. Ask again." | `39` |
 | step-up too old | 403 `STEP_UP_REQUIRED` | "Confirm with your authenticator code to continue" (`details.max_age_seconds`: 300) | `41` |
 Also (tests only, not captured live): `APPROVER_IS_TARGET` 403 (approving a change to your own account), `APPROVAL_PAYLOAD_CHANGED` 409, `APPROVAL_STALE` 409 (the admin's role changed since the request), `APPROVAL_REQUESTER_INVALID` 409 (the requester was deactivated or lost the permission), `BREAK_GLASS_NOT_NEEDED` 409, `APPROVAL_PAYLOAD_INVALID` 422.
+
+
+**Creating a privileged admin twice** (fixed in `fix/admin-create-approval-dedupe`; found live on staging, where the second ask returned another 202). `POST /admin/admins` for super admin, finance or compliance allows **one pending request per email**. While one is waiting, asking again returns 409 `APPROVAL_ALREADY_PENDING` with the message above, whether the body is identical (`admin-create-dedupe/02-same-request-again-409.json`), the email differs only in case (`03-different-case-email-409.json`), or the name or role differ (`04-same-email-other-role-409.json`). Once the request is rejected or withdrawn (`05-withdraw-request.json`, the requester's own reject), a new one is accepted with 202 (`06-new-request-after-withdraw-202.json`). Console: on this 409, link to the pending request in `/approvals/mine` instead of showing an error. The 202 response is unchanged (`01-create-finance-admin-202.json`); its `summary` never carries the password or its hash.
 
 ### 9.5 Break-glass (a super admin approving their own request)
 Only a super admin, only when the setting `maker_checker_break_glass_enabled` is on, only with a written reason of at least 20 characters, sent as `{"break_glass": true, "reason": "..."}` on approve (`36-break-glass-ok.json`: `self_approved: true`). It is for the period when there is no second approver. It is recorded as a separate audit action, `approval.break_glass`, and listed by `GET /admin/approvals?self_approved=true`. Finance gets 403 `ADMIN_FORBIDDEN` on it (`33`).
@@ -325,3 +328,4 @@ Only a super admin, only when the setting `maker_checker_break_glass_enabled` is
 | `GET /approvals/{id}` unknown id (404), `INVALID_STATUS`, reject by the requester (withdraw) | **not captured live**; tests only |
 | `aml_engine_mode` | listed live (default `off`); nothing reads it yet |
 | Anything on staging | **not run** (needs Adebayo's typed permission and a staging test admin) |
+| Privileged admin creation: 202, identical repeat 409, different-case email 409, same email with another role 409, withdraw, new request 202 | **verified live** (local app, scratch Postgres 17 and Redis, 2026-12-09; `admin-create-dedupe/` captures; script `capture_admin_create_dedupe.py`) |

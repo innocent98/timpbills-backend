@@ -157,6 +157,15 @@ def _super_validate(db: Session, payload: dict, actor: AdminUser) -> dict:
     email = str(payload["email"]).strip().lower()
     if db.query(AdminUser).filter(func.lower(AdminUser.email) == email).first() is not None:
         raise AdminApprovalError("ADMIN_EMAIL_IN_USE", 409, "An admin with that email already exists.")
+    # One pending create per email, whatever its name or role: a second one could
+    # only fail at approval (the email would be taken by then).
+    pending = db.query(AdminApproval.payload).filter(
+        AdminApproval.action_type == "admin.create_privileged", AdminApproval.status == "pending"
+    )
+    if any(str((p or {}).get("email", "")).lower() == email for (p,) in pending):
+        raise AdminApprovalError(
+            "APPROVAL_ALREADY_PENDING", 409, "The same request is already waiting for approval."
+        )
     return {"email": email, "full_name": str(payload["full_name"]).strip(),
             "role": payload["role"], "password_hash": str(payload["password_hash"])}
 
@@ -218,6 +227,9 @@ ACTIONS: dict[str, ActionSpec] = {
         validate=_super_validate, execute=_super_execute,
         summarize=lambda p: {"email": p["email"], "full_name": p["full_name"], "role": p["role"]},
         target=lambda p: ("admin", p["email"]),
+        # Salted per call: hashing it made every repeat look new (APPROVAL_ALREADY_PENDING
+        # never fired). The hash still covers email, name and role.
+        unhashed_fields=frozenset({"password_hash"}),
     ),
     "admin.reset_2fa": ActionSpec(
         request_permission=_p("admins.manage"), approve_permission=_p("admins.approve"),

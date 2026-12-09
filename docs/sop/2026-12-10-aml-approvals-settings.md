@@ -18,6 +18,16 @@ Plan N2, N8 and Review Focus 3: one admin could refund any amount, change limits
 - **Expiry**: hourly Celery task `expire_admin_approvals` marks stale pending requests expired (with an audit row, actor none); approving a stale one also expires it.
 - **Alternatives rejected.** Letting the executor run after the approval commit (a crash would strand the row); per-key locks for the ordering rule (two concurrent changes can leave per-tx above per-day for a moment; harmless, the limit check uses the smaller); a keyed payload hash (it only guards a naive DB edit; a DB attacker can rewrite both).
 
+- **Fix, 2026-12-09 (`fix/admin-create-approval-dedupe`): duplicate privileged-admin requests.**
+  - **Bug:** found live on staging. Asking twice to create the same super admin, finance or compliance admin returned a second 202, not 409.
+  - **Cause:** the payload hash covered `password_hash`, which the endpoint salts on every call, so no two requests ever hashed alike and the pending-duplicate index never matched.
+  - **The hash:** `ActionSpec.unhashed_fields` leaves salted values out. `admin.create_privileged` sets `{"password_hash"}`, so the hash, and approve's tamper check, still cover `email`, `full_name` and `role`.
+  - **One pending create per lowercased email:** `_super_validate` refuses a second one, even with a different name or role, because it could only fail at approval.
+  - **Storage is unchanged:** no migration, and the payload still stores only the argon2 hash.
+  - **Not covered:** two requests sent at the very same instant with different names or roles could both pass the validate check. Identical ones are still stopped by the unique index, and approving the second would fail `ADMIN_EMAIL_IN_USE`.
+  - **Old rows:** pending creates made before this fix keep their old hash, which covered every field. Approve accepts either hash, the new one or the old full one (the stricter of the two), so they stay approvable after deploy. A repeat of one of them is caught by the email check.
+  - **Tests:** `tests/services/test_admin_approval_service.py` (dedupe, case, other role, after reject and withdraw, payload keeps only the hash, tamper check still covers role, old-hash row approvable); `tests/api/test_admin_settings.py::test_asking_twice_to_create_the_same_privileged_admin_is_409`. Live captures in `docs/fe-integration-captures/aml-admin-local/admin-create-dedupe/`.
+
 ## What's involved
 | Area | Path |
 |---|---|

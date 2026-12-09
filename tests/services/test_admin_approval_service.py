@@ -1,6 +1,8 @@
 """Two-person approval (maker-checker), AML plan Task 4, Review Focus 3."""
 from datetime import UTC, datetime, timedelta
 
+import secrets
+
 import pyotp
 import pytest
 
@@ -456,3 +458,70 @@ def test_a_failure_after_the_executors_own_commit_does_not_strand_the_row(db_ses
     db_session.expire_all()
     assert db_session.get(AdminApproval, a.id).status == "executed"
     assert _setting(db_session) == "60000.00"
+
+
+# ----- admin.create_privileged dedupe (password hash is salted per call) --------
+def _ask_create(db, actor, email="dup.super@example.com", name="Dup Super", role="superadmin"):
+    return AdminApprovalService.request(
+        db, actor=actor, action_type="admin.create_privileged",
+        payload={"email": email, "full_name": name, "role": role,
+                 "password_hash": hash_password(secrets.token_urlsafe(16))},
+        reason=f"Create {role} admin {email.lower()}",
+    )
+
+
+def test_second_create_request_for_the_same_email_is_already_pending(db_session, boss):
+    _ask_create(db_session, boss)
+    for email, name, role in [
+        ("dup.super@example.com", "Dup Super", "superadmin"),  # identical, new salt
+        ("Dup.Super@Example.COM", "Dup Super", "superadmin"),  # different case
+        ("dup.super@example.com", "Another Name", "finance"),  # same email, other fields
+    ]:
+        with pytest.raises(AdminApprovalError) as ei:
+            _ask_create(db_session, boss, email=email, name=name, role=role)
+        assert ei.value.code == "APPROVAL_ALREADY_PENDING" and ei.value.status == 409
+    assert db_session.query(AdminApproval).filter_by(status="pending").count() == 1
+
+
+def test_create_request_allowed_again_after_reject_or_withdraw(db_session, boss, boss2):
+    first = _ask_create(db_session, boss)
+    AdminApprovalService.reject(db_session, actor=boss2, approval_id=first.id, reason="wrong person")
+    second = _ask_create(db_session, boss)
+    AdminApprovalService.reject(db_session, actor=boss, approval_id=second.id, reason="withdrawn by me")
+    third = _ask_create(db_session, boss)
+    assert third.status == "pending"
+
+
+def test_create_dedupe_keeps_only_a_hash_in_the_payload(db_session, boss):
+    ask = _ask_create(db_session, boss)
+    assert set(ask.payload) == {"email", "full_name", "role", "password_hash"}
+    assert ask.payload["password_hash"].startswith("$argon2")  # a hash only, as before
+    assert ask.payload_hash == payload_hash(
+        "admin.create_privileged",
+        {"email": "dup.super@example.com", "full_name": "Dup Super", "role": "superadmin"},
+    )  # the salted hash is left out; email, name and role are still covered
+
+
+def test_two_different_emails_are_two_requests(db_session, boss):
+    _ask_create(db_session, boss, email="one.super@example.com")
+    _ask_create(db_session, boss, email="two.super@example.com")
+    assert db_session.query(AdminApproval).filter_by(status="pending").count() == 2
+
+
+def test_create_tamper_check_still_covers_role(db_session, boss, boss2):
+    ask = _ask_create(db_session, boss, role="finance")
+    ask.payload = {**ask.payload, "role": "superadmin"}
+    db_session.commit()
+    with pytest.raises(AdminApprovalError) as ei:
+        AdminApprovalService.approve(db_session, approver=boss2, approval_id=ask.id)
+    assert ei.value.code == "APPROVAL_PAYLOAD_CHANGED"
+
+
+def test_a_create_asked_before_the_fix_is_still_approvable(db_session, boss, boss2):
+    """Rows stored before ``unhashed_fields`` hashed the whole payload."""
+    ask = _ask_create(db_session, boss, email="old.row@example.com")
+    ask.payload_hash = payload_hash("admin.create_privileged", ask.payload)  # old style
+    db_session.commit()
+    done = AdminApprovalService.approve(db_session, approver=boss2, approval_id=ask.id)
+    assert done.status == "executed"
+    assert db_session.query(AdminUser).filter_by(email="old.row@example.com").count() == 1
