@@ -1,4 +1,5 @@
 import hmac
+import math
 import time
 from uuid import UUID
 
@@ -29,6 +30,7 @@ from app.services.admin_session_store import AdminSessionStore
 from app.services.app_build_tracker import record_last_seen
 from app.services.auth_service import AuthService
 from app.services.bank_transfer_lookup_service import BankTransferLookupService
+from app.services.betting_service import BettingService
 from app.services.gift_card_service import GiftCardService
 from app.services.money_request_service import MoneyRequestService
 from app.services.p2p_recipient_service import P2PRecipientService
@@ -406,7 +408,15 @@ def require_step_up(max_age_seconds: int = 300):
     ) -> AdminUser:
         data = await store.get(admin_session) if admin_session else None
         mfa_at = data.get("mfa_at") if data else None
-        if mfa_at is None or store.now() - float(mfa_at) > max_age_seconds:
+        # ``mfa_at`` is written by the server (a float timestamp); anything else, a
+        # missing, non-numeric or non-finite value, counts as "no recent proof".
+        fresh = (
+            isinstance(mfa_at, int | float)
+            and not isinstance(mfa_at, bool)
+            and math.isfinite(mfa_at)
+            and store.now() - mfa_at <= max_age_seconds
+        )
+        if not fresh:
             raise HTTPException(
                 status_code=403,
                 detail={
@@ -689,6 +699,7 @@ SERVICE_FLAGS: dict[str, str] = {
     "jamb": "BILL_JAMB_ENABLED",
     "international_airtime": "BILL_INTL_AIRTIME_ENABLED",
     "gift_card": "BILL_GIFT_CARDS_ENABLED",
+    "betting": "BILL_BETTING_ENABLED",
 }
 
 
@@ -730,6 +741,15 @@ def get_gift_card_service(
     from app.integrations.sogo.factory import select_sogo_client
 
     return GiftCardService(db=db, redis=redis, sogo=select_sogo_client())
+
+
+def get_betting_service(
+    db: Session = Depends(get_db),
+    redis: Redis = Depends(get_redis),
+) -> BettingService:
+    from app.integrations.sogo.factory import select_sogo_client
+
+    return BettingService(db=db, redis=redis, sogo=select_sogo_client())
 
 
 def get_p2p_recipient_service(

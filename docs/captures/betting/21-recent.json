@@ -1,0 +1,29 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Sogo client) by scripts/capture_betting.py. Not a Sogo sandbox or live capture. Tokens, PINs, signatures, gift card codes and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/bills/betting/recent",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "recent": [
+          {
+            "provider": "bet9ja",
+            "provider_name": "Bet9ja",
+            "account_id": "ACCT-PLACEHOLDER-8",
+            "account_name": "Sandbox Account"
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "ac7750fd08f840c994e7dfce5d4234bc"
+    }
+  }
+}

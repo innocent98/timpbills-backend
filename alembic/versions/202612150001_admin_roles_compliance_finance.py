@@ -5,14 +5,14 @@ AML plan Task 2 (RBAC). Existing admins keep their role (every one of them is
 moves any compliance or finance admin to `support` and leaves the labels.
 
 Revision ID: 202612150001
-Revises: 202612120001
+Revises: 202612140001
 Create Date: 2026-12-13 00:01:00.000000
 
 """
 from alembic import op
 
 revision = "202612150001"
-down_revision = "202612120001"
+down_revision = "202612140001"
 branch_labels = None
 depends_on = None
 

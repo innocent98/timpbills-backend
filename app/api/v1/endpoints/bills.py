@@ -81,6 +81,7 @@ from app.services.anchor_money_errors import (
     WalletFrozenUntilBvn,
     spend_locked_error,
 )
+from app.services.betting_service import is_known_minor
 from app.services.bill_service import (
     EDUCATION_MAX_QUANTITY,
     EDUCATION_SERVICE_EXAM,
@@ -275,7 +276,10 @@ async def list_enabled_services(
     user: User = Depends(require_full_auth_gates),
 ):
     """Which of the newer VTPass services the server currently allows."""
-    body = ServiceAvailabilityResponse(enabled=enabled_services())
+    enabled = enabled_services()
+    if "betting" in enabled and is_known_minor(user):
+        enabled = [s for s in enabled if s != "betting"]  # N5: hidden for under-18s
+    body = ServiceAvailabilityResponse(enabled=enabled)
     return success(
         body.model_dump(mode="json"),
         request_id=getattr(request.state, "request_id", None),

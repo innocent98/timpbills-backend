@@ -23,6 +23,8 @@ class TransactionType(str, enum.Enum):
     education      = "education"
     international_airtime = "international_airtime"
     gift_card      = "gift_card"
+    betting_funding = "betting_funding"
+    epin           = "epin"
     reward         = "reward"
     reward_clawback = "reward_clawback"
     p2p_sent       = "p2p_sent"
