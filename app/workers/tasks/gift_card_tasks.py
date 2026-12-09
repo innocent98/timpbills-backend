@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -142,11 +144,16 @@ def _is_acknowledged(meta: dict) -> bool:
     )
 
 
-def _flag_ops(db: Session, tx: Transaction, detail: str) -> bool:
+def _flag_ops(
+    db: Session,
+    tx: Transaction,
+    detail: str,
+    kind: OpsAlertKind = OpsAlertKind.gift_card_unresolved,
+) -> bool:
     """Tell ops once; the caller holds the row lock (flush, the loop commits)."""
     if (tx.meta or {}).get("needs_ops_review"):
         return False
-    return flag_tx_for_ops(db, tx, OpsAlertKind.gift_card_unresolved, detail)
+    return flag_tx_for_ops(db, tx, kind, detail)
 
 
 def _lock(db: Session, tx_id) -> Transaction:
@@ -175,13 +182,63 @@ def _not_ops_flagged():
     return func.coalesce(Transaction.meta["needs_ops_review"].as_boolean(), false()).is_(false())
 
 
+@dataclass(frozen=True)
+class SogoSweepSpec:
+    """What differs between the gift card and the bills (betting) sweeps."""
+
+    label: str
+    types: tuple[TransactionType, ...]
+    finaliser: Callable
+    alert_kind: OpsAlertKind
+    # (sogo, sogo_reference, idempotency_key) -> SogoTransaction
+    lookup: Callable[..., Awaitable]
+    # (tx, meta, key) -> kwargs for ``send_replay``. KeyError/ValueError/
+    # ArithmeticError when the original request cannot be rebuilt from ``meta``.
+    build_replay: Callable[[Transaction, dict, str], dict]
+    # (sogo, **kwargs) -> SogoTransaction: the same call that placed the order.
+    send_replay: Callable[..., Awaitable]
+
+
+async def _gift_card_lookup(sogo, ref, key):
+    return await sogo.get_transaction(ref or key)
+
+
+def _gift_card_replay_args(tx: Transaction, meta: dict, key: str) -> dict:
+    return {
+        "product_id": int(meta["product_id"]),
+        "amount": Decimal(str(meta["face_amount"])),
+        "quantity": int(meta.get("quantity", 1)),
+        "expected_amount_ngn": Decimal(tx.amount) - Decimal(tx.fee),
+        "idempotency_key": key,
+    }
+
+
+async def _gift_card_send(sogo, **kwargs):
+    return await sogo.buy(**kwargs)
+
+
+GIFT_CARD_SWEEP = SogoSweepSpec(
+    label="gift_cards",
+    types=(TransactionType.gift_card,),
+    finaliser=GiftCardFinaliser,
+    alert_kind=OpsAlertKind.gift_card_unresolved,
+    lookup=_gift_card_lookup,
+    build_replay=_gift_card_replay_args,
+    send_replay=_gift_card_send,
+)
+
+
 async def reconcile_gift_cards_impl(db: Session, sogo) -> dict:
+    return await reconcile_sogo_orders_impl(db, sogo, GIFT_CARD_SWEEP)
+
+
+async def reconcile_sogo_orders_impl(db: Session, sogo, spec: SogoSweepSpec) -> dict:
     cutoff = datetime.now(UTC) - timedelta(seconds=30)
     pending = (
         db.execute(
             select(Transaction.id, Transaction.reference)
             .where(
-                Transaction.type == TransactionType.gift_card,
+                Transaction.type.in_(spec.types),
                 Transaction.status.in_([TransactionStatus.pending, TransactionStatus.processing]),
                 Transaction.created_at < cutoff,
                 _not_ops_flagged(),  # ops owns flagged rows; admin requery stays available
@@ -204,7 +261,7 @@ async def reconcile_gift_cards_impl(db: Session, sogo) -> dict:
         return out
     tx_svc = TransactionService(db=db)
     # The finaliser's refund path only needs the tx and wallet services.
-    fin = GiftCardFinaliser(db, tx_svc, WalletService(db=db), None)
+    fin = spec.finaliser(db, tx_svc, WalletService(db=db), None)
 
     def apply(tx: Transaction, status: str, ref: str | None, reason: str | None = None) -> None:
         try:
@@ -227,12 +284,12 @@ async def reconcile_gift_cards_impl(db: Session, sogo) -> dict:
             # Sogo never saw this order. Tell ops once; never auto-refund.
             tx = _lock(db, tx_id)
             if tx.status not in _FINAL_TX_STATES and _age(tx) >= _REPLAY_AFTER:
-                out["escalated"] += int(_flag_ops(db, tx, "no_key_never_sent"))
+                out["escalated"] += int(_flag_ops(db, tx, "no_key_never_sent", spec.alert_kind))
                 db.commit()
             return
         not_found = False
         try:
-            stx = await sogo.get_transaction(ref or key)
+            stx = await spec.lookup(sogo, ref, key)
         except SogoNotFound:
             not_found = True
             stx = None
@@ -240,7 +297,7 @@ async def reconcile_gift_cards_impl(db: Session, sogo) -> dict:
             log.warning("reconcile_gift_cards: lookup error ref=%s err=%s", reference, exc)
             tx = _lock(db, tx_id)
             if tx.status not in _FINAL_TX_STATES and _age(tx) >= _HELD_ALERT_AFTER:
-                out["escalated"] += int(_flag_ops(db, tx, "lookup_error"))
+                out["escalated"] += int(_flag_ops(db, tx, "lookup_error", spec.alert_kind))
             return
 
         tx = _lock(db, tx_id)
@@ -260,24 +317,18 @@ async def reconcile_gift_cards_impl(db: Session, sogo) -> dict:
             or _age(tx) < _REPLAY_AFTER
         ):
             if _age(tx) >= _HELD_ALERT_AFTER:
-                out["escalated"] += int(_flag_ops(db, tx, "sogo_404_held"))
+                out["escalated"] += int(_flag_ops(db, tx, "sogo_404_held", spec.alert_kind))
             return
         if attempts >= _MAX_REPLAYS or _age(tx) >= _HELD_ALERT_AFTER:
-            out["escalated"] += int(_flag_ops(db, tx, "replay_exhausted"))
+            out["escalated"] += int(_flag_ops(db, tx, "replay_exhausted", spec.alert_kind))
             return
 
         # Replay with the SAME key and the body rebuilt from meta. Count the
         # attempt before the call so a crash mid-call still counts.
         try:
-            body = {
-                "product_id": int(meta["product_id"]),
-                "amount": Decimal(str(meta["face_amount"])),
-                "quantity": int(meta.get("quantity", 1)),
-                "expected_amount_ngn": Decimal(tx.amount) - Decimal(tx.fee),
-                "idempotency_key": meta["sogo_idempotency_key"],
-            }
+            body = spec.build_replay(tx, meta, meta["sogo_idempotency_key"])
         except (KeyError, ValueError, ArithmeticError):
-            out["escalated"] += int(_flag_ops(db, tx, "replay_body_unbuildable"))
+            out["escalated"] += int(_flag_ops(db, tx, "replay_body_unbuildable", spec.alert_kind))
             return
         attempts += 1
         tx.meta = {
@@ -289,7 +340,7 @@ async def reconcile_gift_cards_impl(db: Session, sogo) -> dict:
         reject_code: str | None = None
         returned = None
         try:
-            returned = await sogo.buy(**body)
+            returned = await spec.send_replay(sogo, **body)
         except SogoPermanentError as exc:
             if _is_definitive_rejection(exc):
                 reject_code = exc.code
@@ -320,13 +371,13 @@ async def reconcile_gift_cards_impl(db: Session, sogo) -> dict:
                 # Sogo accepted the order while our replay was rejected: a refund
                 # could pay twice. Ops decides.
                 out["escalated"] += int(
-                    _flag_ops(db, tx, f"replay_rejected_after_ack:{reject_code}")
+                    _flag_ops(db, tx, f"replay_rejected_after_ack:{reject_code}", spec.alert_kind)
                 )
                 db.commit()
                 return
             apply(tx, "failed", None, reason=f"sogo_replay_rejected:{reject_code}")
         elif attempts >= _MAX_REPLAYS:
-            out["escalated"] += int(_flag_ops(db, tx, "replay_exhausted"))
+            out["escalated"] += int(_flag_ops(db, tx, "replay_exhausted", spec.alert_kind))
 
     for tx_id, reference in pending:
         try:
