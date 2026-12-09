@@ -213,7 +213,10 @@ class AdminAuditService:
 
         role = None
         if actor is not None:
-            role = actor.role.value if hasattr(actor.role, "value") else str(actor.role)
+            # Read defensively: callers may pass a minimal actor (id and email).
+            raw_role = getattr(actor, "role", None)
+            if raw_role is not None:
+                role = raw_role.value if hasattr(raw_role, "value") else str(raw_role)
         ip = ua = rid = None
         if request is not None:
             client = getattr(request, "client", None)
