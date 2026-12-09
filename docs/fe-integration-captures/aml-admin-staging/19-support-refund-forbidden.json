@@ -1,0 +1,25 @@
+{
+  "captured_on": "staging",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/refunds/NOT-A-REAL-REF/trigger",
+    "body": {
+      "reason": "permission check only"
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "ADMIN_FORBIDDEN",
+        "message": "Your role does not allow this action",
+        "details": {
+          "permission": "refund.trigger"
+        }
+      },
+      "request_id": "c02a3dd0ebad44e080e85e26b798fdf4"
+    }
+  }
+}
