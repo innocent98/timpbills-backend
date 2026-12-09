@@ -28,7 +28,7 @@ Invariants this service owns:
 """
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal, InvalidOperation
 from uuid import UUID, uuid4
 
 # 9mobile is referred to as 'etisalat' on VTPass for historical reasons
@@ -1817,6 +1817,7 @@ class BillService:
                 tx, result, partial=result.delivered_amount_ngn < provider_amount,
             )
             _persist_electricity_token(tx, result)
+            _record_provider_commission(tx, result)
             if result.delivered_amount_ngn < provider_amount:
                 # Partial — refund the difference and annotate the tx.
                 shortfall = provider_amount - result.delivered_amount_ngn
@@ -2010,6 +2011,33 @@ def _safe_amount(value: object) -> Decimal | None:
         return Decimal(str(value))
     except InvalidOperation:
         return None
+
+
+def _record_provider_commission(tx: Transaction, result: BillPurchaseResponse) -> None:
+    """Keep VTPass's commission rate for this bill in ``tx.meta`` so the Earn
+    engine can later cap cashback at a share of what we really earn.
+
+    Stores the rate and rate type and computes our own amount (percent of the
+    delivered amount, or the flat figure), because the amount VTPass reports
+    differs between the pay answer and the requery answer. The first rate wins:
+    a later requery never rewrites it. Bookkeeping only, no money moves."""
+    if result.commission_rate is None or result.commission_rate_type is None:
+        return
+    if (tx.meta or {}).get("provider_commission"):
+        return
+    rate = result.commission_rate
+    if result.commission_rate_type == "percent":
+        amount = result.delivered_amount_ngn * rate / Decimal("100")
+    else:
+        amount = rate
+    tx.meta = {
+        **(tx.meta or {}),
+        "provider_commission": {
+            "rate": str(rate),
+            "rate_type": result.commission_rate_type,
+            "computed_amount": str(amount.quantize(Decimal("0.01"), rounding=ROUND_DOWN)),
+        },
+    }
 
 
 def _persist_electricity_token(tx: Transaction, result: BillPurchaseResponse) -> None:
