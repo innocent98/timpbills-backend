@@ -148,7 +148,7 @@ async def test_pdf_download(client, db_session):
     assert r.content.startswith(b"%PDF-1.4") and r.content.rstrip().endswith(b"%%EOF")
     assert b"Account statement" in r.content and b"10000.00" in r.content
     assert me.email.encode() not in r.content
-    assert b"9000000001" in r.content  # the caller's own account number
+    assert b"7000000001" in r.content  # the caller's own account number
 
 
 @pytest.mark.asyncio

@@ -585,6 +585,14 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
 - [ ] Gap 4 (bank health) deliberately not built: no real per-bank measure; needs a product decision
 
   - [ ] #109 favourites purge switched to the setting after this lands
+  - [ ] Same field on frequent banks (#115) and recents/favourites (#109) after they merge
+  - [ ] Logo files from design
+
+## 🟨 anchor_accounts account number index and uniqueness (`fix/anchor-accounts-bank-number-unique`, 2026-12-09)
+
+- [ ] Migration `202612180003`: index on `account_number`, partial unique `(bank_code, account_number)` and unique number with no stored bank (SOP `docs/sop/2026-12-09-anchor-account-number-unique.md`)
+  - [x] Model indexes, duplicate guard, tests; Postgres round trip and guard proved on a scratch DB
+  - [ ] Re-chained onto the develop head at merge time (lead), CI green, merged
 
 ## 🟨 Notifications inbox, UI gap 16 (`feature/notifications-inbox`, 2026-12-09; ledger `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`)
 
