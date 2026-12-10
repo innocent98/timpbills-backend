@@ -685,3 +685,37 @@ async def test_failed_message_finds_a_refund_the_money_service_made(db_session, 
     )
     db.commit()
     assert cs.card_view(db, card, load(db))["message"] == cs.FAILED_REFUNDING
+
+
+async def test_refused_retry_never_cancels_a_card_that_went_active(db_session, pushes, monkeypatch):
+    """The webhook activated the earlier card between the refused retry and
+    fail_and_refund: the refund is skipped and the card must stay live."""
+    from app.integrations.anchor.errors import AnchorError
+
+    db = db_session
+    e = _make(db)
+    e.fake.card_fail_next(504, after_record=True)
+    card = await e.svc.create(e.user)
+    card_id = card.id
+    made = next(iter(e.fake._cards))
+    real_find = e.fake.find_card_by_description
+    calls = {"n": 0}
+
+    async def miss_once(customer, description):
+        calls["n"] += 1
+        return None if calls["n"] == 1 else await real_find(customer, description)
+
+    async def refused_after_webhook(*a, **k):
+        await e.svc.apply_anchor_card(card_id, e.fake._cards[made])  # the webhook lands
+        raise AnchorError(400, "duplicate description")
+
+    monkeypatch.setattr(e.fake, "find_card_by_description", miss_once)
+    monkeypatch.setattr(e.fake, "create_card", refused_after_webhook)
+    card.next_attempt_at = datetime.now(UTC) - timedelta(seconds=1)
+    db.commit()
+    await sweep_creating_cards(e.svc)
+    db.expire_all()
+    card = db.get(Card, card_id)
+    assert card.status == "active" and card.anchor_card_id == made
+    assert ("cancel_card", made) not in e.fake.card_calls
+    assert _refunds(db, e.user) == []
