@@ -33,7 +33,11 @@ from app.db.models.anchor_book_transfer import AnchorBookTransfer
 from app.db.models.transaction import Transaction
 from app.db.models.user import User
 from app.main import app
-from app.middleware.admin_contact_mask import AdminContactMaskMiddleware, mask_contacts
+from app.middleware.admin_contact_mask import (
+    STATE_SELF_MASKED_KEY,
+    AdminContactMaskMiddleware,
+    mask_contacts,
+)
 from app.services.admin_permissions import PERMISSIONS
 
 API = f"{settings.API_V1_STR}/admin"
@@ -121,6 +125,13 @@ def _mini_app() -> FastAPI:
     async def csv(role: str, request: Request):
         request.state.admin_role = AdminRole(role)
         return PlainTextResponse(f"email\n{CUSTOMER_EMAIL}\n")
+
+    @mini.get(f"{API}/self-masked-csv")
+    async def self_masked_csv(request: Request):
+        # AML Task 6a: an export built without contact columns opts out.
+        request.state.admin_role = AdminRole.finance
+        setattr(request.state, STATE_SELF_MASKED_KEY, True)
+        return PlainTextResponse("reference,amount\nTMP1,10.00\n")
 
     @mini.get(f"{API}/broken-json")
     async def broken(request: Request):
@@ -235,6 +246,12 @@ def _seed(db) -> dict[str, str]:
     ))
     db.commit()
     return {"user_id": str(u.id), "reference": "TX-MASK-1"}
+
+
+@pytest.mark.asyncio
+async def test_a_self_masked_export_passes_for_roles_without_users_view():
+    r = await _get(f"{API}/self-masked-csv")
+    assert r.status_code == 200 and r.text.startswith("reference,amount")
 
 
 def _admin_get_routes() -> list[str]:

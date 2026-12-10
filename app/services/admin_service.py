@@ -2,6 +2,9 @@
 aggregation + listing logic lives here. Computes ONLY metrics backed by
 real data — no avg-processing-time (not persisted), no flight metrics."""
 
+import csv
+import io
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING
@@ -40,6 +43,7 @@ from app.db.models.notification_log import (
 from app.db.models.payment import Payment
 from app.db.models.transaction import Transaction
 from app.db.models.transaction_event import TransactionEvent
+from app.db.models.transaction_fact import TransactionFact
 from app.db.models.user import KycLevel, User
 from app.db.models.wallet import Wallet
 from app.services.admin_audit_service import AdminAuditService
@@ -55,6 +59,34 @@ from app.utils.phone import InvalidPhoneFormat, normalize_to_e164
 _SUCCESS = TransactionStatus.success
 _AWAITING = (TransactionStatus.refund_pending, TransactionStatus.refund_failed)
 _PENDING = (TransactionStatus.pending, TransactionStatus.processing)
+
+# A spreadsheet runs a cell that starts with one of these as a formula.
+_CSV_FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _csv_cell(value) -> str:
+    text = "" if value is None else str(value)
+    return f"'{text}" if text.startswith(_CSV_FORMULA_START) else text
+
+
+@dataclass(frozen=True)
+class TxSearch:
+    """Every admin transaction filter (AML Task 6a adds the facts filters)."""
+
+    type_: TransactionType | None = None
+    exclude_type: TransactionType | None = None
+    status: TransactionStatus | None = None
+    date_from: datetime | None = None
+    date_to: datetime | None = None
+    user_id: str | None = None
+    q: str | None = None
+    amount_min: Decimal | None = None
+    amount_max: Decimal | None = None
+    direction: str | None = None
+    counterparty_key: str | None = None
+    device_id: str | None = None
+    ip_address: str | None = None
+    references: tuple[str, ...] = ()
 
 
 class AdminService:
@@ -199,6 +231,46 @@ class AdminService:
             },
         }
 
+    def _transactions_query(self, search: TxSearch):
+        """The filtered (Transaction, User, TransactionFact | None) query shared by
+        the list and the CSV export. Facts filters need a facts row (older rows
+        get one from the backfill); without them a missing row is just null."""
+        query = (
+            self._db.query(Transaction, User, TransactionFact)
+            .join(User, User.id == Transaction.user_id)
+            .outerjoin(TransactionFact, TransactionFact.transaction_id == Transaction.id)
+        )
+        if search.type_:
+            query = query.filter(Transaction.type == search.type_)
+        if search.exclude_type:
+            query = query.filter(Transaction.type != search.exclude_type)
+        if search.status:
+            query = query.filter(Transaction.status == search.status)
+        if search.date_from:
+            query = query.filter(Transaction.created_at >= search.date_from)
+        if search.date_to:
+            query = query.filter(Transaction.created_at < search.date_to)
+        if search.user_id:
+            query = query.filter(Transaction.user_id == search.user_id)
+        if search.q:
+            like = f"%{search.q}%"
+            query = query.filter((Transaction.reference.ilike(like)) | (User.full_name.ilike(like)))
+        if search.amount_min is not None:
+            query = query.filter(Transaction.amount >= search.amount_min)
+        if search.amount_max is not None:
+            query = query.filter(Transaction.amount <= search.amount_max)
+        if search.references:
+            query = query.filter(Transaction.reference.in_(search.references))
+        if search.direction:
+            query = query.filter(TransactionFact.direction == search.direction)
+        if search.counterparty_key:
+            query = query.filter(TransactionFact.counterparty_key == search.counterparty_key)
+        if search.device_id:
+            query = query.filter(TransactionFact.device_id == search.device_id)
+        if search.ip_address:
+            query = query.filter(TransactionFact.ip_address == search.ip_address)
+        return query
+
     def list_transactions(
         self,
         *,
@@ -211,6 +283,7 @@ class AdminService:
         date_to: datetime | None = None,
         user_id: str | None = None,
         q: str | None = None,
+        search: TxSearch | None = None,
     ) -> dict:
         """Filterable, paginated transaction list for the ops dashboard.
 
@@ -222,22 +295,18 @@ class AdminService:
         validates the raw query strings into 400s); ``date_from`` is
         inclusive, ``date_to`` exclusive.
         """
-        query = self._db.query(Transaction, User).join(User, User.id == Transaction.user_id)
-        if type_:
-            query = query.filter(Transaction.type == type_)
-        if exclude_type:
-            query = query.filter(Transaction.type != exclude_type)
-        if status:
-            query = query.filter(Transaction.status == status)
-        if date_from:
-            query = query.filter(Transaction.created_at >= date_from)
-        if date_to:
-            query = query.filter(Transaction.created_at < date_to)
-        if user_id:
-            query = query.filter(Transaction.user_id == user_id)
-        if q:
-            like = f"%{q}%"
-            query = query.filter((Transaction.reference.ilike(like)) | (User.full_name.ilike(like)))
+        search = search or TxSearch()
+        search = replace(
+            search,
+            type_=type_ or search.type_,
+            exclude_type=exclude_type or search.exclude_type,
+            status=status or search.status,
+            date_from=date_from or search.date_from,
+            date_to=date_to or search.date_to,
+            user_id=user_id or search.user_id,
+            q=q or search.q,
+        )
+        query = self._transactions_query(search)
         total = query.count()
         rows = query.order_by(Transaction.created_at.desc()).limit(limit).offset(offset).all()
         items = [
@@ -248,10 +317,62 @@ class AdminService:
                 "amount": f"{tx.amount:.2f}",
                 "customer_name": user.full_name,
                 "created_at": tx.created_at.isoformat(),
+                # AML Task 6a facts; null for a row the backfill has not reached.
+                "direction": fact.direction if fact else None,
+                "counterparty_name": fact.counterparty_name if fact else None,
+                "counterparty_mask": fact.counterparty_mask if fact else None,
             }
-            for tx, user in rows
+            for tx, user, fact in rows
         ]
         return {"items": items, "total": total, "limit": limit, "offset": offset}
+
+    EXPORT_COLUMNS = (
+        "reference",
+        "created_at",
+        "type",
+        "status",
+        "amount",
+        "fee",
+        "direction",
+        "customer_id",
+        "customer_name",
+        "counterparty_name",
+        "counterparty_mask",
+        "counterparty_key",
+    )
+
+    def export_transactions(self, search: TxSearch, *, max_rows: int) -> tuple[int, str | None]:
+        """CSV text for every matching row, newest first: ``(count, csv)``, or
+        ``(count, None)`` when the match exceeds ``max_rows``. No contact
+        columns (email, phone), no device or ip, no full account numbers."""
+        query = self._transactions_query(search)
+        total = query.count()
+        if total > max_rows:
+            return total, None
+        buf = io.StringIO()
+        writer = csv.writer(buf, lineterminator="\n")
+        writer.writerow(self.EXPORT_COLUMNS)
+        for tx, user, fact in query.order_by(Transaction.created_at.desc()).all():
+            writer.writerow(
+                [
+                    _csv_cell(v)
+                    for v in (
+                        tx.reference,
+                        tx.created_at.isoformat(),
+                        tx.type.value,
+                        tx.status.value,
+                        f"{tx.amount:.2f}",
+                        f"{tx.fee:.2f}",
+                        fact.direction if fact else "",
+                        str(user.id),
+                        user.full_name,
+                        fact.counterparty_name if fact else "",
+                        fact.counterparty_mask if fact else "",
+                        fact.counterparty_key if fact else "",
+                    )
+                ]
+            )
+        return total, buf.getvalue()
 
     # UI status vocabulary → which refund-row DB statuses map onto it.
     # A refund Transaction is born with status=success (money credited) in
@@ -429,6 +550,7 @@ class AdminService:
                 ),
                 None,
             )
+        fact = self._db.get(TransactionFact, tx.id)
         return {
             "reference": tx.reference,
             "type": tx.type.value,
@@ -436,6 +558,21 @@ class AdminService:
             "amount": f"{tx.amount:.2f}",
             "fee": f"{tx.fee:.2f}",
             "meta": mask_tx_meta(tx.meta),
+            # AML Task 6a: monitoring facts (null until the backfill reaches an
+            # old row). ``counterparty_key`` is opaque: filter the list with it.
+            "facts": None
+            if fact is None
+            else {
+                "direction": fact.direction,
+                "counterparty_key": fact.counterparty_key,
+                "counterparty_name": fact.counterparty_name,
+                "counterparty_mask": fact.counterparty_mask,
+                "device_id": fact.device_id,
+                "ip_address": fact.ip_address,
+                "app_build": fact.app_build,
+                "app_platform": fact.app_platform,
+                "source": fact.source,
+            },
             "created_at": tx.created_at.isoformat(),
             "user": None
             if user is None
