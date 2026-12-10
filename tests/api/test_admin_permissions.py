@@ -131,6 +131,7 @@ GOLDEN = {
     ("POST", "/api/v1/admin/users/{user_id}/reactivate"): "users.restrict",
     ("POST", "/api/v1/admin/users/{user_id}/close"): "users.reactivate.request",
     ("POST", "/api/v1/admin/users/{user_id}/revoke-sessions"): "users.restrict",
+    ("DELETE", "/api/v1/admin/users/{user_id}/business-name"): "users.edit",
 }
 
 

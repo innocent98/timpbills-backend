@@ -175,6 +175,16 @@ def _case_revoke(db):
     return f"{API}/users/{u.id}/revoke-sessions", {"reason": "lost phone"}
 
 
+def _case_clear_business_name(db):
+    from app.db.models.qr_pay import QrProfile
+
+    u = _plain_user(db)
+    db.add(QrProfile(user_id=u.id, personal_epoch=0, business_epoch=0,
+                     business_name="Target Kitchen"))
+    db.commit()
+    return f"{API}/users/{u.id}/business-name", None
+
+
 WRITE_CASES = {
     ("POST", "/api/v1/admin/admins"): ("admin.create", _case_admin_create),
     ("PATCH", "/api/v1/admin/admins/{admin_id}"): ("approval.requested", _case_admin_update),
@@ -201,6 +211,8 @@ WRITE_CASES = {
     ("POST", "/api/v1/admin/users/{user_id}/close"): ("approval.requested", _case_close),
     ("POST", "/api/v1/admin/users/{user_id}/revoke-sessions"): (
         "user.revoke_sessions", _case_revoke),
+    ("DELETE", "/api/v1/admin/users/{user_id}/business-name"): (
+        "user.business_name_clear", _case_clear_business_name),
 }
 
 # Auth routes audit themselves in dedicated tests (below and in test_admin_login_2fa.py).
