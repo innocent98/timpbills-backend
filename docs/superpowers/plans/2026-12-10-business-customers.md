@@ -1,6 +1,6 @@
 # Business Customers Framework (Implementation Plan)
 
-> **STATUS: DRAFT, waiting for Adebayo.** Reply "approve with defaults" to take every recommended default in section 1, or answer any decision by number. Building starts only after that. Adebayo's request (2026-12-10, via the lead): "lets include it, so we can have the framework ready, and can be easily plug in". This reopens AML N21 for the **framework only**: everything is built and tested on staging behind flags that are off, with a fake Anchor client, and no live business is onboarded until a later go.
+> **STATUS: APPROVED 2026-12-10 10:24 WAT by Adebayo ("approve all"): B1 to B20 = the recommended defaults, plan as written.** His request (via the lead): "lets include it, so we can have the framework ready, and can be easily plug in". This reopens AML N21 for the **framework only**: everything is built and tested on staging behind flags that are off, with a fake Anchor client, and no live business is onboarded until a later go. Open items that do not block the build: Anchor's answers K1 to K10, AML Q17, his lawyer on the 5% owner rule (B5), and the dependencies in section 6 (AML Tasks 5b, 8, 10, 11; scan to pay #142).
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task by task. Steps use checkbox (`- [ ]`) syntax. Every task follows the same loop (write the failing test, see it fail, write the code, see it pass, commit); it is stated once here and not repeated per task.
 
@@ -42,7 +42,7 @@
 
 ---
 
-## 1. Decisions needed from Adebayo (answer "approve with defaults" to take all of them)
+## 1. Decisions (all approved at the defaults, 2026-12-10 10:24)
 
 Plain words, one line each.
 
