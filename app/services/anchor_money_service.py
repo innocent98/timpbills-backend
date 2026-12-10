@@ -82,6 +82,7 @@ from app.services.narration import clean_narration
 from app.services.outbound_limit_service import MIN_TRANSFER, OutboundLimitService
 from app.services.p2p_errors import AccountNotReady, RecipientNotFound
 from app.services.p2p_recipient_service import display_name
+from app.services.transaction_gate import TransactionGate
 from app.services.transaction_service import InvalidStateTransition, TransactionService
 from app.services.wallet_service import (
     InsufficientBalance,
@@ -426,7 +427,7 @@ class AnchorMoneyService:
             raise
 
         wallet = self._db.query(Wallet).filter(Wallet.user_id == user_id).first()
-        if wallet is None or wallet.balance < amount:
+        if wallet is None or self._wallet.available_balance(user_id=user_id) < amount:
             self._fail_tx(tx, "insufficient_balance_before_anchor")
             return DebitResult(DebitOutcome.failed, CODE_INSUFFICIENT)
 
@@ -812,8 +813,16 @@ class AnchorMoneyService:
         sender = self._db.get(User, sender_id)
         OutboundLimitService(self._db, now=self._now).check(sender, amount)
         wallet = self._db.query(Wallet).filter(Wallet.user_id == sender_id).first()
-        if wallet is None or wallet.balance < amount:
+        if wallet is None or self._wallet.available_balance(user_id=sender_id) < amount:
             raise InsufficientBalance()
+        # AML 6b: the last check before anything is written (held: nothing moves).
+        TransactionGate(self._db, now=self._now()).enforce(
+            user_id=sender_id,
+            rail="p2p",
+            amount=amount,
+            counterparty_key=facts.user_counterparty(recipient_id).key,
+            counterparty_name=recipient_name,
+        )
         src_id = self._deposit_account_id(sender_id)
         dst_id = self._deposit_account_id(recipient_id)
         if src_id is None:
