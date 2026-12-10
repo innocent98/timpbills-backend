@@ -121,12 +121,17 @@ def hold_dict(hold: WalletHold, now: datetime | None = None) -> dict:
 
 
 def unmirrored_outbound(db: Session, user_id: UUID) -> Decimal:
-    """Anchor money already leaving that the wallet mirror does not show yet."""
+    """Anchor money already leaving that the wallet mirror does not show yet.
+
+    Book rows are owned by the payer: purchases (``debit``, user to Master)
+    and P2P sends (``transfer``, user to user; the sender's mirror is debited
+    only when the transfer completes). The recipient of a P2P is never
+    counted here: their row ``user_id`` is the sender."""
     book = (
         db.query(func.coalesce(func.sum(AnchorBookTransfer.amount_kobo), 0))
         .filter(
             AnchorBookTransfer.user_id == user_id,
-            AnchorBookTransfer.direction == BookDirection.debit,
+            AnchorBookTransfer.direction.in_((BookDirection.debit, BookDirection.transfer)),
             AnchorBookTransfer.status.in_((BookStatus.queued, BookStatus.sending)),
             AnchorBookTransfer.purpose != BookPurpose.migration,
         )

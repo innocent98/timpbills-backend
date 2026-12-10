@@ -52,7 +52,7 @@ Users want to set money aside for a goal (rent, school fees, a phone). Anchor ha
 | 3 | `max(total - take, 0)` hid ledger drift | Fixed: `_release_total` clamps but logs `ops_alert kind=pocket_ledger_drift` and flags the row |
 | 4 | Comments promised a nightly check that does not exist yet | Reworded; the check is P5 |
 | 5 | Amount and stamp duty debits gave two notices | Fixed: one notice per transaction, amounts summed (two entries stay: two real moves) |
-| 6 | NIP fee counted twice in flight | Fixed in `in_flight_outbound_total`. 6b's `unmirrored_outbound` has the same issue and leaves out P2P sends: reported to the lead, not changed here |
+| 6 | NIP fee counted twice in flight | Fixed in `in_flight_outbound_total`. 6b's `unmirrored_outbound` still counts the fee twice (its P2P gap was fixed in 6b's `fdb003b`): reported to the lead, not changed here |
 | 7 | `1e30` gave a 500 | Fixed: `POCKET_*_INVALID` |
 | 8 | A notice queued in a session closed without commit could fire later | Fixed: dropped on `after_transaction_end` |
 | 9 | `create` kept the wallet lock on a non pocket error | Fixed: roll back on any error (also `update` and the money moves) |
@@ -91,7 +91,7 @@ Users want to set money aside for a goal (rent, school fees, a phone). Anchor ha
 - Roll back: revert the PR and run `alembic downgrade 202612200003`. The downgrade **refuses while any pocket holds money** (plan 9: empty and close every pocket first). The two `tx_type_enum` values stay (Postgres cannot drop an enum value); nothing references them once the code is reverted.
 
 ## Follow-ups
-- P2 is built on AML 6b (#145, merged into this branch); its migration chains off 6b's `202612200004`. Merge #145 and #148 first. If cashback merges first, re-point `down_revision`.
-- 6b's `unmirrored_outbound` (hold placement) counts the NIP fee twice and leaves out P2P sends; one shared helper with `in_flight_outbound_total` would fix both (lead to route to 6b's owner).
+- P2 is built on AML 6b (#145, merged into this branch up to `fdb003b`); its migration chains off 6b's `202612200004`. Merge #145 and #148 first. If cashback merges first, re-point `down_revision`.
+- 6b's `unmirrored_outbound` (hold placement) counts the NIP fee twice, so a hold can be refused by the fee amount; one shared helper with `in_flight_outbound_total` would fix it (lead to route to 6b's owner).
 - Pre-existing, not ours: `ops_alerts.flag_tx_for_ops` logs with `{}` placeholders, which the `%s` style logger does not fill.
 - The pocket shortfall notice has push copy only (no email template), by design.

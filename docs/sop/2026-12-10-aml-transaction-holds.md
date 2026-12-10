@@ -36,7 +36,7 @@ Anchor requires real admin controls before live access, including transaction mo
   - Restrictions and wallet holds are checked by other code and also fail closed.
 - **Refusals reuse the existing error mapping.** `GateRefusal` subclasses `WalletSpendLocked`, so every `except WalletSpendLocked` already maps it. `spend_locked_error` checks `GateRefusal` first, and the bill and P2P handlers attach `details`.
 - **Wallet holds and races.**
-  - `WalletHoldService.place` locks the wallet row and checks room = balance − held − unmirrored outbound. Unmirrored outbound is Anchor book debits queued or sending (not migration) and NIP rows in `sending`, amount plus fee plus levy. 409 `HOLD_EXCEEDS_BALANCE` returns `holdable`.
+  - `WalletHoldService.place` locks the wallet row and checks room = balance − held − unmirrored outbound. Unmirrored outbound is the payer's Anchor book rows queued or sending: purchases (`debit`) and P2P sends (`transfer`, owned by the sender, mirrored only on completion), not migration. It adds NIP rows in `sending`, amount plus fee plus levy. (The P2P part was a lead 11 / pockets-build finding, fixed with `test_hold_counts_a_p2p_still_in_flight`.) 409 `HOLD_EXCEEDS_BALANCE` returns `holdable`.
   - The admin endpoint also takes the per-user Anchor money lock: 409 `PAYMENT_IN_PROGRESS` when busy, 503 `HOLD_UNAVAILABLE` when Redis is down.
   - The Paystack bill path debits with `respect_holds=True` under the same row lock.
   - The Anchor mirror debits, which record money that has already left, ignore holds on purpose.
