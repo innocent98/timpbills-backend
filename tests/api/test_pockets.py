@@ -400,8 +400,9 @@ async def test_wallet_returns_available_and_pockets_total(client, db_session):
 
 
 async def test_silent_hold_not_inferable_from_pocket_screens(client, db_session):
-    """A hold placed with notify off lowers what can be moved into a pocket
-    but never shows in any ``available_balance`` the customer sees."""
+    """A hold placed with notify off never shows in any ``available_balance``
+    the customer sees, and a deposit (free and reversible) cannot measure it:
+    it is capped by the shown figure. Spending is still stopped."""
     from app.core.security import hash_password
     from app.db.models.admin_user import AdminRole, AdminUser
     from app.services.wallet_hold_service import WalletHoldService
@@ -429,9 +430,12 @@ async def test_silent_hold_not_inferable_from_pocket_screens(client, db_session)
     r = await client.post(
         f"{API}/{p['id']}/deposits", json={"amount": "2000"}, headers=_pin(headers, pin)
     )
-    assert r.status_code == 402 and _err(r)["code"] == "INSUFFICIENT_BALANCE"
-    ok = await client.post(
-        f"{API}/{p['id']}/deposits", json={"amount": "1000"}, headers=_pin(headers, pin)
-    )
-    assert ok.status_code == 201
-    assert ok.json()["data"]["available_balance"] == "99000.00"
+    assert r.status_code == 201
+    assert r.json()["data"]["available_balance"] == "98000.00"
+    wallet = (await client.get("/api/v1/wallet", headers=headers)).json()["data"]
+    assert wallet["available_balance"] == "98000.00" and wallet["amount_on_hold"] == "0.00"
+    # The true spendable figure is zero: the hold still stops every spend.
+    from app.services.wallet_service import WalletService
+
+    db_session.expire_all()
+    assert WalletService(db=db_session).available_balance(user_id=user.id) == 0

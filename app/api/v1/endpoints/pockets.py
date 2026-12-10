@@ -3,8 +3,9 @@
 Money in a pocket stays in the user's account: ``GET /wallet`` ``balance`` is
 the whole account, ``available_balance`` what they can spend, ``pockets_total``
 what is set aside. Every ``available_balance`` here is the figure the customer
-is shown (``WalletService.shown_available_balance``), so a silent compliance
-hold cannot be inferred from these screens either.
+is shown (``WalletService.shown_available_balance``), and a deposit is capped
+by that same figure, so a silent compliance hold cannot be inferred from these
+screens or measured by moving money in (``PocketService.deposit``).
 
 While ``POCKETS_ENABLED`` is off, creating, editing and adding money answer 403
 ``FEATURE_DISABLED``; the list, the detail, moving money back and deleting keep
