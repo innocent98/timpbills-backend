@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/earn/tasks/first_transfer/claim",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "task_id": "first_transfer",
+        "reward": "50.00",
+        "state": "claimed",
+        "week": "2026-W50",
+        "totals": {
+          "cashback": "0.00",
+          "referral": "0.00",
+          "bonus": "50.00",
+          "total": "50.00"
+        }
+      },
+      "error": null,
+      "request_id": "a958733e5a44416b8dfaccac33a41750"
+    }
+  }
+}

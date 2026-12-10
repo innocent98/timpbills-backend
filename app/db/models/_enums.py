@@ -153,6 +153,15 @@ class TransferReportStatus(str, enum.Enum):
     resolved = "resolved"
 
 
+# Moves between the balance and a pocket. No money enters or leaves the account,
+# so statements, spend summaries, cashback, limits, transfer reports and admin
+# money totals leave them out (savings pockets plan 4.3, decision P15). History
+# lists them ("Saved to Rent").
+POCKET_TX_TYPES: frozenset[TransactionType] = frozenset(
+    {TransactionType.pocket_deposit, TransactionType.pocket_withdrawal}
+)
+
+
 class PocketColour(str, enum.Enum):
     """The five pocket colours of the 2026-12-09 handoff, stored by name."""
     violet = "violet"

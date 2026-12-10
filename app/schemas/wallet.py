@@ -18,6 +18,11 @@ class WalletResponse(BaseModel):
     # neither; spending into it gets the plain 402 INSUFFICIENT_BALANCE.
     available_balance: Decimal | None = None
     amount_on_hold: Decimal = Decimal("0.00")
+    # Savings pockets: money set aside (inside ``balance``, never spendable)
+    # and whether the app may show Pockets. ``balance`` keeps meaning the
+    # whole account so older builds do not break.
+    pockets_total: Decimal = Decimal("0.00")
+    pockets_enabled: bool = False
 
 
 class FundWalletRequest(BaseModel):

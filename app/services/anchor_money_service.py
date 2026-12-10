@@ -2036,7 +2036,9 @@ class AnchorMoneyService:
                     )
             elif purpose == BookPurpose.dva_forward:
                 self._notify_wallet_funded(user_id, tx_reference, amount, new_balance)
-            elif purpose == BookPurpose.reward:
+            elif purpose == BookPurpose.reward and meta.get("kind") != "earnings_move":
+                # An Earn move is the user's own tap: the app shows the result,
+                # and the referral push copy would be wrong for it.
                 notify_reward_credited(
                     user_id=user_id,
                     tx_reference=tx_reference,

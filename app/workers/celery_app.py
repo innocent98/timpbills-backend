@@ -25,8 +25,10 @@ celery_app = Celery(
         "app.workers.tasks.anchor_freeze_tasks",
         "app.workers.tasks.ops_tasks",
         "app.workers.tasks.admin_tasks",
+        "app.workers.tasks.earn_tasks",
         "app.workers.tasks.aml_tasks",
         "app.workers.tasks.card_tasks",
+        "app.workers.tasks.pocket_tasks",
     ],
 )
 
@@ -57,6 +59,12 @@ celery_app.conf.beat_schedule = {
     "check-transaction-facts-daily": {
         "task": "app.workers.tasks.aml_tasks.check_transaction_facts",
         "schedule": crontab(hour=4, minute=23),
+    },
+    # Savings pockets: pockets_total matches the open pockets, each pocket its
+    # entries, and nothing set aside above the balance. Alerts only (ids).
+    "check-pocket-ledger-daily": {
+        "task": "app.workers.tasks.pocket_tasks.check_pocket_ledger",
+        "schedule": crontab(hour=4, minute=41),
     },
     # Two-person approvals older than 24 h are marked expired (and audited).
     "expire-admin-approvals-hourly": {
@@ -168,6 +176,16 @@ celery_app.conf.beat_schedule = {
     "anonymize-deleted-accounts-daily": {
         "task": "app.workers.tasks.account_tasks.anonymize_deleted_accounts",
         "schedule": crontab(hour=3, minute=0),  # 03:00 UTC
+    },
+    # Earn (C3): put failed moves back in the pot, retry missed cashback,
+    # take back cashback refunded after it was moved. Alarms once a day.
+    "earn-sweep-hourly": {
+        "task": "app.workers.tasks.earn_tasks.earn_sweep",
+        "schedule": crontab(minute=17),
+    },
+    "earn-alarms-daily": {
+        "task": "app.workers.tasks.earn_tasks.earn_alarms",
+        "schedule": crontab(hour=7, minute=20),  # 08:20 in Lagos
     },
     # Drop retained BVN/NIN ciphertext once the 5-year AML window has passed.
     "purge-expired-pii-daily": {

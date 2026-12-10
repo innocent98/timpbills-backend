@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 
 from app.core.logger import log
 from app.db.models._enums import (
+    POCKET_TX_TYPES,
     BookDirection,
     BookStatus,
     MigrationStatus,
@@ -53,11 +54,15 @@ from app.services.card_funding_guard import (
     flag_card_funding_on_anchor,
     is_card_funding_on_anchor,
 )
+from app.services.earn_service import EarnService
 from app.utils.email import normalize_email
 from app.utils.masking import mask_tx_meta
 from app.utils.phone import InvalidPhoneFormat, normalize_to_e164
 
 _SUCCESS = TransactionStatus.success
+# Left out of dashboard counts and volume: the balance migration (bookkeeping)
+# and savings pocket moves (no money entered or left any account).
+_NOT_MONEY = (TransactionType.migration, *sorted(POCKET_TX_TYPES, key=lambda t: t.value))
 _AWAITING = (TransactionStatus.refund_pending, TransactionStatus.refund_failed)
 _PENDING = (TransactionStatus.pending, TransactionStatus.processing)
 
@@ -130,7 +135,7 @@ class AdminService:
         base = self._db.query(Transaction).filter(
             Transaction.created_at >= start,
             Transaction.created_at < end,
-            Transaction.type != TransactionType.migration,
+            Transaction.type.notin_(_NOT_MONEY),
         )
         total = base.count()
         success_count = base.filter(Transaction.status == _SUCCESS).count()
@@ -140,7 +145,7 @@ class AdminService:
                 Transaction.created_at >= start,
                 Transaction.created_at < end,
                 Transaction.status == _SUCCESS,
-                Transaction.type != TransactionType.migration,
+                Transaction.type.notin_(_NOT_MONEY),
             )
             .scalar()
         )
@@ -198,7 +203,7 @@ class AdminService:
 
         # service mix + daily_volume still scan the current window directly.
         q = self._db.query(Transaction).filter(
-            Transaction.created_at >= since, Transaction.type != TransactionType.migration
+            Transaction.created_at >= since, Transaction.type.notin_(_NOT_MONEY)
         )
 
         # service mix — share of successful transaction COUNT by type
@@ -208,7 +213,7 @@ class AdminService:
             .filter(
                 Transaction.created_at >= since,
                 Transaction.status == _SUCCESS,
-                Transaction.type != TransactionType.migration,
+                Transaction.type.notin_(_NOT_MONEY),
             )
             .group_by(Transaction.type)
             .all()
@@ -260,6 +265,9 @@ class AdminService:
                 "refunds_awaiting": refunds_awaiting,
                 "transactions_pending_over_5min": pending_over_5min,
             },
+            # Earn (C3): this Lagos month's cashback against the commission it
+            # is funded from, and marketing money against its budget.
+            "earn": EarnService(self._db).month_summary(),
         }
 
     def _transactions_query(self, search: TxSearch):
