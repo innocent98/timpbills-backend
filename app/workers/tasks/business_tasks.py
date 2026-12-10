@@ -15,7 +15,7 @@ from collections.abc import Awaitable
 from datetime import UTC, datetime, timedelta
 from typing import TypeVar
 
-from sqlalchemy import nulls_first, or_, select
+from sqlalchemy import nulls_first, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core.logger import log
@@ -60,6 +60,14 @@ async def sweep(db: Session) -> int:
         except Exception as exc:  # noqa: BLE001 (isolate one business)
             db.rollback()
             log.warning("business kyb sweep: failed id=%s err=%s", business_id, type(exc).__name__)
+            # Back of the queue: a business that always fails must not keep
+            # the head of every batch and starve the rest.
+            db.execute(
+                update(Business)
+                .where(Business.id == business_id)
+                .values(kyb_checked_at=datetime.now(UTC))
+            )
+            db.commit()
     return checked
 
 

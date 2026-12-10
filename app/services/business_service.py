@@ -60,7 +60,7 @@ from app.db.models.wallet import Wallet
 from app.integrations.anchor.business_schemas import INDUSTRIES
 from app.schemas.business import BusinessCreate, BusinessUpdate, OfficerCreate, OfficerUpdate
 from app.services import business_settings
-from app.services.business_kyb import awaited_document_types
+from app.services.business_kyb import AWAITED_UPLOAD_REASON, awaited_document_types
 from app.services.business_state import (
     EDITABLE,
     EDITABLE_AFTER_VERIFICATION,
@@ -628,6 +628,20 @@ class BusinessService:
         self._db.add(doc)
         if not awaiting:
             self._finish_edit(b, user, "documents_changed")
+        else:
+            # Goes to Anchor without compliance seeing it first: record it, so
+            # the verified move is flagged for compliance (business_kyb).
+            self._db.add(
+                BusinessVerificationEvent(
+                    business_id=b.id,
+                    from_status=b.status,
+                    to_status=b.status,
+                    actor_type=BusinessActorType.user.value,
+                    actor_user_id=user.id,
+                    reason_code=AWAITED_UPLOAD_REASON,
+                    note=f"uploaded: {doc_type}",
+                )
+            )
         self._db.commit()
         self._db.refresh(doc)
         return doc

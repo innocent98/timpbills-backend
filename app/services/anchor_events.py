@@ -169,6 +169,9 @@ async def route_document_event(db: Session, payload: dict) -> None:
     if not be.is_business_event(customer_type, business):
         log.info("anchor event: document event for a non business customer")
         return
+    if business is not None and customer_type not in (None, be.BUSINESS_CUSTOMER_TYPE):
+        log.warning("anchor event: customer type conflict type=%s", _event_type(payload))
+        return
     await be.handle_business_event(db, business, event_type=_event_type(payload))
 
 

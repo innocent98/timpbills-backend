@@ -269,8 +269,14 @@ async def upload_document(
             await BusinessKybService(db, select_anchor_business_client(db)).apply_kyb_status(
                 business_id
             )
-        except AnchorError:
-            log.info("business upload: send to Anchor deferred id=%s", business_id)
+        except Exception as exc:  # noqa: BLE001 (the upload is already kept)
+            # Any failure here: the upload is committed, the sweeper sends it.
+            db.rollback()
+            log.warning(
+                "business upload: send to Anchor deferred id=%s err=%s",
+                business_id,
+                type(exc).__name__,
+            )
         db.refresh(doc)
         view = svc.document_view(doc)
     return success({"document": view}, request_id=_rid(request))

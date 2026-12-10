@@ -34,7 +34,13 @@ from app.integrations.anchor.fake_business import reset_fake_business_anchor
 from app.main import app
 from app.services import anchor_events
 from app.services import business_events as be
-from app.services.business_kyb import BusinessKybService, KybNotReady
+from app.services.business_kyb import (
+    AWAITED_UPLOAD_REASON,
+    SEND_CLAIM_TTL,
+    BusinessKybService,
+    KybCreateUnknown,
+    KybNotReady,
+)
 from app.services.business_service import BusinessService
 from app.services.business_state import IllegalBusinessTransition, transition
 from app.db.models._enums import BusinessActorType, BusinessStatus
@@ -170,7 +176,8 @@ async def test_send_creates_customer_officers_documents_and_starts_kyb(db_sessio
     # The owner is a director and an owner: two Anchor entries (K2 open).
     owner, second = db_session.query(BusinessOfficer).order_by(BusinessOfficer.created_at).all()
     assert owner.anchor_officer_id and owner.anchor_owner_officer_id
-    assert second.anchor_officer_id and second.anchor_owner_officer_id is None
+    # One column per role: an owner only entry lives in the owner column.
+    assert second.anchor_officer_id is None and second.anchor_owner_officer_id
     roles = sorted(o["role"] for o in fake._customer(b.anchor_customer_id)["officers"].values())
     assert roles == ["DIRECTOR", "OWNER", "OWNER"]
     docs = db_session.query(BusinessDocument).filter_by(business_id=b.id).all()
@@ -215,7 +222,85 @@ async def test_send_refused_unless_in_review(db_session, fake):
     assert fake.calls == []
 
 
+async def test_second_send_refused_while_one_runs(db_session, fake):
+    b = _ready(db_session)
+    b.kyb_send_started_at = datetime.now(UTC)
+    db_session.commit()
+    with pytest.raises(KybNotReady) as exc:
+        await _kyb(db_session, fake).send_to_anchor(b.id)
+    assert exc.value.reason == "send_in_progress" and fake.calls == []
+    # A claim left by a send that died is taken over after the TTL.
+    b.kyb_send_started_at = datetime.now(UTC) - SEND_CLAIM_TTL - timedelta(minutes=1)
+    db_session.commit()
+    b = await _kyb(db_session, fake).send_to_anchor(b.id)
+    assert b.status == "verified" and b.kyb_send_started_at is None
+
+
+async def test_failed_send_releases_the_claim(db_session, fake, monkeypatch):
+    b = _ready(db_session)
+
+    async def down(*args, **kw):
+        raise AnchorUnavailable(503, "unavailable")
+
+    monkeypatch.setattr(fake, "start_kyb", down)
+    with pytest.raises(AnchorUnavailable):
+        await _kyb(db_session, fake).send_to_anchor(b.id)
+    db_session.expire_all()
+    b = db_session.get(Business, b.id)
+    assert b.status == "in_review" and b.kyb_send_started_at is None
+
+
+async def test_unanswered_create_is_never_repeated(db_session, fake, monkeypatch):
+    """A create whose answer was lost may have made a customer at Anchor:
+    no second create until someone checks."""
+    alerts = []
+    monkeypatch.setattr(
+        "app.services.anchor_freeze_service.ops_alert",
+        lambda kind, user_id, detail="": alerts.append(kind),
+    )
+    b = _ready(db_session)
+    b.anchor_create_attempted_at = datetime.now(UTC) - timedelta(minutes=5)
+    db_session.commit()
+    with pytest.raises(KybCreateUnknown):
+        await _kyb(db_session, fake).send_to_anchor(b.id)
+    assert fake.calls == [] and alerts == ["business_kyb_create_unknown"]
+    db_session.expire_all()
+    assert db_session.get(Business, b.id).kyb_send_started_at is None
+
+
 # ── Anchor's answers ────────────────────────────────────────────────────
+
+
+async def test_stale_read_is_not_applied(db_session, fake):
+    b = await _kyb(db_session, fake).send_to_anchor(_ready(db_session, outcome="manual_review").id)
+    b.kyb_checked_at = datetime.now(UTC) + timedelta(minutes=1)  # a newer read landed
+    db_session.commit()
+    fake.set_kyb_status(b.anchor_customer_id, "approved")
+    b = await _kyb(db_session, fake).apply_kyb_status(b.id)
+    assert b.status == "kyb_manual_review"
+
+
+async def test_fresh_upload_anchor_holds_is_not_asked_for_again(db_session, fake):
+    """Anchor still lists a type it has not reviewed yet: the document it
+    already holds stays sent, it is not marked rejected."""
+    b = await _kyb(db_session, fake).send_to_anchor(
+        _ready(db_session, outcome="awaiting_documents").id
+    )
+    proof = (
+        db_session.query(BusinessDocument)
+        .filter_by(business_id=b.id, doc_type="PROOF_OF_ADDRESS", superseded_at=None)
+        .one()
+    )
+    proof.status = "sent"
+    db_session.commit()
+    row = fake._customer(b.anchor_customer_id)
+    for d in row["documents"].values():
+        if d["type"] == "PROOF_OF_ADDRESS":
+            d["submitted"] = True
+    fake._save(b.anchor_customer_id, row)
+    b = await _kyb(db_session, fake).apply_kyb_status(b.id)
+    db_session.refresh(proof)
+    assert b.status == "awaiting_documents" and proof.status == "sent"
 
 
 async def test_awaiting_documents_records_required_list(db_session, fake):
@@ -271,6 +356,9 @@ async def test_manual_review_and_error(db_session, fake, monkeypatch):
     fake.set_kyb_status(b.anchor_customer_id, "error", "fake error 22200000011")
     b = await _kyb(db_session, fake).apply_kyb_status(b.id)
     assert b.status == "kyb_manual_review" and alerts == ["business_kyb_error"]
+    # Once when it appears, not on every sweep.
+    await _kyb(db_session, fake).apply_kyb_status(b.id)
+    assert alerts == ["business_kyb_error"]
 
 
 async def test_anchor_detail_is_redacted_in_the_event_note(db_session, fake):
@@ -322,7 +410,14 @@ async def test_awaited_upload_through_the_api_completes_kyb(db_session, fake):
         limiter.enabled = True
         app.dependency_overrides.clear()
     db_session.expire_all()
-    assert db_session.get(Business, b.id).status == "verified"
+    b = db_session.get(Business, b.id)
+    assert b.status == "verified"
+    # Compliance never saw that upload: recorded, and the business is due a review.
+    reasons = [e.reason_code for e in _events(db_session, b)]
+    assert AWAITED_UPLOAD_REASON in reasons and b.next_review_at is not None
+    assert _events(db_session, b)[-1].note == (
+        "documents uploaded while awaiting: compliance to review"
+    )
 
 
 async def test_resend_after_changes_updates_anchor_without_a_new_customer(db_session, fake):
@@ -509,8 +604,9 @@ async def test_sweeper_reads_due_businesses_and_isolates_failures(db_session, fa
     db_session.expire_all()
     assert db_session.get(Business, first.id).status == "kyb_manual_review"
     assert db_session.get(Business, second.id).status == "verified"
-    # Checked just now: not due again until RECHECK_AFTER passes.
-    assert business_tasks.due_for_kyb_check(db_session) == [first.id]
+    # Both checked just now, the failing one too: it goes to the back of the
+    # queue instead of holding the head of every batch.
+    assert business_tasks.due_for_kyb_check(db_session) == []
 
 
 async def test_sweeper_does_nothing_while_switched_off(db_session, fake):

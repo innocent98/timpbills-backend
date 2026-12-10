@@ -1,4 +1,4 @@
-"""business KYB: officer owner entry id, KYB check stamp (Task B4)
+"""business KYB: officer owner entry id, KYB check and send markers (Task B4)
 
 Revision ID: 202612250003
 Revises: 202612250002
@@ -20,10 +20,13 @@ def upgrade() -> None:
         "business_officers",
         sa.Column("anchor_owner_officer_id", sa.String(length=64), nullable=True),
     )
-    op.add_column(
-        "businesses",
-        sa.Column("kyb_checked_at", sa.DateTime(timezone=True), nullable=True),
-    )
+    for name, column_type in (
+        ("kyb_checked_at", sa.DateTime(timezone=True)),
+        ("kyb_last_status", sa.String(length=32)),
+        ("kyb_send_started_at", sa.DateTime(timezone=True)),
+        ("anchor_create_attempted_at", sa.DateTime(timezone=True)),
+    ):
+        op.add_column("businesses", sa.Column(name, column_type, nullable=True))
     # The sweeper reads businesses in KYB by the oldest check first.
     op.create_index(
         "ix_businesses_kyb_sweep",
@@ -37,5 +40,11 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_index("ix_businesses_kyb_sweep", table_name="businesses")
-    op.drop_column("businesses", "kyb_checked_at")
+    for name in (
+        "anchor_create_attempted_at",
+        "kyb_send_started_at",
+        "kyb_last_status",
+        "kyb_checked_at",
+    ):
+        op.drop_column("businesses", name)
     op.drop_column("business_officers", "anchor_owner_officer_id")
