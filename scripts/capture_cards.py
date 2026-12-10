@@ -77,6 +77,8 @@ USERS = {
     "nneka": ("+2348000000114", "tier_2", "10000.00"),
     "oke": ("+2348000000115", "tier_2", "2000.00"),
     "pemi": ("+2348000000116", "tier_2", "1000.00"),
+    # Task C7: showing the card details.
+    "remi": ("+2348000000117", "tier_2", "10000.00"),
 }
 
 _JWT = re.compile(r"eyJ[\w-]+\.[\w-]+\.[\w-]+")
@@ -108,6 +110,8 @@ def _redact(obj, key: str = ""):
             return "PLACEHOLDER-PIN-0001"
         if key == "X-Pin-Token":
             return "PLACEHOLDER-PIN-TOKEN"
+        if key == "reveal_token":
+            return "PLACEHOLDER-REVEAL-TOKEN"
         if key == "x-anchor-signature":
             return "PLACEHOLDER-BASE64-HMAC"
         if key == "Authorization":
@@ -160,6 +164,8 @@ def call(
         },
         "response": {"status": resp.status_code, "body": _redact(resp_body)},
     }
+    if "cache-control" in resp.headers:
+        cap["response"]["headers"] = {"cache-control": resp.headers["cache-control"]}
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / f"{_counter:02d}-{name}.json").write_text(json.dumps(cap, indent=2) + "\n")
     print(f"{_counter:02d} {name}: {method} {path} -> {resp.status_code}")
@@ -510,6 +516,13 @@ def _login(client: httpx.Client, name: str) -> tuple[dict, dict]:
     pv = client.post(f"{BASE}/auth/pin/verify", json={"pin": PIN}, headers=bearer, timeout=TIMEOUT)
     pv.raise_for_status()
     return bearer, {"X-Pin-Token": pv.json()["data"]["pin_token"]}
+
+
+def _fresh_pin(client: httpx.Client, bearer: dict) -> dict:
+    """A PIN token minted now (a reveal needs one under a minute old, used once)."""
+    pv = client.post(f"{BASE}/auth/pin/verify", json={"pin": PIN}, headers=bearer, timeout=TIMEOUT)
+    pv.raise_for_status()
+    return {"X-Pin-Token": pv.json()["data"]["pin_token"]}
 
 
 def _key() -> dict:
@@ -1079,6 +1092,48 @@ def main() -> None:
                 headers=pemi,
                 note="Balance ₦0 after the ₦1,000 fee, card empty: the account deletion "
                 "starts closing the card in the same commit.",
+            )
+        finally:
+            stop_server(server)
+
+        # K (C7): a reveal token for the card details.
+        server = start_server("reveal")
+        try:
+            remi, remi_pin = login(c, "remi")
+            r_card = make_card(c, remi, remi_pin)
+            fresh = _fresh_pin(c, remi)
+            call(
+                c,
+                "reveal-200",
+                "POST",
+                f"/cards/{r_card}/reveal",
+                headers={**remi, **fresh},
+                note="The reveal token is a placeholder here (the fake client mints a random "
+                "string; Anchor's is a JWT).",
+            )
+            call(
+                c,
+                "reveal-same-pin-token-401",
+                "POST",
+                f"/cards/{r_card}/reveal",
+                headers={**remi, **fresh},
+            )
+            call(c, "reveal-without-pin-401", "POST", f"/cards/{r_card}/reveal", headers=remi)
+            c.post(f"{BASE}/cards/{r_card}/freeze", headers=remi, timeout=TIMEOUT)
+            call(
+                c,
+                "reveal-frozen-card-409",
+                "POST",
+                f"/cards/{r_card}/reveal",
+                headers={**remi, **_fresh_pin(c, remi)},
+            )
+            kemi, kemi_pin = login(c, "kemi")
+            call(
+                c,
+                "reveal-other-users-card-404",
+                "POST",
+                f"/cards/{r_card}/reveal",
+                headers={**kemi, **_fresh_pin(c, kemi)},
             )
         finally:
             stop_server(server)

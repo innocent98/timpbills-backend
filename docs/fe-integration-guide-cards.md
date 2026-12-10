@@ -1,8 +1,8 @@
 # FE integration guide: virtual cards (naira, Anchor)
 
 > **Status (2026-12-10): create (Task C3), add money and move it back (Task C4), card
-> payments (Task C5).** Freeze, the card number reveal and "Report a problem" are added by
-> Tasks C6 to C8, and this guide grows with each one. Creating a card and adding money are behind the `cards_enabled` flag (off by default); a holder can always see the card and move money back.
+> payments (Task C5), freeze and close (Task C6), the card details reveal (Task C7).**
+> "Report a problem" is added by Task C8, and this guide grows with it. Creating a card and adding money are behind the `cards_enabled` flag (off by default); a holder can always see the card and move money back.
 >
 > **Where the bodies come from.** Every body, status code and error string below is copied
 > from a capture against the running app (local uvicorn, scratch Postgres, the FAKE Anchor
@@ -38,6 +38,7 @@ All need `Authorization: Bearer <access token>`. All return the usual envelope
 | POST | `/api/v1/cards/{id}/freeze` | Freeze the card (C6) | none (no PIN) |
 | POST | `/api/v1/cards/{id}/unfreeze` | Unfreeze a card the user froze (C6) | `X-Pin-Token` |
 | DELETE | `/api/v1/cards/{id}` | Close the card: money on it comes back to the balance first (C6) | `X-Pin-Token` |
+| POST | `/api/v1/cards/{id}/reveal` | A 5 minute token to show the full card details through Anchor (C7) | `X-Pin-Token` minted in the last 60 s, used once |
 
 ### GET /api/v1/cards
 
@@ -520,6 +521,43 @@ With an empty card it answers 204 as before and the card starts closing at once 
 answered while the card is being created, closing with money still on it, or when we
 cannot read the card at Anchor (unit tests only).
 
+### POST /api/v1/cards/{id}/reveal (Task C7)
+
+Shows the full card number, expiry and CVV. **Our API never sends them.** It gives the app
+a short lived token; the app sends that token straight to Anchor's secure card details
+endpoint and shows what Anchor returns.
+
+Headers: `X-Pin-Token`, **fresh and unused**. No body. Behind `cards_enabled`. 200 [70]:
+
+```json
+"data": {
+  "reveal_token": "PLACEHOLDER-REVEAL-TOKEN",
+  "expires_at": "2026-12-10T17:33:48.100912+00:00",
+  "expires_in_seconds": 300,
+  "details_url": "https://cards.fake-anchor.test/api/v1/cards/details"
+}
+```
+
+The answer carries `Cache-Control: no-store` [70]. In the capture the token is replaced by
+a placeholder and `details_url` is the fake client's; on staging and live it is Anchor's
+URL for the environment. **Call `details_url` with the token exactly as Anchor's docs say**
+(the request shape is Anchor's, not ours; we have not exercised it, see the verification
+table).
+
+The PIN token rules are stricter here than for money moves:
+
+- **It must be minted in the last 60 seconds.** The usual 5 minute PIN window does not
+  apply: always ask for the PIN (or biometrics) right before "Show card details", then
+  call reveal at once.
+- **It works once.** A second reveal with the same token answers 401 `PIN_TOKEN_STALE`
+  [71]. A money move can still use the same token inside its window.
+- Without one: 401 `PIN_TOKEN_REQUIRED` [72].
+
+Only an `active` card can be revealed: a frozen card answers 409 `CARD_NOT_ACTIVE` [73]; a
+card we hold 423 `CARD_UNAVAILABLE`; someone else's card 404 `CARD_NOT_FOUND` [74]. At most
+**5 reveals an hour** per user (429 `CARD_REVEAL_LIMIT`); a refused or failed attempt does
+not use one up.
+
 ## The payment object (Task C5)
 
 | Field | Type | Notes |
@@ -646,6 +684,24 @@ live on `/bills/airtime` in `docs/fe-integration-guide-anchor-money-out.md`.
 | 409 | `CARD_BUSY` (account deletion) | `Your virtual card is busy. Please try again in a few minutes.` | Card being created, closing with money on it, or unreadable at Anchor |
 | 423 | `CARD_UNAVAILABLE` | as above | Close or unfreeze by a user whose account was limited a moment ago (before the card shows `unavailable`) |
 
+**Card details reveal (Task C7), captured:**
+
+| Status | `code` | Exact `message` | When | Capture |
+|---|---|---|---|---|
+| 401 | `PIN_TOKEN_STALE` | `Enter your PIN again to see your card details.` | PIN token older than 60 s, or already used for a reveal | [71] |
+| 401 | `PIN_TOKEN_REQUIRED` | `Missing X-Pin-Token` | No PIN token | [72] |
+| 409 | `CARD_NOT_ACTIVE` | `This card cannot be used right now.` | Card frozen, creating or closing | [73] |
+| 404 | `CARD_NOT_FOUND` | `We could not find that card.` | Someone else's card | [74] |
+
+**Not captured** (unit tests; strings from `app/services/card_errors.py`):
+
+| Status | `code` | Exact `message` | When |
+|---|---|---|---|
+| 429 | `CARD_REVEAL_LIMIT` | `You have viewed your card details too many times. Please try again later.` | More than 5 reveals in an hour |
+| 423 | `CARD_UNAVAILABLE` | `Your card is not available right now. Please contact support.` | Card held by us, or the account is restricted |
+| 503 | `CARD_PROVIDER_UNAVAILABLE` | `Cards are not available right now. Please try again later.` | Anchor did not give a token. Does not count toward the 5 |
+| 403 | `FEATURE_DISABLED` | `Virtual cards are not available yet.` | Flag off |
+
 **Card payments (Task C5), captured:**
 
 | Status | `code` | Exact `message` | When | Capture |
@@ -677,6 +733,9 @@ the scratch Anchor rollout was still `staff`); the run in the folder is the corr
   `GET /cards/{id}/payments` only: the money left the balance when the card was funded
   (that is the `card_funding` row), so a payment there would count it twice.
 - **`next_cursor` is present and `null`** on the last page, never missing.
+- **Reveal returns `data` with exactly four keys** (`reveal_token`, `expires_at`,
+  `expires_in_seconds`, `details_url`), never the card. Do not cache the answer or the
+  token, and do not log either.
 - The fee appears in `/transactions` as `type: "card_fee"` with `meta.title` `Virtual card
   fee` and `meta.card_id` [11]. A returned fee is a separate `type: "refund"` row with
   `meta.original_type: "card_fee"` [18]; the original fee row turns `failed`.
@@ -746,10 +805,25 @@ an hour), so the app must not tell the user it failed on its own.
     from the API.
 14. **Account deletion with a card:** on `CARD_NOT_EMPTY` take the user to the card screen
     ("Move to balance"), not to a dead end.
+15. **Card details: PIN every time, then hide them.** Ask for the PIN (or biometrics) on
+    every "Show card details" tap, even inside the 5 minute PIN window. Show the details on
+    a screen that blocks screenshots, and hide them again after `expires_in_seconds` or when
+    the app goes to the background. On `PIN_TOKEN_STALE` ask for the PIN again (do not show
+    an error). On `CARD_REVEAL_LIMIT` show the `message` and disable the button.
 
 ## Verification table
 
-**Task C6 rows first:**
+**Task C7 rows first:**
+
+| Behaviour | Status |
+|---|---|
+| Reveal 200 with four keys and `Cache-Control: no-store` | verified live [70]; the token is the fake client's random string (Anchor's is a JWT) |
+| Same PIN token a second time 401 `PIN_TOKEN_STALE`; no PIN token 401 | verified live [71] [72] |
+| Frozen card 409; another user's card 404 | verified live [73] [74] |
+| PIN token older than 60 s refused; 5 an hour; failed attempts not counted; flag off 403; Anchor down 503; card frozen while the token was being made | unit tests only (timers and races) |
+| `details_url` and the card details call at Anchor | **not verified**: fake client only (no card sandbox, question A2). The app's call to Anchor is untested end to end |
+
+**Task C6 rows:**
 
 | Behaviour | Status |
 |---|---|
