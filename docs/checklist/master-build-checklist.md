@@ -474,6 +474,8 @@ Auth: opaque admin session cookie (`require_admin`) + double-submit CSRF
   - [x] `.test` email refusal checked: intended (EmailStr special-use domains, 422)
   - [ ] PR to develop, CI green, merge, staging retry check
   - [ ] Mobile: keep the form filled on 503; countdown on `email_otp_sent: false`
+  - [x] Opus review: merge as is; Low 1 (409 timing) fixed with a dummy verify, Low 3 wording corrected
+  - [ ] Low 2 follow-up: keep the OTP row on an ambiguous provider error (timeout), delete only on a clear rejection
 
 ## Session resilience (backend) - in review: PR #28 to develop (opened 2026-10-10)
 

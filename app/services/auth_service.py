@@ -61,6 +61,25 @@ _REFRESH_EXPIRE = timedelta(days=30)
 REFRESH_TOKEN_TTL_SECONDS = int(_REFRESH_EXPIRE.total_seconds())
 
 
+# Lazily built argon2 hash of a random throwaway secret. Register's
+# USER_ALREADY_EXISTS paths verify against it so every 409 costs one
+# password verify, the same as the resumable branch: timing must not show
+# which collisions belong to a pending signup.
+_dummy_password_hash: str | None = None
+
+
+async def _get_dummy_password_hash() -> str:
+    global _dummy_password_hash
+    if _dummy_password_hash is None:
+        _dummy_password_hash = await hash_password_async(secrets.token_urlsafe(32))
+    return _dummy_password_hash
+
+
+async def _equalize_password_timing(password: str) -> None:
+    """Spend one password verify on a hash that never matches."""
+    await verify_password_async(password, await _get_dummy_password_hash())
+
+
 class OtpCooldownActive(Exception):
     """The most recent OTP for this (user, purpose) is younger than
     ``OTP_RESEND_COOLDOWN_SECONDS``."""
@@ -350,6 +369,7 @@ class AuthService:
                 and _ensure_aware_utc(existing_email.deleted_at) > thirty_days_ago
             ):
                 raise ValueError("EMAIL_RECENTLY_DELETED")
+            await _equalize_password_timing(req.password)
             raise ValueError("USER_ALREADY_EXISTS")
 
         # Eager referral-code generation (spec §5.1 + B1 decision #3):
@@ -414,6 +434,10 @@ class AuthService:
         third party who knows someone's email and phone cannot take over a
         pending signup or learn anything new: every other case still answers
         USER_ALREADY_EXISTS exactly as before.
+
+        Every branch runs exactly one password verify (a dummy one when the
+        account is not resumable), so response timing does not reveal which
+        email is linked to a pending signup's phone.
         """
         if (
             user.deleted_at is not None
@@ -423,6 +447,7 @@ class AuthService:
             or user.pin_hash is not None
             or user.email != email
         ):
+            await _equalize_password_timing(password)
             return False
         return await verify_password_async(password, user.password_hash)
 

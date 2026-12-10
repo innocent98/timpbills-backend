@@ -244,3 +244,65 @@ async def test_phone_resend_sms_failure_is_retryable(db_session):
 
     with pytest.raises(ValueError, match="OTP_SEND_FAILED"):
         await svc.resend_phone_otp_unauthed(phone=_PHONE)
+
+
+async def _set_email_verified(db, svc, email_client):
+    await svc.verify_email_otp(
+        VerifyEmailOtpRequest(email=_EMAIL, code=email_client.sent[-1].code_or_body)
+    )
+
+
+def _set_pin(db):
+    user = db.query(User).filter_by(phone=_PHONE).one()
+    user.pin_hash = "not-a-real-pin-hash"
+    db.commit()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "case",
+    [
+        "same_phone_other_email",
+        "email_only_collision",
+        "email_verified",
+        "pin_set",
+        "wrong_password",
+    ],
+)
+async def test_every_user_already_exists_branch_runs_one_password_verify(
+    db_session, monkeypatch, case
+):
+    """Timing equaliser: each 409 costs exactly one password verify, the same
+    as the resumable branch, so timing does not reveal a pending signup."""
+    import app.services.auth_service as auth_mod
+
+    email = FakeEmailClient()
+    svc = _svc(db_session, email=email)
+    await svc.register(_req())
+    _age_otps(db_session, db_session.query(User).filter_by(phone=_PHONE).one().id)
+
+    retry = _req()
+    if case == "same_phone_other_email":
+        retry = _req(email="someone-else@example.com")
+    elif case == "email_only_collision":
+        retry = _req(phone="+2348019998888")
+    elif case == "email_verified":
+        await _set_email_verified(db_session, svc, email)
+    elif case == "pin_set":
+        _set_pin(db_session)
+    elif case == "wrong_password":
+        retry = _req(password=_OTHER_PW)
+
+    real_verify = auth_mod.verify_password_async
+    calls: list[str] = []
+
+    async def _counting_verify(pw, hashed):
+        calls.append(hashed)
+        return await real_verify(pw, hashed)
+
+    monkeypatch.setattr(auth_mod, "verify_password_async", _counting_verify)
+
+    with pytest.raises(ValueError, match="USER_ALREADY_EXISTS"):
+        await svc.register(retry)
+
+    assert len(calls) == 1, case
