@@ -103,7 +103,12 @@ class BusinessOfficer(TimestampMixin, Base):
     nin_bidx = Column(String(64), nullable=True)
     nin_last4 = Column(String(4), nullable=True)
     percentage_owned = Column(Numeric(5, 2), nullable=True)
+    # Anchor takes one role per officer entry. A person who is both a director
+    # and an owner is sent twice (Task B4, K2 open): ``anchor_officer_id`` is
+    # the DIRECTOR entry (or the only entry), ``anchor_owner_officer_id`` the
+    # OWNER entry of a person who is both.
     anchor_officer_id = Column(String(64), nullable=True)
+    anchor_owner_officer_id = Column(String(64), nullable=True)
     identity_check = Column(
         String(16),
         nullable=False,

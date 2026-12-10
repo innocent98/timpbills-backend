@@ -26,6 +26,7 @@ celery_app = Celery(
         "app.workers.tasks.ops_tasks",
         "app.workers.tasks.admin_tasks",
         "app.workers.tasks.aml_tasks",
+        "app.workers.tasks.business_tasks",
     ],
 )
 
@@ -45,6 +46,12 @@ celery_app.conf.update(
 # "clever" and the one place that toggles eager behavior obvious.
 
 celery_app.conf.beat_schedule = {
+    # Business Task B4: read Anchor's KYB status for businesses waiting on it
+    # (the fake sends no webhooks; a lost webhook is caught here too).
+    "sweep-business-kyb": {
+        "task": "app.workers.tasks.business_tasks.sweep_business_kyb",
+        "schedule": crontab(minute="*/15"),
+    },
     # AML Task 5b: Anchor freeze must match the user's access state; alerts and
     # repairs a mismatch (e.g. unfrozen in the Anchor dashboard, or a failed call).
     "reconcile-anchor-freezes-daily": {
