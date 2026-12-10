@@ -107,3 +107,13 @@ class CardUnfundingFailed(CardError):
 class CardBadCursor(CardError):
     status, code = 422, "INVALID_CURSOR"
     message = "This list could not be loaded. Please refresh and try again."
+
+
+# ── freeze and close (Task C6) ──────────────────────────────────────────────
+
+
+class CardUnfreezeRefused(CardError):
+    """Anchor kept the card frozen ("not every frozen card is eligible")."""
+
+    status, code = 409, "UNFREEZE_REFUSED"
+    message = "We could not unfreeze your card right now. Please contact support."

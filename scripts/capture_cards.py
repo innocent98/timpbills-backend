@@ -72,6 +72,11 @@ USERS = {
     "jide": ("+2348000000110", "tier_2", "10000.00"),
     "kemi": ("+2348000000111", "tier_2", "10000.00"),
     "lola": ("+2348000000112", "tier_2", "20000.00"),
+    # Task C6: freeze, compliance freeze, close, account deletion.
+    "musa": ("+2348000000113", "tier_2", "10000.00"),
+    "nneka": ("+2348000000114", "tier_2", "10000.00"),
+    "oke": ("+2348000000115", "tier_2", "2000.00"),
+    "pemi": ("+2348000000116", "tier_2", "1000.00"),
 }
 
 _JWT = re.compile(r"eyJ[\w-]+\.[\w-]+\.[\w-]+")
@@ -291,6 +296,29 @@ def make_card(client: httpx.Client, bearer: dict, pin: dict) -> str:
     return card_id
 
 
+def compliance_freeze(card_id: str) -> None:
+    """What the converge leaves behind for a restricted user (set up directly:
+    Celery does not run in this harness)."""
+    from datetime import UTC, datetime
+
+    from app.db.models._enums import UserAccessState
+    from app.db.models.card import Card
+    from app.db.models.user import User
+    from app.db.session import SessionLocal
+
+    db = SessionLocal()
+    try:
+        card = db.get(Card, card_id)
+        card.status = "compliance_frozen"
+        card.compliance_frozen_at = datetime.now(UTC)
+        db.query(User).filter(User.id == card.user_id).update(
+            {"access_state": UserAccessState.restricted, "access_reason_code": "aml_alert"}
+        )
+        db.commit()
+    finally:
+        db.close()
+
+
 def anchor_transfer_id(card_id: str) -> str:
     from app.db.models.card import CardTransfer
     from app.db.session import SessionLocal
@@ -381,6 +409,34 @@ def serve(scenario: str) -> None:
             return await original_payment(payment_id)
 
         fake.get_card_payment = get_card_payment
+    elif scenario == "close":
+        # Celery does not run here: run each close step in this process, on the
+        # same fake, as the terminate_card task would (move back, then cancel).
+        import asyncio
+        from uuid import UUID
+
+        from redis.asyncio import Redis
+
+        from app.core.config import settings
+        from app.services import card_terminate_service as cts
+
+        def enqueue_step(card_id):
+            async def run():
+                await asyncio.sleep(0.2)
+                db = SessionLocal()
+                redis = Redis.from_url(settings.REDIS_URL, decode_responses=True)
+                try:
+                    svc = cts.card_terminate_service_for(db, redis)
+                    for _ in range(3):
+                        if await svc.step(UUID(str(card_id))) in ("terminated", "skipped"):
+                            break
+                finally:
+                    db.close()
+                    await redis.aclose()
+
+            asyncio.get_running_loop().create_task(run())
+
+        cts.enqueue_step = enqueue_step
     elif scenario == "transfer_failed":
         fake.card_transfer_outcome("FAILED", "SYSTEM_ERROR")
     if scenario == "refuse":
@@ -896,6 +952,133 @@ def main() -> None:
             kemi, _ = login(c, "kemi")
             call(
                 c, "payments-other-users-card-404", "GET", f"/cards/{l_card}/payments", headers=kemi
+            )
+        finally:
+            stop_server(server)
+
+        # J (C6): freeze, unfreeze, close; a compliance freeze; account deletion.
+        server = start_server("close")
+        try:
+            musa, musa_pin = login(c, "musa")
+            m_card = make_card(c, musa, musa_pin)
+            r = c.post(
+                f"{BASE}/cards/{m_card}/fund",
+                json={"amount": "3000"},
+                headers={**musa, **musa_pin, **_key()},
+                timeout=TIMEOUT,
+            )
+            assert r.status_code == 202, r.text
+            call(
+                c,
+                "freeze-by-user",
+                "POST",
+                f"/cards/{m_card}/freeze",
+                headers=musa,
+                note="No PIN token: stopping a card is one tap.",
+            )
+            call(
+                c,
+                "fund-frozen-card-409",
+                "POST",
+                f"/cards/{m_card}/fund",
+                body={"amount": "1000"},
+                headers={**musa, **musa_pin, **_key()},
+            )
+            call(c, "freeze-again-idempotent", "POST", f"/cards/{m_card}/freeze", headers=musa)
+            call(c, "unfreeze-without-pin-401", "POST", f"/cards/{m_card}/unfreeze", headers=musa)
+            call(
+                c,
+                "unfreeze-by-user",
+                "POST",
+                f"/cards/{m_card}/unfreeze",
+                headers={**musa, **musa_pin},
+            )
+            call(
+                c,
+                "close-card-202",
+                "DELETE",
+                f"/cards/{m_card}",
+                headers={**musa, **musa_pin},
+                note="The close step runs in the background (Celery on staging; in this "
+                "harness the same step code runs inside the server process).",
+            )
+            call(c, "freeze-closing-card-409", "POST", f"/cards/{m_card}/freeze", headers=musa)
+            time.sleep(2)
+            call(
+                c,
+                "get-card-after-close",
+                "GET",
+                f"/cards/{m_card}",
+                headers=musa,
+                note="The ₦3,000 on the card came back to the balance, then the card was "
+                "cancelled at the fake Anchor.",
+            )
+            call(c, "get-cards-after-close", "GET", "/cards", headers=musa)
+
+            nneka, nneka_pin = login(c, "nneka")
+            n_card = make_card(c, nneka, nneka_pin)
+            compliance_freeze(n_card)
+            note = (
+                "Compliance freeze placed directly in the scratch DB (access state "
+                "restricted, card compliance_frozen_at set): the converge runs in Celery, "
+                "which this harness does not run; tests/services/test_card_freeze.py proves it."
+            )
+            call(
+                c, "compliance-frozen-get-card", "GET", f"/cards/{n_card}", headers=nneka, note=note
+            )
+            call(
+                c,
+                "compliance-frozen-unfreeze-423",
+                "POST",
+                f"/cards/{n_card}/unfreeze",
+                headers={**nneka, **nneka_pin},
+                note=note,
+            )
+            call(
+                c,
+                "compliance-frozen-freeze-423",
+                "POST",
+                f"/cards/{n_card}/freeze",
+                headers=nneka,
+                note=note,
+            )
+            call(
+                c,
+                "compliance-frozen-close-423",
+                "DELETE",
+                f"/cards/{n_card}",
+                headers={**nneka, **nneka_pin},
+                note=note,
+            )
+            call(c, "compliance-frozen-get-cards", "GET", "/cards", headers=nneka, note=note)
+
+            oke, oke_pin = login(c, "oke")
+            o_card = make_card(c, oke, oke_pin)
+            r = c.post(
+                f"{BASE}/cards/{o_card}/fund",
+                json={"amount": "1000"},
+                headers={**oke, **oke_pin, **_key()},
+                timeout=TIMEOUT,
+            )
+            assert r.status_code == 202, r.text
+            call(
+                c,
+                "delete-account-card-not-empty-409",
+                "DELETE",
+                "/users/me",
+                headers=oke,
+                note="Balance ₦0 after the ₦1,000 fee and a ₦1,000 top up; the card holds ₦1,000.",
+            )
+            pemi, pemi_pin = login(c, "pemi")
+            make_card(c, pemi, pemi_pin)
+            call(
+                c,
+                "delete-account-empty-card-204",
+                "DELETE",
+                "/users/me",
+                headers=pemi,
+                note="Balance ₦0 after the ₦1,000 fee, card empty: the account deletion "
+                "starts closing the card in the same commit.",
             )
         finally:
             stop_server(server)

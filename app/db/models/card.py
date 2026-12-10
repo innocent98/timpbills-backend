@@ -125,6 +125,11 @@ class Card(Base, TimestampMixin):
     activated_at = Column(DateTime(timezone=True), nullable=True)
     failed_at = Column(DateTime(timezone=True), nullable=True)
     terminated_at = Column(DateTime(timezone=True), nullable=True)
+    # Terminate (plan 4.3 path 5, Task C6): when the close began and why
+    # (``user_request``, ``account_closed``, ``account_deletion``). The sweeper
+    # retries the move back daily and alerts ops after 30 days.
+    terminate_requested_at = Column(DateTime(timezone=True), nullable=True)
+    terminate_reason = Column(String(40), nullable=True)
 
     @property
     def anchor_description(self) -> str:

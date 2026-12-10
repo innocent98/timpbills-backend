@@ -482,3 +482,78 @@ async def test_other_users_card_payments_are_404(client, db_session, _quiet):
     _, h2 = await _seed_logged_in_user(client, email="g@g.co", phone="+2348000010003")
     r = await client.get(f"{URL}/{card_id}/payments", headers=h2)
     assert r.status_code == 404 and r.json()["error"]["code"] == "CARD_NOT_FOUND"
+
+
+# ── freeze, unfreeze and close (Task C6) ────────────────────────────────────
+
+
+@pytest.fixture
+def _no_tasks(monkeypatch):
+    from app.services import card_terminate_service as cts
+
+    monkeypatch.setattr(cts, "enqueue_step", lambda cid: None)
+
+
+@pytest.mark.asyncio
+async def test_freeze_and_unfreeze_work_with_the_flag_off(client, db_session, _quiet):
+    user, h, card_id = await _card(client, db_session)
+    db_session.query(AppSetting).filter_by(key="cards_enabled").update({"value": "false"})
+    db_session.commit()
+    no_pin = {k: v for k, v in h.items() if k != "X-Pin-Token"}
+    r = await client.post(f"{URL}/{card_id}/freeze", headers=no_pin)
+    assert r.status_code == 200, r.text
+    assert r.json()["data"]["status"] == "frozen" and r.json()["data"]["frozen_by_user"] is True
+    _no_card_data(r.json())
+    # Unfreezing lets money move again: PIN token required.
+    r = await client.post(f"{URL}/{card_id}/unfreeze", headers=no_pin)
+    assert r.status_code == 401
+    r = await client.post(f"{URL}/{card_id}/unfreeze", headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["data"]["status"] == "active"
+
+
+@pytest.mark.asyncio
+async def test_compliance_frozen_card_answers_423_neutral(client, db_session, _quiet, _no_tasks):
+    user, h, card_id = await _card(client, db_session)
+    db_session.query(Card).filter(Card.id == UUID(card_id)).update(
+        {"status": "compliance_frozen", "compliance_frozen_at": Card.created_at}
+    )
+    db_session.commit()
+    for method, path in (
+        ("post", f"{URL}/{card_id}/unfreeze"),
+        ("post", f"{URL}/{card_id}/freeze"),
+        ("delete", f"{URL}/{card_id}"),
+    ):
+        r = await getattr(client, method)(path, headers=h)
+        assert r.status_code == 423, (path, r.text)
+        err = r.json()["error"]
+        assert err["code"] == "CARD_UNAVAILABLE"
+        assert err["message"] == "Your card is not available right now. Please contact support."
+    r = await client.get(f"{URL}/{card_id}", headers=h)
+    assert r.json()["data"]["status"] == "unavailable"
+
+
+@pytest.mark.asyncio
+async def test_close_is_202_closing_and_needs_pin(client, db_session, _quiet, _no_tasks):
+    user, h, card_id = await _card(client, db_session)
+    no_pin = {k: v for k, v in h.items() if k != "X-Pin-Token"}
+    r = await client.delete(f"{URL}/{card_id}", headers=no_pin)
+    assert r.status_code == 401
+    r = await client.delete(f"{URL}/{card_id}", headers=h)
+    assert r.status_code == 202, r.text
+    assert r.json()["data"]["status"] == "closing"
+    r = await client.delete(f"{URL}/{card_id}", headers=h)  # idempotent while closing
+    assert r.status_code == 202 and r.json()["data"]["status"] == "closing"
+    r = await client.post(f"{URL}/{card_id}/freeze", headers=h)
+    assert r.status_code == 409 and r.json()["error"]["code"] == "CARD_NOT_ACTIVE"
+
+
+@pytest.mark.asyncio
+async def test_other_users_card_cannot_be_frozen_or_closed(client, db_session, _quiet):
+    _, _, card_id = await _card(client, db_session)
+    _, other = await _seed_logged_in_user(client, email="of@f.co", phone="+2348000010007")
+    r = await client.post(f"{URL}/{card_id}/freeze", headers=other)
+    assert r.status_code == 404
+    pin = await _pin(client, other)
+    r = await client.delete(f"{URL}/{card_id}", headers={**other, "X-Pin-Token": pin})
+    assert r.status_code == 404

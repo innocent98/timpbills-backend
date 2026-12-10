@@ -1,8 +1,9 @@
 """/cards: virtual cards (plan 2026-12-10-virtual-cards, section 4.4).
 
 While ``cards_enabled`` is off, creating a card and adding money answer 403
-``FEATURE_DISABLED``. Reading cards and moving money back stay open, so a
-user who already holds a card can always see it and empty it (plan section 9).
+``FEATURE_DISABLED``. Reading cards, moving money back, freezing, unfreezing
+and closing stay open, so a user who already holds a card can always see it,
+stop it and empty it (plan section 9).
 Answers never carry a card number, CVV, expiry or PIN (decision C7): only
 ``last4`` and the masked number.
 """
@@ -45,6 +46,7 @@ from app.services.card_errors import (
     CardsDisabled,
     CardUnfundingFailed,
 )
+from app.services.card_freeze_service import CardFreezeService, card_freeze_service_for
 from app.services.card_funding_service import (
     CardFundingService,
     card_funding_service_for,
@@ -63,6 +65,10 @@ from app.services.card_service import (
     card_view,
     eligibility,
     live_card,
+)
+from app.services.card_terminate_service import (
+    CardTerminateService,
+    card_terminate_service_for,
 )
 from app.services.idempotency_service import IdempotencyConflict, IdempotencyService
 from app.services.outbound_limit_service import LimitExceeded
@@ -95,6 +101,16 @@ def get_card_funding_service(
     db: Session = Depends(get_db), redis: Redis = Depends(get_redis)
 ) -> CardFundingService:
     return card_funding_service_for(db, redis)
+
+
+def get_card_freeze_service(db: Session = Depends(get_db)) -> CardFreezeService:
+    return card_freeze_service_for(db)
+
+
+def get_card_terminate_service(
+    db: Session = Depends(get_db), redis: Redis = Depends(get_redis)
+) -> CardTerminateService:
+    return card_terminate_service_for(db, redis)
 
 
 def _rid(request: Request) -> str | None:
@@ -375,3 +391,70 @@ async def unfund_card(
         funding=funding,
         idem=idem,
     )
+
+
+# ── freeze, unfreeze and close (Task C6) ────────────────────────────────────
+
+
+@router.post("/{card_id}/freeze", response_model=None, dependencies=[Depends(require_supported_app)])
+@limiter.limit("20/minute", key_func=per_user_or_ip)
+async def freeze_card(
+    card_id: UUID,
+    request: Request,
+    user: User = Depends(require_full_auth_gates),
+    db: Session = Depends(get_db),
+    freezes: CardFreezeService = Depends(get_card_freeze_service),
+):
+    """Freeze the card (no PIN: stopping a card must be one tap). Idempotent.
+    A card frozen for compliance answers 423 ``CARD_UNAVAILABLE``."""
+    try:
+        card = await freezes.freeze(user, card_id)
+    except CardError as exc:
+        raise card_http_error(exc) from None
+    return success(card_view(db, card, card_settings.load(db)), request_id=_rid(request))
+
+
+@router.post(
+    "/{card_id}/unfreeze", response_model=None, dependencies=[Depends(require_supported_app)]
+)
+@limiter.limit("20/minute", key_func=per_user_or_ip)
+async def unfreeze_card(
+    card_id: UUID,
+    request: Request,
+    user: User = Depends(require_full_auth_gates),
+    _pin_token: str = Depends(require_pin_token),
+    db: Session = Depends(get_db),
+    freezes: CardFreezeService = Depends(get_card_freeze_service),
+):
+    """Unfreeze a card the user froze (PIN token: it lets money move again).
+    Never lifts a compliance freeze (423 ``CARD_UNAVAILABLE``); Anchor keeping
+    it frozen answers 409 ``UNFREEZE_REFUSED``."""
+    try:
+        card = await freezes.unfreeze(user, card_id)
+    except CardError as exc:
+        raise card_http_error(exc) from None
+    return success(card_view(db, card, card_settings.load(db)), request_id=_rid(request))
+
+
+@router.delete(
+    "/{card_id}",
+    response_model=None,
+    status_code=202,
+    dependencies=[Depends(require_supported_app)],
+)
+@limiter.limit("5/minute", key_func=per_user_or_ip)
+async def close_card(
+    card_id: UUID,
+    request: Request,
+    user: User = Depends(require_full_auth_gates),
+    _pin_token: str = Depends(require_pin_token),
+    db: Session = Depends(get_db),
+    closer: CardTerminateService = Depends(get_card_terminate_service),
+):
+    """Close the card (202, status ``closing``): money on it comes back to the
+    balance, then the card is cancelled at Anchor. Idempotent while closing."""
+    try:
+        card = closer.request_close(user, card_id)
+    except CardError as exc:
+        raise card_http_error(exc) from None
+    return success(card_view(db, card, card_settings.load(db)), request_id=_rid(request))
