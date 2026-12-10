@@ -449,7 +449,7 @@ async def test_unexpected_fee_error_never_claims_nothing_taken(db_session, pushe
     assert e.fake.card_calls == [] and _refunds(db, e.user) == []
 
 
-async def test_pending_fee_with_no_debit_row_fails_after_lease(db_session, pushes, monkeypatch):
+async def test_pending_fee_with_no_debit_row_fails_after_give_up(db_session, pushes, monkeypatch):
     db = db_session
     e = _make(db)
 
@@ -458,14 +458,15 @@ async def test_pending_fee_with_no_debit_row_fails_after_lease(db_session, pushe
 
     monkeypatch.setattr(e.svc._money, "debit_for_purchase", boom)
     card = await e.svc.create(e.user)
-    # Inside the lease: wait.
+    # Before the give-up time: wait, even with no row (the request may be slow).
+    card.created_at = datetime.now(UTC) - timedelta(minutes=10)
     card.next_attempt_at = datetime.now(UTC) - timedelta(seconds=1)
     db.commit()
     assert await sweep_creating_cards(e.svc) == {"fee_pending": 1}
-    # Past the lease with no debit row: nothing was sent.
+    # Past it with no debit row: nothing was sent.
     db.expire_all()
     card = db.get(Card, card.id)
-    card.created_at = datetime.now(UTC) - timedelta(minutes=3)
+    card.created_at = datetime.now(UTC) - timedelta(minutes=31)
     card.next_attempt_at = None
     db.commit()
     assert await sweep_creating_cards(e.svc) == {"failed_unpaid": 1}
@@ -545,3 +546,142 @@ async def test_failed_card_message_when_nothing_was_taken(db_session, pushes):
         await e.svc.create(e.user)
     unpaid = db.query(Card).one()
     assert cs.card_view(db, unpaid, load(db))["message"] == cs.FAILED_NOTHING_TAKEN
+
+
+# ── Opus review of #156 ─────────────────────────────────────────────────
+
+
+async def _stuck_pending_fee(db, e, monkeypatch):
+    async def boom(tx):
+        raise RuntimeError("before the row")
+
+    monkeypatch.setattr(e.svc._money, "debit_for_purchase", boom)
+    card = await e.svc.create(e.user)
+    card.created_at = datetime.now(UTC) - timedelta(minutes=31)
+    card.next_attempt_at = None
+    db.commit()
+    return card
+
+
+async def test_fee_that_moved_mid_sweep_never_fails_the_card(db_session, pushes, monkeypatch):
+    """The sweeper read the fee pending, then the debit completed before its lock."""
+    db = db_session
+    e = _make(db)
+    card = await _stuck_pending_fee(db, e, monkeypatch)
+    real = e.svc._fail_unsent_fee
+
+    def moved_first(fee_id):
+        fee = db.get(Transaction, fee_id)
+        fee.status = TransactionStatus.processing  # what _complete_purchase_debit does
+        db.commit()
+        return real(fee_id)
+
+    monkeypatch.setattr(e.svc, "_fail_unsent_fee", moved_first)
+    assert await sweep_creating_cards(e.svc) == {"fee_pending": 1}
+    db.expire_all()
+    card = db.get(Card, card.id)
+    assert card.status == "creating"
+    assert db.get(Transaction, card.fee_transaction_id).status == TransactionStatus.processing
+
+
+async def test_pending_fee_with_a_debit_row_is_never_failed(db_session, pushes, monkeypatch):
+    from app.db.models._enums import BookPurpose, BookStatus
+
+    db = db_session
+    e = _make(db)
+    card = await _stuck_pending_fee(db, e, monkeypatch)
+    db.add(
+        AnchorBookTransfer(
+            id=uuid.uuid4(),
+            user_id=e.user.id,
+            transaction_id=card.fee_transaction_id,
+            direction=BookDirection.debit,
+            purpose=BookPurpose.purchase,
+            status=BookStatus.sending,
+            amount_kobo=100_000,
+            base_reference="ref-sent-d",
+            last_attempt=1,
+        )
+    )
+    db.commit()
+    assert await sweep_creating_cards(e.svc) == {"fee_pending": 1}
+    db.expire_all()
+    assert db.get(Card, card.id).status == "creating"
+    assert db.get(Transaction, card.fee_transaction_id).status == TransactionStatus.pending
+
+
+async def test_duplicate_anchor_card_with_our_description_is_cancelled(db_session, pushes):
+    db = db_session
+    e = _make(db)
+    card = await e.svc.create(e.user)
+    dup = await e.fake.create_card(CST, DEP, "NAIRA_VIRTUAL_TEST", card.anchor_description)
+    stranger = await e.fake.create_card(CST, DEP, "NAIRA_VIRTUAL_TEST", "tb:someone-else")
+    e.fake.card_calls.clear()
+    await e.svc.apply_anchor_card(card.id, dup)
+    await e.svc.apply_anchor_card(card.id, stranger)
+    assert ("cancel_card", dup.id) in e.fake.card_calls
+    assert ("cancel_card", stranger.id) not in e.fake.card_calls
+    db.expire_all()
+    assert db.get(Card, card.id).status == "active"
+
+
+async def test_refused_retry_cancels_a_card_an_earlier_create_made(db_session, pushes, monkeypatch):
+    db = db_session
+    e = _make(db)
+    e.fake.card_fail_next(504, after_record=True)  # made at Anchor, we saw a timeout
+    card = await e.svc.create(e.user)
+    made = next(iter(e.fake._cards))
+    real_find = e.fake.find_card_by_description
+    calls = {"n": 0}
+
+    async def miss_once(customer, description):
+        calls["n"] += 1
+        return None if calls["n"] == 1 else await real_find(customer, description)
+
+    monkeypatch.setattr(e.fake, "find_card_by_description", miss_once)
+    e.fake.card_fail_next(400)  # the retry's create is refused
+    card.next_attempt_at = datetime.now(UTC) - timedelta(seconds=1)
+    db.commit()
+    await sweep_creating_cards(e.svc)
+    db.expire_all()
+    assert db.get(Card, card.id).status == "failed"
+    assert len(_refunds(db, e.user)) == 1
+    assert ("cancel_card", made) in e.fake.card_calls
+
+
+async def test_lookup_refusal_is_not_a_create_refusal(db_session, pushes, monkeypatch):
+    from app.integrations.anchor.errors import AnchorError
+
+    db = db_session
+    e = _make(db)
+    e.fake.card_fail_next(503)
+    card = await e.svc.create(e.user)
+
+    async def rate_limited(*a, **k):
+        raise AnchorError(429, "slow down")
+
+    monkeypatch.setattr(e.fake, "find_card_by_description", rate_limited)
+    card.next_attempt_at = datetime.now(UTC) - timedelta(seconds=1)
+    db.commit()
+    await sweep_creating_cards(e.svc)
+    db.expire_all()
+    assert db.get(Card, card.id).status == "creating"
+    assert _refunds(db, e.user) == []
+
+
+async def test_failed_message_finds_a_refund_the_money_service_made(db_session, pushes):
+    """The money service's late path fails the fee and refunds it itself."""
+    from app.services.transaction_service import TransactionService
+
+    db = db_session
+    e = _make(db)
+    card = await e.svc.create(e.user)
+    fee = db.get(Transaction, card.fee_transaction_id)
+    card.status, card.fee_refund_transaction_id = "failed", None
+    fee.status = TransactionStatus.failed
+    db.commit()
+    TransactionService(db=db).create_refund(
+        original_tx=fee, amount=fee.amount, reason="late", status=TransactionStatus.processing
+    )
+    db.commit()
+    assert cs.card_view(db, card, load(db))["message"] == cs.FAILED_REFUNDING

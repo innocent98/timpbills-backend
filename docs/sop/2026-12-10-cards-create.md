@@ -25,8 +25,8 @@ card.
 1. Checks that write nothing: flag, eligibility (`tier`, `wallet_not_anchor`,
    `account_restricted`, `unavailable`), one live card, spend lock, the Anchor money guard
    (rollout plus the money-out kill switch), and **spendable** balance ≥ fee.
-2. One commit: the `cards` row (`creating`, lease in `next_attempt_at` for 2 minutes) and
-   the fee transaction (`card_fee`, `pending`). The partial unique index makes a second
+2. One commit: the `cards` row (`creating`) and
+   the fee transaction (`card_fee`, `pending`), with a 5 minute lease in `next_attempt_at`. The partial unique index makes a second
    live card an `IntegrityError` → 409.
 3. Fee debit: `AnchorMoneyService.debit_for_purchase` (user deposit → Master book transfer,
    under the user's Redis money lock). Completed → fee tx `processing`. Failed → card
@@ -49,8 +49,10 @@ a Master → user book transfer and a `refund` row; the refund id is stored on t
 - **Narrow exception handling on the fee.** Only `PurchaseInFlight` and `WalletSpendLocked`
   (raised before anything is sent) mark the card "failed, nothing taken". Any other error
   may come after the send, so the card stays `creating` with an ops alert. The sweeper
-  fails a fee left `pending` **with no debit book row** once the lease has passed: the money
-  service commits that row before the send, so no row means nothing moved.
+  fails a fee left `pending` **with no debit book row** only after 30 minutes, under the fee
+  transaction's row lock, and fails the card only if it actually failed the fee: the money
+  service commits that row before the send, and a request cannot still be before that point
+  30 minutes on (gunicorn `--timeout 60`, 20 s Anchor calls).
 - **The rollout gate is part of eligibility** (`unavailable`). Found in the live capture:
   the unit suite forces the rollout to `public` in `conftest`, production defaults to
   `staff`. Without this a user outside the rollout passed eligibility and got a failed card
@@ -60,6 +62,20 @@ a Master → user book transfer and a `refund` row; the refund id is stored on t
   when nothing was taken. The first version said "has been returned" too early.
 - **Late `card.created` after a refund cancels the Anchor card** (`_cancel_orphan`), so no
   live card exists for a refunded fee.
+- **Opus review fixes (2026-12-10):**
+  - *High:* the sweeper read the fee as pending, the debit completed before it locked the
+    fee, and it still marked the card failed with no refund (fee kept, no card). Now the card
+    is failed only when `_fail_unsent_fee` itself failed the fee.
+  - *Medium:* the unsent-fee rule fired after the 2 minute lease, inside the window of a slow
+    Master lookup (about 84 s worst case); it now waits 30 minutes. `CREATE_LEASE` raised to
+    5 minutes so a slow retry (lookup with retries plus create) cannot be claimed twice.
+  - *Medium:* a second Anchor card carrying our `tb:<id>` description is cancelled, not only
+    alerted. The client lookup raises "cannot tell" when the list has a next page or holds
+    another customer's cards, instead of answering "no card".
+  - *Low:* a lookup error is "cannot tell", never a create refusal; a refused retry looks
+    once more and cancels a card an earlier timed out create made.
+  - The failed card message finds the refund wherever it came from (ours, or the money
+    service's late path, by `meta.original_reference`).
 - **Fee 0 is allowed** (setting range 0 to 10,000): no fee transaction, straight to Anchor.
 - **The fee uses `spendable_balance`**: `WalletService.available_balance` when AML 6b
   (#145) is merged, else the wallet balance (`getattr` shim; no hard dependency on #145).
@@ -88,13 +104,17 @@ paying online." and "We could not create your card" / "Your ₦{fee} fee is on i
 your balance." (or "No money left your balance. You can try again.").
 
 ## Verification
-- `tests/services/test_card_service.py` (27): eligibility and flag; fee then Anchor; one
+- `tests/services/test_card_service.py` (33): eligibility and flag; fee then Anchor; one
   card; spendable balance; refused → refund once from every entry point; timeout found by
   description, not duplicated; lookup down → never creates blind; stale claim does nothing;
   PENDING → webhook → active; 30 minutes → refund and Anchor cancel; overdue but ACTIVE →
   never refunded; late `card.created` after refund → cancelled; unknown fee → waits, never
   refunds; fee not sent → failed unpaid; unexpected error → waits; pending fee with no row →
-  failed after the lease; zero fee; rollout and kill switch write nothing; failed messages.
+  failed after 30 minutes; zero fee; rollout and kill switch write nothing; failed messages;
+  the review cases (fee moved mid sweep, debit row present, duplicate cancelled, refused
+  retry cancels the earlier card, lookup refusal waits, late-path refund message).
+- `tests/integrations/test_anchor_cards_client.py`: lookup with a next page or an ignored
+  filter is "cannot tell".
 - `tests/api/test_cards.py` (7): flag off 403; eligibility; 202 + same key → one fee; 409;
   PIN token and key required; another user's card 404; no card data in any response.
 - Also run: `tests/api/test_webhooks_anchor.py`, `tests/services/test_notification_gating.py`,
@@ -113,6 +133,10 @@ your balance." (or "No money left your balance. You can try again.").
 - Roll back: revert the PR. No migration in C3; existing `cards` rows stay (C2 tables).
 
 ## Follow-ups
+- Hardening in the shared money service (not changed here, owned by the Anchor money spine):
+  `_debit_locked` does not lock the transaction and re-check `pending` before inserting the
+  debit row and sending. Doing so would make "no row means nothing sent" hold without the
+  30 minute margin, for every purchase. Raise with the lead.
 - C4 funding, C5 payments, C6 freeze and terminate, C7 reveal, C8 reports and admin.
 - Staging with `ANCHOR_CARDS_FAKE` keeps fake state per process (each gunicorn worker has its
   own fake), so a card made in one worker is unknown to another. Fine for unit and capture

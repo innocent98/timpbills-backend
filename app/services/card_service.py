@@ -90,7 +90,7 @@ from app.services.wallet_service import WalletService, WalletSpendLocked
 
 LAGOS = ZoneInfo("Africa/Lagos")
 # A claimed Anchor call holds the card this long (the HTTP timeout is 20 s).
-CREATE_LEASE = timedelta(minutes=2)
+CREATE_LEASE = timedelta(minutes=5)
 # PENDING at Anchor, or a create we could not confirm: poll this often.
 POLL_EVERY = timedelta(minutes=1)
 # Not active this long after the request: give up and refund (plan 4.3 step 5).
@@ -273,12 +273,30 @@ def card_view(db: Session, card: Card, cfg: CardSettings) -> dict[str, Any]:
     return view
 
 
+def _fee_refund(db: Session, card: Card) -> Transaction | None:
+    """The fee's refund row: ours (on the card), or one the money service's
+    late path made (linked by ``meta.original_reference``, as refund_router does)."""
+    if card.fee_refund_transaction_id is not None:
+        return db.get(Transaction, card.fee_refund_transaction_id)
+    if card.fee_transaction_id is None:
+        return None
+    fee = db.get(Transaction, card.fee_transaction_id)
+    if fee is None:
+        return None
+    for row in db.query(Transaction).filter(
+        Transaction.user_id == card.user_id, Transaction.type == TransactionType.refund
+    ):
+        if row.meta and row.meta.get("original_reference") == fee.reference:
+            return row
+    return None
+
+
 def _failed_message(db: Session, card: Card) -> str:
     """Say where the fee is, from the refund row's own state."""
-    if card.fee_refund_transaction_id is None:
+    refund = _fee_refund(db, card)
+    if refund is None:
         return FAILED_NOTHING_TAKEN
-    refund = db.get(Transaction, card.fee_refund_transaction_id)
-    if refund is not None and refund.status == TransactionStatus.success:
+    if refund.status == TransactionStatus.success:
         return FAILED_REFUNDED
     return FAILED_REFUNDING
 
@@ -476,22 +494,45 @@ class CardService:
         product, description = card.product_name, card.anchor_description
         self._db.commit()
 
-        try:
-            anchor_card = None
-            if not first:
-                # An earlier call may have made the card: find it, never repeat it.
+        anchor_card = None
+        if not first:
+            # An earlier call may have made the card: find it, never repeat it.
+            # Any lookup error means "cannot tell": wait, never create blind.
+            try:
                 anchor_card = await self._cards.find_card_by_description(customer, description)
-            if anchor_card is None:
+            except AnchorError as exc:
+                self._note_error(card_id, _error_code(exc), retry_in=POLL_EVERY)
+                log.warning("card_lookup_unknown card=%s err=%s", card_id, _error_code(exc))
+                return
+        if anchor_card is None:
+            try:
                 anchor_card = await self._cards.create_card(customer, deposit, product, description)
-        except AnchorUnavailable as exc:
-            self._note_error(card_id, _error_code(exc), retry_in=POLL_EVERY)
-            log.warning("card_create_unknown card=%s err=%s", card_id, _error_code(exc))
-            return
-        except AnchorError as exc:
-            log.warning("card_create_refused card=%s status=%s", card_id, exc.status)
-            await self.fail_and_refund(card_id, f"anchor_refused_{exc.status}")
-            return
+            except AnchorUnavailable as exc:
+                self._note_error(card_id, _error_code(exc), retry_in=POLL_EVERY)
+                log.warning("card_create_unknown card=%s err=%s", card_id, _error_code(exc))
+                return
+            except AnchorError as exc:
+                log.warning("card_create_refused card=%s status=%s", card_id, exc.status)
+                await self.fail_and_refund(card_id, f"anchor_refused_{exc.status}")
+                if not first:
+                    await self._cancel_earlier_create(card_id, customer, description)
+                return
         await self.apply_anchor_card(card_id, anchor_card)
+
+    async def _cancel_earlier_create(self, card_id: UUID, customer: str, description: str) -> None:
+        """After a refused retry: a card an earlier timed-out create made must not
+        stay live for a refunded fee. Best effort; the webhook path also cancels."""
+        try:
+            found = await self._cards.find_card_by_description(customer, description)
+        except AnchorError:
+            card_alert(
+                "card_create_unconfirmed",
+                f"card={card_id} refused on retry; could not check for an earlier card",
+                hint="Check Anchor for a card with this description and cancel it.",
+            )
+            return
+        if found is not None:
+            await self._cancel_orphan(card_id, found.id)
 
     def _note_error(self, card_id: UUID, code: str, *, retry_in: timedelta) -> None:
         card = self._lock(card_id)
@@ -507,11 +548,16 @@ class CardService:
             self._db.rollback()
             return
         if card.anchor_card_id not in (None, ac.id):
+            ours = ac.description == card.anchor_description
             self._db.rollback()
             card_alert(
                 "card_anchor_id_mismatch",
-                f"card={card_id} has a different Anchor card than the one reported",
+                f"card={card_id} has a different Anchor card than the one reported"
+                f" (duplicate={ours})",
+                hint="A duplicate made by a timed out create is cancelled automatically.",
             )
+            if ours:
+                await self._cancel_orphan(card_id, ac.id)
             return
         if card.status in ("failed", "terminated"):
             # We gave up (and refunded) before Anchor made it: do not keep a
@@ -675,13 +721,26 @@ class CardService:
             is not None
         )
 
-    def _fail_unsent_fee(self, fee_tx_id: UUID) -> None:
+    def _fail_unsent_fee(self, fee_tx_id: UUID) -> bool:
+        """Fail a fee that was never sent. True only when this call failed it.
+
+        Under the fee transaction's row lock: still ``pending`` and no debit
+        book row. The money service commits that row before the send, and the
+        request that owns the fee cannot still be before that point 30 minutes
+        on (its HTTP calls and the worker timeout bound it), so no row then
+        means nothing moved. Anything else is left to the normal path."""
         tx = self._db.execute(
-            select(Transaction).where(Transaction.id == fee_tx_id).with_for_update()
+            select(Transaction)
+            .where(Transaction.id == fee_tx_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
         ).scalar_one_or_none()
-        if tx is not None and tx.status == TransactionStatus.pending:
-            self._tx.transition(tx, to_status=TransactionStatus.failed, reason="card_fee_not_sent")
+        if tx is None or tx.status != TransactionStatus.pending or self._has_fee_debit_row(tx.id):
+            self._db.rollback()
+            return False
+        self._tx.transition(tx, to_status=TransactionStatus.failed, reason="card_fee_not_sent")
         self._db.commit()
+        return True
 
     async def sweep_one(self, card_id: UUID, seen_attempts: int) -> str:
         """Move one ``creating`` card on. Returns what it did (for logs)."""
@@ -693,13 +752,8 @@ class CardService:
             self._db.get(Transaction, card.fee_transaction_id) if card.fee_transaction_id else None
         )
         if fee_tx is not None and fee_tx.status == TransactionStatus.pending:
-            if (
-                not self._has_fee_debit_row(fee_tx.id)
-                and _aware(card.created_at) + CREATE_LEASE <= now
-            ):
-                # The debit row is committed before the send, so no row after
-                # the lease means nothing was sent: fail the fee, take nothing.
-                self._fail_unsent_fee(fee_tx.id)
+            if _aware(card.created_at) + GIVE_UP_AFTER <= now and self._fail_unsent_fee(fee_tx.id):
+                # Nothing was sent (see _fail_unsent_fee): take nothing.
                 self._mark_failed_unpaid(card_id, "fee_not_sent")
                 return "failed_unpaid"
             # The fee debit is still unknown; the book sweep decides it.

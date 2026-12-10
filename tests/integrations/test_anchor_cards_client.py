@@ -272,6 +272,44 @@ async def test_find_card_without_list_endpoint_is_unknown_not_none(make_client):
         await make_client(handler).find_card_by_description(CUSTOMER_ID, "tb:x")
 
 
+async def test_find_card_on_unread_page_is_unknown_not_none(make_client):
+    """Only the first page is read: with a next page, "not here" is not "no card"."""
+    other = card_body()["data"]
+    other = {**other, "id": "other", "attributes": {**other["attributes"], "description": "tb:y"}}
+
+    def handler(req):
+        return httpx.Response(200, json={"data": [other], "links": {"next": "/cards?page=2"}})
+
+    with pytest.raises(AnchorUnavailable):
+        await make_client(handler).find_card_by_description(CUSTOMER_ID, "tb:x")
+
+
+async def test_find_card_when_filter_ignored_is_unknown_not_none(make_client):
+    """A list holding another customer's cards proves nothing about ours."""
+    stranger = card_body()["data"]
+    stranger = {
+        **stranger,
+        "id": "other",
+        "attributes": {**stranger["attributes"], "description": "tb:y"},
+        "relationships": {
+            "customer": {"data": {"id": "someone-else", "type": "IndividualCustomer"}}
+        },
+    }
+
+    def handler(req):
+        return httpx.Response(200, json={"data": [stranger]})
+
+    with pytest.raises(AnchorUnavailable):
+        await make_client(handler).find_card_by_description(CUSTOMER_ID, "tb:x")
+
+
+async def test_find_card_empty_single_page_is_none(make_client):
+    def handler(req):
+        return httpx.Response(200, json={"data": [], "links": {"next": None}})
+
+    assert await make_client(handler).find_card_by_description(CUSTOMER_ID, "tb:x") is None
+
+
 async def test_fund_transfer_body(make_client):
     seen = []
 
