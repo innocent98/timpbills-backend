@@ -59,6 +59,7 @@ from app.db.models.wallet_credit_key import WalletCreditKey
 from app.integrations.anchor.errors import AnchorError, AnchorSendUnknown, AnchorUnavailable
 from app.integrations.anchor.safe_send import send_book_transfer_safely
 from app.integrations.anchor.schemas import TransferResult
+from app.services import transaction_facts_service as facts
 from app.services.anchor_inbound_service import (
     InboundOutcome,
     InboundResult,
@@ -843,6 +844,7 @@ class AnchorMoneyService:
             meta=meta,
             commit=False,
             reference_prefix="TMPT",
+            counterparty=facts.user_counterparty(recipient_id, name=recipient_name),
         )
         tx_id, tx_ref = tx.id, tx.reference
         row = AnchorBookTransfer(
@@ -1025,7 +1027,12 @@ class AnchorMoneyService:
             recipient_meta["narration"] = tx_meta["narration"]
         if tx_meta.get("request_id"):
             recipient_meta["request_id"] = tx_meta["request_id"]
-        got = self._tx.create_p2p_received(user_id=recipient_id, amount=amount, meta=recipient_meta)
+        got = self._tx.create_p2p_received(
+            user_id=recipient_id,
+            amount=amount,
+            meta=recipient_meta,
+            counterparty=facts.user_counterparty(sender_id, name=sender_name),
+        )
         in_payment = self._add_payment(got.id, key_in)
         self._wallet.credit(
             user_id=recipient_id,

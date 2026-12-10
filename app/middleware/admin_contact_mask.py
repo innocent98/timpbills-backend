@@ -9,8 +9,9 @@ Rules:
 - Applies to every response under ``{API_V1_STR}/admin`` (``root_path`` ignored).
   For a caller who may not see contacts, a JSON body is masked, an empty body
   passes, and any other body (CSV, text, unparseable JSON) is refused with 403
-  ``RESPONSE_NOT_MASKABLE``: a future export must mask its own columns and opt
-  out explicitly rather than leak by default.
+  ``RESPONSE_NOT_MASKABLE``: an export must mask its own columns and opt out
+  explicitly (``request.state.admin_response_self_masked = True``, the
+  transaction CSV of AML Task 6a) rather than leak by default.
 - The caller's role is recorded by ``require_admin`` in ``request.state``. If no
   role was recorded (sign-in routes, or a route that skipped ``require_admin``)
   the response is masked: fail closed.
@@ -43,6 +44,10 @@ ADMIN_EMAIL_KEYS = frozenset({"actor_admin_email", "actor_email"})
 # depth 1 (``data``) or 2 (``data.items[]``, ``data.approval``).
 _IDENTITY_MAX_DEPTH = 2
 STATE_ROLE_KEY = "admin_role"
+# Set by a route whose non-JSON body (a CSV export) was built without any
+# contact column; the middleware then passes it through for every role. Server
+# side only (request.state), never from the client.
+STATE_SELF_MASKED_KEY = "admin_response_self_masked"
 
 
 def is_contact_key(key: str) -> bool:
@@ -75,6 +80,10 @@ def caller_sees_contacts(scope: Scope) -> bool:
     return role is not None and has_permission(role, "users.view")
 
 
+def _self_masked(scope: Scope) -> bool:
+    return (scope.get("state") or {}).get(STATE_SELF_MASKED_KEY) is True
+
+
 class AdminContactMaskMiddleware:
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -93,7 +102,7 @@ class AdminContactMaskMiddleware:
             nonlocal start, buffering
             if message["type"] == "http.response.start":
                 # The endpoint has run, so require_admin has recorded the role.
-                buffering = not caller_sees_contacts(scope)
+                buffering = not caller_sees_contacts(scope) and not _self_masked(scope)
                 if not buffering:
                     await send(message)
                 else:

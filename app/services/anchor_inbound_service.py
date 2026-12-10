@@ -29,6 +29,7 @@ from app.db.models.anchor_nip_transfer import AnchorNipTransfer
 from app.db.models.payment import Payment, PaymentStatus
 from app.db.models.wallet_credit_key import WalletCreditKey
 from app.integrations.anchor.schemas import redact_digits
+from app.services import transaction_facts_service as facts
 from app.services.transaction_service import TransactionService
 from app.services.wallet_service import OverCapPolicy, WalletService
 
@@ -211,6 +212,10 @@ class AnchorInboundService:
             source=source,
             context={"anchor_inbound_id": t.id},
             race_id=t.id,
+            # AML Task 6a: the full number is keyed (hashed), never stored.
+            counterparty=facts.bank_counterparty(
+                t.source_account_number, name=t.source_account_name
+            ),
         )
 
     def _credit(
@@ -224,6 +229,7 @@ class AnchorInboundService:
         source: Source,
         context: dict,
         race_id: str,
+        counterparty: facts.Counterparty | None = None,
     ) -> InboundResult:
         """Stage the funding transaction, payment row and wallet credit (never
         commits). ``ref`` and ``key`` are the two unique idempotency keys; the
@@ -237,6 +243,7 @@ class AnchorInboundService:
                     amount=amount,
                     meta=meta,
                     commit=False,
+                    counterparty=counterparty,
                 )
                 self._db.add(
                     Payment(
@@ -400,6 +407,9 @@ class AnchorInboundService:
             source=source,
             context={"anchor_payment_id": p.id},
             race_id=p.id,
+            counterparty=facts.bank_counterparty(
+                p.counter_party_account, name=p.counter_party_name
+            ),
         )
 
 

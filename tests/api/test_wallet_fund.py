@@ -347,3 +347,35 @@ async def test_fund_preflight_uses_the_live_tier_cap_not_the_stored_one(client, 
     assert err["details"] == {"remaining_headroom": "50000.00", "balance_cap": "200000.00"}
     w = await client.get("/api/v1/wallet", headers=headers)
     assert w.json()["data"]["balance_cap"] in ("200000.00", "200000")
+
+
+@pytest.mark.asyncio
+async def test_fund_wallet_facts_carry_the_callers_device_and_ip(client, db_session):
+    """AML Task 6a: the facts row of a request-created transaction records the
+    app's X-Device-Id, the client ip and build; the user_devices row exists."""
+    from app.db.models.transaction import Transaction
+    from app.db.models.transaction_fact import TransactionFact
+    from app.db.models.user_device import UserDevice
+
+    user, headers = await _seed_logged_in_user(client)
+    device = str(uuid4())
+    headers = {
+        **headers,
+        "X-Device-Id": device,
+        "X-App-Version": "1.2.8+11",
+        "X-App-Platform": "ios",
+    }
+    pin_token = await _pin_token(client, headers)
+    r = await client.post(
+        "/api/v1/wallet/fund",
+        json={"amount": "5000.00"},
+        headers={**headers, "X-Pin-Token": pin_token, "Idempotency-Key": str(uuid4())},
+    )
+    assert r.status_code == 200, r.text
+    db_session.expire_all()
+    tx = db_session.query(Transaction).filter_by(reference=r.json()["data"]["reference"]).one()
+    f = db_session.query(TransactionFact).filter_by(transaction_id=tx.id).one()
+    assert (f.direction, f.device_id, f.app_build, f.app_platform) == ("in", device, 11, "ios")
+    assert f.ip_address
+    dev = db_session.query(UserDevice).filter_by(device_id=device).one()
+    assert dev.user_id == tx.user_id

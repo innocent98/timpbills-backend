@@ -1,0 +1,54 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/transactions/202612100912TMPBa89d49PBET61TKSA",
+    "headers": null,
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "202612100912TMPBa89d49PBET61TKSA",
+        "type": "bank_transfer",
+        "status": "pending",
+        "amount": "25000.00",
+        "fee": "0.00",
+        "meta": {
+          "bank_code": "999999",
+          "bank_name": "DEMO BANK",
+          "paid_from": "anchor",
+          "account_name": "CHI DEMO",
+          "account_number": "****6789"
+        },
+        "facts": {
+          "direction": "out",
+          "counterparty_key": "bank:bbb80ded3a7f7cba3c42102ff8acd99c",
+          "counterparty_name": "CHI DEMO",
+          "counterparty_mask": "******6789",
+          "device_id": null,
+          "ip_address": null,
+          "app_build": null,
+          "app_platform": null,
+          "source": "live"
+        },
+        "created_at": "2026-12-10T08:12:00.963707+00:00",
+        "user": {
+          "id": "a89d493d-7019-4877-8cb1-8c9481cec252",
+          "full_name": "Ada Demo",
+          "email": "ada@facts.example.com",
+          "phone": "+2348000000301",
+          "kyc_tier": 1,
+          "wallet_balance": "0.00",
+          "created_at": "2026-12-10T08:12:00.889365+00:00"
+        },
+        "payment": null,
+        "refund": null,
+        "events": []
+      },
+      "error": null,
+      "request_id": "87754d5e27064c1ab9a4616ee81f4733"
+    }
+  }
+}

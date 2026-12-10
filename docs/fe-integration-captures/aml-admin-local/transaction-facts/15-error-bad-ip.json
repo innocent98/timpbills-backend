@@ -1,0 +1,21 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/transactions?ip=999.1.1.1",
+    "headers": null,
+    "body": null
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "INVALID_FILTER",
+        "message": "Invalid value for ip",
+        "details": null
+      },
+      "request_id": "5e2b729fccb241f695173b227574c87f"
+    }
+  }
+}
