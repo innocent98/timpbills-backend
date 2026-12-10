@@ -3,7 +3,7 @@
 Money in a pocket stays in the user's account: ``GET /wallet`` ``balance`` is
 the whole account, ``available_balance`` what they can spend, ``pockets_total``
 what is set aside. Every ``available_balance`` here is the figure the customer
-is shown (``WalletService.shown_available_balance``), and a deposit is capped
+is shown (``WalletService.available_balance(shown=True)``), and a deposit is capped
 by that same figure, so a silent compliance hold cannot be inferred from these
 screens or measured by moving money in (``PocketService.deposit``).
 
@@ -102,7 +102,7 @@ def _tx_body(tx: Transaction | None) -> dict | None:
 
 
 def _shown_available(db: Session, user_id: UUID) -> str:
-    return _money(WalletService(db=db).shown_available_balance(user_id=user_id))
+    return _money(WalletService(db=db).available_balance(user_id=user_id, shown=True))
 
 
 def _move_body(db: Session, user_id: UUID, res: MoveResult) -> dict:
