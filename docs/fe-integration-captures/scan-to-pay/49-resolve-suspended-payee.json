@@ -1,5 +1,5 @@
 {
-  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_scan_to_pay.py. Not a staging capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. The same neutral 404 as lookup; counts as a lookup miss.",
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_scan_to_pay.py. Not a staging capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. The same neutral 404 as lookup. Not counted as a lookup miss.",
   "request": {
     "method": "POST",
     "path": "/transfers/scan/resolve",
@@ -7,7 +7,7 @@
       "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
     },
     "body": {
-      "code": "AeZfEZAs_4YYlJyGVcgH9cJwKQUVhVffo2FGF2H1yojpKYo"
+      "code": "ATpsGgmkl3rf96ChdFJ3BQM8oNeLxl58CzZe6i1kEdZnb-jP"
     }
   },
   "response": {
@@ -20,7 +20,7 @@
         "message": "We could not find a Timpbills account that can receive money with these details.",
         "details": null
       },
-      "request_id": "da6ac948ca9d46b1ab592d74a87227c9"
+      "request_id": "PLACEHOLDER-TRACE-ID"
     }
   }
 }

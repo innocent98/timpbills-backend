@@ -7,7 +7,7 @@
       "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
     },
     "body": {
-      "code": "ASAcyZ9vBwOB5WP4CHRAAYLOZGPxIo5n0jQ5-nOPKCkI1gA"
+      "code": "AR4C3eJ5SdIG-HYIgDLOAMeLOSdIGMTmQDwBMYuS105ae5Wc"
     }
   },
   "response": {
@@ -20,7 +20,7 @@
         "message": "This is not a Timpbills pay code.",
         "details": null
       },
-      "request_id": "989823b0b9724ff38c32ca59e5097159"
+      "request_id": "PLACEHOLDER-TRACE-ID"
     }
   }
 }

@@ -1,26 +1,24 @@
 {
   "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_scan_to_pay.py. Not a staging capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders.",
   "request": {
-    "method": "POST",
-    "path": "/transfers/scan/request-code",
+    "method": "DELETE",
+    "path": "/transfers/scan/business",
     "headers": {
       "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
     },
-    "body": {
-      "amount": "10"
-    }
+    "body": null
   },
   "response": {
-    "status": 422,
+    "status": 200,
     "body": {
-      "success": false,
-      "data": null,
-      "error": {
-        "code": "AMOUNT_TOO_LOW",
-        "message": "The least you can send is \u20a650.",
-        "details": null
+      "success": true,
+      "data": {
+        "enabled": true,
+        "eligible": true,
+        "business_name": null
       },
-      "request_id": "cc647f752a964de4be6aa6e89757f684"
+      "error": null,
+      "request_id": "PLACEHOLDER-TRACE-ID"
     }
   }
 }

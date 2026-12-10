@@ -1,5 +1,5 @@
 {
-  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_scan_to_pay.py. Not a staging capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. The payee's static code. Render qr_text as the QR.",
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_scan_to_pay.py. Not a staging capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. The payee's personal code. Render qr_text as the QR.",
   "request": {
     "method": "GET",
     "path": "/transfers/scan/my-code",
@@ -13,15 +13,14 @@
     "body": {
       "success": true,
       "data": {
-        "kind": "static",
-        "code": "ASAcyZ9vBwOB5WP4CHRAOYLOZGPxIo5n0jQ5-nOPKCkI1gA",
-        "qr_text": "https://timpbills.com/pay/ASAcyZ9vBwOB5WP4CHRAOYLOZGPxIo5n0jQ5-nOPKCkI1gA",
+        "kind": "personal",
+        "code": "ATUnefjYFNGE2J10EBNe9JnmM3_bPSVRAFt0_d7FRW0krWq0",
+        "qr_text": "https://timpbills.com/pay/ATUnefjYFNGE2J10EBNe9JnmM3_bPSVRAFt0_d7FRW0krWq0",
         "name": "Ada Obi",
-        "amount": null,
-        "expires_at": null
+        "business_name": null
       },
       "error": null,
-      "request_id": "ccf17bc913814f689ac7ebb1465d86ab"
+      "request_id": "PLACEHOLDER-TRACE-ID"
     }
   }
 }

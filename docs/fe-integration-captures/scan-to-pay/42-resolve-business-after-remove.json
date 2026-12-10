@@ -7,23 +7,20 @@
       "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
     },
     "body": {
-      "code": "AQaGJeWdTJ19CgX3RqbaT5uK0y63ZxWHIntOxEGns2BlYg7SKz4uJsMzoWYi_hP8aA_x"
+      "code": "AaPGFkVNYswrM1eV4CxvPvzdki4-ohIWfKJIGW9R2lLjf99a"
     }
   },
   "response": {
-    "status": 200,
+    "status": 400,
     "body": {
-      "success": true,
-      "data": {
-        "recipient_ref": "PLACEHOLDER-RECIPIENT-REF",
-        "name": "Ada Obi",
-        "kind": "request",
-        "amount": "5000.00",
-        "code_expires_at": "2026-12-10T08:58:05Z",
-        "expires_in": 600
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "QR_CODE_INACTIVE",
+        "message": "This code is no longer active.",
+        "details": null
       },
-      "error": null,
-      "request_id": "90e2f65b03984f69b72e8957908dd1a9"
+      "request_id": "PLACEHOLDER-TRACE-ID"
     }
   }
 }
