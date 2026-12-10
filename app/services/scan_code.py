@@ -1,25 +1,24 @@
-"""Scan to pay codes: seal and open (pure, no database).
+"""Timpbills QR codes: seal and open (pure, no database).
 
-A code is ``base64url_nopad(version || AES-SIV(key_v, plaintext, ad))``. AES-SIV
+A code is ``base64url_nopad(version || AES-SIV(key, plaintext, ad))``. AES-SIV
 (RFC 5297) is authenticated and deterministic: a changed byte fails to open,
-the payee's user id inside is not readable, and a person's static code is the
-same every time. Request codes carry a random nonce so no two look alike.
+the user or request id inside is not readable, and a personal or business code
+stays the same until it is reset.
 
 Plaintext v1:
-    kind (1: ``S`` static, ``R`` request) | user id (16) | epoch (1, always 0)
-    request only: amount in kobo (8, big endian) | expires_at unix (4) | nonce (4)
+    ``S`` personal, ``B`` business: kind (1) | user id (16) | epoch (2, big endian)
+    ``R`` request:                  kind (1) | request id (16)
 
-The epoch is reserved for a future "reset my code"; any other value is invalid
-today. See docs/superpowers/plans/2026-12-10-scan-to-pay.md.
+A request's amount, expiry and status live in ``qr_payment_requests``; an
+epoch is compared with ``qr_profiles``. Both checks are the caller's.
+Key: ``QR_SIGNING_KEY`` (see config). Plan:
+docs/superpowers/plans/2026-12-10-scan-to-pay.md.
 """
 
 import base64
 import re
-import secrets
 import struct
 from dataclasses import dataclass
-from datetime import UTC, datetime
-from decimal import Decimal
 from uuid import UUID
 
 from cryptography.exceptions import InvalidTag
@@ -27,49 +26,59 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESSIV
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-from app.core.config import settings
+from app.core.config import FAKE_ELIGIBLE_ENVS, settings
+from app.core.logger import log
 
 VERSION_1 = 1
-_AD_LABEL = b"timpbills-scan"
-_KDF_INFO = b"timpbills/scan-to-pay/v1"
-KIND_STATIC = "static"
+_AD_LABEL = b"timpbills-qr"
+_DEV_KDF_INFO = b"timpbills/qr/dev-fallback/v1"
+KIND_PERSONAL = "personal"
+KIND_BUSINESS = "business"
 KIND_REQUEST = "request"
-_KIND_BYTES = {KIND_STATIC: b"S", KIND_REQUEST: b"R"}
+_KIND_BYTES = {KIND_PERSONAL: b"S", KIND_BUSINESS: b"B", KIND_REQUEST: b"R"}
 _KIND_NAMES = {v: k for k, v in _KIND_BYTES.items()}
-_EPOCH = 0
 _TAG = 16
-_HEAD = struct.Struct(">c16sB")  # kind, user id, epoch: 18 bytes
-_TAIL = struct.Struct(">QII")  # amount kobo, expires_at, nonce: 16 bytes
-_STATIC_LEN = 1 + _TAG + _HEAD.size  # 35
-_REQUEST_LEN = _STATIC_LEN + _TAIL.size  # 51
+_STATIC = struct.Struct(">c16sH")  # kind, user id, epoch: 19 bytes
+_REQUEST = struct.Struct(">c16s")  # kind, request id: 17 bytes
+_LENGTHS = {1 + _TAG + _STATIC.size, 1 + _TAG + _REQUEST.size}  # 36, 34
+MAX_EPOCH = 65535
 MAX_CODE_CHARS = 512  # a bound on input before any decoding
 _B64URL = re.compile(r"[A-Za-z0-9_-]+")
 PAY_PATH = "/pay/"
 
 
 class ScanCodeInvalid(Exception):
-    """Not a code we issued: bad encoding, wrong length or version, or the tag
-    did not verify (tampered, or sealed with another key)."""
+    """Not a code we issued: bad encoding, wrong length, version or kind, or
+    the tag did not verify (tampered, or sealed with another key)."""
 
 
 class ScanCodeExpired(Exception):
     """A genuine request code past its expiry."""
 
 
+class QrUnavailable(Exception):
+    """No QR key outside dev/test: QR routes fail closed (503)."""
+
+
 @dataclass(frozen=True)
 class ScanCode:
     kind: str
-    user_id: UUID
-    amount: Decimal | None
-    expires_at: datetime | None
+    subject_id: UUID  # user id (personal, business) or request id
+    epoch: int | None  # None for a request
 
 
 def _key(version: int) -> bytes:
     if version != VERSION_1:
         raise ScanCodeInvalid()
-    return HKDF(algorithm=hashes.SHA256(), length=64, salt=None, info=_KDF_INFO).derive(
-        settings.SECRET_KEY.encode()
-    )
+    raw = settings.QR_SIGNING_KEY
+    if raw:
+        return base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4))
+    if settings.ENVIRONMENT.strip().lower() in FAKE_ELIGIBLE_ENVS:
+        return HKDF(algorithm=hashes.SHA256(), length=64, salt=None, info=_DEV_KDF_INFO).derive(
+            settings.SECRET_KEY.encode()
+        )
+    log.error("QR_SIGNING_KEY is not set: QR routes are unavailable")
+    raise QrUnavailable()
 
 
 def _ad(version: int) -> list[bytes]:
@@ -85,17 +94,14 @@ def _seal(plaintext: bytes) -> str:
     return _b64(bytes([VERSION_1]) + sealed)
 
 
-def seal_static(user_id: UUID) -> str:
-    return _seal(_HEAD.pack(_KIND_BYTES[KIND_STATIC], user_id.bytes, _EPOCH))
+def seal_static(kind: str, user_id: UUID, epoch: int) -> str:
+    if kind not in (KIND_PERSONAL, KIND_BUSINESS) or not 0 <= epoch <= MAX_EPOCH:
+        raise ValueError("bad static code")
+    return _seal(_STATIC.pack(_KIND_BYTES[kind], user_id.bytes, epoch))
 
 
-def seal_request(user_id: UUID, amount: Decimal, expires_at: datetime) -> str:
-    kobo = int((Decimal(amount).quantize(Decimal("0.01")) * 100).to_integral_value())
-    if kobo <= 0:
-        raise ValueError("amount must be positive")
-    head = _HEAD.pack(_KIND_BYTES[KIND_REQUEST], user_id.bytes, _EPOCH)
-    tail = _TAIL.pack(kobo, int(expires_at.timestamp()), secrets.randbits(32))
-    return _seal(head + tail)
+def seal_request(request_id: UUID) -> str:
+    return _seal(_REQUEST.pack(_KIND_BYTES[KIND_REQUEST], request_id.bytes))
 
 
 def qr_text(code: str) -> str:
@@ -123,33 +129,21 @@ def _decode(code: str) -> bytes:
     return raw
 
 
-def open_code(text: str, *, now: datetime) -> ScanCode:
-    """Open a scanned code. Raises ``ScanCodeInvalid`` or ``ScanCodeExpired``.
-    The expiry is checked only after the tag verifies."""
+def open_code(text: str) -> ScanCode:
+    """Open a scanned code. Raises ``ScanCodeInvalid`` (or ``QrUnavailable``)."""
     raw = _decode(extract_code(text))
-    if len(raw) not in (_STATIC_LEN, _REQUEST_LEN):
+    if len(raw) not in _LENGTHS:
         raise ScanCodeInvalid()
     version = raw[0]
     try:
         plain = AESSIV(_key(version)).decrypt(raw[1:], _ad(version))
     except InvalidTag:
         raise ScanCodeInvalid() from None
-    kind_byte, uid, epoch = _HEAD.unpack(plain[: _HEAD.size])
-    kind = _KIND_NAMES.get(kind_byte)
-    if kind is None or epoch != _EPOCH:
-        raise ScanCodeInvalid()
-    rest = plain[_HEAD.size :]
-    if kind == KIND_STATIC:
-        if rest:
-            raise ScanCodeInvalid()
-        return ScanCode(kind=kind, user_id=UUID(bytes=uid), amount=None, expires_at=None)
-    if len(rest) != _TAIL.size:
-        raise ScanCodeInvalid()
-    kobo, exp, _nonce = _TAIL.unpack(rest)
-    if kobo <= 0:
-        raise ScanCodeInvalid()
-    expires_at = datetime.fromtimestamp(exp, tz=UTC)
-    if now >= expires_at:
-        raise ScanCodeExpired()
-    amount = (Decimal(kobo) / 100).quantize(Decimal("0.01"))
-    return ScanCode(kind=kind, user_id=UUID(bytes=uid), amount=amount, expires_at=expires_at)
+    kind = _KIND_NAMES.get(plain[:1])
+    if kind == KIND_REQUEST and len(plain) == _REQUEST.size:
+        _, rid = _REQUEST.unpack(plain)
+        return ScanCode(kind=kind, subject_id=UUID(bytes=rid), epoch=None)
+    if kind in (KIND_PERSONAL, KIND_BUSINESS) and len(plain) == _STATIC.size:
+        _, uid, epoch = _STATIC.unpack(plain)
+        return ScanCode(kind=kind, subject_id=UUID(bytes=uid), epoch=epoch)
+    raise ScanCodeInvalid()

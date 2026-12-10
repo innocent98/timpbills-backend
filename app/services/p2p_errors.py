@@ -29,7 +29,6 @@ from app.services.anchor_money_errors import (
     spend_locked_error,
 )
 from app.services.narration import NarrationTooLong
-from app.services.scan_code import ScanCodeExpired, ScanCodeInvalid
 from app.services.wallet_service import InsufficientBalance, WalletSpendLocked
 
 RECIPIENT_NOT_FOUND_MESSAGE = (
@@ -48,10 +47,6 @@ BANK_UNAVAILABLE_MESSAGE = (
     "The recipient's bank is not available right now. Please try again later."
 )
 FEE_CHANGED_MESSAGE = "The fee for this transfer has changed. Check the new total and try again."
-# Scan to pay (2026-12-10). No dashes in user-facing copy.
-SCAN_CODE_INVALID_MESSAGE = "This is not a Timpbills pay code."
-SCAN_CODE_EXPIRED_MESSAGE = "This code has expired. Ask for a new one."
-SCAN_AMOUNT_TOO_HIGH_MESSAGE = "The most you can ask for is \u20a65,000,000."
 
 
 class RecipientNotFound(Exception):
@@ -107,10 +102,6 @@ class FeeChanged(Exception):
         super().__init__("fee changed")
 
 
-class ScanAmountTooHigh(Exception):
-    """A request code asked for more than N5,000,000 (N12)."""
-
-
 def _coded(status: int, code: str, message: str) -> HTTPException:
     return HTTPException(status_code=status, detail={"code": code, "message": message})
 
@@ -139,12 +130,6 @@ def http_error(exc: Exception) -> HTTPException:
         return _coded(400, "BENEFICIARY_EXPIRED", BENEFICIARY_EXPIRED_MESSAGE)
     if isinstance(exc, BankUnavailable):
         return _coded(422, "BANK_UNAVAILABLE", BANK_UNAVAILABLE_MESSAGE)
-    if isinstance(exc, ScanCodeInvalid):
-        return _coded(400, "SCAN_CODE_INVALID", SCAN_CODE_INVALID_MESSAGE)
-    if isinstance(exc, ScanCodeExpired):
-        return _coded(400, "SCAN_CODE_EXPIRED", SCAN_CODE_EXPIRED_MESSAGE)
-    if isinstance(exc, ScanAmountTooHigh):
-        return _coded(422, "AMOUNT_TOO_HIGH", SCAN_AMOUNT_TOO_HIGH_MESSAGE)
     if isinstance(exc, FeeChanged):
         err = _coded(409, "FEE_CHANGED", FEE_CHANGED_MESSAGE)
         if exc.preview is not None:

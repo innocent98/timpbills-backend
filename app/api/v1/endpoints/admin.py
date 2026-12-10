@@ -295,6 +295,55 @@ async def admin_resend_verification_email(
     )
 
 
+@router.delete(
+    "/users/{user_id}/business-name",
+    response_model=None,
+    dependencies=[Depends(require_admin), Depends(require_admin_csrf)],
+)
+async def admin_clear_business_name(
+    user_id: str,
+    request: Request,
+    admin: Annotated[AdminUser, Depends(require_permission("users.edit"))],
+    db: Annotated[Session, Depends(get_db)],
+):
+    """Scan to pay: clear a user's business QR name (impersonation, abuse).
+    Their business code stops working at once (epoch bump). Writes the chained
+    admin audit row and a ``qr_business_name_events`` row in one commit."""
+    from app.services.scan_to_pay_service import ScanToPayService  # noqa: PLC0415
+
+    try:
+        uid = uuid.UUID(user_id)
+    except (TypeError, ValueError):
+        uid = None
+    user = db.query(User).filter(User.id == uid).first() if uid is not None else None
+    if user is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "USER_NOT_FOUND", "message": "User not found"},
+        )
+    try:
+        old = ScanToPayService(db, None).admin_clear_business_name(user.id, admin.id)
+        if old is not None:
+            AdminAuditService.record(
+                db,
+                actor=admin,
+                action="user.business_name_clear",
+                target_type="user",
+                target_id=str(user.id),
+                before={"business_name": old},
+                after={"business_name": None},
+                request=request,
+            )
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return success(
+        {"cleared": old is not None, "business_name": None},
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
 @router.get("/refunds", response_model=None)
 async def admin_list_refunds(
     request: Request,

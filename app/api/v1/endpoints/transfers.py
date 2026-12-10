@@ -3,6 +3,7 @@
 
 from decimal import Decimal
 from typing import Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from redis.exceptions import RedisError
@@ -39,7 +40,6 @@ from app.schemas.bank_transfers import (
     TimpbillsRouteResponse,
 )
 from app.schemas.money_requests import MoneyRequestCreate, MoneyRequestOut
-from app.schemas.scan_to_pay import ScanCodeOut, ScanRequestCodeIn, ScanResolveIn, ScanResolveOut
 from app.schemas.transfer_reports import ReportRequest, ReportResponse
 from app.schemas.transfers import (
     P2PLookupRequest,
@@ -94,15 +94,14 @@ from app.services.p2p_errors import (
     LookupLimit,
     RecipientExpired,
     RecipientNotFound,
-    ScanAmountTooHigh,
     http_error,
     p2p_failed_error,
     p2p_money_http_error,
 )
 from app.services.p2p_recipient_service import P2PRecipientService
+from app.services.qr_errors import QR_ERRORS, qr_http_error
 from app.services.recent_recipients_service import RecentRecipientsService
-from app.services.scan_code import ScanCodeExpired, ScanCodeInvalid
-from app.services.scan_to_pay_service import ScanToPayService
+from app.services.scan_to_pay_service import QR_SOURCES, SOURCE_REQUEST, QrRequestLedger
 from app.services.transfer_report_service import (
     ReportAlreadyOpen,
     ReportTargetNotFound,
@@ -164,74 +163,6 @@ async def recent_recipients(
     fresh lookup (valid 10 minutes, bound to the caller)."""
     rows = RecentRecipientsService(db, svc).recent(user, limit)
     data = RecentRecipientsResponse(recipients=rows).model_dump(mode="json")
-    return success(data, request_id=getattr(request.state, "request_id", None))
-
-
-# ── Scan to pay (2026-12-10) ────────────────────────────────────────────────
-# Codes only: paying a scanned code is POST /transfers/p2p with the returned
-# recipient_ref (no new money path). Plan: 2026-12-10-scan-to-pay.md.
-SCAN_ERRORS = (
-    AccountNotReady,
-    AmountTooLow,
-    LookupLimit,
-    PaymentsUnavailable,
-    RecipientNotFound,
-    ScanAmountTooHigh,
-    ScanCodeExpired,
-    ScanCodeInvalid,
-    SelfTransfer,
-)
-
-
-@router.get("/scan/my-code", response_model=None, status_code=200)
-@limiter.limit("30/minute", key_func=per_user_or_ip)
-async def scan_my_code(
-    request: Request,
-    user: User = Depends(require_full_auth_gates),
-    svc: P2PRecipientService = Depends(get_p2p_recipient_service),
-):
-    """The caller's static pay code (never expires, the same every time)."""
-    try:
-        result = ScanToPayService(svc).my_code(user)
-    except SCAN_ERRORS as exc:
-        raise p2p_money_http_error(exc) from None
-    data = ScanCodeOut(**result).model_dump(mode="json")
-    return success(data, request_id=getattr(request.state, "request_id", None))
-
-
-@router.post("/scan/request-code", response_model=None, status_code=200)
-@limiter.limit("30/minute", key_func=per_user_or_ip)
-async def scan_request_code(
-    request: Request,
-    body: ScanRequestCodeIn,
-    user: User = Depends(require_full_auth_gates),
-    svc: P2PRecipientService = Depends(get_p2p_recipient_service),
-):
-    """A 15 minute pay code that asks for a set amount. Nothing is stored."""
-    try:
-        result = ScanToPayService(svc).request_code(user, body.amount)
-    except SCAN_ERRORS as exc:
-        raise p2p_money_http_error(exc) from None
-    data = ScanCodeOut(**result).model_dump(mode="json")
-    return success(data, request_id=getattr(request.state, "request_id", None))
-
-
-@router.post("/scan/resolve", response_model=None, status_code=200)
-# Backstop only: the coded LOOKUP_LIMIT (shared with lookup) comes from Redis.
-@limiter.limit("30/minute", key_func=per_user_or_ip)
-async def scan_resolve(
-    request: Request,
-    body: ScanResolveIn,
-    user: User = Depends(require_full_auth_gates),
-    svc: P2PRecipientService = Depends(get_p2p_recipient_service),
-):
-    """A scanned code to a ``recipient_ref`` for ``POST /transfers/p2p``."""
-    try:
-        svc.ensure_ready(user)
-        result = await ScanToPayService(svc).resolve(user, body.code)
-    except SCAN_ERRORS as exc:
-        raise p2p_money_http_error(exc) from None
-    data = ScanResolveOut(**result).model_dump(mode="json")
     return success(data, request_id=getattr(request.state, "request_id", None))
 
 
@@ -480,17 +411,33 @@ async def send_p2p(
         raise await _tx_in_flight_error(idem, user, idem_key)
 
     try:
-        recipient_id = svc.read_ref(body.recipient_ref, user.id)
-        result = await money.send_p2p(
-            sender_id=user.id,
-            recipient_id=recipient_id,
-            amount=amount,
-            narration=note,
-            idem_key=idem_key,
-        )
+        recipient_id, qr = svc.read_ref_claims(body.recipient_ref, user.id)
+        # Scan to pay: a request QR is claimed for this payer and its exact
+        # amount before any money moves, and paid once (QrRequestLedger).
+        qr_request_id = _qr_request_id(qr)
+        ledger = QrRequestLedger(db)
+        if qr_request_id is not None:
+            ledger.claim(qr_request_id, payer_id=user.id, recipient_id=recipient_id, amount=amount)
+        try:
+            result = await money.send_p2p(
+                sender_id=user.id,
+                recipient_id=recipient_id,
+                amount=amount,
+                narration=note,
+                idem_key=idem_key,
+            )
+        except P2P_SEND_ERRORS:
+            if qr_request_id is not None:  # nothing was created: free the request
+                ledger.release(qr_request_id, user.id)
+            raise
         if result.outcome is P2POutcome.failed:
+            if qr_request_id is not None:
+                _qr_record(db, ledger, qr_request_id, user.id, result.tx_reference)
             raise p2p_failed_error(result.code)
         tx = db.query(Transaction).filter(Transaction.reference == result.tx_reference).one()
+        if qr_request_id is not None:
+            _qr_record(db, ledger, qr_request_id, user.id, tx.reference)
+        _set_qr_source(db, tx, qr)
         _set_category(db, tx, body.category)
         body_out = success(_send_body(tx), request_id=rid)
         await idem.store(
@@ -504,13 +451,64 @@ async def send_p2p(
     except P2P_SEND_ERRORS as exc:
         await idem.release_in_flight(user_id=str(user.id), key=idem_key)
         raise p2p_money_http_error(exc) from None
+    except QR_ERRORS as exc:
+        await idem.release_in_flight(user_id=str(user.id), key=idem_key)
+        raise qr_http_error(exc) from None
     except HTTPException:
         await idem.release_in_flight(user_id=str(user.id), key=idem_key)
         raise
     except Exception:
         # Unexpected: money may be held; keep the sentinel (same-key retry
-        # gets 409 TX_IN_FLIGHT, never a second send).
+        # gets 409 TX_IN_FLIGHT, never a second send). A claimed request QR
+        # stays claimed; QrRequestLedger.settle links or frees it later.
         raise
+
+
+def _qr_request_id(qr: dict) -> UUID | None:
+    if qr.get("src") != SOURCE_REQUEST:
+        return None
+    try:
+        return UUID(str(qr.get("qrr")))
+    except ValueError:
+        raise RecipientExpired() from None  # a signed ref never gets here
+
+
+def _qr_record(
+    db: Session, ledger: QrRequestLedger, request_id: UUID, payer_id: UUID, reference: str | None
+) -> None:
+    """Link the send to the request (paid, still paying, or freed if it
+    failed). Never fails the send: a missed link is found by settle."""
+    try:
+        tx = (
+            db.query(Transaction).filter(Transaction.reference == reference).first()
+            if reference
+            else None
+        )
+        if tx is None:
+            ledger.release(request_id, payer_id)
+        else:
+            ledger.record(request_id, payer_id, tx)
+    except Exception:  # noqa: BLE001
+        db.rollback()
+        log.error("qr request link failed request=%s", request_id)
+
+
+def _set_qr_source(db: Session, tx: Transaction, qr: dict) -> None:
+    """S10: ``meta.source`` (and ``meta.qr_request_id``) on a scan payment.
+    Metadata only, set after the money moved; never fails the send."""
+    source = qr.get("src")
+    if source not in QR_SOURCES:
+        return
+    try:
+        meta = dict(tx.meta or {})
+        meta["source"] = source
+        if source == SOURCE_REQUEST and qr.get("qrr"):
+            meta["qr_request_id"] = str(qr["qrr"])
+        tx.meta = meta
+        db.commit()
+    except Exception:  # noqa: BLE001
+        db.rollback()
+        log.warning("transfer source not saved")
 
 
 def _refresh_pending(db: Session, cached_body: dict) -> dict:
