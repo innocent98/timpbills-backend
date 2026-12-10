@@ -1,0 +1,285 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/businesses/a6b07fac-8353-46ce-9e03-a3695212af83/reject",
+    "json": {
+      "reason_code": "registration_not_confirmed",
+      "note": "CAC search shows another owner"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "a6b07fac-8353-46ce-9e03-a3695212af83",
+        "status": "rejected",
+        "owner_user_id": "8cb4cc48-78af-42c0-bd01-2bb11b6c0797",
+        "legal_name": "Placeholder Traders Ltd",
+        "trading_name": null,
+        "registration_type": "Private_Incorporated",
+        "registration_number": "RC1234567",
+        "date_of_registration": "2020-01-15",
+        "industry": "commerce_physical_goods",
+        "description": "Sells household goods in Ikeja [kyb:approved]",
+        "website": null,
+        "email_general": "hello@placeholder.example",
+        "email_support": "help@placeholder.example",
+        "email_dispute": "disputes@placeholder.example",
+        "phone": "08000000000",
+        "registered_address": {
+          "city": "Ikeja",
+          "state": "Lagos",
+          "country": "NG",
+          "postal_code": null,
+          "address_line1": "1 Placeholder Road",
+          "address_line2": null
+        },
+        "operating_address": {
+          "city": "Ikeja",
+          "state": "Lagos",
+          "country": "NG",
+          "postal_code": null,
+          "address_line1": "1 Placeholder Road",
+          "address_line2": null
+        },
+        "has_tin": true,
+        "expected_monthly_volume": "1m_to_10m",
+        "risk_rating": "medium",
+        "verified_at": null,
+        "next_review_at": null,
+        "created_at": "2026-12-10T16:36:03.572206+00:00",
+        "updated_at": "2026-12-10T16:36:03.750511+00:00",
+        "review": {
+          "submitted_at": "2026-12-10T16:36:03.716870+00:00",
+          "review_started_at": "2026-12-10T16:36:03.716870+00:00",
+          "review_due_at": null,
+          "overdue": false,
+          "claimed_by": null,
+          "approved": null,
+          "customer_reasons": [
+            {
+              "code": "BUSINESS_NOT_APPROVED",
+              "message": "We are unable to approve this business profile."
+            }
+          ]
+        },
+        "anchor": {
+          "customer_id": null,
+          "kyb_status": null,
+          "kyb_checked_at": null,
+          "send_in_progress": false,
+          "send_started_at": null,
+          "create_unknown": false
+        },
+        "officers": [
+          {
+            "id": "8f29de86-3195-4db3-a611-0b3e86178023",
+            "user_id": "8cb4cc48-78af-42c0-bd01-2bb11b6c0797",
+            "is_business_owner_user": true,
+            "is_director": true,
+            "is_owner": true,
+            "first_name": "Adaeze",
+            "middle_name": null,
+            "last_name": "Verified",
+            "maiden_name": null,
+            "date_of_birth": "1988-03-04",
+            "nationality": "NG",
+            "title": null,
+            "email": null,
+            "phone": null,
+            "address": null,
+            "percentage_owned": "100.00",
+            "bvn": "****4941",
+            "id_type": "PASSPORT",
+            "id_number": "****0077",
+            "nin": null,
+            "anchor_officer_ids": {
+              "director": null,
+              "owner": null
+            },
+            "identity_check": "not_run",
+            "screening": "not_run",
+            "is_pep": false
+          }
+        ],
+        "documents": [
+          {
+            "id": "540c0a83-0b16-44ea-97b1-7a04c0f96641",
+            "officer_id": null,
+            "doc_type": "CERTIFICATE_OF_INCORPORATION",
+            "status": "uploaded",
+            "text_value": null,
+            "has_file": true,
+            "mime": "application/pdf",
+            "size_bytes": 46,
+            "sha256": "e37b508a67b59bfaac6c8bb2e68e5a193dd50be90bba726a6615194ebf8c6834",
+            "anchor_document_id": null,
+            "superseded": false,
+            "uploaded_at": "2026-12-10T16:36:03.606646+00:00"
+          },
+          {
+            "id": "36dd07d9-71de-46ab-b88f-e38cae520425",
+            "officer_id": null,
+            "doc_type": "FORM_CAC_2",
+            "status": "uploaded",
+            "text_value": null,
+            "has_file": true,
+            "mime": "application/pdf",
+            "size_bytes": 46,
+            "sha256": "e37b508a67b59bfaac6c8bb2e68e5a193dd50be90bba726a6615194ebf8c6834",
+            "anchor_document_id": null,
+            "superseded": false,
+            "uploaded_at": "2026-12-10T16:36:03.621683+00:00"
+          },
+          {
+            "id": "52af98e1-dc87-44b6-b117-791736d77838",
+            "officer_id": null,
+            "doc_type": "FORM_CAC_3",
+            "status": "uploaded",
+            "text_value": null,
+            "has_file": true,
+            "mime": "application/pdf",
+            "size_bytes": 46,
+            "sha256": "e37b508a67b59bfaac6c8bb2e68e5a193dd50be90bba726a6615194ebf8c6834",
+            "anchor_document_id": null,
+            "superseded": false,
+            "uploaded_at": "2026-12-10T16:36:03.633737+00:00"
+          },
+          {
+            "id": "ea950862-2fbd-4662-99bb-e8a1f8194d3a",
+            "officer_id": null,
+            "doc_type": "FORM_CAC_7",
+            "status": "uploaded",
+            "text_value": null,
+            "has_file": true,
+            "mime": "application/pdf",
+            "size_bytes": 46,
+            "sha256": "e37b508a67b59bfaac6c8bb2e68e5a193dd50be90bba726a6615194ebf8c6834",
+            "anchor_document_id": null,
+            "superseded": false,
+            "uploaded_at": "2026-12-10T16:36:03.645927+00:00"
+          },
+          {
+            "id": "b0a2b7f3-9848-4df1-b151-8b49eb7881af",
+            "officer_id": null,
+            "doc_type": "MEMORANDUM_OF_ASSOCIATION",
+            "status": "uploaded",
+            "text_value": null,
+            "has_file": true,
+            "mime": "application/pdf",
+            "size_bytes": 46,
+            "sha256": "e37b508a67b59bfaac6c8bb2e68e5a193dd50be90bba726a6615194ebf8c6834",
+            "anchor_document_id": null,
+            "superseded": false,
+            "uploaded_at": "2026-12-10T16:36:03.661484+00:00"
+          },
+          {
+            "id": "23e2baa5-e234-4e64-9bfa-1ab5e9624787",
+            "officer_id": null,
+            "doc_type": "PROOF_OF_ADDRESS",
+            "status": "uploaded",
+            "text_value": null,
+            "has_file": true,
+            "mime": "application/pdf",
+            "size_bytes": 46,
+            "sha256": "e37b508a67b59bfaac6c8bb2e68e5a193dd50be90bba726a6615194ebf8c6834",
+            "anchor_document_id": null,
+            "superseded": false,
+            "uploaded_at": "2026-12-10T16:36:03.677643+00:00"
+          },
+          {
+            "id": "87553a2f-20e4-4570-813e-6236024bfa09",
+            "officer_id": null,
+            "doc_type": "RC_NUMBER",
+            "status": "uploaded",
+            "text_value": "RC1234567",
+            "has_file": false,
+            "mime": null,
+            "size_bytes": null,
+            "sha256": null,
+            "anchor_document_id": null,
+            "superseded": false,
+            "uploaded_at": "2026-12-10T16:36:03.690140+00:00"
+          },
+          {
+            "id": "881760ea-4c81-429d-bd24-e21840205333",
+            "officer_id": null,
+            "doc_type": "TIN",
+            "status": "uploaded",
+            "text_value": "****5678",
+            "has_file": false,
+            "mime": null,
+            "size_bytes": null,
+            "sha256": null,
+            "anchor_document_id": null,
+            "superseded": false,
+            "uploaded_at": "2026-12-10T16:36:03.705318+00:00"
+          }
+        ],
+        "events": [
+          {
+            "id": "85bf4a2c-6a76-4687-bd2e-813589d0488b",
+            "from_status": "in_review",
+            "to_status": "rejected",
+            "actor_type": "admin",
+            "actor_admin": {
+              "admin_id": "7d680eb5-366e-4ef1-aa2f-f121a8344701",
+              "email": "capture_superadmin_0259@placeholder.example"
+            },
+            "actor_user_id": null,
+            "reason_code": "registration_not_confirmed",
+            "note": "CAC search shows another owner",
+            "created_at": "2026-12-10T16:36:03.751029+00:00"
+          },
+          {
+            "id": "53057d1d-f277-44e1-820d-541b9dcc873e",
+            "from_status": "submitted",
+            "to_status": "in_review",
+            "actor_type": "admin",
+            "actor_admin": {
+              "admin_id": "7d680eb5-366e-4ef1-aa2f-f121a8344701",
+              "email": "capture_superadmin_0259@placeholder.example"
+            },
+            "actor_user_id": null,
+            "reason_code": "claimed",
+            "note": null,
+            "created_at": "2026-12-10T16:36:03.725907+00:00"
+          },
+          {
+            "id": "6c46ea82-6027-4a2a-909f-70c25aa3c6a0",
+            "from_status": "draft",
+            "to_status": "submitted",
+            "actor_type": "user",
+            "actor_admin": null,
+            "actor_user_id": "8cb4cc48-78af-42c0-bd01-2bb11b6c0797",
+            "reason_code": "submitted",
+            "note": null,
+            "created_at": "2026-12-10T16:36:03.716870+00:00"
+          },
+          {
+            "id": "6932d3d7-e31e-4199-95a0-72f32ebbc0e8",
+            "from_status": null,
+            "to_status": "draft",
+            "actor_type": "user",
+            "actor_admin": null,
+            "actor_user_id": "8cb4cc48-78af-42c0-bd01-2bb11b6c0797",
+            "reason_code": null,
+            "note": null,
+            "created_at": "2026-12-10T16:36:03.573028+00:00"
+          }
+        ],
+        "account": null,
+        "permissions": {
+          "can_review": true,
+          "can_approve": true,
+          "can_approve_pep": true,
+          "can_request_pep_approval": false
+        },
+        "risk_reasons": [],
+        "has_pep_officer": false
+      },
+      "error": null
+    }
+  }
+}

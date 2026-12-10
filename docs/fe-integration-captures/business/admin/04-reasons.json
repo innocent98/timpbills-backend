@@ -1,0 +1,54 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/businesses/reasons"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "change_reasons": [
+          {
+            "code": "DOCUMENT_NOT_ACCEPTED",
+            "customer_message": "A document could not be accepted. Please upload a clear and complete copy."
+          },
+          {
+            "code": "DETAILS_DO_NOT_MATCH",
+            "customer_message": "Some details do not match our records. Please check them and submit again."
+          },
+          {
+            "code": "REGISTRATION_DETAILS",
+            "customer_message": "We could not confirm the registration details. Please check the registration number and date."
+          },
+          {
+            "code": "OFFICER_DETAILS",
+            "customer_message": "Some details for a director or owner are missing or incorrect."
+          },
+          {
+            "code": "OWNERSHIP_DETAILS",
+            "customer_message": "Please check the ownership shares of the business."
+          },
+          {
+            "code": "ADDRESS_DETAILS",
+            "customer_message": "We could not confirm the business address. Please check it or upload a recent proof of address."
+          },
+          {
+            "code": "OTHER_DETAILS",
+            "customer_message": "Please review your business details and submit again."
+          }
+        ],
+        "reject_reasons": [
+          "documents_not_genuine",
+          "fraud_suspected",
+          "identity_not_confirmed",
+          "not_eligible",
+          "other",
+          "registration_not_confirmed",
+          "screening_match"
+        ]
+      },
+      "error": null
+    }
+  }
+}

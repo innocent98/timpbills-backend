@@ -68,3 +68,37 @@ Postgres (migrated to `202612250003`) and Redis.
 ```bash
 python docs/fe-integration-captures/business/capture_kyb.py
 ```
+
+# Admin review captures (Task B5)
+
+`admin/NN-name.json`, cited as `[B5-NN]`, made on 2026-12-10 from
+`feature/business-admin-review` with `capture_admin.py`, against the same
+scratch Postgres (migrated to `202612250004`) and Redis, fake Anchor.
+
+- Runs the real `app.main.app` in its own process through Starlette's
+  `TestClient`, like the KYB captures (the fake keeps its state per process).
+- **Admin sign in is not from the API.** Each admin row (compliance, a second
+  compliance officer, support, super admin) is seeded in the database and given
+  a real server side session through the app's own `AdminSessionStore`, the
+  same code the login and 2FA routes call. Requests then carry the session and
+  CSRF cookies plus `X-CSRF-Token`, as the console does. One compliance session
+  is made with a stale second factor time to capture `STEP_UP_REQUIRED`.
+- **The Celery send is not from a worker.** Approve queues
+  `send_business_to_anchor` after its commit; there is no broker here, so the
+  script records the queue call and runs the **same task** synchronously right
+  after the call (`task.apply`). Captures after an approve show its result.
+- **Screening matches are set in the database.** Screening runs in Task B6
+  (not built), so the script sets an officer's `screening` to `possible_match`
+  before the screening decision captures.
+- Files `01` to `31` are admin calls; `101` to `104` and `171`, `172` are the
+  owner's calls in the same run (changes requested, re upload, resubmit, view
+  after the send; view after rejection, create again in the cooldown).
+- Document downloads are binary: the capture keeps the status, the headers,
+  the byte count and the SHA 256, not the file.
+- Admin emails are `capture_<role>_xxxx@placeholder.example`; ids and times
+  are real values from the scratch run. BVNs are `2220000NNNN` placeholders
+  and come back as `****NNNN` only.
+
+```bash
+python docs/fe-integration-captures/business/capture_admin.py
+```

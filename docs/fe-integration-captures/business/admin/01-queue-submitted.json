@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/businesses?status=submitted"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "id": "faae6108-fd03-4e06-b63b-6d59668c7961",
+            "legal_name": "Placeholder Traders Ltd",
+            "registration_type": "Private_Incorporated",
+            "registration_number": "RC1234567",
+            "status": "submitted",
+            "risk_rating": "medium",
+            "owner_user_id": "f04791e5-6c31-499f-995c-eb1a762f30bf",
+            "submitted_at": "2026-12-10T16:36:02.892078+00:00",
+            "review_started_at": "2026-12-10T16:36:02.892078+00:00",
+            "review_due_at": "2026-12-15T16:36:02.892078+00:00",
+            "overdue": false,
+            "claimed_by": null,
+            "has_pep_officer": false
+          }
+        ],
+        "total": 1,
+        "limit": 20,
+        "offset": 0
+      },
+      "error": null
+    }
+  }
+}

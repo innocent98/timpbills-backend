@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/businesses/f16c8ea3-ff93-49de-a56e-507c7a6946e0/approve",
+    "json": {
+      "note": "source of funds explained"
+    }
+  },
+  "response": {
+    "status": 202,
+    "body": {
+      "success": true,
+      "data": {
+        "outcome": "approval_requested",
+        "approval": {
+          "id": "0b50bde3-9746-452d-8e8a-625817a51ecb",
+          "action_type": "business.approve_pep",
+          "summary": {
+            "business_id": "f16c8ea3-ff93-49de-a56e-507c7a6946e0"
+          },
+          "redacted": false,
+          "status": "pending",
+          "reason": "source of funds explained",
+          "requested_by": {
+            "id": "5decb668-dfa6-404b-aa0a-8db57aa6d311",
+            "email": "capture_compliance_90a4@placeholder.example",
+            "full_name": "Placeholder Compliance"
+          },
+          "requested_at": "2026-12-10T16:36:03.454175+00:00",
+          "expires_at": "2026-12-11T16:36:03.454175+00:00",
+          "decided_by": null,
+          "decided_at": null,
+          "decision_reason": null,
+          "self_approved": false,
+          "executed_at": null,
+          "you_can_approve": false,
+          "you_can_reject": true
+        }
+      },
+      "error": null
+    }
+  }
+}
