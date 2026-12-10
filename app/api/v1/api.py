@@ -18,6 +18,7 @@ from app.api.v1.endpoints import (
     biometric,
     gift_cards,
     health,
+    help,
     kyc,
     notifications,
     push_tokens,
@@ -43,6 +44,7 @@ api_router.include_router(webhooks.router)
 api_router.include_router(transactions.router)
 api_router.include_router(statements.router)
 api_router.include_router(notifications.router)
+api_router.include_router(help.router)
 api_router.include_router(bills.router)
 api_router.include_router(gift_cards.router)
 api_router.include_router(betting.router)

@@ -1,0 +1,46 @@
+{
+  "captured_on": "staging",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/me",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "admin": {
+          "id": "85f07e04-28ef-4fa4-9b92-befb74a1da64",
+          "email": "aml.capture.compliance@example.com",
+          "full_name": "AML Capture Compliance",
+          "role": "compliance"
+        },
+        "permissions": [
+          "aml.export",
+          "aml.rules.request",
+          "aml.work",
+          "anchor.view",
+          "approvals.view",
+          "audit.view",
+          "audit.view_own",
+          "funds.hold",
+          "payments.hold",
+          "recall.decide",
+          "reports.resolve",
+          "reports.view",
+          "settings.limits.request",
+          "settings.view",
+          "tx.view",
+          "users.reactivate.approve",
+          "users.reactivate.request",
+          "users.restrict",
+          "users.view"
+        ],
+        "mfa_enrolled": true
+      },
+      "error": null,
+      "request_id": "bb93945ca8004a88b7458144d8c723ee"
+    }
+  }
+}
