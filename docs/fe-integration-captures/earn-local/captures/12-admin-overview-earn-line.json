@@ -11,11 +11,11 @@
       "success": true,
       "data": {
         "range_days": 7,
-        "volume_ngn": "23640.00",
-        "transaction_count": 23,
+        "volume_ngn": "3135.00",
+        "transaction_count": 4,
         "success_rate": 1.0,
-        "refund_count": 5,
-        "refund_total_ngn": "5000.00",
+        "refund_count": 1,
+        "refund_total_ngn": "1000.00",
         "deltas": {
           "success_rate_pp": null,
           "volume_pct": null,
@@ -24,29 +24,25 @@
         "service_mix": [
           {
             "type": "airtime",
-            "pct": 0.2174
+            "pct": 0.25
           },
           {
             "type": "refund",
-            "pct": 0.2174
+            "pct": 0.25
           },
           {
             "type": "reward",
-            "pct": 0.2174
+            "pct": 0.25
           },
           {
             "type": "reward_clawback",
-            "pct": 0.1739
-          },
-          {
-            "type": "bank_transfer",
-            "pct": 0.1739
+            "pct": 0.25
           }
         ],
         "daily_volume": [
           {
             "date": "2026-12-10",
-            "success": 23,
+            "success": 4,
             "failed": 0
           }
         ],
@@ -58,8 +54,8 @@
           "month": "2026-12",
           "cashback_given_ngn": "17.50",
           "cashback_moved_ngn": "17.50",
-          "commission_earned_ngn": "175.00",
-          "cashback_share_of_commission": 0.1,
+          "commission_earned_ngn": "35.00",
+          "cashback_share_of_commission": 0.5,
           "cashback_alarm_share": 0.5,
           "marketing_paid_ngn": "1100.00",
           "marketing_budget_ngn": "500000.00",
@@ -67,7 +63,7 @@
         }
       },
       "error": null,
-      "request_id": "50f3273ca6354910983d585397e0e427"
+      "request_id": "858df5ea511a48ce856b5efbdcb2b9b6"
     }
   }
 }

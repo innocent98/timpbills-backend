@@ -28,7 +28,7 @@ Success, 200 (`captures/05-move-success.json`, verbatim):
 {
   "success": true,
   "data": {
-    "reference": "202612100957TMPd0d718ABND96ERE8",
+    "reference": "202612101004TMP684942946J20G8BA",
     "status": "success",
     "amount": "1117.50",
     "count": 3,
@@ -39,7 +39,7 @@ Success, 200 (`captures/05-move-success.json`, verbatim):
     }
   },
   "error": null,
-  "request_id": "a3ab3d6e2bef4635808f8910ea8dd193"
+  "request_id": "eda9bbb3ec4f4f53801aa759e0b1147b"
 }
 ```
 - `amount` and every `moved` value are strings with two decimals. `moved` always has all three keys, `"0.00"` when empty.
@@ -88,7 +88,7 @@ One `reward` transaction appears in the history (`08-transaction-detail-earnings
 "meta": {
   "kind": "cashback",
   "title": "Cashback reversed",
-  "earning_id": "f11d9739-2784-473b-b96c-87f9dcdd3abd"
+  "earning_id": "55f0b48e-84b8-4b68-87ae-ca4303c73260"
 }
 ```
 **UX the app must surface:** show this row as a debit titled from `meta.title`, near the refund it belongs to. Without that title users read it as an unexplained charge. The refund itself is the usual `type: "refund"` row with `meta.original_reference`.
@@ -102,8 +102,8 @@ In the local capture the refund and the clawback step ran in process (`09-refund
   "month": "2026-12",
   "cashback_given_ngn": "17.50",
   "cashback_moved_ngn": "17.50",
-  "commission_earned_ngn": "175.00",
-  "cashback_share_of_commission": 0.1,
+  "commission_earned_ngn": "35.00",
+  "cashback_share_of_commission": 0.5,
   "cashback_alarm_share": 0.5,
   "marketing_paid_ngn": "1100.00",
   "marketing_budget_ngn": "500000.00",
@@ -153,7 +153,7 @@ The line to draw is "cashback paid vs commission earned": `cashback_given_ngn` a
     ],
     "referral": {
       "enabled": true,
-      "code": "WQNFSS",
+      "code": "4GGPKK",
       "invited": 0,
       "joined": 0,
       "per_friend": "100.00",
@@ -202,6 +202,7 @@ The line to draw is "cashback paid vs commission earned": `cashback_given_ngn` a
       {
         "id": "first_transfer",
         "title": "Make your first transfer",
+        "hint": "Send ₦1,000 or more to someone else this week.",
         "reward": "50.00",
         "state": "start"
       }
@@ -211,7 +212,7 @@ The line to draw is "cashback paid vs commission earned": `cashback_given_ngn` a
     "tasks_reset_at": "2026-12-13T23:00:00Z"
   },
   "error": null,
-  "request_id": "e7abbdffd751481ba5f399f906d323ce"
+  "request_id": "1b2349bcf4e74d3cbc5f22acbb50836a"
 }
 ```
 
@@ -234,7 +235,7 @@ How to draw it:
 - `totals.referral` is `"0.00"` today. The reward for each friend still goes **straight to the balance** through the existing referral flow (a `reward` history row with `meta.referral_id`), not into the pot. The lifetime total of those rewards is `referral.earned_total`. Do not add the two together.
 - `tasks[].locked_text` is **present only when `state` is `"locked"`**, and absent otherwise (not `null`).
 - `referral.milestones[0]` (`count: 1`, `bonus: false`) is the per friend reward paid to the balance. The others (`bonus: true`) are milestone bonuses paid into the pot. Every item has the same keys.
-- `referral.invited` counts everyone who signed up with the code (except voided referrals); `joined` counts only friends who qualified and were paid for. `joined` drives the milestones.
+- `referral.invited` counts everyone who signed up with the code (except voided referrals). `joined` counts only friends who qualified and were paid for **since the Earn launch date** (backend setting `EARN_MILESTONES_FROM`), so friends from before the launch earn no milestone bonus. `joined` drives the milestones.
 
 ### The referral card
 
@@ -242,7 +243,7 @@ After three friends qualified and the milestone step ran (`captures/20-earn-view
 ```json
 {
   "enabled": true,
-  "code": "WQNFSS",
+  "code": "4GGPKK",
   "invited": 3,
   "joined": 3,
   "per_friend": "100.00",
@@ -301,11 +302,11 @@ and in the same response the 3 friend bonus is in the pot:
 - `milestones[]`: the strip. `reached` is true once `joined >= count`; `paid` is true once the bonus is in the pot.
 - `next_text` and `rules[]`: render verbatim. They are generated from the live settings, so they always match what is paid.
 
-**UX the app must surface:** milestone bonuses are added by the hourly Earn sweep, so a milestone can show `reached: true, paid: false` for up to an hour. Show it as "on its way", not as missing. The same delay applies to the friend's reward when the referral rule is the transfer rule (below).
+**UX the app must surface:** milestone bonuses are added by the hourly Earn sweep, so a milestone can show `reached: true, paid: false` for up to an hour. Show it as "on its way", not as missing. Under the transfer rule (below) the friend's reward arrives about a day after their transfer; do not show it as failed in the meantime.
 
 **Which action qualifies a friend** is a backend setting (`REFERRAL_TRIGGER`), and `rules[0]` always states the active rule:
 - `bill` (default, today's rule): the friend's first bill of ₦1,000 or more. Paid at once.
-- `transfer` (the handoff's rule): the friend's first transfer of ₦5,000 or more **to someone else**, within 30 days of signing up. Paid by the hourly sweep, so up to an hour later.
+- `transfer` (the handoff's rule): the friend's first transfer of ₦5,000 or more, within 30 days of signing up, **to someone other than themselves and other than the referrer** (money passed back to the referrer does not count). The friend needs a verified BVN. A transfer counts once it has stood 24 hours without being reversed, and the hourly sweep then pays, so the reward arrives about a day after the transfer; `rules[]` says so.
 - `both`: whichever comes first.
 
 ### Weekly tasks
@@ -319,7 +320,7 @@ Each task can be claimed once per Lagos week. Only tasks whose feature exists ar
 | `claimed` | Reward is in the pot this week | Done tick, no button |
 | `locked` | Done, but the account cannot earn task rewards yet | Show `locked_text`, no button |
 
-"Make your first transfer" counts a successful transfer this week **to someone else**: another Timpbills user, or a bank account whose name is not the user's own. Sending money to the user's own bank account does not count, so the task stays on `start`; say "Send money to someone else" in the task's helper text.
+"Make your first transfer" counts a successful transfer this week of at least ₦1,000 (backend setting) **to someone else**: another Timpbills user, or a bank account whose name is not the user's own. Sending money to the user's own bank account does not count, so the task stays on `start`. Each task carries `hint`, generated with the live minimum: show it under the title rather than writing your own.
 
 A done task on an account with no verified BVN, or opened less than 24 hours ago (`captures/21-earn-view-task-locked.json`, `data.tasks`, verbatim):
 ```json
@@ -327,6 +328,7 @@ A done task on an account with no verified BVN, or opened less than 24 hours ago
   {
     "id": "first_transfer",
     "title": "Make your first transfer",
+    "hint": "Send ₦1,000 or more to someone else this week.",
     "reward": "50.00",
     "state": "locked",
     "locked_text": "Verify your BVN to earn task rewards."
@@ -355,7 +357,7 @@ Success, 200 (`captures/16-claim-success.json`, verbatim):
     }
   },
   "error": null,
-  "request_id": "2de68f8530634e20bc08ee2c17995a0d"
+  "request_id": "a958733e5a44416b8dfaccac33a41750"
 }
 ```
 `totals` is the pot after the claim, so the header can update without waiting for `GET /earn`.
@@ -393,3 +395,4 @@ Captures that were not live API calls, each with a `note` in the file:
 | Task done by a real outbound transfer | Partly | The transfer row was written in process; the claim on it is live |
 | Milestone bonus | Partly | Sweep step ran in process (`19`); its effect on `GET /earn` is live (`20`) |
 | Referral credited on the friend's transfer (`REFERRAL_TRIGGER=transfer`) | No | Runs in the hourly sweep through the existing referral credit; covered by tests. Staging capture pending |
+| Abuse rules: money sent back to the referrer, friend without BVN, unsettled transfer, task minimum, milestones before the launch date | No (backend only) | Covered by `tests/services/test_earn_program.py`; nothing for the app to call |

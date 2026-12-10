@@ -185,6 +185,7 @@ def test_only_tasks_whose_feature_exists_are_listed(db_session, tasks_on):
     assert tasks[0] == {
         "id": "first_transfer",
         "title": "Make your first transfer",
+        "hint": "Send ₦1,000 or more to someone else this week.",
         "reward": "50.00",
         "state": "start",
     }
@@ -218,6 +219,7 @@ def test_a_transfer_to_yourself_or_last_week_does_not_count(db_session, tasks_on
     _bank(db_session, u, name="Ada Obi", at=NOW)
     _bank(db_session, u, at=NOW - timedelta(days=8))
     _bank(db_session, u, at=NOW, status=TransactionStatus.failed)
+    _bank(db_session, u, amount="999", at=NOW)  # under the task minimum
     with pytest.raises(TaskError) as e:
         _program(db_session).claim(u, "first_transfer", NOW)
     assert (e.value.code, e.value.status) == ("EARN_TASK_NOT_DONE", 422)
@@ -264,6 +266,14 @@ def test_milestone_bonuses_are_paid_once_each(db_session, tasks_on):
     ]
 
 
+def test_referrals_before_the_milestone_start_date_do_not_count(db_session, tasks_on):
+    r = _user(db_session)
+    _friends(db_session, r, 3)
+    _setting(db_session, EARN_MILESTONES_FROM="2099-01-01")
+    assert _program(db_session).award_milestones() == 0
+    assert _program(db_session).referral_view(r)["joined"] == 0
+
+
 def test_milestones_wait_for_the_tasks_flag(db_session):
     r = _user(db_session)
     _friends(db_session, r, 3)
@@ -293,8 +303,9 @@ def test_the_referral_strip_and_rules_come_from_the_settings(db_session, tasks_o
     view = _program(db_session).referral_view(r)
     assert view["rules"][0] == (
         "You get ₦100 when a friend signs up with your code and sends ₦5,000 or more "
-        "to someone within 30 days."
+        "to someone other than you within 30 days."
     )
+    assert view["rules"][2] == "Rewards for a transfer arrive about 24 hours after it."
 
 
 # ── referral transfer trigger ────────────────────────────────────────────
@@ -313,15 +324,29 @@ def _referral_settings(db, trigger):
     )
 
 
-def test_a_first_transfer_of_5000_to_someone_else_credits_the_referral(db_session):
+def _pair(db, *, friend_name="Tunde Bakare", friend_bvn=True, days=3):
+    """A referrer and a friend who signed up ``days`` ago (real time)."""
+    referrer = _user(db, name="Ngozi Okafor")
+    friend = _user(db, name=friend_name, referrer=referrer, bvn=friend_bvn)
+    friend.created_at = datetime.now(UTC) - timedelta(days=days)
+    db.commit()
+    return referrer, friend, _referral(db, referrer, friend)
+
+
+SETTLED = timedelta(days=2)
+
+
+def test_a_settled_transfer_of_5000_to_someone_else_credits_the_referral(db_session):
     _referral_settings(db_session, "transfer")
-    referrer = _user(db_session)
-    friend = _user(db_session, name="Tunde Bakare", referrer=referrer, age=timedelta(days=2))
-    ref = _referral(db_session, referrer, friend)
-    _bank(db_session, friend, name="Tunde Bakare", amount="9000")  # own account
-    _bank(db_session, friend, amount="4000")  # too small
+    referrer, friend, ref = _pair(db_session)
+    when = datetime.now(UTC) - SETTLED
+    _bank(db_session, friend, name="Tunde Bakare", amount="9000", at=when)  # own account
+    _bank(db_session, friend, amount="4000", at=when)  # too small
+    _bank(
+        db_session, friend, amount="6000", at=datetime.now(UTC) - timedelta(hours=1)
+    )  # not settled
     assert _program(db_session).credit_transfer_referrals() == 0
-    good = _bank(db_session, friend, amount="5000")
+    good = _bank(db_session, friend, amount="5000", at=when)
     assert _program(db_session).credit_transfer_referrals() == 1
     db_session.expire_all()
     ref = db_session.get(Referral, ref.id)
@@ -329,11 +354,27 @@ def test_a_first_transfer_of_5000_to_someone_else_credits_the_referral(db_sessio
     assert _program(db_session).credit_transfer_referrals() == 0
 
 
+def test_money_sent_back_to_the_referrer_does_not_qualify(db_session):
+    _referral_settings(db_session, "transfer")
+    referrer, friend, ref = _pair(db_session)
+    when = datetime.now(UTC) - SETTLED
+    _p2p(db_session, friend, referrer, amount="5000", at=when)
+    _bank(db_session, friend, name="OKAFOR NGOZI A", amount="5000", at=when)
+    assert _program(db_session).credit_transfer_referrals() == 0
+    db_session.expire_all()
+    assert db_session.get(Referral, ref.id).status is ReferralStatus.pending
+
+
+def test_a_friend_without_a_verified_bvn_does_not_qualify(db_session):
+    _referral_settings(db_session, "transfer")
+    _referrer, friend, _ref = _pair(db_session, friend_bvn=False)
+    _bank(db_session, friend, amount="5000", at=datetime.now(UTC) - SETTLED)
+    assert _program(db_session).credit_transfer_referrals() == 0
+
+
 def test_a_transfer_after_the_window_does_not_qualify(db_session):
     _referral_settings(db_session, "transfer")
-    referrer = _user(db_session)
-    friend = _user(db_session, referrer=referrer, age=timedelta(days=20))
-    _referral(db_session, referrer, friend)
+    _referrer, friend, _ref = _pair(db_session, days=33)
     _bank(db_session, friend, at=friend.created_at + timedelta(days=31))
     assert _program(db_session).credit_transfer_referrals() == 0
 

@@ -3,7 +3,7 @@
     "method": "POST",
     "path": "/api/v1/earn/move",
     "headers": {
-      "Idempotency-Key": "39499fa4-f993-4aad-9f4a-795e96acf7f5"
+      "Idempotency-Key": "8a0e358d-635d-4ec5-b40d-e5f9e62a901b"
     },
     "body": null
   },
@@ -12,7 +12,7 @@
     "body": {
       "success": true,
       "data": {
-        "reference": "202612100957TMPd0d718ABND96ERE8",
+        "reference": "202612101004TMP684942946J20G8BA",
         "status": "success",
         "amount": "1117.50",
         "count": 3,
@@ -23,7 +23,7 @@
         }
       },
       "error": null,
-      "request_id": "a3ab3d6e2bef4635808f8910ea8dd193"
+      "request_id": "eda9bbb3ec4f4f53801aa759e0b1147b"
     }
   },
   "note": "Pot: the \u20a617.50 cashback above plus a referral and a task row seeded in the DB."

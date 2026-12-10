@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "GET",
-    "path": "/api/v1/transactions/202612100957TMPd0d718VB1M0Y5EWS",
+    "path": "/api/v1/transactions/202612101004TMP684942V4XQYNXFG8",
     "headers": {},
     "body": null
   },
@@ -10,22 +10,22 @@
     "body": {
       "success": true,
       "data": {
-        "reference": "202612100957TMPd0d718VB1M0Y5EWS",
+        "reference": "202612101004TMP684942V4XQYNXFG8",
         "type": "reward_clawback",
         "status": "success",
         "amount": "17.50",
         "fee": "0.00",
         "currency": "NGN",
-        "created_at": "2026-12-10T08:57:32.533217Z",
+        "created_at": "2026-12-10T09:04:17.634930Z",
         "category": null,
         "meta": {
           "kind": "cashback",
           "title": "Cashback reversed",
-          "earning_id": "f11d9739-2784-473b-b96c-87f9dcdd3abd"
+          "earning_id": "55f0b48e-84b8-4b68-87ae-ca4303c73260"
         }
       },
       "error": null,
-      "request_id": "86b5f1d7a754484a8c35505c379e13d7"
+      "request_id": "7667069596bb482082efdbddf02a163f"
     }
   }
 }

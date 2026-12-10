@@ -10,7 +10,7 @@
     "body": {
       "success": false,
       "data": null,
-      "request_id": "0fdf034dde1a40d48fe77a640ac9b7e4",
+      "request_id": "e3232c2a81594c6f8aa83781aa6897f1",
       "error": {
         "code": "EARN_TASK_ALREADY_CLAIMED",
         "message": "You have claimed this task this week.",

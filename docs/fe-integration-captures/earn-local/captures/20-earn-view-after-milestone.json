@@ -38,7 +38,7 @@
         ],
         "referral": {
           "enabled": true,
-          "code": "WQNFSS",
+          "code": "4GGPKK",
           "invited": 3,
           "joined": 3,
           "per_friend": "100.00",
@@ -87,6 +87,7 @@
           {
             "id": "first_transfer",
             "title": "Make your first transfer",
+            "hint": "Send \u20a61,000 or more to someone else this week.",
             "reward": "50.00",
             "state": "claimed"
           }
@@ -96,7 +97,7 @@
         "tasks_reset_at": "2026-12-13T23:00:00Z"
       },
       "error": null,
-      "request_id": "c8e71b4849e1453c918bbb227f403e3a"
+      "request_id": "a34c7855d99243b3926d35b5eb97b98e"
     }
   },
   "note": "The referral rows were seeded, so earned_total (paid referral rewards) is 0.00."

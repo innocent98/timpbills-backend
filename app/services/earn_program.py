@@ -58,6 +58,10 @@ TRANSFER_TYPES = (TransactionType.p2p_sent, TransactionType.bank_transfer)
 QUALIFIED_STATUSES = (ReferralStatus.credited, ReferralStatus.referee_cap_pending)
 DEFAULT_MILESTONES = "3:3000,5:5000,10:15000"
 TASK_MIN_ACCOUNT_AGE = timedelta(hours=24)
+DEFAULT_TASK_MIN_TRANSFER = Decimal("1000")
+# Milestone bonuses count friends who joined from this Lagos date on, so turning
+# TASKS_ENABLED on does not pay bonuses for referrals made before the launch.
+DEFAULT_MILESTONES_FROM = "2026-12-10"
 
 
 def naira(d: Decimal | int | str) -> str:
@@ -121,28 +125,43 @@ def _name_words(name: str | None) -> frozenset[str]:
     )
 
 
-def is_transfer_to_someone_else(db: Session, user: User, tx: Transaction) -> bool:
+def _shares_name(account_name: str | None, full_name: str | None) -> bool:
+    """True when a bank account name looks like this person's name: it shares
+    two of their name words (or all of them, for a one word name). A middle
+    name or a reordered name still matches."""
+    own = _name_words(full_name)
+    to_name = _name_words(account_name)
+    return bool(to_name) and len(to_name & own) >= min(2, len(own) or 1)
+
+
+def _counterparty(db: Session, tx: Transaction) -> UUID | None:
+    row = (
+        db.query(AnchorBookTransfer.counterparty_user_id)
+        .filter(
+            AnchorBookTransfer.transaction_id == tx.id,
+            AnchorBookTransfer.counterparty_user_id.isnot(None),
+        )
+        .first()
+    )
+    return row[0] if row else None
+
+
+def is_transfer_to_someone_else(
+    db: Session, user: User, tx: Transaction, *, not_to: User | None = None
+) -> bool:
     """A P2P send to another user (BVNs are unique per user, so another user is
     another BVN), or a bank transfer to an account that does not carry the
-    user's own name. A bank name sharing two of the user's name words (or all
-    of them, for a one word name) counts as the user's own account, so a
-    middle name or a reordered name does not make it look like someone else."""
+    user's own name. With ``not_to`` (the referrer), a transfer to that person
+    does not count either, so a referrer and a friend cannot pass the same
+    money back and forth to qualify a referral."""
     if tx.type is TransactionType.p2p_sent:
-        other = (
-            db.query(AnchorBookTransfer.counterparty_user_id)
-            .filter(
-                AnchorBookTransfer.transaction_id == tx.id,
-                AnchorBookTransfer.counterparty_user_id.isnot(None),
-            )
-            .first()
-        )
-        return other is not None and other[0] != user.id
+        other = _counterparty(db, tx)
+        return other is not None and other != user.id and (not_to is None or other != not_to.id)
     if tx.type is TransactionType.bank_transfer:
-        to_name = _name_words((tx.meta or {}).get("account_name"))
-        own = _name_words(user.full_name)
-        if not to_name:
+        name = (tx.meta or {}).get("account_name")
+        if not _name_words(name) or _shares_name(name, user.full_name):
             return False
-        return len(to_name & own) < min(2, len(own) or 1)
+        return not_to is None or not _shares_name(name, not_to.full_name)
     return False
 
 
@@ -165,6 +184,11 @@ class EarnProgram:
             )
         return None
 
+    def task_min_transfer(self) -> Decimal:
+        return self._settings.get_decimal(
+            "EARN_TASK_MIN_TRANSFER_NAIRA", default=DEFAULT_TASK_MIN_TRANSFER
+        )
+
     def _task_done(self, user: User, task: TaskDef, start: datetime, end: datetime) -> bool:
         if task.id != "first_transfer":
             return False
@@ -174,6 +198,7 @@ class EarnProgram:
                 Transaction.user_id == user.id,
                 Transaction.type.in_(TRANSFER_TYPES),
                 Transaction.status == TransactionStatus.success,
+                Transaction.amount >= self.task_min_transfer(),
                 Transaction.created_at >= start,
                 Transaction.created_at < end,
             )
@@ -211,6 +236,7 @@ class EarnProgram:
             item: dict[str, Any] = {
                 "id": t.id,
                 "title": t.title,
+                "hint": self._task_hint(t),
                 "reward": money(t.reward),
                 "state": state,
             }
@@ -218,6 +244,11 @@ class EarnProgram:
                 item["locked_text"] = locked.message
             out.append(item)
         return out
+
+    def _task_hint(self, task: TaskDef) -> str:
+        if task.id == "first_transfer":
+            return f"Send {naira(self.task_min_transfer())} or more to someone else this week."
+        return ""
 
     def claim(self, user: User, task_id: str, now: datetime | None = None) -> Earning:
         """Put a done task's reward into the pot. Raises ``TaskError``."""
@@ -272,10 +303,27 @@ class EarnProgram:
                 log.warning("earn: bad milestone setting part=%r", part)
         return sorted(p for p in out if p[0] > 0 and p[1] > 0)
 
+    def milestones_from(self) -> datetime:
+        raw = self._settings.get_str("EARN_MILESTONES_FROM", default=DEFAULT_MILESTONES_FROM)
+        try:
+            day = datetime.strptime((raw or DEFAULT_MILESTONES_FROM).strip(), "%Y-%m-%d").date()
+        except ValueError:
+            log.warning("earn: bad EARN_MILESTONES_FROM=%r", raw)
+            day = datetime.strptime(DEFAULT_MILESTONES_FROM, "%Y-%m-%d").date()
+        return datetime.combine(day, time(), tzinfo=_LAGOS).astimezone(UTC)
+
+    def _qualified(self):
+        return (
+            Referral.status.in_(QUALIFIED_STATUSES),
+            Referral.created_at >= self.milestones_from(),
+        )
+
     def qualified_count(self, user_id: UUID) -> int:
+        """Friends who qualified since ``EARN_MILESTONES_FROM``: they drive the
+        milestone strip."""
         return (
             self._db.query(func.count(Referral.id))
-            .filter(Referral.referrer_user_id == user_id, Referral.status.in_(QUALIFIED_STATUSES))
+            .filter(Referral.referrer_user_id == user_id, *self._qualified())
             .scalar()
             or 0
         )
@@ -289,7 +337,7 @@ class EarnProgram:
             return 0
         q = (
             self._db.query(Referral.referrer_user_id, func.count(Referral.id))
-            .filter(Referral.status.in_(QUALIFIED_STATUSES))
+            .filter(*self._qualified())
             .group_by(Referral.referrer_user_id)
             .having(func.count(Referral.id) >= ms[0][0])
         )
@@ -344,12 +392,37 @@ class EarnProgram:
             "REFERRAL_MIN_TRANSFER_AMOUNT_NAIRA", default=Decimal("5000")
         )
         window = timedelta(days=self._settings.get_int("REFERRAL_QUALIFY_WINDOW_DAYS", default=30))
-        # Only referrals still inside the window (plus a day for transfers that
-        # settle late): older rows can never qualify and would starve new ones.
-        since = datetime.now(UTC) - window - timedelta(days=1)
+        # A bank transfer can still be reversed after it shows success; count it
+        # only once it has stood this long, and only while it is still success.
+        settle = timedelta(
+            hours=self._settings.get_int("REFERRAL_TRANSFER_SETTLE_HOURS", default=24)
+        )
+        now = datetime.now(UTC)
+        settled_before = now - settle
+        # Rows still inside the window (plus settle time and a day for late
+        # success), whose verified friend has a candidate transfer: rows that
+        # cannot qualify never fill the batch.
+        since = now - window - settle - timedelta(days=1)
+        candidate = (
+            self._db.query(Transaction.id)
+            .filter(
+                Transaction.user_id == Referral.referee_user_id,
+                Transaction.type.in_(TRANSFER_TYPES),
+                Transaction.status == TransactionStatus.success,
+                Transaction.amount >= min_amount,
+                Transaction.created_at <= settled_before,
+            )
+            .exists()
+        )
         rows = (
             self._db.query(Referral)
-            .filter(Referral.status == ReferralStatus.pending, Referral.created_at >= since)
+            .join(User, User.id == Referral.referee_user_id)
+            .filter(
+                Referral.status == ReferralStatus.pending,
+                Referral.created_at >= since,
+                User.bvn_bidx.isnot(None),
+                candidate,
+            )
             .order_by(Referral.created_at.asc())
             .limit(limit)
             .all()
@@ -363,7 +436,8 @@ class EarnProgram:
         credited = 0
         for r in rows:
             referee = self._db.get(User, r.referee_user_id)
-            if referee is None:
+            referrer = self._db.get(User, r.referrer_user_id)
+            if referee is None or referrer is None:
                 continue
             signed_up = _aware(referee.created_at) or datetime.now(UTC)
             q = (
@@ -374,10 +448,18 @@ class EarnProgram:
                     Transaction.status == TransactionStatus.success,
                     Transaction.amount >= min_amount,
                     Transaction.created_at <= signed_up + window,
+                    Transaction.created_at <= settled_before,
                 )
                 .order_by(Transaction.created_at.asc())
             )
-            first = next((t for t in q if is_transfer_to_someone_else(self._db, referee, t)), None)
+            first = next(
+                (
+                    t
+                    for t in q
+                    if is_transfer_to_someone_else(self._db, referee, t, not_to=referrer)
+                ),
+                None,
+            )
             if first is None:
                 continue
             try:
@@ -467,7 +549,7 @@ class EarnProgram:
                 "REFERRAL_MIN_TRANSFER_AMOUNT_NAIRA", default=Decimal("5000")
             )
             days = self._settings.get_int("REFERRAL_QUALIFY_WINDOW_DAYS", default=30)
-            how = f"sends {naira(min_tx)} or more to someone within {days} days"
+            how = f"sends {naira(min_tx)} or more to someone other than you within {days} days"
             if trigger == "both":
                 min_bill = self._settings.get_decimal(
                     "REFERRAL_MIN_TX_AMOUNT_NAIRA", default=Decimal("1000")
@@ -477,6 +559,9 @@ class EarnProgram:
             f"You get {naira(per_friend)} when a friend signs up with your code and {how}.",
             f"Your friend gets {naira(friend_gets)} at the same time.",
         ]
+        if trigger != "bill":
+            hours = self._settings.get_int("REFERRAL_TRANSFER_SETTLE_HOURS", default=24)
+            rules.append(f"Rewards for a transfer arrive about {hours} hours after it.")
         if bonuses:
             counts = [str(c) for c, _ in bonuses]
             joined_counts = (

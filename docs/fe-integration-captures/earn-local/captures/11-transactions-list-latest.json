@@ -12,42 +12,42 @@
       "data": {
         "items": [
           {
-            "reference": "202612100957TMPd0d718VB1M0Y5EWS",
+            "reference": "202612101004TMP684942V4XQYNXFG8",
             "type": "reward_clawback",
             "status": "success",
             "amount": "17.50",
             "fee": "0.00",
             "currency": "NGN",
-            "created_at": "2026-12-10T08:57:32.533217Z",
+            "created_at": "2026-12-10T09:04:17.634930Z",
             "category": null,
             "meta": {
               "kind": "cashback",
               "title": "Cashback reversed",
-              "earning_id": "f11d9739-2784-473b-b96c-87f9dcdd3abd"
+              "earning_id": "55f0b48e-84b8-4b68-87ae-ca4303c73260"
             }
           },
           {
-            "reference": "202612100957TMPRd0d7181ZGN5M16V1",
+            "reference": "202612101004TMPR6849423A2D4QM2ZE",
             "type": "refund",
             "status": "success",
             "amount": "1000.00",
             "fee": "0.00",
             "currency": "NGN",
-            "created_at": "2026-12-10T08:57:32.467903Z",
+            "created_at": "2026-12-10T09:04:17.567197Z",
             "category": null,
             "meta": {
               "original_type": "airtime",
-              "original_reference": "202612100957TMPd0d718JYFGT10H8D"
+              "original_reference": "202612101004TMP684942QY5SEVGWV5"
             }
           },
           {
-            "reference": "202612100957TMPd0d718ABND96ERE8",
+            "reference": "202612101004TMP684942946J20G8BA",
             "type": "reward",
             "status": "success",
             "amount": "1117.50",
             "fee": "0.00",
             "currency": "NGN",
-            "created_at": "2026-12-10T08:57:32.382955Z",
+            "created_at": "2026-12-10T09:04:17.371407Z",
             "category": null,
             "meta": {
               "kind": "earnings_move",
@@ -61,26 +61,26 @@
             }
           },
           {
-            "reference": "202612100957TMPd0d718JYFGT10H8D",
+            "reference": "202612101004TMP684942QY5SEVGWV5",
             "type": "airtime",
             "status": "success",
             "amount": "1000.00",
             "fee": "0.00",
             "currency": "NGN",
-            "created_at": "2026-12-10T08:57:31.513749Z",
+            "created_at": "2026-12-10T09:04:17.046571Z",
             "category": "bills",
             "meta": {
               "phone": "08000000301",
               "network": "MTN",
               "service_id": "mtn",
-              "vtpass_transaction_id": "vtp_202612100957"
+              "vtpass_transaction_id": "vtp_202612101004"
             }
           }
         ],
-        "total": 21
+        "total": 4
       },
       "error": null,
-      "request_id": "a62ffc227f324dcb976a7cfd165bddf7"
+      "request_id": "a04958f841b64ba8927c452c4a08aa5a"
     }
   }
 }

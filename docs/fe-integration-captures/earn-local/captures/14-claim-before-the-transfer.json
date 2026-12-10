@@ -10,7 +10,7 @@
     "body": {
       "success": false,
       "data": null,
-      "request_id": "b0b699bf694e4cce80d92187f28bc4ef",
+      "request_id": "f1730bb7e51945d38fc9532603d51f53",
       "error": {
         "code": "EARN_TASK_NOT_DONE",
         "message": "Complete this task first.",
