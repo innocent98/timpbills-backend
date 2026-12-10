@@ -1,0 +1,26 @@
+{
+  "captured_on": "staging",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/admins",
+    "body": {
+      "email": "aml.capture.extra@example.com",
+      "full_name": "Extra",
+      "role": "support",
+      "password": "<password>"
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "CSRF_FAILED",
+        "message": "CSRF check failed",
+        "details": null
+      },
+      "request_id": "8f169109ed5346a19ee6698aadf5ab7c"
+    }
+  }
+}
