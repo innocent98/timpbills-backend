@@ -1,6 +1,6 @@
 # SOP: Transaction gate, payment holds, wallet holds, flags, notes and the user timeline (AML plan Task 6b, 2026-12-10)
 
-> Status: **PR open to `develop`, not merged** (branch `feature/aml-transaction-holds`, cut from `feature/aml-transaction-facts`, so it lands after #135). Migration `202612200004` (off 6a's `202612200003`). Nothing in production was touched. No backfill or setting is needed after merge.
+> Status: **PR open to `develop`, not merged** (branch `feature/aml-transaction-holds`, cut from `feature/aml-transaction-facts`, so it lands after #135). Migration `202612200004` (off `202612200101`, scan to pay #142; re-chained 2026-12-10). Nothing in production was touched. No backfill or setting is needed after merge.
 
 ## What shipped
 - **One checkpoint before money moves.** `TransactionGate` (`app/services/transaction_gate.py`) runs on P2P sends, bank transfers and every purchase. It runs after the spend lock, limit and balance pre-checks and **before anything is written**. When it stops a payment, there is no transaction row, no debit and no provider call.
