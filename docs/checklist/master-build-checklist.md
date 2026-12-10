@@ -468,6 +468,12 @@ Auth: opaque admin session cookie (`require_admin`) + double-submit CSRF
   - [x] Root cause: Termii DND route rejected `C-Alert` sends carrier-side (not our request); app implied email delivery that never existed
   - [x] Tests (9 new) + live captures; SOP `2026-10-13-password-reset-email-delivery.md`; FE guide `fe-integration-guide-password-reset-delivery.md`
   - [ ] Merge to develop, staging smoke (phone + email identifier), then develop to main
+- [x] Signup survives a failed verification code send: 503 `OTP_SEND_FAILED`, register retry with same email + phone + password resumes, SMS failure after email verify no longer 500s (2026-12-10, branch `fix/register-otp-send-failure`)
+  - [x] Root cause: register committed the user, then the email send raised (500); retries hit 409 USER_ALREADY_EXISTS (staging request `cf9ab1afc12c48f4a80ce8925cd3fcb6`)
+  - [x] Tests (13 new, written failing first) + 11 live captures; SOP `2026-12-10-register-otp-send-failure.md`; FE guide `fe-integration-guide-register-otp-send.md`
+  - [x] `.test` email refusal checked: intended (EmailStr special-use domains, 422)
+  - [ ] PR to develop, CI green, merge, staging retry check
+  - [ ] Mobile: keep the form filled on 503; countdown on `email_otp_sent: false`
 
 ## Session resilience (backend) - in review: PR #28 to develop (opened 2026-10-10)
 
