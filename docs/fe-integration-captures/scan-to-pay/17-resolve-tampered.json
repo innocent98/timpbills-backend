@@ -1,0 +1,26 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_scan_to_pay.py. Not a staging capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. One character changed.",
+  "request": {
+    "method": "POST",
+    "path": "/transfers/scan/resolve",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": {
+      "code": "ASAcyZ9vBwOB5WP4CHRAAYLOZGPxIo5n0jQ5-nOPKCkI1gA"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "SCAN_CODE_INVALID",
+        "message": "This is not a Timpbills pay code.",
+        "details": null
+      },
+      "request_id": "989823b0b9724ff38c32ca59e5097159"
+    }
+  }
+}

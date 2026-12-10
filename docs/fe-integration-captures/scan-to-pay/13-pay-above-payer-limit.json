@@ -1,0 +1,32 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_scan_to_pay.py. Not a staging capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. Payer is tier 1 (N50,000 a day): the send refuses with the existing error.",
+  "request": {
+    "method": "POST",
+    "path": "/transfers/p2p",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN",
+      "X-Pin-Token": "PLACEHOLDER-PIN-TOKEN",
+      "Idempotency-Key": "PLACEHOLDER-IDEMPOTENCY-KEY"
+    },
+    "body": {
+      "recipient_ref": "PLACEHOLDER-RECIPIENT-REF",
+      "amount": "60000.00"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "TRANSFER_LIMIT_EXCEEDED",
+        "message": "The most you can send at once is \u20a650,000.",
+        "details": {
+          "limit": "per_transaction",
+          "remaining": "50000.00"
+        }
+      },
+      "request_id": "a1ca04a7b56d4cdfbd8c5d5f8f1a09f9"
+    }
+  }
+}

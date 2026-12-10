@@ -1,0 +1,26 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_scan_to_pay.py. Not a staging capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. A genuine request code minted with an expiry one minute ago.",
+  "request": {
+    "method": "POST",
+    "path": "/transfers/scan/resolve",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": {
+      "code": "ATcXD3VagllodE09d8Qqbv1XD3kMmX3r7rOC6cod7TomXgyjKe5QinDZ9AgQR8-9nmLw"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "SCAN_CODE_EXPIRED",
+        "message": "This code has expired. Ask for a new one.",
+        "details": null
+      },
+      "request_id": "e2a6b5e652d64505bc8604acd2fe058f"
+    }
+  }
+}

@@ -79,7 +79,7 @@ class ScanToPayService:
 
     async def resolve(self, payer: User, text: str) -> dict:
         """A scanned code to a ``recipient_ref`` bound to the payer. Spends the
-        lookup budget; an unreachable payee is a miss (S6). Fails closed when
+        lookup budget (S6); no outcome feeds the miss lock. Fails closed when
         Redis is down."""
         rec = self._recipients
         try:
@@ -95,8 +95,10 @@ class ScanToPayService:
             try:
                 payee = rec.resolve_by_id(scanned.user_id, payer.id)
             except RecipientNotFound:
-                await rec.record_miss(payer.id)
-                log.info("scan resolve outcome=miss payer=%s", payer.id)
+                # Not a lookup miss: only the server mints codes, so a sealed
+                # code cannot enumerate anyone, and counting it would let one
+                # stale sticker lock the payer out of lookup for an hour.
+                log.info("scan resolve outcome=unreachable payer=%s", payer.id)
                 raise
         except RedisError as exc:
             log.error("scan resolve throttle unavailable err=%s", type(exc).__name__)

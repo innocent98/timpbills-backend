@@ -1,0 +1,27 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_scan_to_pay.py. Not a staging capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/transfers/scan/my-code",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "kind": "static",
+        "code": "AVD1YitBGbXMeb8qHkgFQfNAbjJJuDVZFa5rVuVxQXMKsKs",
+        "qr_text": "https://timpbills.com/pay/AVD1YitBGbXMeb8qHkgFQfNAbjJJuDVZFa5rVuVxQXMKsKs",
+        "name": "Capture Payer",
+        "amount": null,
+        "expires_at": null
+      },
+      "error": null,
+      "request_id": "066ce20672024da0b602e41ef547b23a"
+    }
+  }
+}

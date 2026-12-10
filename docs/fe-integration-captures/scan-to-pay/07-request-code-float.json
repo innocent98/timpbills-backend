@@ -1,0 +1,39 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_scan_to_pay.py. Not a staging capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. Amounts are strings, never floats.",
+  "request": {
+    "method": "POST",
+    "path": "/transfers/scan/request-code",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": {
+      "amount": 5000.5
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "VALIDATION_ERROR",
+        "message": "Validation failed",
+        "details": [
+          {
+            "type": "value_error",
+            "loc": [
+              "body",
+              "amount"
+            ],
+            "msg": "Value error, amount must be a string",
+            "input": 5000.5,
+            "ctx": {
+              "error": {}
+            }
+          }
+        ]
+      },
+      "request_id": "26aad5b3eb6242d6b0bdb6ed32c1dd59"
+    }
+  }
+}

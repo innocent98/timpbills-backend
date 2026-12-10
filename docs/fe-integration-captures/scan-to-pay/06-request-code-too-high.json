@@ -1,0 +1,26 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_scan_to_pay.py. Not a staging capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/transfers/scan/request-code",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": {
+      "amount": "5000000.01"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "AMOUNT_TOO_HIGH",
+        "message": "The most you can ask for is \u20a65,000,000.",
+        "details": null
+      },
+      "request_id": "a1cd9622577f4be2b72184d29af12db5"
+    }
+  }
+}

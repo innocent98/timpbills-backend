@@ -78,14 +78,15 @@ settlement and fees are a later decision (S1). The kind byte leaves room.
 1. Gates: the router's supported app and Anchor rollout, full auth gates, and the caller's
    own `ensure_ready` (same as lookup).
 2. Throttle: the **same** lookup budget as phone or account lookup (20 a minute, 100 a day,
-   miss lock after 10 misses an hour). One budget for "find a person".
+   refused while the lookup miss lock is on). One budget for "find a person".
 3. Open the code. Bad base64, wrong length, unknown version, failed tag: 400
    `SCAN_CODE_INVALID`. A request code past its expiry: 400 `SCAN_CODE_EXPIRED`.
 4. The caller's own code: 422 `CANNOT_SEND_TO_SELF` (the existing code and copy).
 5. Re-validate the payee with the existing reachability rule (`resolve_by_id`): active, not
    deleted or anonymised, on Anchor, account active, not suspended or closed, inside the
-   rollout. Anything else is the existing byte-identical 404 `RECIPIENT_NOT_FOUND`, and counts
-   as a miss. A restricted payee still resolves (restricted users still receive).
+   rollout. Anything else is the existing byte-identical 404 `RECIPIENT_NOT_FOUND`. It does not
+   feed the miss lock (changed after the Opus review: a sealed code cannot enumerate anyone,
+   and a stale sticker scanned ten times would otherwise lock the payer out for an hour). A restricted payee still resolves (restricted users still receive).
 6. Return `recipient_ref` (the phase 5 signed token, 10 minutes, bound to the payer), the
    payee's BVN name (N4: no phone, account number or id), `kind`, `amount` (null for static)
    and `code_expires_at` (null for static).
@@ -95,7 +96,7 @@ settlement and fees are a later decision (S1). The kind byte leaves room.
 | Risk | Control |
 |---|---|
 | Forged or tampered code | AES-SIV tag: 400 `SCAN_CODE_INVALID`; the payee cannot be guessed |
-| Enumerating accounts through resolve | impossible to mint a valid code for someone else; resolve also spends the lookup budget and misses feed the lock |
+| Enumerating accounts through resolve | impossible to mint a valid code for someone else; resolve also spends the lookup budget |
 | Stretched expiry or changed amount | both are inside the sealed part |
 | Old request code | 15 minute expiry, 400 `SCAN_CODE_EXPIRED` |
 | Scanning your own code | 422 `CANNOT_SEND_TO_SELF` |
@@ -125,7 +126,7 @@ send then returns the existing `TRANSFER_LIMIT_EXCEEDED` with the remaining amou
 | S3 | Static code | Never expires; no "reset my code" in v1 | An epoch byte (always 0) is reserved; a reset can come later without breaking codes |
 | S4 | Request code | 15 minutes, ₦50 to ₦5m, not single use, amount prefilled and locked in the app, not enforced by the server | The payer may send any amount to anyone anyway; single use would need a stored row and a send hook, addable later |
 | S5 | Note in the QR | No note | Keeps the QR small; the payer can still add a note when sending |
-| S6 | Resolve throttle | Shares the lookup budget; a valid code whose payee cannot receive counts as a miss; an invalid code does not | Same rules people already live under |
+| S6 | Resolve throttle | Shares the lookup budget (20 a minute, 100 a day, and is refused while the miss lock is on); no resolve outcome adds a miss | Codes cannot enumerate anyone, so misses would only lock out honest payers |
 | S7 | Own code | 422 `CANNOT_SEND_TO_SELF` | Existing code and copy |
 | S8 | Key | Derived from `SECRET_KEY` (HKDF, own label); rotating `SECRET_KEY` voids printed codes | Version byte allows a dedicated key as v2 |
 | S9 | What resolve shows | BVN name only (N4) | Same as lookup |

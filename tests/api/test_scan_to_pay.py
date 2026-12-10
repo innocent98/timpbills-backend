@@ -203,7 +203,7 @@ async def test_resolve_expired_request_code(client, db_session):
 
 
 @pytest.mark.asyncio
-async def test_unreachable_payees_get_the_lookup_404_and_count_as_misses(client, db_session):
+async def test_unreachable_payees_get_the_lookup_404_but_are_not_misses(client, db_session):
     sender, _, headers, _ = await _setup(client, db_session)
     targets = [
         make_user(db_session, access_state=UserAccessState.suspended),
@@ -220,7 +220,8 @@ async def test_unreachable_payees_get_the_lookup_404_and_count_as_misses(client,
         r = await _resolve(client, headers, sc.seal_static(t.id))
         assert r.status_code == 404, r.text
         assert r.json()["error"] == lookup_404.json()["error"]
-    assert await _misses(client, sender) == len(targets) + 1
+    # only the phone lookup above was a miss
+    assert await _misses(client, sender) == 1
 
 
 @pytest.mark.asyncio
