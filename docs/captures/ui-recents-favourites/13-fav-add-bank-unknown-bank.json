@@ -1,0 +1,29 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_recents_favourites.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/favourites",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": {
+      "kind": "bank",
+      "account_number": "3003386977",
+      "bank_code": "9X9",
+      "name": "X"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "BANK_NOT_SUPPORTED",
+        "message": "This bank is not supported.",
+        "details": null
+      },
+      "request_id": "3974ee6626f44a0ea73291dc21dbd29f"
+    }
+  }
+}

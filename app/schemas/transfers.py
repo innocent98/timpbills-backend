@@ -58,3 +58,15 @@ class P2PSendResponse(BaseModel):
     recipient_name: str
     narration: str | None
     created_at: datetime
+
+
+class RecentRecipientOut(BaseModel):
+    recipient_ref: str
+    name: str
+    phone_masked: str
+    account_number: str | None
+    last_sent_at: datetime
+
+
+class RecentRecipientsResponse(BaseModel):
+    recipients: list[RecentRecipientOut]
