@@ -1,0 +1,17 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/transactions/export?limit=5",
+    "headers": null,
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "text/csv; charset=utf-8",
+      "content-disposition": "attachment; filename=\"transactions-20261210-081201.csv\"",
+      "cache-control": "no-store"
+    },
+    "body": "see 17-export-csv-finance-no-contacts.csv"
+  }
+}

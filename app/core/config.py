@@ -65,6 +65,10 @@ class Settings(BaseSettings):
     # mobile client whose response was lost retries with the old token).
     # 0 disables the grace and restores strict replay -> revoke_all.
     REFRESH_REUSE_GRACE_SECONDS: int = 60
+    # AML Task 6a: key for the bank counterparty hash in transaction_facts. Unset
+    # means a key derived from SECRET_KEY. Set it once, before facts build up,
+    # and never change it (a new key breaks the account history the rules use).
+    AML_COUNTERPARTY_HASH_KEY: str | None = None
 
     # CORS origins for frontend + public deletion page.
     # In development, localhost suffices. In staging/production, the env var

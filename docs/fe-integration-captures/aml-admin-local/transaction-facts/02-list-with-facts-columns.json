@@ -1,0 +1,78 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/transactions?limit=10",
+    "headers": null,
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "reference": "202612100912TMPa89d49V9HRH9DFXH",
+            "type": "wallet_funding",
+            "status": "processing",
+            "amount": "5000.00",
+            "customer_name": "Ada Demo",
+            "created_at": "2026-12-10T08:12:01.212751+00:00",
+            "direction": "in",
+            "counterparty_name": null,
+            "counterparty_mask": null
+          },
+          {
+            "reference": "202612100912TMPa89d49SSJYTY5S7A",
+            "type": "wallet_funding",
+            "status": "pending",
+            "amount": "40000.00",
+            "customer_name": "Ada Demo",
+            "created_at": "2026-12-10T08:12:00.990696+00:00",
+            "direction": "in",
+            "counterparty_name": "DAYO DEMO",
+            "counterparty_mask": "******3210"
+          },
+          {
+            "reference": "202612100912TMPI3a4a285P9QBEMWFR",
+            "type": "p2p_received",
+            "status": "success",
+            "amount": "1500.00",
+            "customer_name": "Bola Demo",
+            "created_at": "2026-12-10T08:12:00.987379+00:00",
+            "direction": "in",
+            "counterparty_name": "Ada Demo",
+            "counterparty_mask": null
+          },
+          {
+            "reference": "202612100912TMPTa89d49RQRK181VJ5",
+            "type": "p2p_sent",
+            "status": "pending",
+            "amount": "1500.00",
+            "customer_name": "Ada Demo",
+            "created_at": "2026-12-10T08:12:00.981056+00:00",
+            "direction": "out",
+            "counterparty_name": "Bola Demo",
+            "counterparty_mask": null
+          },
+          {
+            "reference": "202612100912TMPBa89d49PBET61TKSA",
+            "type": "bank_transfer",
+            "status": "pending",
+            "amount": "25000.00",
+            "customer_name": "Ada Demo",
+            "created_at": "2026-12-10T08:12:00.963707+00:00",
+            "direction": "out",
+            "counterparty_name": "CHI DEMO",
+            "counterparty_mask": "******6789"
+          }
+        ],
+        "total": 5,
+        "limit": 10,
+        "offset": 0
+      },
+      "error": null,
+      "request_id": "58deba98205e43f0be1f5cd959e7db70"
+    }
+  }
+}

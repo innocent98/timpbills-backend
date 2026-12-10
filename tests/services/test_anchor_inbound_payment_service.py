@@ -380,3 +380,21 @@ def test_logs_never_contain_counterparty_name_or_account(db_session, log_lines):
     _txn(db_session, fake, fake.transaction_id_for(ok))
     blob = "\n".join(m for _, m in log_lines)
     assert SENDER not in blob and SENDER_ACCT not in blob
+
+
+def test_settled_payment_writes_in_fact_with_hashed_sender_account(db_session):
+    """AML Task 6a: same key as the transfer path for the same sender account."""
+    from app.db.models.transaction_fact import TransactionFact
+    from app.services import transaction_facts_service as facts
+
+    _setup(db_session)
+    fake = FakeAnchorClient()
+    pid = fake.add_payment(DEP, 10000, sender_name=SENDER, sender_account=SENDER_ACCT)
+    _txn(db_session, fake, fake.transaction_id_for(pid))
+    db_session.commit()
+    tx = db_session.query(Transaction).one()
+    f = db_session.query(TransactionFact).filter_by(transaction_id=tx.id).one()
+    assert f.direction == "in"
+    assert f.counterparty_key == facts.bank_key(SENDER_ACCT)
+    assert f.counterparty_name == SENDER
+    assert SENDER_ACCT not in str(f.counterparty_key) + str(f.counterparty_mask)

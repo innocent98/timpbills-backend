@@ -1,0 +1,45 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/transactions?references=202612100912TMPBa89d49PBET61TKSA%2C202612100912TMPI3a4a285P9QBEMWFR",
+    "headers": null,
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "reference": "202612100912TMPI3a4a285P9QBEMWFR",
+            "type": "p2p_received",
+            "status": "success",
+            "amount": "1500.00",
+            "customer_name": "Bola Demo",
+            "created_at": "2026-12-10T08:12:00.987379+00:00",
+            "direction": "in",
+            "counterparty_name": "Ada Demo",
+            "counterparty_mask": null
+          },
+          {
+            "reference": "202612100912TMPBa89d49PBET61TKSA",
+            "type": "bank_transfer",
+            "status": "pending",
+            "amount": "25000.00",
+            "customer_name": "Ada Demo",
+            "created_at": "2026-12-10T08:12:00.963707+00:00",
+            "direction": "out",
+            "counterparty_name": "CHI DEMO",
+            "counterparty_mask": "******6789"
+          }
+        ],
+        "total": 2,
+        "limit": 20,
+        "offset": 0
+      },
+      "error": null,
+      "request_id": "4f24b7e6fe1d42998296f6ca5a950e40"
+    }
+  }
+}
