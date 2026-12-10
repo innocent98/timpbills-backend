@@ -94,6 +94,13 @@ def upgrade() -> None:
     op.create_index(
         "ix_qr_requests_requester_created", "qr_payment_requests", ["requester_id", "created_at"]
     )
+    op.create_index(
+        "uq_qr_requests_transaction",
+        "qr_payment_requests",
+        ["transaction_id"],
+        unique=True,
+        postgresql_where=sa.text("transaction_id IS NOT NULL"),
+    )
     op.create_table(
         "qr_business_name_events",
         sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),
@@ -120,6 +127,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.drop_index("ix_qr_business_name_events_user", table_name="qr_business_name_events")
     op.drop_table("qr_business_name_events")
+    op.drop_index("uq_qr_requests_transaction", table_name="qr_payment_requests")
     op.drop_index("ix_qr_requests_requester_created", table_name="qr_payment_requests")
     op.drop_index("ix_qr_requests_requester_status", table_name="qr_payment_requests")
     op.drop_table("qr_payment_requests")

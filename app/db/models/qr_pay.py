@@ -19,6 +19,7 @@ from sqlalchemy import (
     Numeric,
     String,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import UUID
 
@@ -72,6 +73,14 @@ class QrPaymentRequest(Base, TimestampMixin):
         ),
         Index("ix_qr_requests_requester_status", "requester_id", "status"),
         Index("ix_qr_requests_requester_created", "requester_id", "created_at"),
+        # One transfer settles at most one request.
+        Index(
+            "uq_qr_requests_transaction",
+            "transaction_id",
+            unique=True,
+            postgresql_where=text("transaction_id IS NOT NULL"),
+            sqlite_where=text("transaction_id IS NOT NULL"),
+        ),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)

@@ -144,7 +144,12 @@ class QrRequestLedger:
             req.resolved_at = now
             changed = True
         if changed:
-            self._db.commit()
+            try:
+                self._db.commit()
+            except IntegrityError:
+                # The send was linked to another request meanwhile (unique
+                # transaction_id): leave this row as it is in the DB.
+                self._db.rollback()
 
     def _find_send(self, req: QrPaymentRequest) -> Transaction | None:
         """The payer's send to the requester since the claim, for exactly the
@@ -234,8 +239,20 @@ class QrRequestLedger:
         raise QrRequestPaid()
 
     def release(self, request_id: UUID, payer_id: UUID) -> None:
-        """Undo this payer's claim (nothing moved). Commits."""
+        """Undo this payer's claim when nothing moved. If a matching send is
+        found after all, settle from it instead. Commits."""
         self._db.rollback()
+        req = self.get(request_id)
+        if (
+            req is None
+            or req.status != QrRequestStatus.paying
+            or req.payer_id != payer_id
+            or req.transaction_id is not None
+        ):
+            return
+        if self._find_send(req) is not None:
+            self.settle(req)
+            return
         self._db.execute(
             update(QrPaymentRequest)
             .execution_options(synchronize_session=False)
@@ -261,7 +278,13 @@ class QrRequestLedger:
         if req is None or req.payer_id != payer_id or req.status != QrRequestStatus.paying:
             return
         req.transaction_id = tx.id
-        self._db.commit()
+        try:
+            self._db.commit()
+        except IntegrityError:
+            # Already linked to another request (unique transaction_id): keep
+            # the claim; settle or the stale rule decides it later.
+            self._db.rollback()
+            return
         self.settle(req)
 
 
@@ -399,7 +422,10 @@ class ScanToPayService:
         self._name_event(profile.user_id, old, None, admin_id=admin_id)
         profile.business_name = None
         profile.business_name_set_at = None
-        profile.business_epoch = (profile.business_epoch + 1) % (MAX_EPOCH + 1)
+        # Saturates, never wraps (a wrap would revive old stickers). Removal
+        # needs a name, and setting one is capped at 5 a day, so the cap is
+        # out of reach in practice.
+        profile.business_epoch = min(profile.business_epoch + 1, MAX_EPOCH)
         return old
 
     def admin_clear_business_name(self, user_id: UUID, admin_id: UUID) -> str | None:

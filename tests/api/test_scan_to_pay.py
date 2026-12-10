@@ -440,6 +440,39 @@ async def test_a_linked_send_is_not_reused_for_a_second_request(client, db_sessi
     assert row.status == "pending" and row.transaction_id is None
 
 
+@pytest.mark.asyncio
+async def test_release_never_reopens_a_request_whose_money_moved(client, db_session):
+    me, payee, headers, pin = await _setup(client, db_session)
+    req = _svc(db_session, client).create_request(payee, Decimal("700"))
+    ref = (await _resolve(client, headers, req["code"])).json()["data"]["recipient_ref"]
+    assert (await _pay(client, headers, pin, ref, "700.00")).status_code == 200
+    (tx,) = _sent(db_session)
+    row = _row(db_session, req)
+    row.status, row.transaction_id, row.paid_at, row.resolved_at = "paying", None, None, None
+    db_session.commit()
+    QrRequestLedger(db_session).release(UUID(req["id"]), me.id)
+    row = _row(db_session, req)
+    assert row.status == "paid" and row.transaction_id == tx.id
+
+
+@pytest.mark.asyncio
+async def test_one_transfer_settles_at_most_one_request(client, db_session):
+    me, payee, headers, pin = await _setup(client, db_session)
+    svc = _svc(db_session, client)
+    first = svc.create_request(payee, Decimal("700"))
+    ref = (await _resolve(client, headers, first["code"])).json()["data"]["recipient_ref"]
+    assert (await _pay(client, headers, pin, ref, "700.00")).status_code == 200
+    (tx,) = _sent(db_session)
+    second = svc.create_request(payee, Decimal("700"))
+    rid = UUID(second["id"])
+    ledger = QrRequestLedger(db_session)
+    ledger.claim(rid, payer_id=me.id, recipient_id=payee.id, amount=Decimal("700"))
+    ledger.record(rid, me.id, tx)
+    row = _row(db_session, second)
+    assert row.status == "paying" and row.transaction_id is None
+    assert _row(db_session, first).transaction_id == tx.id
+
+
 # ── business QR ────────────────────────────────────────────────────────────
 
 
