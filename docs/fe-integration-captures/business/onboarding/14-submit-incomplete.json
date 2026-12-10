@@ -1,0 +1,67 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/businesses/13d50ac9-29d7-4be1-a27a-1274c0a006a9/submit"
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "SUBMIT_INCOMPLETE",
+        "message": "Some details are still needed before you can submit.",
+        "details": {
+          "missing": [
+            {
+              "code": "OWNERSHIP_INCOMPLETE",
+              "message": "List everyone who owns 5% or more of the business.",
+              "threshold": 5,
+              "unlisted_percent": "40.00"
+            },
+            {
+              "code": "DOCUMENT_MISSING",
+              "message": "Upload this document.",
+              "doc_type": "CERTIFICATE_OF_INCORPORATION"
+            },
+            {
+              "code": "DOCUMENT_MISSING",
+              "message": "Upload this document.",
+              "doc_type": "FORM_CAC_2"
+            },
+            {
+              "code": "DOCUMENT_MISSING",
+              "message": "Upload this document.",
+              "doc_type": "FORM_CAC_3"
+            },
+            {
+              "code": "DOCUMENT_MISSING",
+              "message": "Upload this document.",
+              "doc_type": "FORM_CAC_7"
+            },
+            {
+              "code": "DOCUMENT_MISSING",
+              "message": "Upload this document.",
+              "doc_type": "MEMORANDUM_OF_ASSOCIATION"
+            },
+            {
+              "code": "DOCUMENT_MISSING",
+              "message": "Upload this document.",
+              "doc_type": "RC_NUMBER"
+            },
+            {
+              "code": "DOCUMENT_MISSING",
+              "message": "Upload this document.",
+              "doc_type": "TIN"
+            },
+            {
+              "code": "DOCUMENT_MISSING",
+              "message": "Upload this document.",
+              "doc_type": "PROOF_OF_ADDRESS"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

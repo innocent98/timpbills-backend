@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/businesses/13d50ac9-29d7-4be1-a27a-1274c0a006a9/officers",
+    "json": {
+      "is_director": false,
+      "first_name": "Chidi",
+      "last_name": "Placeholder",
+      "date_of_birth": "1985-07-09",
+      "bvn": "22200000033",
+      "id_type": "PASSPORT",
+      "id_number": "A00000077",
+      "is_owner": true,
+      "percentage_owned": "40"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "success": true,
+      "data": {
+        "officer": {
+          "id": "b72ecb03-9cdd-4454-9701-0d13bbc6d0ce",
+          "is_self": false,
+          "is_director": false,
+          "is_owner": true,
+          "first_name": "Chidi",
+          "middle_name": null,
+          "last_name": "Placeholder",
+          "date_of_birth": "1985-07-09",
+          "nationality": "NG",
+          "title": null,
+          "email": null,
+          "phone": null,
+          "address": null,
+          "percentage_owned": "40.00",
+          "bvn": "****0033",
+          "id_type": "PASSPORT",
+          "id_number": "****0077",
+          "nin": null,
+          "details_status": "ok"
+        }
+      },
+      "error": null
+    }
+  }
+}

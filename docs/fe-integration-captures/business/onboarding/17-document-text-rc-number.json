@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/businesses/13d50ac9-29d7-4be1-a27a-1274c0a006a9/documents",
+    "form": {
+      "doc_type": "RC_NUMBER",
+      "text_value": "RC1234567"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "success": true,
+      "data": {
+        "document": {
+          "id": "ea5dcdd4-cdc8-448c-8490-4b28775a2b5c",
+          "doc_type": "RC_NUMBER",
+          "status": "uploaded",
+          "text_value": "RC1234567",
+          "mime": null,
+          "size_bytes": null,
+          "uploaded_at": "2026-12-10T09:48:46.684288+00:00"
+        }
+      },
+      "error": null
+    }
+  }
+}

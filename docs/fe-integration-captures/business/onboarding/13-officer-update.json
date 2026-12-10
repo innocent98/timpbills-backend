@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/api/v1/businesses/13d50ac9-29d7-4be1-a27a-1274c0a006a9/officers/4ff2af28-0a4d-49e6-95ac-2d4331a89028",
+    "json": {
+      "title": "Managing Director",
+      "email": "bola@placeholder.example"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "officer": {
+          "id": "4ff2af28-0a4d-49e6-95ac-2d4331a89028",
+          "is_self": false,
+          "is_director": true,
+          "is_owner": false,
+          "first_name": "Bola",
+          "middle_name": null,
+          "last_name": "Placeholder",
+          "date_of_birth": "1985-07-09",
+          "nationality": "NG",
+          "title": "Managing Director",
+          "email": "bola@placeholder.example",
+          "phone": null,
+          "address": null,
+          "percentage_owned": null,
+          "bvn": "****0022",
+          "id_type": "PASSPORT",
+          "id_number": "****0077",
+          "nin": "****0099",
+          "details_status": "ok"
+        }
+      },
+      "error": null
+    }
+  }
+}

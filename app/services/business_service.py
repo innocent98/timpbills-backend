@@ -12,7 +12,10 @@ Rules this service enforces (decisions in brackets):
 * everyone holding the owner threshold (5%) or more must be listed (B5);
 * documents are typed, size and content checked, sealed at rest (B16);
 * edits only in ``draft`` or ``changes_requested``; after verification an edit
-  sends the business back to review and it keeps receiving (B18).
+  sends the business back to review and it keeps receiving (B18), and an
+  officer change there must still meet the officer and ownership rules;
+* every write locks the business row first, so a concurrent admin move or a
+  second submit cannot be overwritten.
 
 Customer facing text is neutral: no screening, AML, alert, case or
 investigation words, and no dashes (plan constraints).
@@ -28,9 +31,10 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.pii_crypto import blind_index, encrypt_pii
+from app.core.pii_crypto import blind_index, decrypt_pii, encrypt_pii
 from app.core.sealed_bytes import seal_bytes
 from app.db.models._enums import (
     BusinessActorType,
@@ -192,9 +196,15 @@ class BusinessService:
             return open_rows[0]
         return rows[0] if rows else None
 
-    def owned(self, user: User, business_id: uuid.UUID) -> Business:
-        """Someone else's id answers exactly like a missing one."""
-        b = self._db.get(Business, business_id)
+    def owned(self, user: User, business_id: uuid.UUID, *, for_update: bool = False) -> Business:
+        """Someone else's id answers exactly like a missing one.
+
+        ``for_update`` takes the row lock (every write path does), and reloads
+        the row so the status checked after it is the committed one."""
+        stmt = select(Business).where(Business.id == business_id)
+        if for_update:
+            stmt = stmt.with_for_update().execution_options(populate_existing=True)
+        b = self._db.execute(stmt).scalar_one_or_none()
         if b is None or b.owner_user_id != user.id:
             raise _err(*NOT_FOUND)
         return b
@@ -216,6 +226,7 @@ class BusinessService:
             self._db.execute(
                 select(BusinessDocument)
                 .where(BusinessDocument.business_id == business.id)
+                .where(BusinessDocument.superseded_at.is_(None))
                 .order_by(BusinessDocument.created_at)
             )
             .scalars()
@@ -270,7 +281,14 @@ class BusinessService:
         fields["expected_monthly_volume"] = data.expected_monthly_volume.value
         b = Business(owner_user_id=user.id, **fields)
         self._db.add(b)
-        self._db.flush()
+        try:
+            self._db.flush()
+        except IntegrityError:
+            # Two creates at once: the one open profile index stops the second.
+            self._db.rollback()
+            if self.current(user) is not None:
+                raise _err("BUSINESS_EXISTS", 409, "You already have a business profile.") from None
+            raise
         record_creation(self._db, b, user_id=user.id)
         self._db.commit()
         self._db.refresh(b)
@@ -295,7 +313,7 @@ class BusinessService:
             )
 
     def update(self, user: User, business_id: uuid.UUID, data: BusinessUpdate) -> Business:
-        b = self.owned(user, business_id)
+        b = self.owned(user, business_id, for_update=True)
         self._begin_edit(b)
         changes = data.model_dump(exclude_unset=True)
         if not changes:
@@ -319,18 +337,46 @@ class BusinessService:
 
     # ── officers ──────────────────────────────────────────────────────────
 
-    def _owner_identity(self, user: User) -> tuple[str, str, Any]:
-        """First name, last name and date of birth from the verified record."""
+    def _owner_identity(self, user: User) -> tuple[str, str | None, str, Any]:
+        """First, middle and last name and date of birth from the verified record."""
         row = self._db.execute(
             select(AnchorAccount).where(AnchorAccount.user_id == user.id)
         ).scalar_one_or_none()
         first = row.first_name if row is not None else None
+        middle = row.middle_name if row is not None else None
         last = row.last_name if row is not None else None
         if not first or not last:
             parts = (user.full_name or "").split()
             first = first or (parts[0] if parts else "")
             last = last or (parts[-1] if len(parts) > 1 else "")
-        return first, last, user.date_of_birth
+        return first, middle, last, user.date_of_birth
+
+    def _check_self_nin(self, user: User, nin: str | None) -> None:
+        if nin and user.nin_bidx is not None and blind_index(nin) != user.nin_bidx:
+            raise _err(
+                "OWNER_DETAILS_MISMATCH",
+                422,
+                "The NIN does not match the one on your Timpbills account.",
+            )
+
+    def _run_identity_check(self, officer: BusinessOfficer, *, bvn: str, nin: str | None) -> None:
+        officer.identity_check = self._checker.check(officer, bvn=bvn, nin=nin).status.value
+
+    def _check_structure(self, b: Business) -> None:
+        """After verification an officer change keeps the business inside the
+        officer and ownership rules: it is still receiving while in review."""
+        if BusinessStatus(b.status) not in EDITABLE_AFTER_VERIFICATION:
+            return
+        self._db.flush()
+        missing = self._officer_missing(b, self.officers(b))
+        if missing:
+            self._db.rollback()
+            raise _err(
+                "CHANGE_INCOMPLETE",
+                422,
+                "This change would leave your business details incomplete.",
+                missing=missing,
+            )
 
     def _check_roles(self, is_director: bool, is_owner: bool, share: Decimal | None) -> None:
         if not (is_director or is_owner):
@@ -345,7 +391,7 @@ class BusinessService:
     def add_officer(
         self, user: User, business_id: uuid.UUID, data: OfficerCreate
     ) -> BusinessOfficer:
-        b = self.owned(user, business_id)
+        b = self.owned(user, business_id, for_update=True)
         self._begin_edit(b)
         self._check_roles(data.is_director, data.is_owner, data.percentage_owned)
         bvn_bidx = blind_index(data.bvn)
@@ -373,13 +419,19 @@ class BusinessService:
             percentage_owned=data.percentage_owned,
         )
         if is_self:
-            first, last, dob = self._owner_identity(user)
+            first, middle, last, dob = self._owner_identity(user)
+            if dob is None or not first or not last:
+                # Never taken from the request: the owner officer is the
+                # verified person, nothing they type in.
+                raise _err(
+                    "OWNER_DETAILS_UNAVAILABLE",
+                    422,
+                    "We could not load your verified details. Please contact support.",
+                )
+            self._check_self_nin(user, data.nin)
             officer.user_id = user.id
-            officer.first_name, officer.last_name = first, last
-            officer.middle_name = None
-            officer.date_of_birth = dob or data.date_of_birth
-            if officer.date_of_birth is None:
-                raise _err("OFFICER_DETAILS_REQUIRED", 422, "Enter your date of birth.")
+            officer.first_name, officer.middle_name, officer.last_name = first, middle, last
+            officer.date_of_birth = dob
         else:
             if not data.first_name or not data.last_name or data.date_of_birth is None:
                 raise _err(
@@ -393,15 +445,26 @@ class BusinessService:
             # A director who is also a Timpbills user is linked (for monitoring);
             # nothing about that user is revealed to the owner.
             other = self._db.execute(
-                select(User.id).where(User.bvn_bidx == bvn_bidx)
+                select(User.id).where(User.bvn_bidx == bvn_bidx).limit(1)
             ).scalar_one_or_none()
             officer.user_id = other
         officer.set_bvn(data.bvn)
         officer.set_id_number(data.id_type, data.id_number)
         officer.set_nin(data.nin)
-        result = self._checker.check(officer, bvn=data.bvn, nin=data.nin)
-        officer.identity_check = result.status.value
+        self._run_identity_check(officer, bvn=data.bvn, nin=data.nin)
+        # Removing and adding a person again must not clear an open check.
+        earlier = self._db.execute(
+            select(BusinessOfficer.screening)
+            .where(BusinessOfficer.business_id == b.id)
+            .where(BusinessOfficer.bvn_bidx == bvn_bidx)
+            .where(BusinessOfficer.screening != OfficerScreening.not_run.value)
+            .order_by(BusinessOfficer.created_at.desc())
+            .limit(1)
+        ).scalar_one_or_none()
+        if earlier is not None:
+            officer.screening = earlier
         self._db.add(officer)
+        self._check_structure(b)
         self._finish_edit(b, user, "officers_changed")
         self._db.commit()
         self._db.refresh(officer)
@@ -416,7 +479,7 @@ class BusinessService:
     def update_officer(
         self, user: User, business_id: uuid.UUID, officer_id: uuid.UUID, data: OfficerUpdate
     ) -> BusinessOfficer:
-        b = self.owned(user, business_id)
+        b = self.owned(user, business_id, for_update=True)
         self._begin_edit(b)
         o = self._owned_officer(b, officer_id)
         changes = data.model_dump(exclude_unset=True)
@@ -434,19 +497,31 @@ class BusinessService:
             o.email = str(changes["email"]) if changes["email"] else None
         if "address" in changes:
             o.address = data.address.model_dump() if data.address else None
+        identity_changed = False
         if data.id_number is not None:
             o.set_id_number(data.id_type or o.id_type, data.id_number)
+            identity_changed = True
         elif data.id_type is not None:
             raise _err("ID_NUMBER_REQUIRED", 422, "Enter the number on the new ID document.")
         if "nin" in changes:
+            if o.user_id == user.id:
+                self._check_self_nin(user, data.nin)
             o.set_nin(data.nin)
+            identity_changed = True
+        if identity_changed:
+            # A new NIN or ID number must not keep the old result.
+            nin = data.nin if "nin" in changes else None
+            if nin is None and o.nin_ciphertext:
+                nin = decrypt_pii(o.nin_ciphertext)
+            self._run_identity_check(o, bvn=decrypt_pii(o.bvn_ciphertext), nin=nin)
+        self._check_structure(b)
         self._finish_edit(b, user, "officers_changed")
         self._db.commit()
         self._db.refresh(o)
         return o
 
     def remove_officer(self, user: User, business_id: uuid.UUID, officer_id: uuid.UUID) -> None:
-        b = self.owned(user, business_id)
+        b = self.owned(user, business_id, for_update=True)
         self._begin_edit(b)
         o = self._owned_officer(b, officer_id)
         if o.user_id == user.id:
@@ -456,6 +531,7 @@ class BusinessService:
                 "You must stay listed as a director or an owner.",
             )
         o.removed_at = datetime.now(UTC)
+        self._check_structure(b)
         self._finish_edit(b, user, "officers_changed")
         self._db.commit()
 
@@ -471,7 +547,7 @@ class BusinessService:
         file: bytes | None,
         text: str | None,
     ) -> BusinessDocument:
-        b = self.owned(user, business_id)
+        b = self.owned(user, business_id, for_update=True)
         self._begin_edit(b)
         if doc_type not in required_types:
             raise _err(
@@ -516,9 +592,14 @@ class BusinessService:
             .where(BusinessDocument.business_id == b.id)
             .where(BusinessDocument.doc_type == doc_type)
             .where(BusinessDocument.officer_id.is_(None))
+            .where(BusinessDocument.superseded_at.is_(None))
         ).scalar_one_or_none()
         if existing is not None:
-            self._db.delete(existing)
+            if b.status == BusinessStatus.draft.value:
+                self._db.delete(existing)
+            else:
+                # It may have been reviewed or sent to Anchor: keep it.
+                existing.superseded_at = datetime.now(UTC)
             self._db.flush()
         doc = BusinessDocument(
             id=doc_id,
@@ -540,8 +621,31 @@ class BusinessService:
 
     # ── submit ────────────────────────────────────────────────────────────
 
-    def missing_items(self, b: Business, required_types: list[str]) -> list[dict[str, Any]]:
+    def missing_items(self, b: Business, required_types: list[str] | None) -> list[dict[str, Any]]:
+        """Everything still needed. ``required_types`` is None when Anchor's
+        list could not be loaded: documents are then left out, and the view
+        says it cannot submit."""
         officers = self.officers(b)
+        missing = self._officer_missing(b, officers)
+        uploaded = {
+            d.doc_type
+            for d in self.documents(b)
+            if d.officer_id is None and d.status != BusinessDocumentStatus.missing.value
+        }
+        for doc_type in required_types or []:
+            if doc_type not in uploaded:
+                missing.append(_missing("DOCUMENT_MISSING", doc_type=doc_type))
+        for o in officers:
+            if o.identity_check in _FAILED_IDENTITY:
+                missing.append(_missing("OFFICER_DETAILS_MISMATCH", officer_id=str(o.id)))
+            elif o.screening in _OPEN_SCREENING:
+                # Tipping off: the customer is told only that a check is pending.
+                missing.append(_missing("OFFICER_DETAILS_PENDING", officer_id=str(o.id)))
+        return missing
+
+    def _officer_missing(
+        self, b: Business, officers: list[BusinessOfficer]
+    ) -> list[dict[str, Any]]:
         missing: list[dict[str, Any]] = []
         if b.registration_type == BusinessRegistrationType.Business_Name.value:
             if not any(o.is_owner for o in officers):
@@ -563,24 +667,10 @@ class BusinessService:
                     unlisted_percent=str(Decimal(100) - listed),
                 )
             )
-        uploaded = {
-            d.doc_type
-            for d in self.documents(b)
-            if d.officer_id is None and d.status != BusinessDocumentStatus.missing.value
-        }
-        for doc_type in required_types:
-            if doc_type not in uploaded:
-                missing.append(_missing("DOCUMENT_MISSING", doc_type=doc_type))
-        for o in officers:
-            if o.identity_check in _FAILED_IDENTITY:
-                missing.append(_missing("OFFICER_DETAILS_MISMATCH", officer_id=str(o.id)))
-            elif o.screening in _OPEN_SCREENING:
-                # Tipping off: the customer is told only that a check is pending.
-                missing.append(_missing("OFFICER_DETAILS_PENDING", officer_id=str(o.id)))
         return missing
 
     def submit(self, user: User, business_id: uuid.UUID, required_types: list[str]) -> Business:
-        b = self.owned(user, business_id)
+        b = self.owned(user, business_id, for_update=True)
         if BusinessStatus(b.status) not in EDITABLE:
             raise _err(*NOT_EDITABLE, current_status=b.status)
         missing = self.missing_items(b, required_types)
@@ -651,7 +741,7 @@ class BusinessService:
             "uploaded_at": d.updated_at.isoformat() if d.updated_at else None,
         }
 
-    def view(self, b: Business, required_types: list[str]) -> dict[str, Any]:
+    def view(self, b: Business, required_types: list[str] | None) -> dict[str, Any]:
         status = BusinessStatus(b.status)
         missing = self.missing_items(b, required_types) if status in EDITABLE else []
         return {
@@ -677,7 +767,7 @@ class BusinessService:
             "required_documents": required_types,
             "missing": missing,
             "can_edit": status in EDITABLE or status in EDITABLE_AFTER_VERIFICATION,
-            "can_submit": status in EDITABLE and not missing,
+            "can_submit": status in EDITABLE and required_types is not None and not missing,
             "created_at": b.created_at.isoformat() if b.created_at else None,
             "updated_at": b.updated_at.isoformat() if b.updated_at else None,
         }

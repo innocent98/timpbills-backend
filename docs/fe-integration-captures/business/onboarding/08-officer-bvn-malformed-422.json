@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/businesses/13d50ac9-29d7-4be1-a27a-1274c0a006a9/officers",
+    "json": {
+      "is_director": true,
+      "first_name": "Bola",
+      "last_name": "Placeholder",
+      "date_of_birth": "1985-07-09",
+      "bvn": "2220000001X",
+      "id_type": "PASSPORT",
+      "id_number": "A00000077"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "VALIDATION_ERROR",
+        "message": "Validation failed",
+        "details": [
+          {
+            "type": "string_pattern_mismatch",
+            "loc": [
+              "body",
+              "bvn"
+            ],
+            "msg": "String should match pattern '^\\d{11}$'",
+            "ctx": {
+              "pattern": "^\\d{11}$"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/businesses/13d50ac9-29d7-4be1-a27a-1274c0a006a9/documents",
+    "form": {
+      "doc_type": "PROOF_OF_ADDRESS"
+    },
+    "files": {
+      "file": {
+        "filename": "proof_of_address.pdf",
+        "bytes": 46,
+        "content_type": "application/pdf"
+      }
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "success": true,
+      "data": {
+        "document": {
+          "id": "05a41e6e-463d-49fa-8af7-55cc32cf7b6a",
+          "doc_type": "PROOF_OF_ADDRESS",
+          "status": "uploaded",
+          "text_value": null,
+          "mime": "application/pdf",
+          "size_bytes": 46,
+          "uploaded_at": "2026-12-10T09:48:46.770161+00:00"
+        }
+      },
+      "error": null
+    }
+  }
+}
