@@ -24,7 +24,13 @@ _K1 = base64.b64encode(b"\x01" * 32).decode()
 _BLIND = "b" * 40
 
 
+_ITEM_K1 = base64.b64encode(b"\x02" * 32).decode()
+
+
 def install_pii_keys(monkeypatch) -> None:
+    """PII keys for officer ids, and the item key ring that seals documents."""
+    monkeypatch.setattr(settings, "ITEM_ENCRYPTION_KEYS", f"k1:{_ITEM_K1}")
+    monkeypatch.setattr(settings, "ITEM_ACTIVE_KEY_ID", "k1")
     monkeypatch.setattr(settings, "PII_ENCRYPTION_KEYS", f"k1:{_K1}")
     monkeypatch.setattr(settings, "PII_ACTIVE_KEY_ID", "k1")
     monkeypatch.setattr(settings, "PII_BLIND_INDEX_KEY", _BLIND)
@@ -97,3 +103,69 @@ def make_officer(
     db.commit()
     db.refresh(o)
     return o
+
+
+OWNER_BVN = "22200000011"  # placeholder: the eligible owner's verified BVN
+DIRECTOR_BVN = "22200000022"  # placeholder: another director
+OWNER2_BVN = "22200000033"  # placeholder: a second owner
+
+
+def make_eligible_owner(db, *, bvn: str = OWNER_BVN, **kw) -> User:
+    """Tier 2, active, Anchor wallet, verified BVN (B1), verified names."""
+    from app.core.pii_crypto import blind_index, encrypt_pii
+    from app.db.models._enums import WalletProvider
+    from app.db.models.anchor_account import AnchorAccount
+    from app.db.models.user import KycLevel
+    from app.db.models.wallet import Wallet
+
+    fields = {
+        "kyc_level": KycLevel.tier_2,
+        "date_of_birth": date(1988, 3, 4),
+        "email_verified": True,
+        "is_phone_verified": True,
+        "pin_hash": "x",
+    }
+    fields.update(kw)
+    u = make_user(db, **fields)
+    u.bvn_ciphertext = encrypt_pii(bvn)
+    u.bvn_bidx = blind_index(bvn)
+    db.add(Wallet(user_id=u.id, provider=WalletProvider.anchor))
+    db.add(AnchorAccount(user_id=u.id, first_name="Adaeze", last_name="Verified"))
+    db.commit()
+    db.refresh(u)
+    return u
+
+
+def business_payload(**kw) -> dict:
+    addr = {"address_line1": "1 Placeholder Road", "city": "Ikeja", "state": "Lagos"}
+    base = {
+        "legal_name": "Placeholder Traders Ltd",
+        "registration_type": "Private_Incorporated",
+        "registration_number": "RC1234567",
+        "date_of_registration": "2020-01-15",
+        "industry": "commerce_physical_goods",
+        "description": "Sells household goods",
+        "email_general": "hello@placeholder.example",
+        "email_support": "help@placeholder.example",
+        "email_dispute": "disputes@placeholder.example",
+        "phone": "08000000000",
+        "registered_address": addr,
+        "operating_address": addr,
+        "expected_monthly_volume": "1m_to_10m",
+    }
+    base.update(kw)
+    return base
+
+
+def officer_payload(*, bvn: str, **kw) -> dict:
+    base = {
+        "is_director": True,
+        "first_name": "Bola",
+        "last_name": "Placeholder",
+        "date_of_birth": "1985-07-09",
+        "bvn": bvn,
+        "id_type": "PASSPORT",
+        "id_number": "A00000077",  # placeholder
+    }
+    base.update(kw)
+    return base
