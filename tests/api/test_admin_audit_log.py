@@ -175,6 +175,93 @@ def _case_revoke(db):
     return f"{API}/users/{u.id}/revoke-sessions", {"reason": "lost phone"}
 
 
+
+# --- AML Task 6b: holds, flags, notes ---------------------------------------
+
+
+def _ops(db):
+    return db.query(AdminUser).filter_by(email="ops@x.com").one()
+
+
+def _funded_user(db, balance="5000.00"):
+    from app.db.models.wallet import Wallet
+
+    u = _plain_user(db)
+    db.add(Wallet(user_id=u.id, balance=Decimal(balance), balance_cap=Decimal("500000.00")))
+    db.commit()
+    return u
+
+
+def _review_row(db, u):
+    from app.db.models.transaction_hold import PaymentReview
+
+    r = PaymentReview(user_id=u.id, min_amount=Decimal("0"), reason_code="fraud_suspected",
+                      placed_by=_ops(db).id)
+    db.add(r)
+    db.commit()
+    return r
+
+
+def _pending_hold(db):
+    from app.db.models.transaction_hold import TransactionHold
+    from app.services.transaction_gate import fingerprint, new_hold_reference
+
+    u = _plain_user(db)
+    review = _review_row(db, u)
+    h = TransactionHold(reference=new_hold_reference(), user_id=u.id, rail="p2p",
+                        amount=Decimal("1000.00"),
+                        fingerprint=fingerprint(u.id, "p2p", Decimal("1000.00"), None),
+                        source="payment_review", payment_review_id=review.id, status="pending")
+    db.add(h)
+    db.commit()
+    return h
+
+
+def _case_review_place(db):
+    u = _plain_user(db)
+    return f"{API}/holds", {"user_id": str(u.id), "reason_code": "fraud_suspected"}
+
+
+def _case_hold_release(db):
+    return f"{API}/holds/{_pending_hold(db).reference}/release", {"reason": "customer confirmed"}
+
+
+def _case_hold_block(db):
+    return f"{API}/holds/{_pending_hold(db).reference}/block", {"reason": "known mule pattern"}
+
+
+def _case_review_end(db):
+    r = _review_row(db, _plain_user(db))
+    return f"{API}/payment-reviews/{r.id}/end", {"reason": "cleared"}
+
+
+def _case_wallet_hold_place(db):
+    u = _funded_user(db)
+    return f"{API}/wallet-holds", {"user_id": str(u.id), "amount": "100.00",
+                                   "reason_code": "transfer_recall", "note": "recall"}
+
+
+def _case_wallet_hold_release(db):
+    from app.db.models.wallet_hold import WalletHold
+
+    u = _funded_user(db)
+    h = WalletHold(user_id=u.id, amount=Decimal("100.00"), reason_code="transfer_recall",
+                   placed_by=_ops(db).id)
+    db.add(h)
+    db.commit()
+    return f"{API}/wallet-holds/{h.id}", {"reason": "recall settled"}
+
+
+def _case_flag(db):
+    _url, _body = _case_requery(db)
+    ref = _url.split("/")[-2]
+    return f"{API}/transactions/{ref}/flag", {"flag_type": "suspicious", "reason": "odd timing"}
+
+
+def _case_note(db):
+    u = _plain_user(db)
+    return f"{API}/notes", {"target_type": "user", "target_id": str(u.id), "body": "called"}
+
 WRITE_CASES = {
     ("POST", "/api/v1/admin/admins"): ("admin.create", _case_admin_create),
     ("PATCH", "/api/v1/admin/admins/{admin_id}"): ("approval.requested", _case_admin_update),
@@ -201,6 +288,15 @@ WRITE_CASES = {
     ("POST", "/api/v1/admin/users/{user_id}/close"): ("approval.requested", _case_close),
     ("POST", "/api/v1/admin/users/{user_id}/revoke-sessions"): (
         "user.revoke_sessions", _case_revoke),
+    ("POST", "/api/v1/admin/holds"): ("payment.review.place", _case_review_place),
+    ("POST", "/api/v1/admin/holds/{hold_ref}/release"): ("payment.release", _case_hold_release),
+    ("POST", "/api/v1/admin/holds/{hold_ref}/block"): ("payment.block", _case_hold_block),
+    ("POST", "/api/v1/admin/payment-reviews/{review_id}/end"): (
+        "payment.review.end", _case_review_end),
+    ("POST", "/api/v1/admin/wallet-holds"): ("funds.hold", _case_wallet_hold_place),
+    ("DELETE", "/api/v1/admin/wallet-holds/{hold_id}"): ("funds.release", _case_wallet_hold_release),
+    ("POST", "/api/v1/admin/transactions/{reference}/flag"): ("tx.flag", _case_flag),
+    ("POST", "/api/v1/admin/notes"): ("note.add", _case_note),
 }
 
 # Auth routes audit themselves in dedicated tests (below and in test_admin_login_2fa.py).
