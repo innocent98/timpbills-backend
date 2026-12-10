@@ -1,6 +1,6 @@
 # Savings Pockets on Our Own Ledger (Implementation Plan)
 
-> **STATUS: DRAFT, waiting for Adebayo.** Reply "approve with defaults" to take every recommended default in section 1, or answer any decision by number. Building starts only after that. Nothing here changes production; everything is built and proven on staging behind the `pockets_enabled` setting.
+> **STATUS: APPROVED 2026-12-10 09:56 WAT by Adebayo ("approve all", "for P1, lets make it no interest as you default it"): P1 to P15 = the recommended defaults, plan as written.** P1: no interest. Open items that do not block the build: Anchor's answers S1 to S3, AML Q17, and AML Task 6b merging before Task P2. Nothing here changes production; everything is built and proven on staging behind the `pockets_enabled` setting.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task by task. Steps use checkbox (`- [ ]`) syntax. Every task follows the same loop (write the failing test, see it fail, write the code, see it pass, commit); it is stated once here and not repeated per task.
 
@@ -42,7 +42,7 @@ Easy-to-miss failure modes; each has a pinning test in the owning task.
 
 ---
 
-## 1. Decisions needed from Adebayo (answer "approve with defaults" to take all of them)
+## 1. Decisions (all approved at the defaults, 2026-12-10)
 
 Plain words, one line each.
 
