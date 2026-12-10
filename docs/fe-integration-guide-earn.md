@@ -79,7 +79,7 @@ One `reward` transaction appears in the history (`08-transaction-detail-earnings
 
 ### When a bill is refunded
 - Refunded **before** the move: its cashback leaves the pot silently (the pot total drops on the next `GET /earn`).
-- Refunded **after** the move: the cashback is taken back from the balance by a `reward_clawback` transaction, within the hour, once the move has landed and as soon as the balance covers it (never into a negative balance) (`10-transaction-detail-cashback-reversed.json`):
+- Refunded **after** the move: the cashback is taken back from the balance by a `reward_clawback` transaction, within the hour, once the move has landed and as soon as the free balance covers it (never into a negative balance, and never from money on hold or in a savings pocket) (`10-transaction-detail-cashback-reversed.json`):
 ```json
 "type": "reward_clawback",
 "status": "success",

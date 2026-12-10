@@ -330,6 +330,76 @@ def test_anchor_clawback_is_staged_then_marked_done_once_settled(db_session):
     assert db_session.get(Earning, e.id).clawback_tx_id == claw.id
 
 
+# ── clawback never takes held or pocket money ────────────────────────────
+
+
+def _hold(db, user, amount):
+    from app.db.models.admin_user import AdminRole, AdminUser
+    from app.db.models.wallet_hold import WalletHold
+
+    admin = AdminUser(
+        email=f"ops-{uuid.uuid4().hex[:6]}@t.co",
+        password_hash="x",
+        full_name="Ops",
+        role=AdminRole.superadmin,
+    )
+    db.add(admin)
+    db.flush()
+    db.add(
+        WalletHold(
+            user_id=user.id, amount=D(amount), reason_code="transfer_recall", placed_by=admin.id
+        )
+    )
+    db.commit()
+
+
+def _set_aside(db, user, pockets="0"):
+    w = db.query(Wallet).filter(Wallet.user_id == user.id).one()
+    w.pockets_total = D(pockets)
+    db.commit()
+
+
+@pytest.mark.parametrize("anchor", [False, True])
+@pytest.mark.parametrize("blocked_by", ["pocket", "hold"])
+def test_clawback_waits_rather_than_take_held_or_pocket_money(db_session, anchor, blocked_by):
+    """The move paid ₦30 into a ₦100 balance; ₦120 of the ₦130 is then held or
+    in a pocket. Only ₦10 is free, so the ₦30 clawback waits: nothing is
+    debited or staged, and the pocket and hold are untouched."""
+    user = _user(db_session, balance="100", anchor=anchor)
+    e, move_tx = _moved_then_refunded(db_session, user)
+    # What settle does when Anchor confirms the move (Paystack is already there).
+    move_tx.status = TransactionStatus.success
+    db_session.query(Wallet).filter(Wallet.user_id == user.id).update({"balance": D("130")})
+    db_session.commit()
+    if blocked_by == "pocket":
+        _set_aside(db_session, user, "120")
+    else:
+        _hold(db_session, user, "120")
+    svc = EarnService(db_session)
+    assert svc.process_clawbacks()["short"] == 1
+    db_session.expire_all()
+    w = db_session.query(Wallet).filter(Wallet.user_id == user.id).one()
+    assert w.balance == D("130.00")
+    assert w.pockets_total == (D("120.00") if blocked_by == "pocket" else D("0"))
+    assert db_session.get(Earning, e.id).clawback_status == "pending"
+    assert (
+        db_session.query(Transaction)
+        .filter(Transaction.type == TransactionType.reward_clawback)
+        .count()
+        == 0
+    )
+    assert db_session.query(AnchorBookTransfer).filter_by(purpose=BookPurpose.clawback).count() == 0
+    # Once enough is free again, the next sweep takes it back.
+    if blocked_by == "pocket":
+        _set_aside(db_session, user, "100")
+    else:
+        from app.db.models.wallet_hold import WalletHold
+
+        db_session.query(WalletHold).update({"amount": D("100")})
+        db_session.commit()
+    assert svc.process_clawbacks()["staged" if anchor else "done"] == 1
+
+
 # ── sweeps ───────────────────────────────────────────────────────────────
 
 
