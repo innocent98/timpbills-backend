@@ -1,0 +1,29 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/notes",
+    "headers": {
+      "X-CSRF-Token": "<csrf-token>"
+    },
+    "body": {
+      "target_type": "user",
+      "target_id": "97c274f1-435f-411b-a09e-a32e04b06988",
+      "body": "x"
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "ADMIN_FORBIDDEN",
+        "message": "Your role does not allow this action",
+        "details": {
+          "permission": "users.view"
+        }
+      },
+      "request_id": "0777d6b14e5744d8afcef036cb22b1ca"
+    }
+  }
+}

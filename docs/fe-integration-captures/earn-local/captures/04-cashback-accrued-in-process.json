@@ -1,0 +1,20 @@
+{
+  "note": "Fake VTPass has no commission, so the live success hook recorded a zero 'no_commission' marker (shown as marker_from_success_hook). In process the script deleted that marker, wrote C1's 3.5% commission on the bill, and ran the real Earn sweep, which accrued the cashback. Shown for the amount rule only; the app never sees these rows.",
+  "data": {
+    "marker_from_success_hook": {
+      "status": "void",
+      "amount": "0.00",
+      "void_reason": "no_commission"
+    },
+    "accrued": 1,
+    "amount": "17.50",
+    "detail": {
+      "outcome": "paid",
+      "bill_value": "1000.00",
+      "commission": "35.00",
+      "rate_amount": "20.00",
+      "commission_cap": "17.50"
+    },
+    "status": "accrued"
+  }
+}

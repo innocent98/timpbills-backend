@@ -10,7 +10,7 @@ Downgrade drops the tables. Run it only after every card is terminated
 references them once the code is rolled back).
 
 Revision ID: 202612230001
-Revises: 202612200003
+Revises: 202612210002
 Create Date: 2026-12-23 00:01:00.000000
 
 """
@@ -21,7 +21,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision = "202612230001"
-down_revision = "202612200003"
+down_revision = "202612210002"
 branch_labels = None
 depends_on = None
 

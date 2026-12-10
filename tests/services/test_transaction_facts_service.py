@@ -250,7 +250,11 @@ def test_no_device_fields_outside_a_signed_in_request(db_session):
     "raw,expected",
     [
         ("0f8fad5b-d9cb-469f-a165-70867728950e", "0f8fad5b-d9cb-469f-a165-70867728950e"),
+        # The app's url-safe ids carry "_"; the biometric schema accepts it too.
+        ("aB3_xY9-kQ_77zLm", "aB3_xY9-kQ_77zLm"),
+        ("________", "________"),
         ("short", None),
+        ("bad.id.with.dots", None),
         ("x" * 65, None),
         ("bad id with spaces", None),
         ("<script>", None),

@@ -556,7 +556,7 @@ The file has no email, phone, device id, ip or full account number, for every ro
 6. When `facts` is `null` or `source` is `backfill`, show "No device data for this transaction" rather than empty cells.
 
 ### 13.6 For the mobile app: send `X-Device-Id` (plan N14)
-Send `X-Device-Id: <random UUID generated once per install, kept in secure storage>` on **every** request, next to the existing `X-App-Version` and `X-App-Platform`. It carries no personal data and is never used to sign in. The backend accepts 8 to 64 letters, digits and hyphens and silently drops anything else. No new error codes, and nothing changes for an app that does not send it (its facts just have `device_id: null`). Captured live, request `01` (headers as sent, secrets as placeholders):
+Send `X-Device-Id: <random UUID generated once per install, kept in secure storage>` on **every** request, next to the existing `X-App-Version` and `X-App-Platform`. It carries no personal data and is never used to sign in. The backend accepts 8 to 64 letters, digits, hyphens and underscores and silently drops anything else (underscores accepted since 2026-12-10, so the app's URL-safe ids pass unchanged; covered by a unit test, not by a new live capture). No new error codes, and nothing changes for an app that does not send it (its facts just have `device_id: null`). Captured live, request `01` (headers as sent, secrets as placeholders):
 ```json
 {
   "Authorization": "Bearer <access-token>",
@@ -568,6 +568,134 @@ Send `X-Device-Id: <random UUID generated once per install, kept in secure stora
 }
 ```
 The response to `POST /api/v1/wallet/fund` is unchanged (200). The resulting transaction's facts are `09` above.
+
+## 14. Holds, flags, notes and the user timeline (added by the transaction holds PR, Task 6b)
+
+### 14.1 What this is, in the console's terms
+Staff can now **stop money before it leaves**, in two ways:
+
+- **Payment hold (hold a payment for review).** Compliance places a **payment review** on a customer, optionally only above an amount. From then on, every transfer or purchase that customer starts at or above that amount is **stopped before anything happens**: no transaction is created, nothing is debited, the provider is not called. A **hold** row appears in the holds queue with the customer, the rail (`p2p`, `bank`, or the purchase type such as `airtime`), the amount and the recipient. Staff then **release** it (the customer may send that exact payment once, within 24 hours) or **block** it (the same payment is refused for 24 hours). Ending the review stops new holds.
+- **Wallet hold (hold an amount of money).** Staff put a fixed amount of a customer's balance on hold, for example while a wrongly sent transfer is recalled. That amount cannot be spent on any rail until the hold is released. The balance itself does not change.
+
+Staff can also **flag** a transaction (`suspicious`, `review`, `customer_dispute`, `other`) and filter the transactions list by flag, add **notes** to a user, transaction, report or case (append only), and open a **timeline** for a user that merges their transactions, access changes, holds, notes, reports, KYC attempts and new devices, newest first.
+
+The customer is never told why. They see "paused" or "on hold" in neutral words (section 14.7).
+
+Captures: `docs/fe-integration-captures/aml-admin-local/transaction-holds/NN-*.json` (local app, scratch Postgres and Redis, 2026-12-10, script `capture_transaction_holds.py` in the folder above). **Everything in that capture is live**: real admin sign-ins (password and TOTP) as compliance, support and finance, and the customer's airtime purchases on a card-funded wallet with a fake bill provider. Purchases go through the same check as P2P and bank transfers. Only the users, the starting balance and the admin accounts were seeded. The **bank transfer** 423 body comes from `tests/api/test_bank_send.py::test_held_send_423_same_reference_on_resend_then_release` (printed as `HELD_423_JSON`), because a local bank send needs the Anchor sandbox.
+
+### 14.2 Endpoints (cookie session; CSRF header and a recent step-up on every write)
+| Call | Permission | Notes |
+|---|---|---|
+| `GET /api/v1/admin/holds` | `payments.hold` | the queue. `kind=payment\|wallet\|all` (default all), `status`, `user_id`, `limit`. Wallet items appear only for roles with `funds.hold`. Returns `pending_payment_holds` (count for a badge) |
+| `GET /api/v1/admin/holds/{hold_ref}` | `payments.hold` | one payment hold, by `HLD...` reference or id |
+| `POST /api/v1/admin/holds/{hold_ref}/release` | `payments.hold` | `{"reason": "...", "notify": true}` |
+| `POST /api/v1/admin/holds/{hold_ref}/block` | `payments.hold` | `{"reason": "...", "notify": true}` |
+| `POST /api/v1/admin/holds` | `payments.hold` | **places a payment review** (201): `{"user_id", "min_amount"?, "reason_code", "note"?, "case_id"?, "ends_at"?}` |
+| `GET /api/v1/admin/payment-reviews` | `payments.hold` | `user_id`, `status=active\|ended` |
+| `POST /api/v1/admin/payment-reviews/{review_id}/end` | `payments.hold` | `{"reason": "..."}` |
+| `GET /api/v1/admin/wallet-holds` | `funds.hold` | `user_id`, `status`; returns `active_total` and the allowed `reason_codes` |
+| `POST /api/v1/admin/wallet-holds` | `funds.hold` | 201. `{"user_id", "amount", "reason_code", "note"?, "case_id"?, "expires_at"?, "notify"?: true, "notify_off_reason"?}` |
+| `DELETE /api/v1/admin/wallet-holds/{hold_id}` | `funds.hold` | JSON body `{"reason": "..."}` |
+| `POST /api/v1/admin/transactions/{reference}/flag` | `payments.hold` | `{"flag_type", "reason", "clear"?: false}`; returns the transaction's flags |
+| `GET /api/v1/admin/transactions?flagged=true\|false` | `tx.view` | existing list, new filter; every item gains `flagged` |
+| `GET /api/v1/admin/transactions/{reference}` | `tx.view` | existing detail, new `flags` array |
+| `POST /api/v1/admin/notes` / `GET /api/v1/admin/notes` | `tx.view` **plus** the target's own permission (user → `users.view`, transaction → `tx.view`, report → `reports.view`, case → `aml.work`) | `{"target_type", "target_id", "body"}`; list by `target_type` + `target_id` |
+| `GET /api/v1/admin/users/{user_id}/timeline` | `users.view` | `limit` (default 100, at most 200). Hold items only for `payments.hold`, wallet holds only for `funds.hold`, reports only for `reports.view` |
+
+Who has what today: `payments.hold` and `funds.hold` are super admin and compliance. Support and finance get 403 (`36`).
+
+A review places a hold and the payment stops (`01`, then the customer's `02`). The queue (`05`), trimmed to one item:
+```json
+{"success":true,"data":{"items":[{"id":"6765d937-da3d-4900-bfde-34930f1da3c7","kind":"payment","reference":"HLDBD8E934E46BA5354","user_id":"97c274f1-435f-411b-a09e-a32e04b06988","rail":"airtime","amount":"2000.00","counterparty_key":"bill:7f187a5d460486d8b068234b0c6d2999","counterparty_name":null,"source":"payment_review","rule_code":null,"payment_review_id":"07b3078f-8880-4d55-a693-48db10d5f798","status":"pending","release_state":null,"created_at":"2026-12-10T08:48:40.952329+00:00","decided_at":null,"decided_by":null,"decision_reason":null,"notify":null,"release_expires_at":null,"release_used_at":null}],"pending_payment_holds":1},"error":null}
+```
+Release (`07`):
+```json
+{"success":true,"data":{"id":"6765d937-da3d-4900-bfde-34930f1da3c7","kind":"payment","reference":"HLDBD8E934E46BA5354","user_id":"97c274f1-435f-411b-a09e-a32e04b06988","rail":"airtime","amount":"2000.00","counterparty_key":"bill:7f187a5d460486d8b068234b0c6d2999","counterparty_name":null,"source":"payment_review","rule_code":null,"payment_review_id":"07b3078f-8880-4d55-a693-48db10d5f798","status":"released","release_state":"open","created_at":"2026-12-10T08:48:40.952329+00:00","decided_at":"2026-12-10T08:48:41.662147+00:00","decided_by":"2888b88b-badb-40fa-a411-702105bb345b","decision_reason":"Customer confirmed on a call","notify":true,"release_expires_at":"2026-12-11T08:48:41.662147+00:00","release_used_at":null},"error":null}
+```
+Place a wallet hold (`18`):
+```json
+{"success":true,"data":{"id":"a6f548ab-5307-493c-bf9e-eca7c076142a","kind":"wallet","user_id":"97c274f1-435f-411b-a09e-a32e04b06988","amount":"5000.00","reason_code":"transfer_recall","note":"Disputed incoming transfer","case_id":null,"notify":true,"status":"active","placed_by":"2888b88b-badb-40fa-a411-702105bb345b","created_at":"2026-12-10T08:48:42.311574+00:00","expires_at":null,"released_at":null,"released_by":null,"release_reason":null},"error":null}
+```
+Flag (`25`):
+```json
+{"success":true,"data":{"reference":"202612100948TMP97c274C0W5Q49FCQ","flags":[{"id":"061a1902-ef37-4549-8a90-bba19a59efd8","flag_type":"suspicious","reason":"Bought right after the review ended","set_by":"2888b88b-badb-40fa-a411-702105bb345b","created_at":"2026-12-10T08:48:42.566826+00:00","cleared_at":null,"cleared_by":null,"clear_reason":null}]},"error":null}
+```
+Timeline items (`34`, three of them):
+```json
+{"at":"2026-12-10T08:48:42.815648+00:00","kind":"note","id":"722868da-6d66-4b0d-aef5-44c08c1f3d15","author_id":"2888b88b-badb-40fa-a411-702105bb345b","body":"Called the customer"}
+{"at":"2026-12-10T08:48:42.311574+00:00","kind":"wallet_hold","id":"a6f548ab-5307-493c-bf9e-eca7c076142a","amount":"5000.00","status":"released","reason_code":"transfer_recall"}
+{"at":"2026-12-10T08:48:42.043272+00:00","kind":"payment_hold","reference":"HLD0564ACB9EF26A738","rail":"airtime","amount":"2000.00","status":"blocked","source":"payment_review"}
+```
+
+### 14.3 Field-nesting traps
+- **Two kinds share the queue.** `kind: "payment"` items have `reference`, `rail`, `counterparty_*`, `source` and `release_*`; `kind: "wallet"` items have `reason_code`, `note`, `expires_at` and `released_*` and **no** `reference`. Switch on `kind` before reading fields. Wallet holds are addressed by `id`, payment holds by `reference`.
+- **Status words differ by kind.** Payment holds: `pending`, `released`, `blocked`. Wallet holds: `active`, `released`, `expired`. Reviews: `active`, `ended`.
+- `release_state` is `null` until a hold is released, then `open` (usable), `used` (the customer's retry went through) or `expired` (24 h passed unused). `notify` is `null` until a decision is made.
+- For **bank** holds `counterparty_key` is the same opaque `bank:<32 hex>` as in section 13 (use it for the "all transactions with this counterparty" link); the full account number is never shown. For **purchases** it is `bill:<32 hex>`, a hash of the recipient (phone, meter, smartcard, betting account) and the product, and `counterparty_name` is `null`. A `bill:` key only tells two holds apart; the transactions search does not accept it, so show no link for it.
+- The amount on a **bank** hold is the amount sent, **without** fee and stamp duty.
+- A review's `min_amount` is `"0.00"` when none was given (every payment is held).
+- On the transaction list `flagged` is a boolean on every item; the **detail** has the full `flags` array, including cleared ones (`cleared_at` set). A cleared flag does not count for `flagged=true`.
+- The timeline mixes kinds too; every item has `at` and `kind`, the rest depends on `kind` (`transaction`, `access_change`, `payment_hold`, `payment_review`, `wallet_hold`, `note`, `transfer_report`, `kyc_attempt`, `new_device`). Items the role may not see are **left out**, not masked: support's timeline (`35`) simply has no holds.
+- All times carry `+00:00`.
+
+### 14.4 Errors the console must handle (exact strings from the captures)
+| When | Status | `error.code` | `error.message` |
+|---|---|---|---|
+| deciding a hold already decided (`12`) | 409 | `HOLD_NOT_PENDING` | `This hold has already been decided.` with `details.status` |
+| a second review on the same user (`13`) | 409 | `REVIEW_ALREADY_ACTIVE` | `This user's payments are already held for review. End that first.` with `details.review_id` |
+| wallet hold above what can be held (`17`) | 409 | `HOLD_EXCEEDS_BALANCE` | `The hold is more than the money left to hold in this wallet.` with `details.holdable` |
+| wallet hold with `notify: false` and no reason (`19`) | 422 | `NOTIFY_OFF_REASON_REQUIRED` | `Say why the customer is not told (at least 10 characters).` |
+| flag already set (`26`) | 409 | `FLAG_ALREADY_ACTIVE` | `This flag is already set.` with `details.flag_id` |
+| note on a target the role cannot see (`32`) | 403 | `ADMIN_FORBIDDEN` | `Your role does not allow this action` with `details.permission` (here `users.view`) |
+| support or finance opening the queue (`36`) | 403 | `ADMIN_FORBIDDEN` | `Your role does not allow this action` with `details.permission: "payments.hold"` |
+| wallet hold while one of the customer's payments is in flight | 409 | `PAYMENT_IN_PROGRESS` | **not captured live** (needs a payment mid-flight; `tests/api/test_admin_holds.py::test_wallet_hold_refused_while_a_payment_is_in_flight`). Retry after a few seconds |
+| bad reason code, unknown hold, bad filter, clearing a flag that is not set, unknown note target | 422 `HOLD_REASON_INVALID`, 404 `HOLD_NOT_FOUND`, 400 `INVALID_FILTER`, 409 `FLAG_NOT_ACTIVE`, 404 `TARGET_NOT_FOUND` | **not captured live**; codes from `tests/api/test_admin_holds.py`, messages not captured |
+
+### 14.5 UX instructions for the console
+1. Put the queue on the dashboard with `pending_payment_holds` as a badge. **A held customer is waiting**: they were told their payment is paused. Show the age of each hold (`created_at`) and sort oldest first.
+2. Release and block both need a reason. Make `notify` a visible checkbox, on by default. When it is off, the customer hears nothing and simply cannot send.
+3. Explain release on the button: "The customer can send this exact payment once in the next 24 hours." Show `release_state` and `release_expires_at` on released holds. A different amount or recipient is not covered.
+4. Explain block: "This payment is refused for 24 hours." It does not restrict the account; use user access (section 11) for that.
+5. On a wallet hold with `notify` off, require `notify_off_reason` (10 characters or more) and say it is saved in the note. The hold still lowers what the customer can spend; they just see no hold amount.
+6. Show `holdable` from `HOLD_EXCEEDS_BALANCE` as the maximum. On `PAYMENT_IN_PROGRESS`, say "A payment is going through; try again in a few seconds."
+7. Hide hold, flag and wallet-hold controls for roles without the permission (from `/me`), and hide the matching timeline filters.
+8. Notes cannot be edited or deleted. Say so before saving.
+
+### 14.6 For the mobile app: what the customer gets back
+A held payment is refused **before anything happens**, on P2P, bank transfers and every purchase. Nothing is debited and **no transaction is created**, so there is nothing to show in history. 423, bank transfer (from the test, `HELD_423_JSON`):
+```json
+{"success": false, "data": null, "error": {"code": "TRANSFER_UNDER_REVIEW", "message": "This transfer is paused for a moment. Nothing has left your wallet. We will tell you when you can try again.", "details": {"reference": "HLDF92F503EF8B6C586", "status": "under_review", "amount": "1000.00", "created_at": "2026-12-10T08:38:38.359900+00:00"}}, "request_id": "f439543d0ae54eaca39e154276ef9805"}
+```
+The same for an airtime purchase, live (`02`):
+```json
+{"success":false,"data":null,"error":{"code":"TRANSFER_UNDER_REVIEW","message":"This transfer is paused for a moment. Nothing has left your wallet. We will tell you when you can try again.","details":{"reference":"HLDBD8E934E46BA5354","status":"under_review","amount":"2000.00","created_at":"2026-12-10T08:48:40.952329+00:00"}},"request_id":"78fe531f0c6240efbbd3d3c468b5104d"}
+```
+- **Resending under a new `Idempotency-Key` returns the same `reference`** (`03`) and makes no second hold. The app may release its idempotency key and keep "Nothing has left your wallet" (backend-gaps 20.1).
+- After staff release it, the **same** payment (same amount, same recipient, same rail) goes through once (`08`); a later one is held again (`09`).
+- Blocked (`11`): 422 `TRANSFER_NOT_ALLOWED`, `This transfer cannot be completed. Please contact support.`, `details: null`.
+- A payment under the review's minimum is not held (`04`).
+- **503 `PAYMENTS_UNAVAILABLE`** (`Payments are paused for a moment. No money left your account. Please try again shortly.`, the same code and copy as the Anchor rail being off) when the backend cannot read its holds. Nothing moved; let the user retry. **Not captured live** (needs a database fault; `test_stored_facts_error_refuses_the_payment`).
+- **428 `STEP_UP_REQUIRED`** (`details: {methods, step_up_token, expires_at}`) is wired but **no policy asks for it yet**. It arrives with the customer step-up PR (N18) and will be documented there; not captured.
+
+`GET /api/v1/wallet` gains two fields (`20`, a 5,000 wallet hold on a 17,500 balance):
+```json
+{"success":true,"data":{"balance":"17500.00","balance_cap":"500000.00","currency":"NGN","provider":"paystack","card_funding_enabled":true,"frozen_until_bvn":false,"bank_transfers_enabled":false,"spend_locked":false,"spend_locked_reason":null,"available_balance":"12500.00","amount_on_hold":"5000.00"},"error":null,"request_id":"541473fa909540fba35c54c4fddcd960"}
+```
+- `available_balance` = `balance` minus `amount_on_hold`. **Check amounts against it, not `balance`.** Spending above it gets the existing 402 `INSUFFICIENT_BALANCE` (`21`).
+- Both fields count **only holds the customer was told about**. A hold placed silently (staff turned notify off) is in neither field, so it cannot be worked out from the response, but it is still enforced: a payment into it gets the same plain 402 `INSUFFICIENT_BALANCE`. Show the usual "not enough balance" message and never try to explain or compute the difference.
+- When `amount_on_hold` is above zero, show a neutral line such as "₦5,000.00 on hold. Contact support." Do not suggest a reason.
+- On a card-funded (Paystack) wallet, a purchase above `available_balance` still leaves a `failed` row in history (`21`, visible in `34`). That is how that rail always handled a short balance. Anchor wallets refuse before any row.
+
+### 14.7 What the customer is told (push and email, neutral copy)
+| Event | Title | Body |
+|---|---|---|
+| payment held (`transfer_under_review`) | Your transfer is paused | This transfer is paused for a moment. Nothing has left your wallet. We will tell you when you can try again. |
+| released (`transfer_released`) | You can send your transfer now | You can try the transfer again within 24 hours. |
+| blocked (`transfer_blocked`) | Your transfer could not be completed | This transfer cannot be completed. Nothing has left your wallet. Please contact support. |
+| wallet hold (`funds_on_hold`) | Part of your balance is on hold | Part of your balance is on hold. Please contact support. |
+| wallet hold released (`funds_hold_released`) | Your full balance is available | Your full balance is available again. |
+
+Copy from `app/services/notification_service.py`. Delivery was **not exercised live** (fake providers).
 
 ## 10. Verification table
 | Behaviour | Status |
@@ -608,6 +736,14 @@ The response to `POST /api/v1/wallet/fund` is unchanged (200). The resulting tra
 | Backfill script dry run, `--apply`, no-op rerun | **verified live** on the scratch database (same run; `transaction-facts/backfill-run.txt`) |
 | Facts written by the real P2P, bank transfer, NIP inbound and inbound payment services; facts and transaction roll back together; device fields never on another user's row; hourly device write; daily missing-facts alert; `EXPORT_TOO_LARGE`; formula cells neutralised; reference list limit | **not captured live**; verified by `tests/services/test_transaction_facts_service.py`, `tests/services/test_anchor_money_service_{p2p,bank}.py`, `tests/services/test_anchor_inbound*_service.py`, `tests/services/test_user_device_service.py`, `tests/workers/test_aml_tasks.py`, `tests/api/test_admin_transactions_search.py` |
 | Staging | **not run on staging** (transaction facts); local only |
+| Payment review (place, again 409, end, list), held purchase 423 with reference, resend under a new key returns the same hold, purchase under the minimum passes, queue with `pending_payment_holds`, detail, release, the released purchase passes once, the next one is held again, block, blocked purchase 422, decide again 409, wallet `available_balance` and `amount_on_hold`, wallet hold too big 409, place, silent hold without reason 422, purchase above available 402, wallet-hold list, queue `kind=all`, wallet-hold release, flag, flag again 409, `flagged=true` list, detail `flags`, clear, notes by support (transaction) and compliance (user), finance note on a user 403, notes list, timeline as compliance and as support (no holds), support queue 403 | **verified live** (local app, scratch Postgres and Redis, 2026-12-10; `transaction-holds/` captures; script `capture_transaction_holds.py`) |
+| A release covers only the same phone, meter or account and product (`bill:` key) and, for bank transfers, the same bank code; holds and reviews that cannot be read refuse the payment (503); a broken rule or step-up policy is skipped with an alert | **not captured live**; verified by `tests/services/test_transaction_gate.py` and `tests/services/test_bill_service_anchor.py::test_released_purchase_covers_only_that_phone` |
+| Bank transfer 423 `TRANSFER_UNDER_REVIEW`, same reference on resend, release lets it through | verified over HTTP in `tests/api/test_bank_send.py` with the fake Anchor (`HELD_423_JSON`); **not run against the Anchor sandbox** |
+| P2P hold, the gate on every purchase rail, hold rules and step-up order, blocked fingerprint, release used once, gate failing open with an alert, `PAYMENT_IN_PROGRESS`, `HOLD_REASON_INVALID`, `HOLD_NOT_FOUND`, `INVALID_FILTER`, permissions for every new route, audit rows | **not captured live**; verified by `tests/services/test_transaction_gate.py`, `tests/services/test_wallet_holds.py`, `tests/services/test_bill_service_anchor.py`, `tests/services/test_anchor_money_service_bank.py`, `tests/api/test_admin_holds.py`, `tests/api/test_admin_permissions.py` |
+| A spend and a hold at the same moment never overdraw; two resends at once make one hold; a release used once under a race; a release comes back when the payment fails before commit | verified on real Postgres by `tests/pg/test_wallet_hold_concurrency.py` (scratch container; CI runs it too) |
+| 428 `STEP_UP_REQUIRED` | **not exercised**: no policy registered until N18 |
+| Push and email for the five events | **not exercised live** (fake providers) |
+| Staging | **not run on staging** (holds); local only |
 
 ## 12. Confirmed on staging (2026-12-09)
 

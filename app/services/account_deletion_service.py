@@ -12,6 +12,7 @@ from app.db.models.user import User
 from app.db.models.wallet import Wallet
 from app.services.biometric_revocation import delete_biometric_key
 from app.services.notification_service import NotificationEvent
+from app.services.pocket_service import close_empty_pockets
 from app.services.token_store import TokenStore
 from app.services.user_access_errors import ensure_can_sign_in
 from app.utils.email import normalize_email
@@ -90,6 +91,10 @@ class AccountDeletionService:
             raise ValueError("WALLET_NOT_EMPTY")
 
         now = datetime.now(UTC)
+        # Savings pockets live inside the balance, so an empty balance means
+        # empty pockets: close them in this transaction (pockets plan 4.3,
+        # path 6). A cancelled deletion does not reopen them; they were empty.
+        close_empty_pockets(self._db, user.id, now=now)
         user.is_active = False
         user.deleted_at = now
         user.tokens_revoked_at = now

@@ -1,0 +1,29 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/pockets/7987c68f-b6b0-4de0-b04c-af6b717ec5f9/deposits",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.3.0+20",
+      "X-App-Platform": "ios",
+      "Idempotency-Key": "<new uuid>",
+      "X-Pin-Token": "<pin-token>"
+    },
+    "body": {
+      "amount": "500"
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "FEATURE_DISABLED",
+        "message": "Pockets are not available right now.",
+        "details": null
+      },
+      "request_id": "fdd83d31c32a4df6bd587921aa80cd64"
+    }
+  }
+}
