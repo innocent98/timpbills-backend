@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/api/v1/account/security-settings",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.2.8+11"
+    },
+    "body": {
+      "large_amount_enabled": true,
+      "large_amount": 1000
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "night_shield_enabled": false,
+        "night_start": "22:00",
+        "night_end": "06:00",
+        "night_amount": "50000.00",
+        "large_amount_enabled": true,
+        "large_amount": "1000.00",
+        "timezone": "Africa/Lagos",
+        "pending_change": null,
+        "updated_at": "2026-12-10T14:22:46.897223+00:00"
+      },
+      "error": null,
+      "request_id": "fe665b406175413387a8b5e881657fb8"
+    }
+  }
+}

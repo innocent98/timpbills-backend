@@ -1,7 +1,7 @@
 """cashback_rules and earnings (Earn ledger, plan section 8.4)
 
 Revision ID: 202612210001
-Revises: 202612200003
+Revises: 202612220001
 Create Date: 2026-12-21 00:01:00.000000
 
 Seeds the handoff cashback rates as ceilings. Each is later clipped to half of
@@ -18,7 +18,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision = "202612210001"
-down_revision = "202612200003"
+down_revision = "202612220001"
 branch_labels = None
 depends_on = None
 

@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/pockets/68169377-d072-4637-90f2-d65aecf57c68/withdrawals",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.3.0+20",
+      "X-App-Platform": "ios",
+      "Idempotency-Key": "<new uuid>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "success": true,
+      "data": {
+        "pocket": {
+          "id": "68169377-d072-4637-90f2-d65aecf57c68",
+          "name": "School fees",
+          "colour": "green",
+          "colour_hex": "#067647",
+          "balance": "0.00",
+          "target_amount": "10000.00",
+          "progress_percent": 0,
+          "left_to_save": "10000.00",
+          "goal_reached": false,
+          "goal_reached_at": null,
+          "status": "open",
+          "created_at": "2026-12-10T09:32:09.830065+00:00"
+        },
+        "moved": "2000.00",
+        "available_balance": "20000.00",
+        "transaction": {
+          "reference": "202612101032TMPK889efbFSA1H75GZF",
+          "type": "pocket_withdrawal",
+          "status": "success",
+          "amount": "2000.00",
+          "created_at": "2026-12-10T09:32:09.900890+00:00"
+        }
+      },
+      "error": null,
+      "request_id": "6e2c449869fa4373b8b68400b1dda283"
+    }
+  }
+}

@@ -71,6 +71,7 @@ async def get_wallet(
     db: Session = Depends(get_db),
 ):
     w = svc.get_or_create(user_id=user.id)
+    on_hold = svc.notified_held_total(user_id=user.id)
     provider = w.provider.value
     public = public_switch_on(db)
     body = WalletResponse(
@@ -89,6 +90,14 @@ async def get_wallet(
         spend_locked_reason=(
             w.spend_locked_reason.value if w.spend_locked and w.spend_locked_reason else None
         ),
+        # Only holds the customer was told about are shown, in both fields: a
+        # silent hold (notify off) must not be inferable from balance minus
+        # available (N5). Spending into it still gets the plain 402. Money in
+        # savings pockets is not spendable either.
+        available_balance=svc.available_balance(user_id=user.id, shown=True),
+        amount_on_hold=on_hold,
+        pockets_total=w.pockets_total or Decimal("0.00"),
+        pockets_enabled=bool(settings.POCKETS_ENABLED and w.provider is WalletProvider.anchor),
     )
     return success(
         body.model_dump(mode="json"),

@@ -1,0 +1,16 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/statements/download?from=2026-12-10&to=2026-12-10&format=csv",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.3.0+20",
+      "X-App-Platform": "ios"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": "Date,Reference,Type,Description,Status,Credit,Debit\r\n2026-12-10 10:42,202612101042TMPd7b3c16FR9EC78Z3,Wallet funding,Wallet funding,success,10000.00,\r\n\r\nTotal credits,10000.00\r\nTotal debits,0.00\r\n"
+  }
+}

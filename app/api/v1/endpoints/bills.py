@@ -79,6 +79,7 @@ from app.services.anchor_money_errors import (
     PaymentsUnavailable,
     PurchaseInFlight,
     WalletFrozenUntilBvn,
+    spend_locked_details,
     spend_locked_error,
 )
 from app.services.betting_service import is_known_minor
@@ -148,7 +149,11 @@ ANCHOR_PURCHASE_ERRORS = (
 def spend_locked_http_error(exc: Exception) -> HTTPException:
     """423 over-cap or 409 BALANCE_MOVING (migration credit outstanding)."""
     status, code, message = spend_locked_error(exc)
-    return HTTPException(status_code=status, detail={"code": code, "message": message})
+    detail: dict = {"code": code, "message": message}
+    details = spend_locked_details(exc)
+    if details:
+        detail["details"] = details
+    return HTTPException(status_code=status, detail=detail)
 
 
 async def anchor_purchase_http_error(
@@ -728,7 +733,8 @@ async def purchase_electricity(
         )
 
     # ── Pre-flight 2: wallet balance ────────────────────────────────────
-    if wallet_svc.balance(user_id=UUID(str(user.id))) < body.amount:
+    # Spendable money: holds and savings pockets are not (pockets plan 4.1).
+    if wallet_svc.available_balance(user_id=UUID(str(user.id))) < body.amount:
         raise HTTPException(
             status_code=402,
             detail={"code": "INSUFFICIENT_BALANCE",
