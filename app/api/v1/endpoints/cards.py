@@ -1,6 +1,8 @@
 """/cards: virtual cards (plan 2026-12-10-virtual-cards, section 4.4).
 
-Every route answers 403 ``FEATURE_DISABLED`` while ``cards_enabled`` is off.
+While ``cards_enabled`` is off, creating a card and adding money answer 403
+``FEATURE_DISABLED``. Reading cards and moving money back stay open, so a
+user who already holds a card can always see it and empty it (plan section 9).
 Answers never carry a card number, CVV, expiry or PIN (decision C7): only
 ``last4`` and the masked number.
 """
@@ -53,6 +55,7 @@ from app.services.card_service import (
     card_service_for,
     card_view,
     eligibility,
+    live_card,
 )
 from app.services.idempotency_service import IdempotencyConflict, IdempotencyService
 from app.services.outbound_limit_service import LimitExceeded
@@ -91,21 +94,28 @@ def _rid(request: Request) -> str | None:
     return getattr(request.state, "request_id", None)
 
 
-@router.get("", response_model=None, dependencies=[Depends(require_cards_enabled)])
+@router.get("", response_model=None)
 async def get_cards(
     request: Request,
     user: User = Depends(require_full_auth_gates),
     db: Session = Depends(get_db),
 ):
     """The Cards tab: eligibility, the fee and limit for the empty state, and
-    the card (live, or the latest one that failed) when there is one."""
+    the card (live, or the latest one that failed) when there is one.
+
+    With the flag off it stays open: ``enabled`` is false, nobody is
+    eligible (reason ``cards_disabled``), and only a live card is shown, so a
+    holder can still see and empty it. No card means ``card`` is null."""
     cfg = card_settings.load(db)
+    enabled = card_settings.cards_enabled(db)
     elig = eligibility(db, user, cfg)
-    card = card_for_display(db, user.id)
+    reasons = list(elig.reasons) if enabled else ["cards_disabled", *elig.reasons]
+    card = card_for_display(db, user.id) if enabled else live_card(db, user.id)
     return success(
         {
-            "eligible": elig.eligible,
-            "reasons": elig.reasons,
+            "enabled": enabled,
+            "eligible": enabled and elig.eligible,
+            "reasons": reasons,
             "fee": str(cfg.creation_fee),
             "monthly_limit": str(cfg.monthly_funding_limit),
             "min_funding": str(cfg.min_funding),
@@ -175,7 +185,7 @@ async def create_card(
         raise
 
 
-@router.get("/{card_id}", response_model=None, dependencies=[Depends(require_cards_enabled)])
+@router.get("/{card_id}", response_model=None)
 async def get_card(
     card_id: UUID,
     request: Request,

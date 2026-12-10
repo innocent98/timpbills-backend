@@ -69,6 +69,8 @@ USERS = {
     "gozie": ("+2348000000107", "tier_2", "10000.00"),
     "hadiza": ("+2348000000108", "tier_2", "10000.00"),
     "ife": ("+2348000000109", "tier_2", "10000.00"),
+    "jide": ("+2348000000110", "tier_2", "10000.00"),
+    "kemi": ("+2348000000111", "tier_2", "10000.00"),
 }
 
 _JWT = re.compile(r"eyJ[\w-]+\.[\w-]+\.[\w-]+")
@@ -743,6 +745,47 @@ def main() -> None:
             call(c, "transactions-after-failed-fund", "GET", "/transactions?limit=1", headers=ife)
         finally:
             stop_server(server)
+
+        # H (C4): the flag goes off after a card exists. Reading and moving money
+        # back stay open to a holder; a user with no card sees none and cannot
+        # create one; adding money is refused.
+        server = start_server("ok")
+        try:
+            jide, jide_pin = login(c, "jide")
+            j_card = make_card(c, jide, jide_pin)
+            r = c.post(
+                f"{BASE}/cards/{j_card}/fund",
+                json={"amount": "4000"},
+                headers={**jide, **jide_pin, **_key()},
+                timeout=TIMEOUT,
+            )
+            assert r.status_code == 202, r.text
+            set_flag(False)
+            call(c, "flag-off-get-holder", "GET", "/cards", headers=jide)
+            call(c, "flag-off-get-card-by-id", "GET", f"/cards/{j_card}", headers=jide)
+            call(
+                c,
+                "flag-off-unfund-202",
+                "POST",
+                f"/cards/{j_card}/unfund",
+                body={"amount": "1500"},
+                headers={**jide, **_key()},
+                note="No PIN token, flag off: a holder can always move money back.",
+            )
+            call(
+                c,
+                "flag-off-fund-403",
+                "POST",
+                f"/cards/{j_card}/fund",
+                body={"amount": "1000"},
+                headers={**jide, **jide_pin, **_key()},
+            )
+            kemi, kemi_pin = login(c, "kemi")
+            call(c, "flag-off-get-no-card", "GET", "/cards", headers=kemi)
+            call(c, "flag-off-create-403", "POST", "/cards", headers={**kemi, **kemi_pin, **_key()})
+        finally:
+            stop_server(server)
+            set_flag(True)
     print(f"wrote {_counter} captures to {OUT.relative_to(ROOT)}")
 
 

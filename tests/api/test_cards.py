@@ -146,12 +146,36 @@ def _no_card_data(body):
 
 
 @pytest.mark.asyncio
-async def test_flag_off_is_403_feature_disabled(client, db_session):
+async def test_flag_off_without_a_card_shows_none_and_creates_none(client, db_session):
     _, headers = await _seed_logged_in_user(client)
     _anchor_user(db_session)
     r = await client.get(URL, headers=headers)
-    assert r.status_code == 403
-    assert r.json()["error"]["code"] == "FEATURE_DISABLED"
+    assert r.status_code == 200, r.text
+    d = r.json()["data"]
+    assert d["enabled"] is False and d["eligible"] is False
+    assert d["reasons"][0] == "cards_disabled"
+    assert d["card"] is None
+    pin = await _pin(client, headers)
+    r = await client.post(
+        URL, headers={**headers, "X-Pin-Token": pin, "Idempotency-Key": str(uuid4())}
+    )
+    assert r.status_code == 403 and r.json()["error"]["code"] == "FEATURE_DISABLED"
+    assert db_session.query(Card).count() == 0
+
+
+@pytest.mark.asyncio
+async def test_flag_off_with_a_card_still_lists_and_reads_it(client, db_session):
+    _, h, card_id = await _card(client, db_session)
+    db_session.query(AppSetting).filter_by(key="cards_enabled").update({"value": "false"})
+    db_session.commit()
+    r = await client.get(URL, headers=h)
+    assert r.status_code == 200, r.text
+    d = r.json()["data"]
+    assert d["enabled"] is False and d["eligible"] is False
+    assert d["card"]["id"] == card_id and d["card"]["status"] == "active"
+    r = await client.get(f"{URL}/{card_id}", headers=h)
+    assert r.status_code == 200 and r.json()["data"]["balance"] == "0.00"
+    _no_card_data(r.json())
 
 
 @pytest.mark.asyncio

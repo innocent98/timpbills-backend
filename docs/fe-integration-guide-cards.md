@@ -2,7 +2,7 @@
 
 > **Status (2026-12-10): create (Task C3), add money and move it back (Task C4).** Card
 > payments, freeze, the card number reveal and "Report a problem" are added by Tasks C5 to
-> C8, and this guide grows with each one. Everything is behind the `cards_enabled` flag (off by default).
+> C8, and this guide grows with each one. Creating a card and adding money are behind the `cards_enabled` flag (off by default); a holder can always see the card and move money back.
 >
 > **Where the bodies come from.** Every body, status code and error string below is copied
 > from a capture against the running app (local uvicorn, scratch Postgres, the FAKE Anchor
@@ -43,6 +43,7 @@ Before any card [02]:
 {
   "success": true,
   "data": {
+    "enabled": true,
     "eligible": true,
     "reasons": [],
     "fee": "1000.00",
@@ -51,7 +52,7 @@ Before any card [02]:
     "card": null
   },
   "error": null,
-  "request_id": "add78cefa18e41e4a46054b8397dbe74"
+  "request_id": "a13e209197bd4d1599efd82b0811b21e"
 }
 ```
 
@@ -59,6 +60,7 @@ Not eligible (tier 1 user) [12]:
 
 ```json
 "data": {
+  "enabled": true,
   "eligible": false,
   "reasons": ["tier"],
   "fee": "1000.00",
@@ -76,11 +78,59 @@ Not eligible (tier 1 user) [12]:
 | `wallet_not_anchor` | The user's money is not on Anchor yet | Show the account upgrade / migration entry point |
 | `account_restricted` | Account on hold or wallet locked | Show "Contact support"; do not show create |
 | `unavailable` | Cards are not offered to this user yet (no card product in this environment, or the Anchor rollout does not include them) | Hide the create button; show "Coming soon" |
+| `cards_disabled` | Cards are switched off (`enabled: false`); always first in the list | No create, no add money. Show a holder's card so they can move money back; hide the tab for everyone else |
 
 Only `tier` was captured live [12]. The other three come from the service code and its
 unit tests (`tests/services/test_card_service.py`), not a live capture.
 
 With a card [08]: same shape, `card` filled (see "The card object").
+
+**Cards switched off (Task C4).** `GET /cards` still answers 200, with `enabled: false`.
+No card [01] [46]:
+
+```json
+"data": {
+  "enabled": false,
+  "eligible": false,
+  "reasons": ["cards_disabled"],
+  "fee": "1000.00",
+  "monthly_limit": "200000.00",
+  "min_funding": "100.00",
+  "card": null
+}
+```
+
+A user who already holds a card still gets it [42], with its balance, so they can see and
+move their money back. Only a live card is shown while off (a failed one is not):
+
+```json
+"data": {
+  "enabled": false,
+  "eligible": false,
+  "reasons": ["cards_disabled"],
+  "fee": "1000.00",
+  "monthly_limit": "200000.00",
+  "min_funding": "100.00",
+  "card": {
+    "id": "00000000-0000-0000-0000-c00000000008",
+    "status": "active",
+    "frozen_by_user": false,
+    "last4": "5701",
+    "masked_pan": "506099******5701",
+    "currency": "NGN",
+    "balance": "4000.00",
+    "spent_this_month": "0.00",
+    "monthly_limit": "200000.00",
+    "monthly_funding_left": "196000.00",
+    "created_at": "2026-12-10T16:50:17.613193+00:00",
+    "activated_at": "2026-12-10T16:50:17.665866+00:00",
+    "message": null
+  }
+}
+```
+
+`GET /cards/{id}` also stays open for the user's own card [43]; moving money back works
+[44]; creating [47] and adding money [45] answer 403 `FEATURE_DISABLED`.
 
 ### POST /api/v1/cards
 
@@ -260,8 +310,8 @@ gate contract, verified on the other rails in the N18 guide.
 
 Body: `{"amount": "2000"}`. Headers: `Idempotency-Key` only: moving money back to the
 balance needs **no PIN** [30]. It also works while `cards_enabled` is off, so a user can
-always empty a card (plan section 9); adding money then answers 403 `FEATURE_DISABLED`
-(unit test). The answer has the same shape as fund, with `"direction": "unfund"` [30]:
+always empty a card (plan section 9) [44]; adding money then answers 403
+`FEATURE_DISABLED` [45]. The answer has the same shape as fund, with `"direction": "unfund"` [30]:
 
 ```json
 "transfer": {
@@ -327,7 +377,7 @@ each with `meta.card_id` and `meta.last4`.
 
 | Status | `code` | Exact `message` | When | Capture |
 |---|---|---|---|---|
-| 403 | `FEATURE_DISABLED` | `Virtual cards are not available yet.` | Flag off; every `/cards` route | [01] |
+| 403 | `FEATURE_DISABLED` | `Virtual cards are not available yet.` | Flag off: create and add money only. Reading and moving money back stay open (Task C4) | [45] [47] |
 | 403 | `CARD_NOT_ELIGIBLE` | `You cannot get a virtual card yet.` | Create when not eligible; `details.reasons` as above | [13] |
 | 409 | `CARD_EXISTS` | `You already have a virtual card.` | Create with a new key while a card is `creating`, `active`, `frozen`, `unavailable` or `closing` | [07] |
 | 402 | `INSUFFICIENT_BALANCE` | `Your balance is not enough for this.` | Spendable balance below the fee. Nothing is written | [15] |
@@ -458,7 +508,8 @@ an hour), so the app must not tell the user it failed on its own.
 
 | Behaviour | Status |
 |---|---|
-| Flag off → 403 `FEATURE_DISABLED` | verified live [01] |
+| Flag off: `GET /cards` 200 `enabled: false`, no card [01] [46], holder still sees the card [42] [43] | verified live |
+| Flag off: create and add money → 403 `FEATURE_DISABLED`, move back → 202 | verified live [44] [45] [47] |
 | Eligible, no card | verified live [02] |
 | Not eligible (`tier`) on GET and create | verified live [12] [13] |
 | Reasons `wallet_not_anchor`, `account_restricted`, `unavailable` | unit tests only |
@@ -488,7 +539,6 @@ an hour), so the app must not tell the user it failed on its own.
 | Unfund → 202 `completed` without a PIN | verified live [30] |
 | Unfund more than the card holds → 402 | verified live [31] |
 | Fund and unfund in history | verified live [32] |
-| Unfund with the flag off, fund refused | unit test only |
 | Daily limit, `BALANCE_LIMIT`, `CARD_NOT_ACTIVE`, `CARD_UNAVAILABLE`, `CARD_BUSY`, `CARD_UNFUNDING_FAILED`, admin hold 423 | unit tests and code only |
 | A lost answer resolved by reference, absent rule, reopen | unit tests only (timers and lost answers cannot be shown live) |
 | Fund and P2P racing cannot overspend | Postgres race test only |

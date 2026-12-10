@@ -13,6 +13,7 @@
     "body": {
       "success": true,
       "data": {
+        "enabled": true,
         "eligible": false,
         "reasons": [
           "tier"
@@ -23,7 +24,7 @@
         "card": null
       },
       "error": null,
-      "request_id": "823eb121f7aa462c860b0c5a4177cdcc"
+      "request_id": "4fe4ff7e9d204b70be983f6ac7caca81"
     }
   }
 }
