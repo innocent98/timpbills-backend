@@ -819,6 +819,8 @@ def close_empty_pockets(db: Session, user_id: UUID, *, now: datetime | None = No
     for pocket in (
         db.query(SavingsPocket)
         .filter(SavingsPocket.user_id == user_id, SavingsPocket.status == PocketStatus.open.value)
+        # The same row order as cover_shortfall (Opus lock-order review).
+        .order_by(SavingsPocket.created_at.desc(), SavingsPocket.id.desc())
         .with_for_update()
         .all()
     ):
