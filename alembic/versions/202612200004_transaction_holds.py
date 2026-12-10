@@ -7,7 +7,7 @@ through and held wallet money would become spendable. Release or block open
 holds first if a downgrade is ever needed on a live database.
 
 Revision ID: 202612200004
-Revises: 202612200003
+Revises: 202612200101
 Create Date: 2026-12-20 00:04:00.000000
 
 """
@@ -18,7 +18,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision = "202612200004"
-down_revision = "202612200003"
+down_revision = "202612200101"
 branch_labels = None
 depends_on = None
 

@@ -445,6 +445,17 @@ class AnchorMoneyService:
             self._fail_tx(tx, "anchor_master_unavailable")
             return DebitResult(DebitOutcome.failed, CODE_UNAVAILABLE)
 
+        # Re-check under the tx row lock: the commit above ended the read, so a
+        # sweeper or another path may have failed the tx during the lookup.
+        # The debit row is inserted in this same locked transaction, so a
+        # failer that locks the tx afterwards sees the sending row. Only the
+        # tx row is locked here (no wallet), so no lock order inversion.
+        locked_tx = self._db.execute(
+            select(Transaction)
+            .where(Transaction.id == tx_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).scalar_one_or_none()
         existing = (
             self._db.query(AnchorBookTransfer)
             .filter(
@@ -454,7 +465,14 @@ class AnchorMoneyService:
             .first()
         )
         if existing is not None:
-            return self._result_for_existing(existing)
+            res = self._result_for_existing(existing)
+            self._db.rollback()
+            return res
+        if locked_tx is None or locked_tx.status != TransactionStatus.pending:
+            status = None if locked_tx is None else locked_tx.status.value
+            self._db.rollback()
+            log.warning("anchor_debit_tx_not_pending tx=%s status=%s", tx_ref, status)
+            return DebitResult(DebitOutcome.failed, CODE_UNAVAILABLE)
 
         row = AnchorBookTransfer(
             id=uuid4(),

@@ -1,6 +1,6 @@
 # SOP: Transaction gate, payment holds, wallet holds, flags, notes and the user timeline (AML plan Task 6b, 2026-12-10)
 
-> Status: **PR open to `develop`, not merged** (branch `feature/aml-transaction-holds`, cut from `feature/aml-transaction-facts`, so it lands after #135). Migration `202612200004` (off 6a's `202612200003`). Nothing in production was touched. No backfill or setting is needed after merge.
+> Status: **PR open to `develop`, not merged** (branch `feature/aml-transaction-holds`, cut from `feature/aml-transaction-facts`, so it lands after #135). Migration `202612200004` (off `202612200101`, scan to pay #142; re-chained 2026-12-10). Nothing in production was touched. No backfill or setting is needed after merge.
 
 ## What shipped
 - **One checkpoint before money moves.** `TransactionGate` (`app/services/transaction_gate.py`) runs on P2P sends, bank transfers and every purchase. It runs after the spend lock, limit and balance pre-checks and **before anything is written**. When it stops a payment, there is no transaction row, no debit and no provider call.
@@ -42,7 +42,7 @@ Anchor requires real admin controls before live access, including transaction mo
   - The Anchor mirror debits, which record money that has already left, ignore holds on purpose.
 - **Silent holds.** `notify: false` needs a `notify_off_reason` (10 characters or more), which is appended to the note. Such a hold lowers `available_balance` but is not counted in `amount_on_hold`.
 - **Customer copy.** The 5a copy test bans words such as review, fraud and compliance, so the copy says "paused" and "on hold". The error code stays `TRANSFER_UNDER_REVIEW` (the app already parses it). Five new security notification events have push and email templates.
-- **Step-up grants (answers backend-gaps 20.3).** The token is stored as sha256. It is bound to the user and the fingerprint, **not** to the idempotency key, so a re-PIN resend reuses it. Single use, 15 min. States: issued → verified (N18 calls `verify_step_up_grant`) → used.
+- **Step-up grants (answers backend-gaps 20.3).** The token is stored as sha256. It is bound to the user and the fingerprint, **not** to the idempotency key, so a re-PIN resend reuses it. Single use. States: issued → verified → used. Updated by N18 (`docs/sop/2026-12-10-customer-step-up.md`): the challenge lives 10 min, a passed Dojah check verifies it only through `StepUpService.complete`, which rotates the token (5 min); the old `verify_step_up_grant` helper was removed.
 - **Times (answers backend-gaps 20.2).** Every time in these responses carries `+00:00` and is stored in UTC.
 - **Not built: a `held` filter on transactions.** Holds create no transaction, so the filter would always be empty. Only `flagged` was added.
 
@@ -80,7 +80,7 @@ Anchor requires real admin controls before live access, including transaction mo
 - **No setup is needed.** Payment holds start only when compliance places a review, and wallet holds only when staff place one.
 - **Releasing everything for a customer:** end the review (`POST /admin/payment-reviews/{id}/end`), then release or block each pending hold. Pending holds do not expire on their own.
 - **If the gate misbehaves**, it fails open and alerts `transaction_gate_error`. Watch that alert after deploy.
-- **Roll back:** revert the PR and `alembic downgrade 202612200003`. This drops the six tables, including any holds and notes, so export them first if any exist.
+- **Roll back:** revert the PR and `alembic downgrade 202612200101`. This drops the six tables, including any holds and notes, so export them first if any exist.
 
 ## Follow-ups
 - **N18** registers the customer step-up policy (Night Shield, large amount check) on the hook built here, and documents 428.

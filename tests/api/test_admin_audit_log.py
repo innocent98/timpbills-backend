@@ -262,6 +262,17 @@ def _case_note(db):
     u = _plain_user(db)
     return f"{API}/notes", {"target_type": "user", "target_id": str(u.id), "body": "called"}
 
+
+def _case_clear_business_name(db):
+    from app.db.models.qr_pay import QrProfile
+
+    u = _plain_user(db)
+    db.add(QrProfile(user_id=u.id, personal_epoch=0, business_epoch=0,
+                     business_name="Target Kitchen"))
+    db.commit()
+    return f"{API}/users/{u.id}/business-name", None
+
+
 WRITE_CASES = {
     ("POST", "/api/v1/admin/admins"): ("admin.create", _case_admin_create),
     ("PATCH", "/api/v1/admin/admins/{admin_id}"): ("approval.requested", _case_admin_update),
@@ -297,6 +308,8 @@ WRITE_CASES = {
     ("DELETE", "/api/v1/admin/wallet-holds/{hold_id}"): ("funds.release", _case_wallet_hold_release),
     ("POST", "/api/v1/admin/transactions/{reference}/flag"): ("tx.flag", _case_flag),
     ("POST", "/api/v1/admin/notes"): ("note.add", _case_note),
+    ("DELETE", "/api/v1/admin/users/{user_id}/business-name"): (
+        "user.business_name_clear", _case_clear_business_name),
 }
 
 # Auth routes audit themselves in dedicated tests (below and in test_admin_login_2fa.py).

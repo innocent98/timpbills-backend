@@ -147,3 +147,8 @@ class StepUpGrant(Base):
     expires_at = Column(DateTime(timezone=True), nullable=False)
     verified_at = Column(DateTime(timezone=True), nullable=True)
     used_at = Column(DateTime(timezone=True), nullable=True)
+    # N18: which protection asked ("night_shield" | "large_amount") and the
+    # Dojah reference minted for this challenge by ``/step-up/{id}/start``
+    # (the only reference ``/complete`` accepts for it).
+    reason = Column(String(32), nullable=True)
+    provider_reference = Column(String(64), nullable=True, unique=True)
