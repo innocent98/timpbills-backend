@@ -11,6 +11,13 @@
 ## Why
 C2 and C3 fill and empty the pot, but the app had no way to see it. The handoff Earn tab has three more parts: cashback rules, a referral card with milestones, and weekly tasks. Each part needs a backend contract that never promises more than the engine pays.
 
+## Decisions (approved by Adebayo, 2026-12-10 09:56, "approve all")
+| ID | Decision |
+|---|---|
+| D1 | `REFERRAL_TRIGGER` AppSetting with `bill`, `transfer` or `both`. The default is `bill` (today's rule) |
+| D2 | Milestone bonuses are ₦3,000, ₦5,000 and ₦15,000 at 3, 5 and 10 qualified friends. They go into the Earn pot behind `TASKS_ENABLED` and count toward the ₦500,000 monthly marketing alarm (C3) |
+| D3 | Per friend referral rewards keep going straight to the wallet through `pay_reward`. Lifetime referral earnings are reported separately (`referral.earned_total`), and `totals.referral` stays 0 |
+
 ## How
 | Decision | Why / rejected alternative |
 |---|---|

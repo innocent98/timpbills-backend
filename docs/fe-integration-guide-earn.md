@@ -232,7 +232,7 @@ How to draw it:
 **Deliberate gap from the design handoff (flag to design):** the handoff's Earn tab shows fixed cashback rates as promises. The backend sends **"up to"** lines instead, because each bill's cashback is also capped at half of what our provider pays us on that bill (C2), so a fixed rate would sometimes be a promise the engine does not keep. The lines are generated from the same rules the engine pays from, so the screen can never promise more than is paid. Use `cashback_lines[].text` verbatim; do not copy rate text from the handoff. Card cashback is off and has no line.
 
 **Field traps:**
-- `totals.referral` is `"0.00"` today. The reward for each friend still goes **straight to the balance** through the existing referral flow (a `reward` history row with `meta.referral_id`), not into the pot. The lifetime total of those rewards is `referral.earned_total`. Do not add the two together.
+- `totals.referral` is `"0.00"` (decided 2026-12-10, D3 in the C4 SOP). The reward for each friend still goes **straight to the balance** through the existing referral flow (a `reward` history row with `meta.referral_id`), not into the pot. The lifetime total of those rewards is `referral.earned_total`. Do not add the two together.
 - `tasks[].locked_text` is **present only when `state` is `"locked"`**, and absent otherwise (not `null`).
 - `referral.milestones[0]` (`count: 1`, `bonus: false`) is the per friend reward paid to the balance. The others (`bonus: true`) are milestone bonuses paid into the pot. Every item has the same keys.
 - `referral.invited` counts everyone who signed up with the code (except voided referrals). `joined` counts only friends who qualified and were paid for **since the Earn launch date** (backend setting `EARN_MILESTONES_FROM`), so friends from before the launch earn no milestone bonus. `joined` drives the milestones.
@@ -304,7 +304,7 @@ and in the same response the 3 friend bonus is in the pot:
 
 **UX the app must surface:** milestone bonuses are added by the hourly Earn sweep, so a milestone can show `reached: true, paid: false` for up to an hour. Show it as "on its way", not as missing. Under the transfer rule (below) the friend's reward arrives about a day after their transfer; do not show it as failed in the meantime.
 
-**Which action qualifies a friend** is a backend setting (`REFERRAL_TRIGGER`), and `rules[0]` always states the active rule:
+**Which action qualifies a friend** is a backend setting (`REFERRAL_TRIGGER`, decided 2026-12-10 as D1; default `bill`), and `rules[0]` always states the active rule. The milestone amounts (3, 5 and 10 friends for ₦3,000, ₦5,000 and ₦15,000) are decided too (D2):
 - `bill` (default, today's rule): the friend's first bill of ₦1,000 or more. Paid at once.
 - `transfer` (the handoff's rule): the friend's first transfer of ₦5,000 or more, within 30 days of signing up, **to someone other than themselves and other than the referrer** (money passed back to the referrer does not count). The friend needs a verified BVN. A transfer counts once it has stood 24 hours without being reversed, and the hourly sweep then pays, so the reward arrives about a day after the transfer; `rules[]` says so.
 - `both`: whichever comes first.
