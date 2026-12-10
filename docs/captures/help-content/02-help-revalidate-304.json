@@ -1,0 +1,19 @@
+{
+  "_note": "Captured from the running app (local uvicorn) by scripts/capture_help_content.py. Not a staging capture. Same ETag sent back: 304, empty body.",
+  "request": {
+    "method": "GET",
+    "path": "/help",
+    "headers": {
+      "If-None-Match": "\"a87448d993df13cf\""
+    },
+    "body": null
+  },
+  "response": {
+    "status": 304,
+    "headers": {
+      "cache-control": "public, max-age=300",
+      "etag": "\"a87448d993df13cf\""
+    },
+    "body": null
+  }
+}
