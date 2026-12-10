@@ -26,10 +26,15 @@ Plan: `docs/superpowers/plans/2026-12-10-sogo-betting-epin.md` (betting, ePIN, c
 - [ ] PR2 encrypt delivered secrets at rest: ePIN packs, gift card codes, WAEC and JAMB PINs, backfill script (Task 3, Opus review)
 - [x] Betting funding backend built on `feature/sogo-betting` (2026-12-09): verify, fund, recent, config, providers, webhook routing, 2-minute sweep, admin requery, N3 limits, N5 18 plus, N4 shared daily total, shared-account AML flag, `betting_funded` push. SOP `docs/sop/2026-12-09-betting-funding-sogo.md`
   - [x] Opus adversarial review done (no critical or high; DOB lock after KYC and verify account-age fixed, rest in SOP follow-ups)
-  - [ ] PR open to `develop`, CI green
+  - [x] PR #100 to `develop`, CI green, merged
   - [x] Staging: flag `BILL_BETTING_ENABLED` on (#121), live captures against the Sogo sandbox (2026-12-09, one ₦100 order, `docs/captures/betting-staging/`), FE guide Part 1 updated
   - [ ] Real Sogo bills webhook body (staging logs) and the refunded/stuck sandbox outcomes
-- [ ] PR4 ePIN (recharge card packs) backend and image endpoint (Task 5, Opus review)
+- [x] PR4 ePIN (recharge card packs) built on `feature/sogo-epin` (2026-12-09, on #100 and the encryption PR #95): catalogue (airtime tab from Sogo stock, exam tab WAEC from VTPass), buy, sealed packs (AES-GCM, `epin_packs`), owner-only image endpoint, pack fetch and 24 h ops give-up, 2-minute sweep, N9 limits, `epin_ready` push. SOP `docs/sop/2026-12-09-epin-recharge-cards-sogo.md`, FE guide Part 2, captures `docs/captures/epin/`
+  - [x] Task 5b: NECO and NABTEB are not in the VTPass catalogue (sandbox and production, 2026-12-09), so the exam tab is WAEC only
+  - [x] Opus adversarial review of the secret storage done (no critical or high; pack identity, SVG allow-list, exam 422, index range fixed)
+  - [x] PR #103 to `develop`, CI green, merged 2026-12-10 (`1bdce6e`)
+  - [x] Staging: `BILL_EPIN_ENABLED` on, item encryption keys already set (PR #133, merged 2026-12-10, `e6c5229`); catalogue route live (401 without sign in)
+  - [ ] Staging captures against the Sogo sandbox, first live purchase to confirm real card images and retention
 - [ ] PR5 staging captures, FE guide `docs/fe-integration-guide-sogo-betting-epin.md`, SOP (Task 6)
 - [ ] Mobile M1 betting, M2 ePIN, M3 history and pay again (after backend on staging)
 - [x] C1 store VTPass commission rate per bill (2026-12-09, `feature/commission-capture`, SOP `docs/sop/2026-12-09-vtpass-commission-capture.md`; no money moves, collects data)
@@ -53,12 +58,18 @@ Why: Anchor requires AML controls and a real admin back-office before approving 
 - [x] Adebayo approval of the plan and N1 to N21 ("approve with defaults", 2026-12-09 17:38 WAT, confirmed again 18:00 WAT)
 - [ ] Anchor answers Q1 to Q11 and the AML requirement list pasted into the plan
 - [x] Task 0 manual refund guards (PR #93 `fix/admin-refund-guards`, merged 2026-12-09)
-- [ ] Task 1 admin audit log, hash chained, append only (`feature/aml-admin-audit-log`): built, PR #104 open (replaces closed #96), not merged; ticks when merged and CI green
-- [ ] Task 2 admin roles and permissions, default deny (`feature/aml-admin-roles`): built, PR #105 open (replaces closed #101), stacked on #104, not merged
-- [ ] Task 3 two-factor login and session rules (`feature/aml-admin-2fa`): built, PR open, stacked on #105, not merged
-- [ ] Task 4 settings write path and two-person approvals (`feature/aml-approvals-settings`): built, PR open (stacked on #106), not merged; maker-checker with break-glass, settings registry, limits and refund threshold from settings, expiry sweep, FE guide section 9 with 42 live captures, Opus reviewed (SOP `2026-12-10-aml-approvals-settings.md`)
-- [ ] Task 5a user access states: restrict, suspend, reactivate, close (`feature/aml-user-access-state`)
-- [ ] Task 5b Anchor freeze and unfreeze, frozen-state reconcile (`feature/aml-anchor-freeze`)
+- [x] Task 1 admin audit log, hash chained, append only (`feature/aml-admin-audit-log`, PR #104, merged 2026-12-09)
+- [x] Task 2 admin roles and permissions, default deny (`feature/aml-admin-roles`, PR #105, merged 2026-12-09)
+- [x] Task 3 two-factor login and session rules (`feature/aml-admin-2fa`, PR #106, merged 2026-12-09)
+- [x] Task 4 settings write path and two-person approvals (`feature/aml-approvals-settings`, PR #111, merged 2026-12-09); maker-checker with break-glass, settings registry, limits and refund threshold from settings, expiry sweep, FE guide section 9 with 42 live captures, Opus reviewed (SOP `2026-12-10-aml-approvals-settings.md`)
+- [x] Task 5a user access states: restrict, suspend, reactivate, close (PR #122 `feature/aml-user-access-state`, merged 2026-12-09 via #128, migration 202612200001)
+- [x] Task 5b Anchor freeze and unfreeze, frozen-state reconcile (PR #128 `feature/aml-anchor-freeze`, merged 2026-12-09, migration 202612200002; verified live on the Anchor sandbox)
+  - [ ] Capture a real Anchor account.frozen/unfrozen/closed webhook payload and tighten the id lookup (handler logs its keys)
+  - [ ] "Do not freeze" waiver for special cases (plan mentions it; not built)
+  - [ ] Faster retry of a failed Anchor freeze than the daily 03:17 reconcile
+  - [ ] Endpoint-level freeze tests (eager Celery cannot run inside the async test loop)
+- [x] Central customer contact masking by permission, all admin routes (PR #125 `fix/admin-contact-masking-central`, merged 2026-12-10, `6dea3e3`)
+- [x] Fix: one pending privileged admin create per email, 409 `APPROVAL_ALREADY_PENDING` (PR #131 `fix/admin-create-approval-dedupe`, found live on staging, merged 2026-12-10, `845eb2b`; not yet re-run on staging)
 - [ ] Task 6a transaction facts, device capture, extended search (`feature/aml-transaction-facts`)
 - [ ] Task 6b payment holds, wallet holds, flags, notes, timeline (`feature/aml-transaction-holds`)
 - [ ] Task 7 monitoring engine, rules, alerts (`feature/aml-monitoring-engine`), 7 day shadow run on staging
@@ -76,6 +87,7 @@ Why: Anchor requires AML controls and a real admin back-office before approving 
 - [ ] FE-6 settings, limits, rules
 - [ ] Task 14 privacy notice and consent wording (Adebayo and lawyer own the text)
 - [ ] Task 13 staging captures, FE guides (`fe-integration-guide-admin-*.md`), SOPs, controls summary completed with real evidence
+  - [x] Admin security (audit log, roles, 2FA, sessions) confirmed on staging 2026-12-09 with four staging test admins: `docs/fe-integration-captures/aml-admin-staging/`, guide section 12; admin creation with approvals re-captured after #111 (`approvals/`, section 12.1). PR #123 merged 2026-12-10 (`52804a5`)
 
 ## 🟨 Anchor BaaS phase 7, Paystack migration and production cut-over (PRs open 2026-12-10: #80 rollout gate, #81 migration; not merged), production unchanged
 
@@ -560,7 +572,7 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
   - [x] Tests, local captures, FE guide, SOP
   - [x] CI green, merged (#119, 2026-12-09)
   - [x] Same field on frequent banks (#115)
-  - [ ] Same field on recents/favourites (#109) after it merges
+  - [x] Same field on favourites (#109); recents list people only, so no bank logo there
   - [x] Logo files (`feature/bank-logo-files`, 2026-12-09): official logos from bank sites and Wikimedia, re-encoded 256x256 PNG, `SOURCES.md`
     - [x] 38 files for 27 banks and fintechs (+ wallet and legacy codes); test guards format, size and a source row
     - [x] Captures and FE guide refreshed with the real files
@@ -581,7 +593,7 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
 
 - [ ] Gap 3: `GET /transfers/banks/frequent` from the user's own bank transfers (SOP `docs/sop/2026-12-09-ui-frequent-banks.md`)
   - [x] Route, service, tests, local captures, FE guide, SOP
-  - [ ] CI green, merged
+  - [x] CI green, merged (#115, 2026-12-10)
 - [ ] Gap 4 (bank health) deliberately not built: no real per-bank measure; needs a product decision
 
 ## 🟨 UI redesign backend gaps, account bank intro fields (`feature/ui-account-bank-fields`, 2026-12-09; ledger `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`)
@@ -589,4 +601,80 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
 - [ ] Gaps 11 and 12: partner `bank_name` before the account exists; `resend_available_in` on phone start (SOP `docs/sop/2026-12-09-ui-account-bank-fields.md`)
   - [x] Both fields, `ANCHOR_PARTNER_BANK_NAME` setting, tests, local captures, FE guide, SOP
   - [x] Wording confirmed: staging `Providus Bank`, production `9PSB` (env values in PR #116)
-  - [ ] CI green, merged
+  - [x] CI green, merged (#114, 2026-12-10, `f9f2041`)
+
+## 🟨 Help centre content, UI gap 17 (`feature/help-content`, 2026-12-09; ledger `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`)
+
+- [ ] `GET /help`: FAQ, categories and support contacts from `app/content/help.json` (SOP `docs/sop/2026-12-09-help-content.md`, FE guide `docs/fe-integration-guide-help-content.md`)
+  - [x] Strict schema, shipped-file test in CI, ETag 304, public with per-IP limit
+  - [x] Contacts from published values; FAQ list empty until wording is approved
+  - [x] Tests, local captures, FE guide, SOP
+  - [x] CI green, merged (#126, 2026-12-10, `c38de1a`)
+  - [ ] FAQ wording from Adebayo; support hours (parked by Adebayo 2026-12-10)
+
+## 🟨 BVN-locked profile fields, UI gap 19 (`feature/identity-lock`, 2026-12-09; Adebayo: "Lock it (A)")
+
+- [ ] Name and BVN gender fixed after BVN verification (SOP `docs/sop/2026-12-09-identity-lock.md`, FE guide `docs/fe-integration-guide-identity-lock.md`)
+  - [x] Rule module: verified = tier 2+; full_name locked; gender locked when the BVN gave one; DOB rule unchanged; address editable
+  - [x] `identity {verified, source, legal_name, locked_fields}` on `/auth/me` and `PATCH /auth/me`
+  - [x] 409 `FULL_NAME_LOCKED`, `GENDER_LOCKED`, `DATE_OF_BIRTH_LOCKED`; whole request refused
+  - [x] A BVN pass copies the BVN name and gender into the profile
+  - [x] Counts-only report `scripts/report_identity_name_mismatch.py`
+  - [x] Tests, local captures, FE guide, SOP
+  - [x] CI green, merged (#127, 2026-12-10, `07f4c59`)
+  - [x] Staging counts (2026-12-10): 4 verified, 1 name differs, 3 with no BVN name stored, 0 gender differs
+  - [x] Clean-up script `scripts/backfill_identity_name.py`, dry run by default (PR #132, merged 2026-12-10, `7c8ad6d`)
+  - [x] Applied on staging with Adebayo's word ("Yes, on staging", 2026-12-10): 1 name set, 1 inbox note, 0 failed; rerun finds nothing
+  - [ ] Production counts, and Adebayo's word before any production run
+
+## ✅ anchor_accounts account number index and uniqueness (`fix/anchor-accounts-bank-number-unique`, 2026-12-09)
+
+- [x] Migration `202612180003`: index on `account_number`, partial unique `(bank_code, account_number)` and unique number with no stored bank (SOP `docs/sop/2026-12-09-anchor-account-number-unique.md`)
+  - [x] Model indexes, duplicate guard, tests; Postgres round trip and guard proved on a scratch DB
+  - [x] Re-chained onto the develop head at merge time, CI green, merged (#118, 2026-12-10, `dafbf15`)
+
+## 🟨 Notifications inbox, UI gap 16 (`feature/notifications-inbox`, 2026-12-09; ledger `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`)
+
+- [x] In-app inbox from the push copy (SOP `docs/sop/2026-12-09-notifications-inbox.md`, FE guide `docs/fe-integration-guide-notifications-inbox.md`)
+  - [x] `notifications` table, migration `202612180004`
+  - [x] Written by `NotificationService.dispatch`, best effort, regardless of push preferences
+  - [x] `GET /notifications` (keyset cursor), `GET /notifications/unread-count`, `POST /notifications/{id}/read`, `POST /notifications/read-all`
+  - [x] Deleted accounts' rows purged by the anonymisation job
+  - [x] Tests, local captures, FE guide, SOP
+  - [x] CI green, merged (#124, 2026-12-10, `b6d8421`)
+  - [ ] Retention job (follow-up)
+
+## 🟨 UI redesign backend gaps, recents and favourites (`feature/ui-recents-favourites`, 2026-12-09; ledger `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`)
+
+- [x] Gap 1 and 2: recent Timpbills recipients and favourites (SOP `docs/sop/2026-12-09-ui-recents-favourites.md`)
+  - [x] `GET /transfers/p2p/recents`, derived from the caller's own p2p history, masked phone, `recipient_ref` reuse
+  - [x] `/favourites` list, add (timpbills, bank typed, bank from resolve), delete, cap 50, idempotent
+  - [x] `favourites` table and migration `202612180001`; anonymisation purge
+  - [x] Anonymisation purge follows the own bank code (row's stored code, else `ANCHOR_OWN_BANK_CODE`), not Providus
+  - [x] `logo_url` on every favourite (bank: hosted logo or null; timpbills: null); recents list people only, so no bank logo there
+  - [x] Tests, local captures, FE guide, SOP
+  - [x] CI green, merged (#109, 2026-12-10, `30494ad`)
+  - [ ] Privacy review recorded
+
+## ✅ UI redesign backend gaps, spend summary (`feature/ui-spend-summary`, 2026-12-09; ledger `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`)
+
+- [x] Gap 6 and the stored part of gap 5: spend summary and transfer category (SOP `docs/sop/2026-12-09-ui-spend-summary.md`)
+  - [x] `GET /transactions/summary` over the whole range, Lagos days, 93 day cap, zero-filled days, by_category
+  - [x] `transactions.category` + migration `202612180002`; `category` on send bodies and transaction views
+  - [x] Tests, local captures, FE guide, SOP
+  - [x] CI green, merged (#110, 2026-12-10, `cae4cdf`)
+
+## 🟨 Tier limits of 2026-12-09 (`feature/tier-limits-2026-12`; Adebayo: t0/1 50k a day and 200k max, t2 200k/500k, t3 5m/unlimited)
+
+- [x] New tier table enforced (SOP `docs/sop/2026-12-09-tier-limits.md`, FE guide `docs/fe-integration-guide-ui-account-limits.md`)
+  - [x] Outbound limits: t0/1 50k per transfer and 50k a day; t2 and t3 unchanged
+  - [x] Settings split `*_tier0_2` into `*_tier0_1` and `*_tier2`; migration 202612180005 moves stored rows (round trip on scratch PG)
+  - [x] Balance caps t0 = t1 = 200k; card funding pre-check, `GET /wallet` and admin detail read the live tier cap
+  - [x] `/account/limits` follows approved setting changes
+  - [x] Over-cap bank credits: existing LOCK behaviour pinned by tests
+  - [x] Decision (a), Adebayo 2026-12-09: over the cap stays spend-locked until tier 2; lock state, 423 and the required Upgrade UX captured live and written into the FE guide and SOP
+  - [x] Counts-only report `scripts/report_tier_cap_exposure.py`
+  - [x] Tests, captures re-run, FE guide, SOP
+  - [x] CI green, merged (#130, 2026-12-10, `23c63c7`)
+  - [x] Staging counts (2026-12-10): 3 tier 1 wallets, none above 200k; no tier 0 above 200k
+  - [ ] Production counts; any notice to tier 1 users above 200k (lead)
