@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/admins",
+    "body": {
+      "email": "new.finance@dedupe.example.com",
+      "full_name": "New Finance",
+      "role": "finance",
+      "password": "<generated per run>"
+    }
+  },
+  "response": {
+    "status": 202,
+    "body": {
+      "success": true,
+      "data": {
+        "approval_required": true,
+        "approval": {
+          "id": "0c61f053-ced0-4757-a92e-8918b1d8c0a1",
+          "action_type": "admin.create_privileged",
+          "summary": {
+            "email": "new.finance@dedupe.example.com",
+            "full_name": "New Finance",
+            "role": "finance"
+          },
+          "status": "pending",
+          "reason": "Create finance admin new.finance@dedupe.example.com",
+          "requested_by": {
+            "id": "2d92885e-ac79-4b86-b229-9b2615c2a5ec",
+            "email": "boss@dedupe.example.com",
+            "full_name": "Boss Capture"
+          },
+          "requested_at": "2026-12-09T23:46:33.027206+01:00",
+          "expires_at": "2026-12-10T23:46:33.027206+01:00",
+          "decided_by": null,
+          "decided_at": null,
+          "decision_reason": null,
+          "self_approved": false,
+          "executed_at": null,
+          "you_can_approve": false,
+          "you_can_reject": true
+        }
+      },
+      "error": null,
+      "request_id": "774c770d34b240e3acb72e0da2f846df"
+    }
+  }
+}

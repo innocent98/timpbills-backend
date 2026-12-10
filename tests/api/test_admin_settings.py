@@ -1,4 +1,5 @@
 """Settings and approvals over HTTP (AML plan Task 4)."""
+import secrets
 import uuid
 from decimal import Decimal
 
@@ -388,3 +389,26 @@ async def test_repeat_refund_after_execution_opens_no_new_approval(admin_ctx, lo
     assert again.json()["data"]["was_created"] is False
     assert db.query(AdminApproval).filter(AdminApproval.action_type == "refund.large").count() == 1
     assert db.query(Wallet).filter_by(user_id=user.id).one().balance == Decimal("60000.00")
+
+
+@pytest.mark.asyncio
+async def test_asking_twice_to_create_the_same_privileged_admin_is_409(admin_ctx, login_admin):
+    """POST /admins hashes the password on each call (fresh salt): the duplicate
+    guard must still match, by email, whatever the case."""
+    client, db, _ = admin_ctx
+    csrf = await login_admin(email="boss@x.com", role=AdminRole.superadmin)
+    body = {"email": "new.fin@x.com", "full_name": "New Fin", "role": "finance",
+            "password": secrets.token_urlsafe(18)}
+    first = await client.post(f"{API}/admins", json=body, headers=_h(csrf))
+    assert first.status_code == 202, first.text
+    again = await client.post(f"{API}/admins", json=body, headers=_h(csrf))
+    assert again.status_code == 409
+    assert again.json()["error"]["code"] == "APPROVAL_ALREADY_PENDING"
+    upper = await client.post(f"{API}/admins", json={**body, "email": "New.Fin@X.com"}, headers=_h(csrf))
+    assert upper.status_code == 409 and upper.json()["error"]["code"] == "APPROVAL_ALREADY_PENDING"
+    aid = first.json()["data"]["approval"]["id"]
+    gone = await client.post(f"{API}/approvals/{aid}/reject", json={"reason": "withdrawn"}, headers=_h(csrf))
+    assert gone.status_code == 200
+    fresh = await client.post(f"{API}/admins", json=body, headers=_h(csrf))
+    assert fresh.status_code == 202
+    assert db.query(AdminApproval).filter_by(status="pending").count() == 1
