@@ -80,7 +80,8 @@ async def _create(api, **kw):
 
 
 async def _add_self(api, bid, **kw):
-    body = officer_payload(bvn=OWNER_BVN, is_self=True, is_owner=True, percentage_owned="100", **kw)
+    fields = {"is_self": True, "is_owner": True, "percentage_owned": "100", **kw}
+    body = officer_payload(bvn=OWNER_BVN, **fields)
     return await api.post(f"/api/v1/businesses/{bid}/officers", json=body)
 
 
@@ -430,3 +431,185 @@ async def test_someone_elses_business_is_not_found(api):
     ):
         r = await api.request(method, path, json={} if method == "PATCH" else None)
         assert r.status_code == 404 and r.json()["error"]["code"] == "BUSINESS_NOT_FOUND"
+
+
+# ── B3 Opus review fixes ─────────────────────────────────────────────────
+
+
+def _row(api, biz) -> Business:
+    return api.db.get(Business, __import__("uuid").UUID(biz["id"]))
+
+
+async def test_create_race_answers_409_not_500(api, monkeypatch):
+    """Review 2: a second create that slips past the check hits the one open
+    profile index and is answered as BUSINESS_EXISTS."""
+    from app.services.business_service import BusinessService
+
+    await _create(api)
+    real = BusinessService.current
+    calls = {"n": 0}
+
+    def first_call_misses(self, user):
+        calls["n"] += 1
+        return None if calls["n"] == 1 else real(self, user)
+
+    monkeypatch.setattr(BusinessService, "current", first_call_misses)
+    r = await api.post("/api/v1/businesses", json=business_payload())
+    assert r.status_code == 409 and r.json()["error"]["code"] == "BUSINESS_EXISTS"
+    assert api.db.query(Business).count() == 1
+
+
+async def test_nin_or_id_change_runs_the_identity_check_again(api):
+    """Review 3: a new NIN or ID number never keeps the old result."""
+    _on(api.db, key="business_identity_checker", value="fake")
+    biz = await _create(api)
+    r = await api.post(
+        f"/api/v1/businesses/{biz['id']}/officers", json=officer_payload(bvn=DIRECTOR_BVN)
+    )
+    oid = r.json()["data"]["officer"]["id"]
+    officer = api.db.get(BusinessOfficer, __import__("uuid").UUID(oid))
+    officer.identity_check = "mismatch"  # a stale result from before
+    api.db.commit()
+    r = await api.patch(
+        f"/api/v1/businesses/{biz['id']}/officers/{oid}", json={"nin": "70000000044"}
+    )
+    assert r.status_code == 200 and r.json()["data"]["officer"]["details_status"] == "ok"
+    officer.identity_check = "mismatch"
+    api.db.commit()
+    r = await api.patch(
+        f"/api/v1/businesses/{biz['id']}/officers/{oid}",
+        json={"id_type": "PASSPORT", "id_number": "A00000088"},
+    )
+    assert r.json()["data"]["officer"]["details_status"] == "ok"
+
+
+async def test_owner_nin_must_be_their_own(api):
+    """Review 3: the owner's NIN is checked against their account's NIN."""
+    from app.core.pii_crypto import blind_index
+
+    api.state["user"].nin_bidx = blind_index("70000000011")
+    api.db.commit()
+    biz = await _create(api)
+    r = await _add_self(api, biz["id"], nin="70000000022")
+    assert r.status_code == 422 and r.json()["error"]["code"] == "OWNER_DETAILS_MISMATCH"
+    r = await _add_self(api, biz["id"], nin="70000000011")
+    assert r.status_code == 201
+
+
+async def test_owner_details_only_from_the_verified_record(api):
+    """Review 4: no date of birth on record is refused, never taken from the
+    request; the verified middle name is kept."""
+    from app.db.models.anchor_account import AnchorAccount
+
+    user = api.state["user"]
+    biz = await _create(api)
+    user.date_of_birth = None
+    api.db.commit()
+    r = await _add_self(api, biz["id"], date_of_birth="1990-01-01")
+    assert r.status_code == 422 and r.json()["error"]["code"] == "OWNER_DETAILS_UNAVAILABLE"
+
+    user.date_of_birth = __import__("datetime").date(1988, 3, 4)
+    api.db.query(AnchorAccount).filter_by(user_id=user.id).update({"middle_name": "Ngozi"})
+    api.db.commit()
+    officer = await _add_self(api, biz["id"], middle_name="Typed")
+    assert officer.status_code == 201
+    body = officer.json()["data"]["officer"]
+    assert body["middle_name"] == "Ngozi" and body["date_of_birth"] == "1988-03-04"
+
+
+async def test_officer_rules_still_hold_after_verification(api):
+    """Review 5: an active business cannot drop below the officer and
+    ownership rules; it keeps receiving in review, so the rules stay on."""
+    biz = await _create(api)
+    await _add_self(api, biz["id"], percentage_owned="60")
+    r = await api.post(
+        f"/api/v1/businesses/{biz['id']}/officers",
+        json=officer_payload(
+            bvn=OWNER2_BVN, is_director=False, is_owner=True, percentage_owned="40"
+        ),
+    )
+    second = r.json()["data"]["officer"]["id"]
+    _row(api, biz).status = "active"
+    api.db.commit()
+
+    r = await api.delete(f"/api/v1/businesses/{biz['id']}/officers/{second}")
+    assert r.status_code == 422 and r.json()["error"]["code"] == "CHANGE_INCOMPLETE"
+    codes = [m["code"] for m in r.json()["error"]["details"]["missing"]]
+    assert codes == ["OWNERSHIP_INCOMPLETE"]
+    api.db.expire_all()
+    assert _row(api, biz).status == "active"
+    assert api.db.get(BusinessOfficer, __import__("uuid").UUID(second)).removed_at is None
+
+    # Moving the share first keeps it whole: then the removal is allowed.
+    me = next(o for o in api.db.query(BusinessOfficer).all() if o.user_id is not None)
+    r = await api.patch(
+        f"/api/v1/businesses/{biz['id']}/officers/{me.id}", json={"percentage_owned": "100"}
+    )
+    assert r.status_code == 200
+    r = await api.delete(f"/api/v1/businesses/{biz['id']}/officers/{second}")
+    assert r.status_code == 200
+
+
+async def test_replaced_document_kept_once_past_draft(api):
+    """Review 6: draft replaces in place; later a replaced file is kept."""
+    biz = await _create(api)
+    url = f"/api/v1/businesses/{biz['id']}/documents"
+    upload = {
+        "data": {"doc_type": "FORM_CAC_2"},
+        "files": {"file": ("a.pdf", PDF, "application/pdf")},
+    }
+    for _ in range(2):
+        assert (await api.post(url, **upload)).status_code == 201
+    assert api.db.query(BusinessDocument).count() == 1
+
+    _row(api, biz).status = "changes_requested"
+    api.db.commit()
+    assert (await api.post(url, **upload)).status_code == 201
+    rows = api.db.query(BusinessDocument).all()
+    assert len(rows) == 2
+    assert sum(1 for d in rows if d.superseded_at is not None) == 1
+    r = await api.get("/api/v1/businesses/me")
+    docs = [d for d in r.json()["data"]["business"]["documents"] if d["doc_type"] == "FORM_CAC_2"]
+    assert len(docs) == 1
+
+
+async def test_screening_carries_over_when_a_person_is_added_again(api):
+    """Review 8: removing and adding someone does not clear an open check."""
+    biz = await _create(api)
+    r = await api.post(
+        f"/api/v1/businesses/{biz['id']}/officers", json=officer_payload(bvn=DIRECTOR_BVN)
+    )
+    oid = r.json()["data"]["officer"]["id"]
+    officer = api.db.get(BusinessOfficer, __import__("uuid").UUID(oid))
+    officer.screening = "possible_match"
+    api.db.commit()
+    assert (await api.delete(f"/api/v1/businesses/{biz['id']}/officers/{oid}")).status_code == 200
+    r = await api.post(
+        f"/api/v1/businesses/{biz['id']}/officers", json=officer_payload(bvn=DIRECTOR_BVN)
+    )
+    assert r.status_code == 201
+    assert r.json()["data"]["officer"]["details_status"] == "pending"
+
+
+async def test_anchor_outage_after_a_write_keeps_the_write(api, monkeypatch):
+    """Nit: a committed create answers 201 with no document list, not 503."""
+    from fastapi import HTTPException
+
+    from app.api.v1.endpoints import businesses as endpoint
+
+    async def down(db, b):
+        raise HTTPException(status_code=503, detail={"code": "BUSINESS_UNAVAILABLE"})
+
+    monkeypatch.setattr(endpoint, "_required_types", down)
+    r = await api.post("/api/v1/businesses", json=business_payload())
+    assert r.status_code == 201
+    view = r.json()["data"]["business"]
+    assert view["required_documents"] is None and view["can_submit"] is False
+
+
+def test_document_descriptions_have_no_dashes():
+    from app.api.v1.endpoints.businesses import _plain
+
+    assert _plain("Form CAC 2 - share allotment") == "Form CAC 2, share allotment"
+    assert _plain("Proof — utility bill") == "Proof, utility bill"
+    assert _plain("e-mail address") == "e-mail address"

@@ -368,7 +368,14 @@ class BusinessService:
         if BusinessStatus(b.status) not in EDITABLE_AFTER_VERIFICATION:
             return
         self._db.flush()
-        missing = self._officer_missing(b, self.officers(b))
+        # Over 100% cannot hide an owner, and allowing it in between is the
+        # only way to move a share (raise one, then remove the other). Submit
+        # still refuses it; compliance sees the total while in review.
+        missing = [
+            m
+            for m in self._officer_missing(b, self.officers(b))
+            if m["code"] != "OWNERSHIP_OVER_100"
+        ]
         if missing:
             self._db.rollback()
             raise _err(

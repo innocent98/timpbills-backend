@@ -8,6 +8,7 @@ comes from Anchor's business client (the fake unless Adebayo says otherwise).
 
 from __future__ import annotations
 
+import re
 import uuid
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
@@ -66,6 +67,24 @@ async def _required_types(db: Session, b: Business) -> list[str]:
     return [d.type for d in docs]
 
 
+async def _required_types_after_write(db: Session, b: Business) -> list[str] | None:
+    """After a committed write, an Anchor outage must not hide that the write
+    happened: the view comes back with ``required_documents: null`` and
+    ``can_submit: false``, and the app loads the list again later."""
+    try:
+        return await _required_types(db, b)
+    except HTTPException:
+        return None
+
+
+_DASH = re.compile(r"\s*[\u2013\u2014]\s*|\s+-\s+")
+
+
+def _plain(text: str | None) -> str | None:
+    """Anchor's descriptions go to customers: no dashes in user facing copy."""
+    return _DASH.sub(", ", text).strip() if text else text
+
+
 @router.post("", response_model=None, status_code=201)
 @limiter.limit("10/minute", key_func=per_user_or_ip)
 async def create_business(
@@ -80,7 +99,8 @@ async def create_business(
     except BusinessError as exc:
         raise _http(exc) from None
     return success(
-        {"business": svc.view(b, await _required_types(db, b))}, request_id=_rid(request)
+        {"business": svc.view(b, await _required_types_after_write(db, b))},
+        request_id=_rid(request),
     )
 
 
@@ -112,7 +132,8 @@ async def update_business(
     except BusinessError as exc:
         raise _http(exc) from None
     return success(
-        {"business": svc.view(b, await _required_types(db, b))}, request_id=_rid(request)
+        {"business": svc.view(b, await _required_types_after_write(db, b))},
+        request_id=_rid(request),
     )
 
 
@@ -193,7 +214,7 @@ async def required_documents(
     items = [
         {
             "doc_type": d.type,
-            "description": d.description,
+            "description": _plain(d.description),
             "input": "text" if d.type in ("RC_NUMBER", "BN_NUMBER", "TIN") else "file",
             "uploaded": d.type in uploaded,
         }
