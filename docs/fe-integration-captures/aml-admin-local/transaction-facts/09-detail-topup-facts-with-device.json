@@ -1,0 +1,63 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/transactions/202612100912TMPa89d49V9HRH9DFXH",
+    "headers": null,
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "202612100912TMPa89d49V9HRH9DFXH",
+        "type": "wallet_funding",
+        "status": "processing",
+        "amount": "5000.00",
+        "fee": "0.00",
+        "meta": {},
+        "facts": {
+          "direction": "in",
+          "counterparty_key": null,
+          "counterparty_name": null,
+          "counterparty_mask": null,
+          "device_id": "0f8fad5b-d9cb-469f-a165-70867728950e",
+          "ip_address": "127.0.0.1",
+          "app_build": 11,
+          "app_platform": "ios",
+          "source": "live"
+        },
+        "created_at": "2026-12-10T08:12:01.212751+00:00",
+        "user": {
+          "id": "a89d493d-7019-4877-8cb1-8c9481cec252",
+          "full_name": "Ada Demo",
+          "email": "ada@facts.example.com",
+          "phone": "+2348000000301",
+          "kyc_tier": 1,
+          "wallet_balance": "0.00",
+          "created_at": "2026-12-10T08:12:00.889365+00:00"
+        },
+        "payment": {
+          "provider": "paystack",
+          "provider_reference": "202612100912TMPa89d49V9HRH9DFXH",
+          "status": "pending",
+          "method": null,
+          "last4": null,
+          "bank_name": null
+        },
+        "refund": null,
+        "events": [
+          {
+            "from_status": "pending",
+            "to_status": "processing",
+            "reason": "paystack_init",
+            "context": {},
+            "created_at": "2026-12-10T08:12:01.227733+00:00"
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "2344ef3c854b42aa87b3c274b7239b83"
+    }
+  }
+}

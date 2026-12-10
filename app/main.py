@@ -12,6 +12,7 @@ from app.core.logger import log
 from app.core.sentry_setup import setup_sentry
 from app.middleware.admin_contact_mask import AdminContactMaskMiddleware
 from app.middleware.error_handler import install_error_handlers
+from app.middleware.request_context import RequestContextMiddleware
 from app.middleware.request_id import RequestIdMiddleware
 
 # Sentry must init before FastAPI so its integrations can wrap ASGI lifecycle.
@@ -56,6 +57,8 @@ install_error_handlers(app)
 # RequestIdMiddleware must run before error handlers can read request_id
 app.add_middleware(LoggingMiddleware)
 app.add_middleware(RequestIdMiddleware)
+# AML Task 6a: device id, client ip and build for transaction facts.
+app.add_middleware(RequestContextMiddleware)
 # Masks customer contact details in admin responses for roles without
 # users.view (reads the role require_admin records in request.state).
 app.add_middleware(AdminContactMaskMiddleware)

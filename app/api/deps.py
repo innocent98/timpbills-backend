@@ -9,6 +9,7 @@ from jwt import PyJWTError
 from redis.asyncio import Redis
 from sqlalchemy.orm import Session
 
+from app.core import request_context
 from app.core.config import settings
 from app.core.logger import log
 from app.core.redis_keys import (
@@ -37,6 +38,7 @@ from app.services.money_request_service import MoneyRequestService
 from app.services.p2p_recipient_service import P2PRecipientService
 from app.services.token_store import RedisTokenStore, TokenStore
 from app.services.user_access_errors import ensure_can_sign_in
+from app.services.user_device_service import record_device
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login", auto_error=False)
 
@@ -240,6 +242,10 @@ async def get_current_user(
     # Finding (h): remember which app build this user is on (at most hourly,
     # best effort, never fails the request).
     record_last_seen(db, user, x_app_version, x_app_platform)
+    # AML Task 6a: from here on this request's money rows carry the caller's
+    # device, ip and build, and the app install is remembered (best effort).
+    request_context.set_user(user.id)
+    record_device(db, user.id, request_context.current())
     return user
 
 

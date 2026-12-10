@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.db.models._enums import TransactionStatus, TransactionType
 from app.db.models.transaction import Transaction
 from app.db.models.transaction_event import TransactionEvent
+from app.services import transaction_facts_service as facts
 from app.utils.references import new_transaction_reference
 
 
@@ -56,7 +57,11 @@ class TransactionService:
         meta: dict | None = None,
         commit: bool = True,
         reference_prefix: str = "TMP",
+        counterparty: facts.Counterparty | None = None,
     ) -> Transaction:
+        """Stage a pending transaction and its AML facts row (Task 6a), which
+        commit or roll back together. ``counterparty`` is for callers that know
+        the other side better than ``meta`` does (P2P, inbound credits)."""
         tx = Transaction(
             user_id=user_id if isinstance(user_id, UUID) else UUID(user_id),
             reference=new_transaction_reference(
@@ -69,6 +74,8 @@ class TransactionService:
             meta=meta or {},
         )
         self._db.add(tx)
+        self._db.flush()
+        facts.write_fact(self._db, tx, counterparty=counterparty)
         if commit:
             self._db.commit()
             self._db.refresh(tx)
@@ -82,6 +89,7 @@ class TransactionService:
         user_id: UUID,
         amount: Decimal,
         meta: dict,
+        counterparty: facts.Counterparty | None = None,
     ) -> Transaction:
         """The recipient's row of a user to user transfer: created only once
         Anchor says COMPLETED, directly ``success`` (a recipient never sees a
@@ -97,6 +105,7 @@ class TransactionService:
         )
         self._db.add(tx)
         self._db.flush()
+        facts.write_fact(self._db, tx, counterparty=counterparty)
         self._db.add(
             TransactionEvent(
                 transaction_id=tx.id,
@@ -204,6 +213,7 @@ class TransactionService:
         )
         self._db.add(refund)
         self._db.flush()
+        facts.write_fact(self._db, refund)
 
         event = TransactionEvent(
             transaction_id=refund.id,

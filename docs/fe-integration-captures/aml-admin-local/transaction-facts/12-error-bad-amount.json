@@ -1,0 +1,21 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/transactions?amount_min=NaN",
+    "headers": null,
+    "body": null
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "INVALID_FILTER",
+        "message": "Invalid value for amount_min",
+        "details": null
+      },
+      "request_id": "f2e04e5533dc49f68626c6de0aaaeb5b"
+    }
+  }
+}

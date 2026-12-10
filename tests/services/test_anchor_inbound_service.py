@@ -326,3 +326,22 @@ def test_sandbox_host_match_is_exact(db_session, monkeypatch):
     iid = fake.add_inbound(DEP, 100000, type="SandboxFundingTransfer")
     monkeypatch.setattr(settings, "ANCHOR_BASE_URL", "https://api.sandbox.getanchor.co.evil.com")
     assert _apply(db_session, fake, iid).outcome is InboundOutcome.rejected_type
+
+
+def test_inbound_writes_in_fact_with_hashed_sender_account(db_session):
+    """AML Task 6a: the sender's account is keyed (hashed), never stored."""
+    from app.db.models.transaction_fact import TransactionFact
+    from app.services import transaction_facts_service as facts
+
+    _setup(db_session)
+    fake = FakeAnchorClient()
+    iid = fake.add_inbound(DEP, 100000, sender_account="8166666666")
+    _apply(db_session, fake, iid)
+    db_session.commit()
+    tx = db_session.query(Transaction).one()
+    f = db_session.query(TransactionFact).filter_by(transaction_id=tx.id).one()
+    assert f.direction == "in"
+    assert f.counterparty_key == facts.bank_key("8166666666")
+    assert f.counterparty_name == "James Doe Smith"
+    assert f.counterparty_mask.endswith("6666")
+    assert "8166666666" not in str(f.counterparty_key) + str(f.counterparty_mask)
