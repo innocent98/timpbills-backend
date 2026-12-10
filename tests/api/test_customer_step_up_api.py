@@ -44,6 +44,7 @@ class _Provider:
             liveness_passed=liveness,
             match_score=score,
             id_number=SecretStr(bvn or _bvn()),
+            id_verified=True,
         )
 
     async def fetch_step_up(self, *, reference_id):

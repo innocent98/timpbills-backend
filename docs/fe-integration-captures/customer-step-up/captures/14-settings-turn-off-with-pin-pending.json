@@ -25,12 +25,12 @@
         "timezone": "Africa/Lagos",
         "pending_change": {
           "large_amount_enabled": false,
-          "effective_at": "2026-12-11T02:16:54.232577+00:00"
+          "effective_at": "2026-12-11T02:22:46.369668+00:00"
         },
-        "updated_at": "2026-12-10T14:16:54.232577+00:00"
+        "updated_at": "2026-12-10T14:22:46.369668+00:00"
       },
       "error": null,
-      "request_id": "f3ed1eecfe43487483615bd7332082d4"
+      "request_id": "970f5629670b42c59a5c6160d32583d6"
     }
   }
 }

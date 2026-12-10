@@ -163,7 +163,10 @@ def effective_values(row: UserSecuritySettings | None, now: datetime) -> Values:
 
 
 class CustomerStepUpPolicy:
-    """Registered with the gate by default (``transaction_gate._builtin_policies``)."""
+    """Registered with the gate by default (``transaction_gate._builtin_policies``).
+    Fails closed: if the settings cannot be read the payment is refused (503)."""
+
+    fail_closed = True
 
     def required(
         self, db: Session, user_id: UUID, rail: str, amount: Decimal, now: datetime
@@ -227,6 +230,10 @@ class SecuritySettingsService:
             if f not in weak:
                 pending.pop(f, None)
         pending.update({f: getattr(target, f) for f in weak})
+        # Once everything pending lands, the window must still be a window.
+        landed = replace(replace(current, **now_values), **pending)
+        if landed.night_start == landed.night_end:
+            raise InvalidSecuritySettings("night_start and night_end must differ")
 
         if row is None:
             row = UserSecuritySettings(user_id=user_id, created_at=self._now)

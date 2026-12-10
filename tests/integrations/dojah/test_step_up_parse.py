@@ -52,3 +52,28 @@ def test_unknown_status_is_pending_and_missing_blocks_are_safe():
 def test_repr_never_shows_the_bvn():
     r = parse_step_up(_payload({"status": True, "match_score": 90}, bvn=_bvn()))
     assert _bvn() not in repr(r)
+
+
+def test_scores_must_be_finite_and_between_0_and_100():
+    for bad in ("inf", "nan", -1, 101, "1e9"):
+        r = parse_step_up(_payload({"status": True, "match_score": bad}, bvn=_bvn()))
+        assert r.match_score is None, bad
+
+
+def test_government_status_and_widget_id_are_read():
+    p = _payload({"status": True, "match_score": 90}, bvn=_bvn())
+    p["entity"]["widget_id"] = "w-1"
+    r = parse_step_up(p)
+    assert r.id_verified is True and r.widget_id == "w-1"
+    p["entity"]["data"]["government_data"]["status"] = False
+    assert parse_step_up(p).id_verified is False
+
+
+def test_real_client_is_built_lazily(monkeypatch):
+    """Review L7: a missing Dojah key fails inside the fetch (503), never
+    while building the dependency (500)."""
+    from app.core.config import settings
+    from app.integrations.dojah.step_up import DojahStepUpClient
+
+    monkeypatch.setattr(settings, "DOJAH_API_KEY", None)
+    DojahStepUpClient()  # does not raise

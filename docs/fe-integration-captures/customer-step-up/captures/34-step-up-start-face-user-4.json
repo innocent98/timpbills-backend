@@ -17,17 +17,17 @@
         "app_id": "placeholder-app-id",
         "public_key": "placeholder-public-key",
         "widget_id": "placeholder-step-up-widget",
-        "reference_id": "STEPUP-e2596a760410d2d345c11bc5",
+        "reference_id": "STEPUP-874ee237a9353cd1f98ce4fb",
         "environment": "sandbox",
         "methods": [
           "dojah_liveness"
         ],
         "reason": "large_amount",
         "expires_in": 599,
-        "expires_at": "2026-12-10T14:26:54.736980+00:00"
+        "expires_at": "2026-12-10T14:32:46.718710+00:00"
       },
       "error": null,
-      "request_id": "242a592ab9ae457e874368d5b1e4b56f"
+      "request_id": "03707756ae3b4639976be785824cc71c"
     }
   }
 }

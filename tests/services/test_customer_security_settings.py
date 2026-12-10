@@ -222,3 +222,15 @@ def test_weakening_notice_copy_and_templates_exist_without_dashes():
     for text in (title, body, *(p.read_text() for p in files.glob(f"{ev.value}.*"))):
         assert "–" not in text and "—" not in text
     assert {p.suffix for p in files.glob(f"{ev.value}.*")} == {".txt", ".html"}
+
+
+def test_a_pending_window_can_never_end_up_empty(db_session, user):
+    """Review L4: 22-06, narrow to 21-22 (pending), then move the start back
+    to 22:00 (instant on its own): the merged pending window would be
+    22:00-22:00, which is no window at all. Refused."""
+    _svc(db_session).update(user.id, {"night_shield_enabled": True}, pin_ok=False)
+    _svc(db_session).update(
+        user.id, {"night_start": time(21, 0), "night_end": time(22, 0)}, pin_ok=True
+    )
+    with pytest.raises(InvalidSecuritySettings):
+        _svc(db_session).update(user.id, {"night_start": time(22, 0)}, pin_ok=True)

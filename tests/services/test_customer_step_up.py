@@ -107,6 +107,7 @@ def _result(ref, bvn, *, liveness=True, score=92.0, status="success", vt="bvn"):
         liveness_passed=liveness,
         match_score=score,
         id_number=SecretStr(bvn) if bvn else None,
+        id_verified=True,
     )
 
 
@@ -210,13 +211,17 @@ async def test_required_different_persons_bvn_fails_even_with_a_high_score(db_se
 
 
 @pytest.mark.asyncio
-async def test_score_exactly_at_threshold_passes_and_missing_score_fails(db_session, user):
+async def test_score_exactly_at_threshold_passes_and_missing_score_fails_closed(db_session, user):
+    """No score is provider trouble (503), not the customer's failure: it
+    fails closed without counting toward the lockout (review M1)."""
     provider = _Provider()
     sid = _challenge(db_session, user)
     ref = _svc(db_session, provider).start(user, sid)["reference_id"]
     provider.results[ref] = _result(ref, user._test_bvn, score=None)
-    with pytest.raises(StepUpFailed):
+    with pytest.raises(StepUpUnavailable):
         await _svc(db_session, provider).complete(user, sid, ref)
+    assert db_session.query(StepUpAttempt).count() == 0
+    assert db_session.query(StepUpGrant).one().status == "issued"
     ref2 = _svc(db_session, provider).start(user, sid)["reference_id"]
     provider.results[ref2] = _result(ref2, user._test_bvn, score=70.0)
     assert await _svc(db_session, provider).complete(user, sid, ref2)
@@ -411,3 +416,76 @@ async def test_failures_spread_over_more_than_15_minutes_do_not_lock(db_session,
         with pytest.raises(StepUpFailed):
             await _fail_once(db_session, user, provider, T0 + timedelta(minutes=i * 5))
     assert lock_until(db_session, user.id, T0 + timedelta(minutes=21)) is None
+
+
+@pytest.mark.asyncio
+async def test_unverified_government_record_fails(db_session, user):
+    provider = _Provider()
+    sid = _challenge(db_session, user)
+    ref = _svc(db_session, provider).start(user, sid)["reference_id"]
+    r = _result(ref, user._test_bvn)
+    provider.results[ref] = StepUpCheckResult(**{**r.__dict__, "id_verified": False})
+    with pytest.raises(StepUpFailed):
+        await _svc(db_session, provider).complete(user, sid, ref)
+
+
+@pytest.mark.asyncio
+async def test_result_from_another_widget_fails(db_session, user):
+    provider = _Provider()
+    sid = _challenge(db_session, user)
+    ref = _svc(db_session, provider).start(user, sid)["reference_id"]
+    r = _result(ref, user._test_bvn)
+    provider.results[ref] = StepUpCheckResult(**{**r.__dict__, "widget_id": "kyc-widget"})
+    with pytest.raises(StepUpFailed):
+        await _svc(db_session, provider).complete(user, sid, ref)
+    ref2 = _svc(db_session, provider).start(user, sid)["reference_id"]
+    r2 = _result(ref2, user._test_bvn)
+    provider.results[ref2] = StepUpCheckResult(
+        **{**r2.__dict__, "widget_id": "widget-step-up-test"}
+    )
+    assert await _svc(db_session, provider).complete(user, sid, ref2)
+
+
+@pytest.mark.asyncio
+async def test_double_tap_on_complete_is_not_counted_as_a_failure(db_session, user):
+    """Review L6: the second of two completes with the user's own reference
+    for the same check is not a failure against the honest user."""
+    provider = _Provider()
+    sid = _challenge(db_session, user)
+    ref = _svc(db_session, provider).start(user, sid)["reference_id"]
+    provider.results[ref] = _result(ref, user._test_bvn)
+    # The first complete wins; simulate the second arriving after it judged.
+    grant = db_session.query(StepUpGrant).one()
+    svc = _svc(db_session, provider)
+    assert await svc.complete(user, sid, ref)
+    grant_id = grant.id
+    with pytest.raises(StepUpNotFound):
+        svc._pass(user.id, grant_id, ref, T0, provider.results[ref])
+    assert db_session.query(StepUpAttempt).filter_by(outcome="failed").count() == 0
+
+
+def test_the_old_unrotated_verify_helper_is_gone():
+    """Review L3: nothing may mark a grant verified without the Dojah check
+    and the token rotation."""
+    assert not hasattr(gate_mod, "verify_step_up_grant")
+
+
+def test_a_broken_customer_policy_fails_closed(db_session, user):
+    """Review M2: the customer's own protection is not skipped on an error."""
+
+    class _Broken:
+        fail_closed = True
+
+        def required(self, *a):
+            raise RuntimeError("settings unreadable")
+
+    d = TransactionGate(db_session, now=T0, step_up_policies=[_Broken()]).check(
+        user_id=user.id, rail="p2p", amount=Decimal("250000.00"), counterparty_key=CP
+    )
+    assert d.outcome == "unavailable"
+
+
+def test_the_builtin_customer_policy_is_fail_closed():
+    from app.services.customer_security_settings import CustomerStepUpPolicy
+
+    assert CustomerStepUpPolicy.fail_closed is True

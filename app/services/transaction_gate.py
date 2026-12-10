@@ -22,8 +22,10 @@ transaction row, no debit, no Anchor call). Order:
    a released fingerprint: the reviewer already looked at this payment.
 
 Fail open for the rule gate, fail closed for stored restrictions (Global
-Constraints): a step-up policy or an AML rule that raises is skipped with an
-ops alert, so an AML bug can never take payments down. The admin stored facts
+Constraints): an AML rule (or a registered policy) that raises is skipped with
+an ops alert, so an AML bug can never take payments down. The customer's own
+protection (``fail_closed = True``, N18) is the exception: an error refuses the
+payment with 503 rather than skipping the face check the customer asked for. The admin stored facts
 (blocks, open holds, releases, payment reviews) fail CLOSED: if they cannot be
 read, the payment is refused with 503 ``PAYMENTS_UNAVAILABLE`` and nothing
 moves. Restrictions, suspensions and wallet holds are enforced elsewhere
@@ -417,9 +419,14 @@ class TransactionGate:
         methods: set[str] = set()
         reasons: set[str] = set()
         for p in self._policies:
-            need = self._fail_open(
-                p, lambda p=p: p.required(self._db, user_id, rail, amount, now), []
-            )
+            if getattr(p, "fail_closed", False):
+                # The customer's own protection: an error refuses the payment
+                # (503) through the stored-facts handler, never skips the check.
+                need = p.required(self._db, user_id, rail, amount, now)
+            else:
+                need = self._fail_open(
+                    p, lambda p=p: p.required(self._db, user_id, rail, amount, now), []
+                )
             if isinstance(need, StepUpNeed):
                 methods.update(need.methods)
                 if need.reason:
@@ -595,25 +602,6 @@ class TransactionGate:
         return GateDecision(
             "step_up", methods=methods, step_up_token=token, expires_at=expires, reason=reason
         )
-
-
-def verify_step_up_grant(
-    db: Session, *, user_id: UUID, token: str, now: datetime | None = None
-) -> bool:
-    """Mark a grant verified once the customer passed the check (called by the
-    face check feature, N18). Flushes; the caller commits."""
-    now = now or datetime.now(UTC)
-    done = db.execute(
-        update(StepUpGrant)
-        .where(
-            StepUpGrant.token_hash == _token_hash(token),
-            StepUpGrant.user_id == user_id,
-            StepUpGrant.status == "issued",
-            StepUpGrant.expires_at > now,
-        )
-        .values(status="verified", verified_at=now)
-    ).rowcount
-    return done == 1
 
 
 def _alert(kind: str, detail: str, **kw) -> None:

@@ -13,6 +13,7 @@ none. The BVN on the result is a ``SecretStr`` and is only compared by blind
 index with the one bound to the user at KYC.
 """
 
+import math
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
@@ -40,6 +41,11 @@ class StepUpCheckResult:
     liveness_passed: bool
     match_score: float | None
     id_number: SecretStr | None
+    # ``government_data.status``: Dojah found the BVN record. Defaults to
+    # False so a result that does not say fails the judge.
+    id_verified: bool = False
+    # The widget that ran, when Dojah reports it (checked against ours).
+    widget_id: str | None = None
 
 
 class StepUpProvider(Protocol):
@@ -52,9 +58,11 @@ def _score(selfie: dict) -> float | None:
         if value is None or isinstance(value, bool):
             continue
         try:
-            return float(value)
+            score = float(value)
         except (TypeError, ValueError):
             continue
+        # Only a finite score on Dojah's 0 to 100 scale counts.
+        return score if math.isfinite(score) and 0 <= score <= 100 else None
     return None
 
 
@@ -77,19 +85,22 @@ def parse_step_up(payload: dict[str, Any]) -> StepUpCheckResult:
         liveness_passed=selfie.get("status") is True,
         match_score=_score(selfie),
         id_number=SecretStr(str(id_value)) if id_value else None,
+        id_verified=gov.get("status") is True,
+        widget_id=(str(entity["widget_id"]) if entity.get("widget_id") else None),
     )
 
 
 class DojahStepUpClient:
     """Reads a step-up result through the KYC client's HTTP call and retry."""
 
-    def __init__(self) -> None:
+    async def fetch_step_up(self, *, reference_id: str) -> StepUpCheckResult:
+        # Built here, not in the dependency: a missing key fails the fetch
+        # (503 STEP_UP_UNAVAILABLE), never the request setup (500), and
+        # ``/start`` never needs it.
         from app.integrations.dojah.client import DojahClient  # noqa: PLC0415
 
-        self._client = DojahClient()
-
-    async def fetch_step_up(self, *, reference_id: str) -> StepUpCheckResult:
-        return parse_step_up(await self._client.fetch_raw(reference_id=reference_id))
+        raw = await DojahClient().fetch_raw(reference_id=reference_id)
+        return parse_step_up(raw)
 
 
 # ── dev and test only ────────────────────────────────────────────────────────
@@ -120,6 +131,7 @@ class FakeStepUpProvider:
             liveness_passed="stepup-live" not in marker,
             match_score=40.0 if "stepup-face" in marker else 92.0,
             id_number=SecretStr(id_number) if id_number else None,
+            id_verified=True,
         )
 
 

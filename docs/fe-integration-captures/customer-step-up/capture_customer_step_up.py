@@ -176,8 +176,9 @@ class Customer:
 # ── 1. Large amount check: the full round trip ───────────────────────────────
 ada = customer("ada")
 ada.settings("settings-get-defaults")
-ada.settings("settings-turn-on-large-amount-no-pin", {"large_amount_enabled": True,
-                                                      "large_amount": 1000})
+ada.settings(
+    "settings-turn-on-large-amount-no-pin", {"large_amount_enabled": True, "large_amount": 1000}
+)
 key = str(uuid.uuid4())
 first = ada.airtime("airtime-428-step-up-required", "2000", key=key)
 sid = ada.challenge(first)

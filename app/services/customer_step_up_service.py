@@ -180,7 +180,9 @@ class StepUpService:
             # reference block its real owner's result (unique column).
             return self._fail(user.id, grant_id, None, "reference_mismatch", now)
         if self._db.query(StepUpAttempt.id).filter_by(provider_reference=reference_id).first():
-            return self._fail(user.id, grant_id, None, "result_reused", now)
+            # Only reachable for this grant's own reference after it was judged
+            # (a failed result offered again): refuse without counting again.
+            raise StepUpFailed(attempts_left(self._db, user.id, now))
 
         try:
             result = await self._provider.fetch_step_up(reference_id=reference_id)
@@ -190,6 +192,12 @@ class StepUpService:
         if result.status == "pending":
             raise StepUpPending()
 
+        if result.status == "success" and result.match_score is None:
+            # Dojah answered without a score: provider trouble (or a widget
+            # not set to return one), not the customer's failure. Fail
+            # closed without counting toward the lockout.
+            log.error("step_up_no_match_score: check the Dojah step-up widget config")
+            raise StepUpUnavailable()
         reason = self._judge(user, reference_id, result)
         if reason is not None:
             return self._fail(user.id, grant_id, reference_id, reason, now, result=result)
@@ -224,6 +232,10 @@ class StepUpService:
             return "check_failed"
         if not r.liveness_passed:
             return "liveness_failed"
+        if r.widget_id is not None and r.widget_id != settings.DOJAH_STEP_UP_WIDGET_ID:
+            return "wrong_widget"
+        if not r.id_verified:
+            return "id_not_verified"
         if r.match_score is None:
             return "no_match_score"
         if Decimal(str(r.match_score)) < Decimal(settings.DOJAH_FACE_MATCH_THRESHOLD):
@@ -319,8 +331,10 @@ class StepUpService:
         result: StepUpCheckResult,
     ) -> str:
         if not self._record(user_id, grant_id, reference_id, "passed", None, now, result):
+            # The same reference for the same check was judged a moment ago (a
+            # double tap): the other request answered. Not a failure.
             self._db.rollback()
-            return self._fail(user_id, grant_id, None, "result_reused", now)
+            raise StepUpNotFound()
         token = secrets.token_urlsafe(32)
         done = self._db.execute(
             update(StepUpGrant)

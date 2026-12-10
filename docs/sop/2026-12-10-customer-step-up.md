@@ -22,10 +22,14 @@ Adebayo's decisions (2026-12-09): the face check is Dojah liveness + BVN photo m
   - the reference is the one `/start` minted for this challenge (`step_up_grants.provider_reference`), compared in constant time; a foreign reference is refused **without calling Dojah**;
   - Dojah's result echoes that reference and is `Completed`;
   - `selfie.status` is true (liveness);
-  - a numeric `match_score` / `confidence_value` is at least `DOJAH_FACE_MATCH_THRESHOLD`; **none fails closed** (`no_match_score`);
+  - the widget, when Dojah names it, is `DOJAH_STEP_UP_WIDGET_ID` (not the KYC widget under the same app);
+  - `government_data.status` is true (Dojah found the BVN record);
+  - a finite `match_score` / `confidence_value` (0 to 100) is at least `DOJAH_FACE_MATCH_THRESHOLD`. **No score fails closed as 503, not counted** (provider or widget config trouble, not the customer's failure);
   - the BVN on the result has the same blind index as `users.bvn_bidx`.
 - **Each Dojah reference is judged once** (`step_up_attempts.provider_reference` unique). A reference that is foreign or reused is recorded under a random placeholder, so it counts toward the lockout but can never block its real owner.
-- **Not counted** toward the lockout: Dojah down (503) and a result still pending (409).
+- **Not counted** toward the lockout: Dojah down or no score (503), a result still pending (409), and a double tap (the second complete for the same check answers 404).
+- **The policy fails closed** (`fail_closed = True`): if the settings cannot be read the payment answers 503 `PAYMENTS_UNAVAILABLE`, never skips the check. Registered AML policies and rules still fail open (6b rule).
+- **`verify_step_up_grant` removed** from the gate: nothing may verify a challenge without the Dojah judge and the token rotation.
 - **`X-Step-Up-Token` on every rail** through one pure ASGI middleware (`StepUpTokenMiddleware`) and a context variable that the gate reads when the caller passes no token. Chosen over adding a header parameter to ~12 endpoints and 3 services: no rail can forget it, and Celery tasks never see a value.
 - **Settings storage.** `user_security_settings` keeps the values in force plus one `pending_change` (JSON) and `pending_effective_at`. The policy computes the effective values without writing; `GET` and `PATCH` fold a due change into the row.
 - **Rejected:** trusting the widget's own pass (never); Dojah's direct selfie API (would put raw selfies on our servers); returning the BVN to the app for the widget (not needed: the backend checks the matched BVN).
@@ -47,6 +51,7 @@ Adebayo's decisions (2026-12-09): the face check is Dojah liveness + BVN photo m
 No new admin routes, so the audit and permission tables are unchanged.
 
 ## Verification
+- Fresh-context Opus review: no High. Fixed both Mediums (no score is 503 not counted; the customer policy fails closed) and all six Lows (old verify helper removed, merged pending window can never be empty, finite 0 to 100 scores only, double tap not counted, Dojah client built lazily so a missing key is 503, widget id and `government_data.status` checked).
 - TDD: `tests/services/test_customer_step_up.py` (the 4 required tests: another person's face, a photo or replay, a result reused for a second payment, a result from another user's session; plus another person's BVN, threshold edge, no score, Dojah down, pending, expiry, lockout), `tests/services/test_customer_security_settings.py` (cool-off rules, window math, Lagos time, events, notice), `tests/api/test_customer_step_up_api.py` (P2P and bank 428 → start → complete → resend with the same key; 423 lockout; admin hold wins), `tests/core/test_step_up_context.py`, `tests/integrations/dojah/test_step_up_parse.py`. Plus the 6b gate, P2P send and bank send suites: 185 passed.
 - `alembic heads` = 1; scratch Postgres upgrade, downgrade, upgrade clean; `alembic check` shows no drift on the new tables.
 - 53 live captures against the local app (Dojah from the dev fake).
@@ -59,6 +64,5 @@ No new admin routes, so the audit and permission tables are unchanged.
 ## Follow-ups
 - Confirm on staging that the Dojah step-up widget returns a numeric match score (the KYC widget returned null). If not, every check fails; Adebayo decides between configuring the widget and accepting Dojah's own pass.
 - Device-based events (new device) and PIN lockouts go into `security_events` with Task 7 (R08, R15).
-- The step-up policy runs fail open inside the gate (6b rule for policies): if the settings cannot be read, the payment is not asked for a check. The stored admin facts still fail closed.
 - Monthly count of Dojah step-up checks in the admin report (cost).
 - Cards: Night Shield should cover card payments once cards exist.

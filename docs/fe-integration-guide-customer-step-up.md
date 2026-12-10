@@ -31,7 +31,7 @@ Backend branch `feature/customer-step-up` (PR to `develop`). Every body below is
 ### 2.2 PATCH: turning on is instant, no PIN ([02])
 Request `{"large_amount_enabled": true, "large_amount": 1000}`, no `X-Pin-Token`:
 ```json
-{"success": true, "data": {"night_shield_enabled": false, "night_start": "22:00", "night_end": "06:00", "night_amount": "50000.00", "large_amount_enabled": true, "large_amount": "1000.00", "timezone": "Africa/Lagos", "pending_change": null, "updated_at": "2026-12-10T14:16:54.062036+00:00"}, "error": null, "request_id": "..."}
+{"success": true, "data": {"night_shield_enabled": false, "night_start": "22:00", "night_end": "06:00", "night_amount": "50000.00", "large_amount_enabled": true, "large_amount": "1000.00", "timezone": "Africa/Lagos", "pending_change": null, "updated_at": "2026-12-10T14:22:46.089400+00:00"}, "error": null, "request_id": "..."}
 ```
 
 ### 2.3 PATCH: weakening needs the PIN and waits 12 hours ([13], [14], [17])
@@ -41,7 +41,7 @@ Weakening = turning a protection **off**, **raising** its amount, or **narrowing
 ```
 Status **401**. With the PIN token ([14]) it is accepted but **not in force yet**:
 ```json
-{"success": true, "data": {"night_shield_enabled": false, "night_start": "22:00", "night_end": "06:00", "night_amount": "50000.00", "large_amount_enabled": true, "large_amount": "1000.00", "timezone": "Africa/Lagos", "pending_change": {"large_amount_enabled": false, "effective_at": "2026-12-11T02:16:54.232577+00:00"}, "updated_at": "2026-12-10T14:16:54.232577+00:00"}, "error": null, "request_id": "..."}
+{"success": true, "data": {"night_shield_enabled": false, "night_start": "22:00", "night_end": "06:00", "night_amount": "50000.00", "large_amount_enabled": true, "large_amount": "1000.00", "timezone": "Africa/Lagos", "pending_change": {"large_amount_enabled": false, "effective_at": "2026-12-11T02:22:46.369668+00:00"}, "updated_at": "2026-12-10T14:22:46.369668+00:00"}, "error": null, "request_id": "..."}
 ```
 Raising an amount ([17]) gives `"pending_change": {"large_amount": "5000.00", "effective_at": "..."}`. The PIN token is the usual one from `POST /auth/pin/verify`; the same checks as money routes apply (expired, wrong user, first payment after a biometric sign in answers 403 `PIN_REQUIRED`).
 
@@ -63,7 +63,7 @@ Amounts allowed: 1.00 to 100,000,000.00.
 
 ### 3.1 The money call answers 428 ([03], airtime; [22] Night Shield)
 ```json
-{"success": false, "data": null, "error": {"code": "STEP_UP_REQUIRED", "message": "Confirm it is you to continue with this transfer.", "details": {"step_up_id": "<step-up-id from the 428>", "methods": ["dojah_liveness"], "reason": "large_amount", "expires_in": 599, "expires_at": "2026-12-10T14:26:54.076861+00:00"}}, "request_id": "..."}
+{"success": false, "data": null, "error": {"code": "STEP_UP_REQUIRED", "message": "Confirm it is you to continue with this transfer.", "details": {"step_up_id": "<step-up-id from the 428>", "methods": ["dojah_liveness"], "reason": "large_amount", "expires_in": 599, "expires_at": "2026-12-10T14:32:46.108920+00:00"}}, "request_id": "..."}
 ```
 - `details` has exactly: `step_up_id` (opaque, treat as secret), `methods` (today always `["dojah_liveness"]`), `reason` (`"large_amount"` or `"night_shield"`; when both apply it says `night_shield`), `expires_in` (seconds, about 600), `expires_at`.
 - This matches `parseStepUpRequired` in `security_contract_json.dart` as shipped (it reads `error.details`). **Nothing has moved**: no transaction row, no debit. The idempotency key is released, so the resend with the same key is allowed.
@@ -72,7 +72,7 @@ Amounts allowed: 1.00 to 100,000,000.00.
 ### 3.2 Start ([04])
 `POST /api/v1/step-up/{step_up_id}/start`, no body:
 ```json
-{"success": true, "data": {"step_up_id": "<step-up-id from the 428>", "app_id": "placeholder-app-id", "public_key": "placeholder-public-key", "widget_id": "placeholder-step-up-widget", "reference_id": "STEPUP-f7069be0386a77d6f1cdc4e9", "environment": "sandbox", "methods": ["dojah_liveness"], "reason": "large_amount", "expires_in": 599, "expires_at": "2026-12-10T14:26:54.076861+00:00"}, "error": null, "request_id": "..."}
+{"success": true, "data": {"step_up_id": "<step-up-id from the 428>", "app_id": "placeholder-app-id", "public_key": "placeholder-public-key", "widget_id": "placeholder-step-up-widget", "reference_id": "STEPUP-a4ef75874f043f93a8c740bb", "environment": "sandbox", "methods": ["dojah_liveness"], "reason": "large_amount", "expires_in": 599, "expires_at": "2026-12-10T14:32:46.108920+00:00"}, "error": null, "request_id": "..."}
 ```
 - Key names match `parseStepUpStart` (`app_id`, `public_key`, `widget_id`, `reference_id`, `environment`).
 - Open the Dojah widget with `widget_id` and pass **`reference_id` as the widget's reference**. The backend only accepts that reference for this check.
@@ -89,7 +89,7 @@ Amounts allowed: 1.00 to 100,000,000.00.
 ### 3.4 Resend the SAME request ([06])
 Same body, same `Idempotency-Key`, plus `X-Step-Up-Token`:
 ```json
-{"success": true, "data": {"reference": "202612101516TMP63b7fa21FN1XFA46", "status": "success", "delivered_amount": "2000", "requested_amount": "2000", "partial": false}, "error": null, "request_id": "..."}
+{"success": true, "data": {"reference": "202612101522TMPeb02a5TZBGH3DAB5", "status": "success", "delivered_amount": "2000", "requested_amount": "2000", "partial": false}, "error": null, "request_id": "..."}
 ```
 A second payment with the used token gets a fresh 428 ([07]).
 
@@ -101,9 +101,9 @@ A second payment with the used token gets a fresh 428 ([07]).
 | [43] liveness failed (a photo or replay) | 422 | same `STEP_UP_FAILED`, `attempts_left` counts down |
 | [44] a reference that is not this check's | 422 | same `STEP_UP_FAILED` |
 | [09] a passed result reused for another payment | 422 | same `STEP_UP_FAILED` |
-| [38] the 5th failure within 15 min | 423 | `{"code": "STEP_UP_LOCKED", "message": "Too many checks did not go through. Please try again in 30 minutes.", "details": {"locked_until": "2026-12-10T14:46:54.796083+00:00"}}` |
+| [38] the 5th failure within 15 min | 423 | `{"code": "STEP_UP_LOCKED", "message": "Too many checks did not go through. Please try again in 30 minutes.", "details": {"locked_until": "2026-12-10T14:52:46.772268+00:00"}}` |
 | [48] Dojah still processing | 409 | `{"code": "STEP_UP_PENDING", "message": "Your check is still being confirmed. Please try again in a few seconds.", "details": null}` |
-| [52] Dojah unavailable | 503 | `{"code": "STEP_UP_UNAVAILABLE", "message": "We cannot run this check right now. No money moved. Please try again later.", "details": null}` |
+| [52] Dojah unavailable (also: Dojah answered with no face match score) | 503 | `{"code": "STEP_UP_UNAVAILABLE", "message": "We cannot run this check right now. No money moved. Please try again later.", "details": null}` |
 | [10] check already used, [12] unknown id, or expired | 404 | `{"code": "STEP_UP_NOT_FOUND", "message": "This check has expired. Please try the payment again.", "details": null}` |
 | start for a user with no verified BVN | 409 | `STEP_UP_NEEDS_BVN` (from tests, not captured: the settings PATCH refuses to turn a protection on without a BVN, so a live user cannot reach it) |
 | start with no step-up widget configured | 503 | `STEP_UP_UNAVAILABLE` (from tests, not captured: needs a server restarted without `DOJAH_STEP_UP_WIDGET_ID`) |
@@ -136,7 +136,7 @@ The failure copy never says which part failed (liveness, face or BVN). That is d
 - **Lockout is 30 minutes** after 5 failed checks in 15 minutes, for every payment that needs a check.
 
 ## 8. Open items for the app and for Adebayo
-- **The Dojah step-up widget must return a face match score.** The backend requires `match_score` (or `confidence_value`) at or above `DOJAH_FACE_MATCH_THRESHOLD` (70) and fails closed without one. The KYC widget returned null scores; confirm on staging that the step-up widget returns one, or every check fails with `STEP_UP_FAILED`.
+- **The Dojah step-up widget must return a face match score.** The backend requires `match_score` (or `confidence_value`, 0 to 100) at or above `DOJAH_FACE_MATCH_THRESHOLD` (70). A result with no score fails closed as 503 `STEP_UP_UNAVAILABLE` (not counted toward the lockout). The KYC widget returned null scores; confirm on staging that the step-up widget returns one, or every check answers 503.
 - **How the widget gets the BVN.** The backend does not send the BVN to the app. The widget either asks for it or is configured to look it up; either way the backend checks that the BVN Dojah matched is the one this customer verified at KYC.
 
 ## 9. Verification
@@ -150,3 +150,5 @@ The failure copy never says which part failed (liveness, face or BVN). That is d
 | Real Dojah widget and result read | **no** | needs the app and the staging sandbox widget |
 | Admin hold beats a passed check | tests only | `test_admin_hold_beats_a_passed_check_over_http` |
 | No widget configured, no BVN at start | tests only | see section 4 |
+| No face match score, another widget, BVN record not verified | tests only | `tests/services/test_customer_step_up.py` (Dojah fake cannot produce them) |
+| Settings unreadable during a payment answers 503 `PAYMENTS_UNAVAILABLE` | tests only | `test_a_broken_customer_policy_fails_closed` |
