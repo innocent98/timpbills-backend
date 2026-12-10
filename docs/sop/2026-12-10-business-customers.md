@@ -6,7 +6,8 @@
 
 | Task | Branch | PR | State |
 |---|---|---|---|
-| B1 Models, migration, flags, officer id encryption | `feature/business-models` | see below | PR open, not merged |
+| B1 Models, migration, flags, officer id encryption | `feature/business-models` | #153 | PR open, not merged |
+| B2 Anchor business client and fake | `feature/business-anchor-client` | see below | PR open, not merged (stacked on #153) |
 
 ---
 
@@ -68,3 +69,44 @@ Every later task (onboarding API, KYB state machine, admin review, AML additions
 ### Follow-ups
 - B2 onwards per the plan. B3 seals documents with `sealed_bytes` and enforces the 30 day wait after a rejection.
 - Merge order: this migration chains off `202612200003`; re-chain at merge time behind whatever the lead merges first (#142, #145, #148, #140).
+
+---
+
+## B2: Anchor business client and fake
+
+### What shipped
+The interface every later task uses to talk to Anchor about a business (`AnchorBusinessApi`), a real HTTP client for it, and a fake that scripts every KYB outcome. Nothing calls it yet; with the switches off nothing can.
+
+### Why
+Anchor's business customer API (create a `BusinessCustomer`, officers, documents, KYB, a `CURRENT` account) is the second half of the review (B7). The plan builds everything against a fake first (no live business call until Adebayo's go per environment), so the fake has to be good enough to prove the whole journey on staging (Task B10).
+
+### How
+- **Docs re-read 2026-12-10** (creation, KYB, manage, deposit account, fetch documents). The parsers accept every spelling the docs use: industry with underscore (enum) or hyphen (examples); `percentageOwned` (request) or `percentOwned` (answers); `basicDetail` (create) or `detail` (answers); officer id as `officerId` (create answer) or `data.id` (add officer answer); document type as `documentType` or `type`.
+- **Industry**: we store our own key (`commerce_physical_goods`), Anchor gets its enum value (`Commerce_PhysicalGoods`), mapped only at the edge (`business_schemas.INDUSTRIES`, 75 values from Anchor's list; `Nonprofits_NGOs` becomes `nonprofits_ngos`). An unknown key is refused before any call.
+- **KYB status**: only `unverified` is documented for a business. `normalize_kyb_status` maps any casing or event suffix (`awaitingDocument`, `customer.identification.manualReview`, `REJECTED` ...) to one of `unverified, pending, awaiting_documents, manual_review, approved, rejected, reenter_information, error, unknown`. **Not verified against Anchor** until K6.
+- **Documents**: the pre-onboarding list (`GET /documents?registrationType=&registrationDate=`) has no usable ids (all `"0"`), so it only names types; a customer's own documents (`GET /documents/{customerId}`) carry the ids uploads need. Upload is multipart with `fileData` and/or `textData` (RC, BN and TIN numbers go in `textData`, sent as a plain form field inside the multipart body). POSTs are never retried, like every Anchor create.
+- **Officer roles**: Anchor takes one role per officer. The onboarding task decides how a director who also owns shares is sent (K2/K4 are open); the client sends `percentageOwned` only for `OWNER` ("applies only to OWNER").
+- **Identity numbers**: officer BVN and ID number exist on `OfficerInput` in memory for the one request, hidden from `repr`. Anchor's answers carry full BVNs; the parsers never read `bvn` or `idDocumentNumber`. Every error from the business client has runs of 10+ digits redacted (Anchor may echo a BVN).
+- **Account number**: the create answer's number is kept masked only (`******7470`); a full number in the answer is cut to its last four.
+- **Mode and host guard**: `select_anchor_business_client(db)` returns the fake unless `business_anchor_mode` and `BUSINESS_ANCHOR_MODES_ALLOWED` both allow `sandbox` or `live`. A real client refuses to start when its mode does not match the host (`sandbox` must talk to a `*sandbox*` host, `live` must not), so a staging key cannot be pointed at production by a setting.
+- **The fake** (`fake_business.py`): the outcome is a marker in the business description, `[kyb:approved|awaiting_documents|manual_review|rejected|reenter_information|error]` (none means approved). `awaiting_documents` asks again for `PROOF_OF_ADDRESS`; uploading it approves. `set_kyb_status` moves a business by hand (tests, staging). A `CURRENT` account opens only once approved (else 412 `AnchorKycRequired`, as Anchor). Freeze and unfreeze behave like the real ones (freeze returns False when already frozen).
+- **Fake state across processes**: staging runs several web and Celery processes, so the fake keeps its state in Redis there (`anchor:fakebiz:*`, 30 days); dev and tests use memory. The fake stores no identity numbers (role, names and share only).
+- **Fake document lists**: `Private_Incorporated` follows Anchor's example; the `Business_Name` list is our guess (Anchor does not document it, K5) and the FE guide will say so.
+- Separate files (`business.py`, `business_schemas.py`, `fake_business.py`) instead of editing `client.py`, `schemas.py`, `fake.py` and `factory.py`: the cards client (#149) is changing those, and this keeps the two PRs independent.
+
+### What's involved
+| Area | Path |
+|---|---|
+| Interface, real client, selection | `app/integrations/anchor/business.py` |
+| Shapes, industry map, status normaliser | `app/integrations/anchor/business_schemas.py` |
+| Fake and its store | `app/integrations/anchor/fake_business.py` |
+| Tests | `tests/integrations/test_anchor_business_client.py`, `tests/integrations/test_anchor_fake_business.py` |
+
+### Verification
+- Plan tests: `test_create_maps_industry_spelling` (all 75 values round trip, both spellings), `test_percent_owned_both_spellings`, `test_rc_number_sent_as_text_document`, `test_upload_multipart_fields`, `test_fake_scripts_every_outcome` (six outcomes), `test_mode_fake_by_default` (a stored `live` stays fake until the env lists it). Plus: create body and parsed answer (no BVN survives parsing), officer `repr` hides ids, add officer reads `data.id`, upload never retried, errors redact echoed BVNs, document lists, KYB trigger and `CURRENT` account body, full account number cut, status spellings, mode and host guard, the fake's awaiting documents flow, document lists per type, account only after approval, freeze round trip, officer add/update/remove, no identity numbers in the fake store, state shared between two fake instances on one store.
+- Local: the two test files (39 pass), ruff check on `app tests`, ruff format on the new files.
+- Not verified live: every Anchor shape above comes from the docs, not a capture. K6 (a sandbox way to get each KYB outcome) decides when the sandbox mode can be tried.
+
+### Follow-ups
+- B3 uses the client to fetch required documents; B4 calls create, upload and KYB, and confirms each webhook with `get_business_customer`.
+- The fake's Redis store needs nothing on staging beyond the existing `REDIS_URL`.
