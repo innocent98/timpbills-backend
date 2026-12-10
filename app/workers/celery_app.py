@@ -69,6 +69,12 @@ celery_app.conf.beat_schedule = {
         "task": "app.workers.tasks.card_tasks.sweep_card_creates",
         "schedule": crontab(minute="*/2"),
     },
+    # Card fundings and moves back Anchor has not answered yet (lost answers,
+    # PENDING). Does nothing while no card transfer is open.
+    "sweep-card-transfers-every-minute": {
+        "task": "app.workers.tasks.card_tasks.sweep_card_transfer_rows",
+        "schedule": crontab(minute="*"),
+    },
     "reconcile-pending-payments-every-2min": {
         "task": "app.workers.tasks.reconcile_tasks.reconcile_pending_payments",
         "schedule": crontab(minute="*/2"),

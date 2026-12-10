@@ -140,6 +140,10 @@ class NotificationEvent(str, Enum):
     # Virtual cards (plan 2026-12-10-virtual-cards).
     card_ready                      = "card_ready"
     card_creation_failed            = "card_creation_failed"
+    card_funded                     = "card_funded"
+    card_funding_failed             = "card_funding_failed"
+    card_unfunded                   = "card_unfunded"
+    card_unfunding_failed           = "card_unfunding_failed"
     # AML Task 6b: payment holds and wallet holds. Same neutral rules.
     transfer_under_review           = "transfer_under_review"
     protection_weakening_scheduled  = "protection_weakening_scheduled"
@@ -224,6 +228,10 @@ EVENT_CATEGORY: dict[NotificationEvent, NotificationCategory] = {
     NotificationEvent.account_reactivated:         NotificationCategory.security,
     NotificationEvent.card_ready:                  NotificationCategory.transaction_alerts,
     NotificationEvent.card_creation_failed:        NotificationCategory.transaction_alerts,
+    NotificationEvent.card_funded:                 NotificationCategory.transaction_alerts,
+    NotificationEvent.card_funding_failed:         NotificationCategory.transaction_alerts,
+    NotificationEvent.card_unfunded:               NotificationCategory.transaction_alerts,
+    NotificationEvent.card_unfunding_failed:       NotificationCategory.transaction_alerts,
     NotificationEvent.transfer_under_review: NotificationCategory.security,
     NotificationEvent.protection_weakening_scheduled: NotificationCategory.security,
     NotificationEvent.transfer_released: NotificationCategory.security,
@@ -398,6 +406,10 @@ _EMAIL_TEMPLATES: dict[NotificationEvent, str | None] = {
     NotificationEvent.account_reactivated:         "account_reactivated",
     NotificationEvent.card_ready:                  None,
     NotificationEvent.card_creation_failed:        None,
+    NotificationEvent.card_funded:                 None,
+    NotificationEvent.card_funding_failed:         None,
+    NotificationEvent.card_unfunded:               None,
+    NotificationEvent.card_unfunding_failed:       None,
     NotificationEvent.transfer_under_review: "transfer_under_review",
     NotificationEvent.protection_weakening_scheduled: "protection_weakening_scheduled",
     NotificationEvent.transfer_released: "transfer_released",
@@ -699,6 +711,26 @@ def _push_copy(event: NotificationEvent, ctx: dict[str, Any]) -> _PushCopy | Non
         return _PushCopy(
             title="We could not create your card",
             body="No money left your balance. You can try again.",
+        )
+    if event is NotificationEvent.card_funded:
+        return _PushCopy(
+            title="Money added to your card",
+            body=f"₦{ctx.get('amount', '')} is now on your virtual card.",
+        )
+    if event is NotificationEvent.card_funding_failed:
+        return _PushCopy(
+            title="We could not add money to your card",
+            body="Nothing left your balance.",
+        )
+    if event is NotificationEvent.card_unfunded:
+        return _PushCopy(
+            title="Money moved to your balance",
+            body=f"₦{ctx.get('amount', '')} is back in your balance.",
+        )
+    if event is NotificationEvent.card_unfunding_failed:
+        return _PushCopy(
+            title="We could not move money from your card",
+            body="Your card balance has not changed.",
         )
     if event is NotificationEvent.BIOMETRIC_ENABLED:
         return _PushCopy(

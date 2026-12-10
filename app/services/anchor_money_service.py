@@ -730,7 +730,7 @@ class AnchorMoneyService:
         """Money already promised to Anchor that the mirror has not debited yet
         (savings pockets plan 4.3, Review Focus 1): book debits and user to user
         sends still ``queued`` or ``sending`` (the mirror is debited when they
-        complete), and NIP transfers still ``sending`` (an accepted one is
+        complete), card fundings not yet completed, and NIP transfers still ``sending`` (an accepted one is
         already debited, with its stamp duty). A NIP row's fee is left out: the
         fee is its own book debit, paid and mirrored before the NIP row exists
         (while it is still in flight, its book row counts). A balance move
@@ -760,7 +760,22 @@ class AnchorMoneyService:
             )
             .scalar()
         )
-        return (Decimal(int(book or 0) + int(nip or 0)) / 100).quantize(Decimal("0.01"))
+        # Virtual cards (plan 4.3 path 2): money being added to the card. The
+        # mirror is debited only when Anchor says COMPLETED, so until then the
+        # amount is promised and must not be spent again (Review Focus 2).
+        from app.db.models.card import CardTransfer  # noqa: PLC0415
+
+        card = (
+            self._db.query(func.coalesce(func.sum(CardTransfer.amount_kobo), 0))
+            .filter(
+                CardTransfer.user_id == user_id,
+                CardTransfer.direction == "fund",
+                CardTransfer.status.in_(("pending", "submitted")),
+            )
+            .scalar()
+        )
+        total = int(book or 0) + int(nip or 0) + int(card or 0)
+        return (Decimal(total) / 100).quantize(Decimal("0.01"))
 
     def spendable_now(self, user_id: UUID) -> Decimal:
         """What a new outbound may take: ``available_balance`` (balance minus

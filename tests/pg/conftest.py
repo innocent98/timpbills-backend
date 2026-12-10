@@ -139,6 +139,10 @@ class ThreadSafeFakeAnchor(FakeAnchorClient):
         with self._mutex:
             return await super().create_nip_transfer(**kw)
 
+    async def create_card_transfer(self, *a, **kw):
+        with self._mutex:
+            return await super().create_card_transfer(*a, **kw)
+
 
 @pytest.fixture
 def fake_anchor() -> ThreadSafeFakeAnchor:

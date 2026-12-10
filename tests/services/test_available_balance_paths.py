@@ -298,9 +298,12 @@ def test_every_purchase_debits_through_the_bill_service():
     ):
         text = (root / rel).read_text()
         assert ".debit(" not in text and "debit_for_purchase(" not in text, rel
-    users = [
+    users = sorted(
         str(p.relative_to(root))
         for p in (root / "app").rglob("*.py")
         if "debit_for_purchase(" in p.read_text() and p.name != "anchor_money_service.py"
-    ]
-    assert users == ["app/services/bill_service.py"]
+    )
+    # The virtual card fee (cards plan 4.3 path 1) is the one other purchase:
+    # debit_for_purchase pre checks ``spendable_now`` under the money lock,
+    # like every bill (test_card_service covers it).
+    assert users == ["app/services/bill_service.py", "app/services/card_service.py"]
