@@ -35,7 +35,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.logger import log
@@ -56,7 +56,7 @@ from app.db.models.business_verification_event import BusinessVerificationEvent
 from app.services import business_settings
 from app.services.admin_audit_service import AdminAuditService
 from app.services.admin_permissions import has_permission
-from app.services.business_kyb import SEND_CLAIM_TTL
+from app.services.business_kyb import APPROVED_REASON, SEND_CLAIM_TTL
 from app.services.business_review_reasons import (
     CHANGE_REASONS,
     REJECT_REASONS,
@@ -64,12 +64,13 @@ from app.services.business_review_reasons import (
 )
 from app.services.business_state import transition
 
-APPROVED_REASON = "compliance_approved"
 SCREENING_REASON = "screening_decision"
 CLAIMED_REASON = "claimed"
 CHANGES_REASON = "changes_requested"
-# Event reason codes support must not see (screening is need to know).
+# Event reason codes support must not see (screening is need to know), and
+# internal reject codes, shown to support as plain "rejected".
 _SCREENING_EVENT_CODES = frozenset({SCREENING_REASON})
+_SUPPORT_REJECT_CODE = "rejected"
 
 PEP_APPROVAL_ACTION = "business.approve_pep"
 SCREENING_DECISIONS = ("false_positive", "pep", "sanctions")
@@ -87,6 +88,15 @@ SLA_BUSINESS_DAYS = {
     BusinessRiskRating.low.value: 7,
 }
 _ON_THE_CLOCK = frozenset({S.submitted.value, S.in_review.value})
+# The review clock starts at a submission, or again when Anchor refuses and
+# the business comes back to compliance.
+_CLOCK_EVENT = or_(
+    BusinessVerificationEvent.to_status == S.submitted.value,
+    and_(
+        BusinessVerificationEvent.to_status == S.in_review.value,
+        BusinessVerificationEvent.from_status == S.kyb_rejected.value,
+    ),
+)
 _OVERDUE_SCAN_CAP = 1000
 _EXTENSIONS = {"application/pdf": "pdf", "image/png": "png", "image/jpeg": "jpg"}
 
@@ -248,17 +258,17 @@ class BusinessAdminService:
         if risk is not None and risk not in {r.value for r in BusinessRiskRating}:
             raise _err("INVALID_FILTER", 400, "Unknown risk rating.", field="risk")
         now = now or datetime.now(UTC)
-        submitted = (
+        clock = (
             select(
                 BusinessVerificationEvent.business_id.label("business_id"),
-                func.max(BusinessVerificationEvent.created_at).label("submitted_at"),
+                func.max(BusinessVerificationEvent.created_at).label("started_at"),
             )
-            .where(BusinessVerificationEvent.to_status == S.submitted.value)
+            .where(_CLOCK_EVENT)
             .group_by(BusinessVerificationEvent.business_id)
             .subquery()
         )
-        stmt = select(Business, submitted.c.submitted_at).outerjoin(
-            submitted, submitted.c.business_id == Business.id
+        stmt = select(Business, clock.c.started_at).outerjoin(
+            clock, clock.c.business_id == Business.id
         )
         if status is not None:
             stmt = stmt.where(Business.status == status)
@@ -266,7 +276,7 @@ class BusinessAdminService:
             stmt = stmt.where(Business.status != S.draft.value)  # not ready for review
         if risk is not None:
             stmt = stmt.where(Business.risk_rating == risk)
-        stmt = stmt.order_by(submitted.c.submitted_at.asc().nulls_last(), Business.created_at)
+        stmt = stmt.order_by(clock.c.started_at.asc().nulls_last(), Business.created_at)
         if overdue:
             # The clock skips weekends, so it is filtered here, not in SQL.
             stmt = stmt.where(Business.status.in_(_ON_THE_CLOCK)).limit(_OVERDUE_SCAN_CAP)
@@ -297,9 +307,10 @@ class BusinessAdminService:
                 ).scalars()
             )
         items = []
-        for b, submitted_at in page:
-            due = review_due_at(b.status, b.risk_rating, submitted_at)
+        for b, started_at in page:
+            due = review_due_at(b.status, b.risk_rating, started_at)
             claim = claims.get(b.id)
+            submitted_event = events.get(b.id, {}).get(S.submitted.value)
             item: dict[str, Any] = {
                 "id": str(b.id),
                 "legal_name": b.legal_name,
@@ -308,7 +319,8 @@ class BusinessAdminService:
                 "status": b.status,
                 "risk_rating": b.risk_rating,
                 "owner_user_id": str(b.owner_user_id),
-                "submitted_at": _iso(submitted_at),
+                "submitted_at": _iso(submitted_event.created_at) if submitted_event else None,
+                "review_started_at": _iso(started_at),
                 "review_due_at": _iso(due),
                 "overdue": bool(due is not None and now > due),
                 "claimed_by": (
@@ -419,7 +431,12 @@ class BusinessAdminService:
             None,
         )
         admins = self._admins({e.actor_admin_id for e in events if e.actor_admin_id is not None})
-        due = review_due_at(b.status, b.risk_rating, submitted.created_at if submitted else None)
+        clock_start = self._db.execute(
+            select(func.max(BusinessVerificationEvent.created_at))
+            .where(BusinessVerificationEvent.business_id == b.id)
+            .where(_CLOCK_EVENT)
+        ).scalar_one_or_none()
+        due = review_due_at(b.status, b.risk_rating, clock_start)
         account = self._db.execute(
             select(BusinessAccount).where(BusinessAccount.business_id == b.id)
         ).scalar_one_or_none()
@@ -452,6 +469,7 @@ class BusinessAdminService:
             "updated_at": _iso(b.updated_at),
             "review": {
                 "submitted_at": _iso(submitted.created_at) if submitted else None,
+                "review_started_at": _iso(clock_start),
                 "review_due_at": _iso(due),
                 "overdue": bool(due is not None and now > due),
                 "claimed_by": (
@@ -492,7 +510,11 @@ class BusinessAdminService:
                     "actor_type": e.actor_type,
                     "actor_admin": admins.get(e.actor_admin_id) if e.actor_admin_id else None,
                     "actor_user_id": str(e.actor_user_id) if e.actor_user_id else None,
-                    "reason_code": e.reason_code,
+                    "reason_code": (
+                        e.reason_code
+                        if can_review or e.reason_code not in REJECT_REASONS
+                        else _SUPPORT_REJECT_CODE
+                    ),
                     **({"note": e.note} if can_review else {}),
                     "created_at": _iso(e.created_at),
                 }

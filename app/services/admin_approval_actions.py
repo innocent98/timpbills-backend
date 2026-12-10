@@ -265,7 +265,16 @@ def _business_pep_validate(db: Session, payload: dict, actor: AdminUser) -> dict
         raise AdminApprovalError(
             "BUSINESS_NO_PEP_OFFICER", 409, "This business has no PEP officer. Approve it directly."
         )
-    return {"business_id": str(business_id), "note": note}
+    return {"business_id": str(business_id), "note": note, "review_round": _review_round(db, b)}
+
+
+def _review_round(db: Session, b: Any) -> str | None:
+    """The event that opened the current review round: a request made in an
+    earlier round (before changes and a resubmit) goes stale."""
+    from app.services.business_kyb import current_review_round  # noqa: PLC0415
+
+    event = current_review_round(db, b.id)
+    return str(event.id) if event is not None else None
 
 
 def _business_pep_execute(
@@ -281,6 +290,11 @@ def _business_pep_execute(
         raise AdminApprovalError("FEATURE_DISABLED", 409, "Business customers are switched off here.")
     try:
         b = svc._lock(business_id)  # noqa: SLF001 (same service, short local lock)
+        if approval.payload.get("review_round") != _review_round(db, b):
+            raise AdminApprovalError(
+                "APPROVAL_STALE", 409,
+                "This business changed since the request was made. Ask again.",
+            )
         officers = svc.check_approvable(b)
         svc.record_approval(
             approver, b, note=approval.payload["note"], pep=any(o.is_pep for o in officers),
@@ -352,6 +366,7 @@ ACTIONS: dict[str, ActionSpec] = {
         approve_permission=_p("business.approve_pep.approve"),
         validate=_business_pep_validate, execute=_business_pep_execute,
         summarize=lambda p: {"business_id": p["business_id"]},
+        # ``review_round`` is set by validate, never by the requester.
         target=lambda p: ("business", p["business_id"]),
         view_permission="business.review",
         # A PEP business always needs two people (B6).

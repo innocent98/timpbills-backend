@@ -111,10 +111,11 @@ async def run_kyb_send(
         return "disabled"
     kyb = BusinessKybService(db, select_anchor_business_client(db))
     try:
-        await kyb.send_to_anchor(business_id, admin_id=admin_id)
+        await kyb.send_to_anchor(business_id, admin_id=admin_id, require_approval=True)
     except KybNotReady as exc:
-        # Moved on (changes requested, rejected, already sent) or another
-        # send is running: nothing to do here.
+        # Moved on (changes requested, rejected, already sent), not approved
+        # this round, a check reopened, or another send is running: nothing
+        # to send.
         return f"not_ready:{exc.reason}"
     except KybCreateUnknown:
         return "create_unknown"  # ops already alerted by the service

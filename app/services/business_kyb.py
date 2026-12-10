@@ -70,6 +70,10 @@ _DIGITS = re.compile(r"\d{6,}")
 SEND_CLAIM_TTL = timedelta(minutes=15)
 # Reason code of the event written for each upload Anchor asked for.
 AWAITED_UPLOAD_REASON = "kyb_document_uploaded"
+# Compliance's approval (Task B5): an event from = to = ``in_review``.
+APPROVED_REASON = "compliance_approved"
+_OPEN_SCREENING = ("possible_match", "confirmed_match")
+_FAILED_IDENTITY = ("mismatch", "failed")
 
 KYB_TO_STATUS: dict[str, S] = {
     "awaiting_documents": S.awaiting_documents,
@@ -242,12 +246,46 @@ class BusinessKybService:
 
     # ── send ──────────────────────────────────────────────────────────────
 
-    def _claim(self, business_id: uuid.UUID) -> Business:
-        """Take the send for this business, in one short committed step."""
+    def approved_this_round(self, b: Business) -> bool:
+        """Compliance approved since the business last moved into ``in_review``
+        (a claim, or the return after Anchor refused). An approval from an
+        earlier round does not count: the customer may have changed things."""
+        round_start = current_review_round(self._db, b.id)
+        if round_start is None:
+            return False
+        approved = self._db.execute(
+            select(BusinessVerificationEvent.created_at)
+            .where(BusinessVerificationEvent.business_id == b.id)
+            .where(BusinessVerificationEvent.reason_code == APPROVED_REASON)
+            .order_by(BusinessVerificationEvent.created_at.desc())
+            .limit(1)
+        ).scalar_one_or_none()
+        return approved is not None and approved >= round_start.created_at
+
+    def _checks_open(self, b: Business) -> bool:
+        return any(
+            o.screening in _OPEN_SCREENING or o.identity_check in _FAILED_IDENTITY
+            for o in self._officers(b)
+        )
+
+    def _claim(self, business_id: uuid.UUID, *, require_approval: bool = False) -> Business:
+        """Take the send for this business, in one short committed step.
+
+        ``require_approval`` (the Celery send, Task B5): refuse unless
+        compliance approved this review round and no screening match or failed
+        identity check is open now, all decided under the row lock, so a
+        retry that outlives a request for changes and a new claim sends
+        nothing nobody approved."""
         b = self._lock(business_id)
         if b.status != S.in_review.value or not can_move(b.status, S.kyb_submitted):
             self._db.rollback()
             raise KybNotReady(b.status)
+        if require_approval and not self.approved_this_round(b):
+            self._db.rollback()
+            raise KybNotReady(b.status, "not_approved")
+        if require_approval and self._checks_open(b):
+            self._db.rollback()
+            raise KybNotReady(b.status, "checks_open")
         started = _aware(b.kyb_send_started_at)
         if started is not None and datetime.now(UTC) - started < SEND_CLAIM_TTL:
             self._db.rollback()
@@ -264,7 +302,11 @@ class BusinessKybService:
         self._db.commit()
 
     async def send_to_anchor(
-        self, business_id: uuid.UUID, *, admin_id: uuid.UUID | None = None
+        self,
+        business_id: uuid.UUID,
+        *,
+        admin_id: uuid.UUID | None = None,
+        require_approval: bool = False,
     ) -> Business:
         """Compliance approved: hand the business to Anchor for KYB.
 
@@ -272,13 +314,19 @@ class BusinessKybService:
         other send runs, ``KybCreateUnknown`` when an earlier create was never
         answered, and lets an ``AnchorError`` through with the business still
         ``in_review`` (the steps done so far are kept; calling again resumes)."""
-        b = self._claim(business_id)
+        b = self._claim(business_id, require_approval=require_approval)
         try:
             await self._send(b)
         except BaseException:
             self._release(business_id)
             raise
         b = self._lock(business_id)
+        if b.status != S.in_review.value:
+            # Only after a send outlived its claim (TTL) can someone have
+            # moved it meanwhile: leave the state, free the claim.
+            b.kyb_send_started_at = None
+            self._db.commit()
+            raise KybNotReady(b.status, "moved")
         transition(
             self._db,
             b,
@@ -543,6 +591,19 @@ class BusinessKybService:
             if doc.anchor_document_id in verified:
                 doc.status = BusinessDocumentStatus.approved.value
         self._db.commit()
+
+
+def current_review_round(db: Session, business_id: uuid.UUID) -> BusinessVerificationEvent | None:
+    """The last real move into ``in_review`` (a claim, or back from Anchor's
+    refusal): the start of the current review round."""
+    return db.execute(
+        select(BusinessVerificationEvent)
+        .where(BusinessVerificationEvent.business_id == business_id)
+        .where(BusinessVerificationEvent.to_status == S.in_review.value)
+        .where(BusinessVerificationEvent.from_status != S.in_review.value)
+        .order_by(BusinessVerificationEvent.created_at.desc())
+        .limit(1)
+    ).scalar_one_or_none()
 
 
 def awaited_document_types(db: Session, b: Business) -> list[str]:

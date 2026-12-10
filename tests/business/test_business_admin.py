@@ -96,6 +96,22 @@ def _event(db, b, to_status, *, from_status=None, at=None, admin_id=None, reason
     return e
 
 
+def _claimed(db, b, *, approved: bool = False, at=None):
+    """The claim event that opens a review round (and, optionally, the
+    approval in it), as the API would write them."""
+    start = at or datetime.now(UTC) - timedelta(minutes=5)
+    _event(db, b, "in_review", from_status="submitted", reason="claimed", at=start)
+    if approved:
+        _event(
+            db,
+            b,
+            "in_review",
+            from_status="in_review",
+            reason=APPROVED_REASON,
+            at=start + timedelta(minutes=1),
+        )
+
+
 def _admin(db, email: str, role: AdminRole) -> AdminUser:
     a = AdminUser(email=email, password_hash="x", full_name="Placeholder", role=role)
     db.add(a)
@@ -465,6 +481,7 @@ async def test_approve_records_then_queues_send_and_task_sends(
     client, db, _ = admin_ctx
     _on(db)
     b = _ready(db)
+    _claimed(db, b)
     await login_admin(role=C)
     r = await client.post(f"{API}/{b.id}/approve", json={"note": "all good"}, headers=CSRF)
     assert r.status_code == 200, r.text
@@ -493,6 +510,7 @@ async def test_approve_records_then_queues_send_and_task_sends(
 
 async def test_send_task_disabled_and_reenter_sets_neutral_reason(db_session, fake):
     b = _ready(db_session, outcome="reenter_information")
+    _claimed(db_session, b, approved=True)
     assert await run_kyb_send(db_session, b.id) == "disabled"
     _on(db_session)
     assert await run_kyb_send(db_session, b.id) == "sent"
@@ -628,3 +646,125 @@ def test_service_detail_counts_only_current_approval(db_session):
     _event(db_session, b, "in_review", from_status="kyb_rejected", admin_id=None)
     detail = BusinessAdminService(db_session).detail(admin, b.id)
     assert detail["review"]["approved"] is None
+
+
+# ── review fixes ─────────────────────────────────────────────────────────
+
+
+async def test_send_refuses_without_an_approval_this_round(db_session, fake):
+    """A queued or retried send never sends what nobody approved: an approval
+    from an earlier round (before changes and a new claim) does not count."""
+    _on(db_session)
+    b = _ready(db_session)
+    assert await run_kyb_send(db_session, b.id) == "not_ready:not_approved"
+    old = datetime.now(UTC) - timedelta(hours=2)
+    _claimed(db_session, b, approved=True, at=old)
+    _event(
+        db_session, b, "changes_requested", from_status="in_review", at=old + timedelta(minutes=5)
+    )
+    _event(
+        db_session, b, "submitted", from_status="changes_requested", at=old + timedelta(minutes=9)
+    )
+    _claimed(db_session, b, at=old + timedelta(minutes=10))  # new round, no approval yet
+    assert await run_kyb_send(db_session, b.id) == "not_ready:not_approved"
+    db_session.expire_all()
+    assert db_session.get(Business, b.id).anchor_customer_id is None
+
+
+async def test_send_refuses_when_a_check_reopened_after_approval(db_session, fake):
+    _on(db_session)
+    b = _ready(db_session)
+    _claimed(db_session, b, approved=True)
+    o = db_session.query(BusinessOfficer).filter_by(business_id=b.id).first()
+    o.screening = "possible_match"
+    db_session.commit()
+    assert await run_kyb_send(db_session, b.id) == "not_ready:checks_open"
+    db_session.expire_all()
+    assert db_session.get(Business, b.id).kyb_send_started_at is None
+
+
+async def test_send_that_outlived_its_claim_frees_it(db_session, fake, monkeypatch):
+    from sqlalchemy import update
+
+    from app.services.business_kyb import BusinessKybService, KybNotReady
+
+    b = _ready(db_session)
+
+    async def _moved_meanwhile(self, business):
+        self._db.execute(
+            update(Business).where(Business.id == business.id).values(status="changes_requested")
+        )
+        self._db.commit()
+
+    monkeypatch.setattr(BusinessKybService, "_send", _moved_meanwhile)
+    with pytest.raises(KybNotReady) as e:
+        await BusinessKybService(db_session, fake).send_to_anchor(b.id)
+    assert e.value.reason == "moved"
+    db_session.expire_all()
+    b = db_session.get(Business, b.id)
+    assert b.status == "changes_requested" and b.kyb_send_started_at is None
+
+
+async def test_support_sees_reject_code_as_rejected(admin_ctx, login_admin):
+    client, db, _ = admin_ctx
+    b = _ready(db)
+    await login_admin(email="comp@x.com", role=C)
+    await client.post(
+        f"{API}/{b.id}/reject",
+        json={"reason_code": "fraud_suspected", "note": "internal"},
+        headers=CSRF,
+    )
+    client.cookies.clear()
+    await login_admin(email="sup@x.com", role=U)
+    text = (await client.get(f"{API}/{b.id}")).text
+    assert "fraud_suspected" not in text
+    codes = [e["reason_code"] for e in json.loads(text)["data"]["events"]]
+    assert codes[0] == "rejected"
+
+
+async def test_stale_pep_approval_refused(admin_ctx, login_admin, queued):
+    """A PEP request from an earlier review round cannot be approved after
+    the customer changed the business and it was claimed again."""
+    client, db, _ = admin_ctx
+    _on(db)
+    b = _ready(db)
+    _claimed(db, b, at=datetime.now(UTC) - timedelta(hours=1))
+    o = db.query(BusinessOfficer).filter_by(business_id=b.id).first()
+    o.screening, o.is_pep = "cleared_by_compliance", True
+    db.commit()
+    await login_admin(email="maker@x.com", role=C)
+    r = await client.post(f"{API}/{b.id}/approve", json={"note": "pep reviewed"}, headers=CSRF)
+    approval_id = uuid.UUID(r.json()["data"]["approval"]["id"])
+    assert db.get(AdminApproval, approval_id).payload["review_round"]
+    # changes, resubmit, a new claim: a new round
+    await client.post(
+        f"{API}/{b.id}/request-changes",
+        json={"reasons": ["OFFICER_DETAILS"], "note": "new director"},
+        headers=CSRF,
+    )
+    _event(db, b, "submitted", from_status="changes_requested")
+    db.get(Business, b.id).status = "submitted"
+    db.commit()
+    await client.post(f"{API}/{b.id}/claim", headers=CSRF)
+    checker = _admin(db, "checker@x.com", C)
+    with pytest.raises(Exception) as e:
+        AdminApprovalService.approve(db, approver=checker, approval_id=approval_id)
+    assert getattr(e.value, "code", "") == "APPROVAL_STALE"
+    assert queued == []
+    db.expire_all()
+    assert db.get(AdminApproval, approval_id).status == "pending"
+
+
+def test_clock_restarts_when_the_partner_refuses(db_session):
+    b = _ready(db_session)
+    admin = _admin(db_session, "a@x.com", C)
+    _event(
+        db_session, b, "submitted", from_status="draft", at=datetime.now(UTC) - timedelta(days=20)
+    )
+    back = datetime.now(UTC) - timedelta(minutes=1)
+    _event(db_session, b, "in_review", from_status="kyb_rejected", at=back)
+    detail = BusinessAdminService(db_session).detail(admin, b.id)
+    assert detail["review"]["overdue"] is False
+    assert detail["review"]["review_started_at"] == back.isoformat()
+    item = BusinessAdminService(db_session).list_queue(admin)["items"][0]
+    assert item["overdue"] is False and item["review_started_at"] == back.isoformat()
