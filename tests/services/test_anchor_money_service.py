@@ -995,3 +995,51 @@ async def test_forever_pending_transfer_alerts_on_5th_then_hourly(env, caplog):
     env.clock["now"] += timedelta(hours=1)
     await env.svc.settle(rid)
     assert "anchor_book_credit_stuck" in caplog.text
+
+
+async def test_debit_tx_failed_during_master_lookup_sends_nothing(env, monkeypatch):
+    """Race: the commit before the Master lookup ends the read, so a sweeper
+    can fail the tx meanwhile. No debit row, no send, a clean failure."""
+    from app.services import anchor_money_service as mod
+
+    tx = _tx(env)
+
+    async def _lookup_then_fail(client, redis):
+        TransactionService(db=env.db).transition(
+            env.db.get(Transaction, tx.id), to_status=TransactionStatus.failed, reason="sweep"
+        )
+        return MASTER
+
+    monkeypatch.setattr(mod, "get_master_account_id", _lookup_then_fail)
+    res = await env.svc.debit_for_purchase(tx)
+    assert res.outcome is DebitOutcome.failed
+    assert res.code == "payments_unavailable"
+    assert env.db.query(AnchorBookTransfer).count() == 0
+    assert env.fake._transfers == {}
+    assert _mirror(env) == Decimal("5000.00")
+
+
+async def test_debit_existing_row_returns_its_state_and_sends_nothing(env):
+    """A debit row already exists for the tx (a retried call): its state is
+    returned under the tx lock and no second transfer is sent."""
+    tx = _tx(env)
+    env.db.add(
+        AnchorBookTransfer(
+            id=uuid4(),
+            user_id=env.user.id,
+            transaction_id=tx.id,
+            direction=BookDirection.debit,
+            purpose=BookPurpose.purchase,
+            status=BookStatus.sending,
+            amount_kobo=100_000,
+            base_reference=book_reference(tx.reference, BookDirection.debit),
+            last_attempt=1,
+        )
+    )
+    env.db.commit()
+    res = await env.svc.debit_for_purchase(tx)
+    assert res.outcome is DebitOutcome.unknown
+    assert env.db.query(AnchorBookTransfer).count() == 1
+    assert env.fake._transfers == {}
+    env.db.refresh(tx)
+    assert tx.status == TransactionStatus.pending

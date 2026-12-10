@@ -28,7 +28,6 @@ from app.services.transaction_gate import (
     TransferNotAllowed,
     TransferUnderReview,
     fingerprint,
-    verify_step_up_grant,
 )
 from app.services.wallet_hold_service import WalletHoldError
 
@@ -106,6 +105,27 @@ def _enforce(db, user, amount="1000.00", cp=CP, now=T0, token=None, **kw):
 def _held(db):
     db.expire_all()
     return db.query(TransactionHold).order_by(TransactionHold.created_at).all()
+
+
+def verify_step_up_grant(db, *, user_id, token, now):
+    """Test stand-in for N18's check: marks the grant verified WITHOUT rotating
+    the token (production only verifies through ``StepUpService.complete``,
+    which runs the Dojah judge and rotates; see test_customer_step_up.py)."""
+    from sqlalchemy import update
+
+    return (
+        db.execute(
+            update(StepUpGrant)
+            .where(
+                StepUpGrant.token_hash == gate_mod._token_hash(token),
+                StepUpGrant.user_id == user_id,
+                StepUpGrant.status == "issued",
+                StepUpGrant.expires_at > now,
+            )
+            .values(status="verified", verified_at=now)
+        ).rowcount
+        == 1
+    )
 
 
 class _Policy:

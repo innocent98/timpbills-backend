@@ -29,7 +29,10 @@ from app.api.v1.endpoints import (
     pockets,
     push_tokens,
     referrals,
+    scan_to_pay,
+    security_settings,
     statements,
+    step_up,
     transactions,
     transfers,
     users,
@@ -42,6 +45,8 @@ api_router = APIRouter()
 api_router.include_router(health.router, prefix="/health", tags=["health"])
 api_router.include_router(account.router)
 api_router.include_router(account_limits.router)
+api_router.include_router(security_settings.router)
+api_router.include_router(step_up.router)
 api_router.include_router(anchor_account.router)
 api_router.include_router(auth.router)
 api_router.include_router(biometric.router)
@@ -56,6 +61,7 @@ api_router.include_router(gift_cards.router)
 api_router.include_router(betting.router)
 api_router.include_router(epin.router)
 api_router.include_router(transfers.router)
+api_router.include_router(scan_to_pay.router)
 api_router.include_router(favourites.router)
 api_router.include_router(pockets.router)
 api_router.include_router(push_tokens.router)

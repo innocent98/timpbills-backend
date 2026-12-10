@@ -1,0 +1,39 @@
+{
+  "note": "Special-use .test domain: rejected by schema validation (email-validator), before the service runs.",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/auth/register",
+    "body": {
+      "phone": "08000000777",
+      "email": "placeholder@example.test",
+      "full_name": "Placeholder Alpha",
+      "password": "<redacted placeholder password>"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "VALIDATION_ERROR",
+        "message": "Validation failed",
+        "details": [
+          {
+            "type": "value_error",
+            "loc": [
+              "body",
+              "email"
+            ],
+            "msg": "value is not a valid email address: The part after the @-sign is a special-use or reserved name that cannot be used with email.",
+            "input": "placeholder@example.test",
+            "ctx": {
+              "reason": "The part after the @-sign is a special-use or reserved name that cannot be used with email."
+            }
+          }
+        ]
+      },
+      "request_id": "51a0b45a35044541b3fd3a7bba38fb4e"
+    }
+  }
+}
