@@ -217,6 +217,12 @@ class Settings(BaseSettings):
     EPIN_MIN_ACCOUNT_AGE_HOURS: int = 24
     EPIN_STOCK_TTL_SECONDS: int = 60
 
+    # ── Earn: cashback, referral and task rewards (plan section 8) ───────
+    # Kill switches. Off by default; turn on per environment through the env.
+    # Off means nothing new accrues: earnings already in a pot stay there.
+    CASHBACK_ENABLED: bool = False
+    TASKS_ENABLED: bool = False
+
     # ── Anchor BaaS + PII encryption ─────────────────────────────────────
     ANCHOR_BASE_URL: str = "https://api.sandbox.getanchor.co"
     ANCHOR_API_KEY: str | None = None

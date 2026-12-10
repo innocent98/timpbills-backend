@@ -2003,6 +2003,9 @@ class BillService:
             # for the cap path. attempt_credit itself is idempotent on the
             # referee_user_id row (status != pending → early return).
             _maybe_credit_referral(db=self._db, tx=tx, amount=amount)
+            # Earn (plan 8, C2): put this bill's cashback in the user's pot.
+            # After the success commit, best effort, idempotent per bill.
+            _maybe_accrue_cashback(db=self._db, tx=tx)
             return BillResult(tx=tx, response=result)
 
         if tx.type in SOGO_TX_TYPES and result.status == BillDeliveryStatus.pending:
@@ -2253,6 +2256,27 @@ def _persist_delivered_items(
         )
     if update:
         tx.meta = {**meta, **update}
+
+
+# ── Cashback hook (plan section 8, C2) ──────────────────────────────────
+
+
+def _maybe_accrue_cashback(*, db: Session, tx: Transaction) -> None:
+    """Accrue cashback for a bill that just succeeded. Never raises: the bill is
+    final and committed, so an Earn fault must not turn it into a 500 (the
+    client would retry a paid purchase). A missed accrual is logged with the
+    reference so ops can replay it; ``accrue`` is idempotent."""
+    from app.services.cashback_service import CashbackService  # noqa: PLC0415
+
+    if not settings.CASHBACK_ENABLED:
+        return
+    try:
+        CashbackService(db).accrue(tx)
+    except Exception as exc:  # noqa: BLE001
+        db.rollback()
+        log.error(
+            "cashback: accrue failed tx=%s err=%s", tx.reference, type(exc).__name__,
+        )
 
 
 # ── Referral hook (Sprint 5b/B3) ────────────────────────────────────────
