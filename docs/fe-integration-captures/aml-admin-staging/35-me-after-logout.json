@@ -1,0 +1,21 @@
+{
+  "captured_on": "staging",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/me",
+    "body": null
+  },
+  "response": {
+    "status": 401,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "ADMIN_AUTH_REQUIRED",
+        "message": "Admin auth required",
+        "details": null
+      },
+      "request_id": "98a8074aac8645aa914484e313e941d1"
+    }
+  }
+}

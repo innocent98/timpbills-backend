@@ -1,0 +1,22 @@
+{
+  "captured_on": "staging",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/2fa/enrol/start",
+    "body": {
+      "enrol_token": "<enrol-token>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "secret": "<base32-secret>",
+        "otpauth_uri": "<otpauth-uri>"
+      },
+      "error": null,
+      "request_id": "d93053dcbe024138a334f23cd6ffbbc2"
+    }
+  }
+}
