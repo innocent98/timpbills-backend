@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/step-up/<face-user step-up-id 3>/complete",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.2.8+11"
+    },
+    "body": {
+      "reference_id": "STEPUP-d438fa3637947dbe672b6454"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "STEP_UP_FAILED",
+        "message": "We could not confirm it is you. Please try again in good light.",
+        "details": {
+          "attempts_left": 2
+        }
+      },
+      "request_id": "ef7e27b0776249a0867cdb6b2b3e01c2"
+    }
+  }
+}

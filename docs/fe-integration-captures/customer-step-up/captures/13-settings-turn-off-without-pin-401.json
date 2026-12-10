@@ -1,0 +1,26 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/api/v1/account/security-settings",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.2.8+11"
+    },
+    "body": {
+      "large_amount_enabled": false
+    }
+  },
+  "response": {
+    "status": 401,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "PIN_TOKEN_REQUIRED",
+        "message": "Missing X-Pin-Token",
+        "details": null
+      },
+      "request_id": "a65c41c9105d45e48ad9095aca6d6fb5"
+    }
+  }
+}

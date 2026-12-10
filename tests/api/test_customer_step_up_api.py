@@ -16,19 +16,16 @@ from app.services import transaction_gate as gate_mod
 from tests.api.test_bank_send import _ben
 from tests.api.test_bank_send import _body as _bank_body
 from tests.api.test_bank_send import _sender as _bank_sender
-from tests.api.test_p2p_send import (  # noqa: F401 - ``client`` is a fixture
-    _body,
-    _err,
-    _hdrs,
-    _pin_token,
-    _setup,
-    client,
-)
+from tests.api import test_p2p_send as _p2p
+from tests.api.test_p2p_send import _body, _err, _hdrs, _pin_token, _setup
 from tests.e2e.test_auth_full_flows import _seed_logged_in_user
 
 SETTINGS = "/api/v1/account/security-settings"
 P2P = "/api/v1/transfers/p2p"
 BANK = "/api/v1/transfers/bank"
+
+# The P2P send tests' client fixture (fake Redis, fake Anchor, PIN flow).
+client = _p2p.client
 
 
 def _bvn() -> str:
@@ -236,9 +233,7 @@ async def test_payment_while_locked_is_423_step_up_locked(client, db_session, pr
     for _ in range(5):
         first = await client.post(P2P, json=_body(ref), headers=_hdrs(headers, pin))
         sid = _err(first)["details"]["step_up_id"]
-        cfg = (await client.post(f"/api/v1/step-up/{sid}/start", headers=headers)).json()[
-            "data"
-        ]
+        cfg = (await client.post(f"/api/v1/step-up/{sid}/start", headers=headers)).json()["data"]
         provider.program(cfg["reference_id"], liveness=False)
         last = await client.post(
             f"/api/v1/step-up/{sid}/complete",

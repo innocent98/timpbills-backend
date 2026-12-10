@@ -1,0 +1,32 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/bills/airtime",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.2.8+11",
+      "X-Pin-Token": "<pin-token>",
+      "Idempotency-Key": "<uuid>"
+    },
+    "body": {
+      "network": "mtn",
+      "phone": "08000000501",
+      "amount": "2000"
+    }
+  },
+  "response": {
+    "status": 423,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "STEP_UP_LOCKED",
+        "message": "Too many checks did not go through. Please try again in 30 minutes.",
+        "details": {
+          "locked_until": "2026-12-10T14:46:54.796083+00:00"
+        }
+      },
+      "request_id": "2b90df138a4a4e29b30df1244f1b8fd4"
+    }
+  }
+}

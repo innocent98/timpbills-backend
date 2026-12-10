@@ -1,0 +1,26 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/step-up/<pending step-up-id>/complete",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.2.8+11"
+    },
+    "body": {
+      "reference_id": "STEPUP-c6135bb3aa1d809f7ccbfdab"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "STEP_UP_PENDING",
+        "message": "Your check is still being confirmed. Please try again in a few seconds.",
+        "details": null
+      },
+      "request_id": "0a74bd61d59743909e786cf802f83f9a"
+    }
+  }
+}

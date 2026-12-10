@@ -1,0 +1,26 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/api/v1/account/security-settings",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.2.8+11"
+    },
+    "body": {
+      "night_shield_enabled": true
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "PROTECTION_NEEDS_BVN",
+        "message": "Verify your BVN first. The check matches your face to your BVN photo.",
+        "details": null
+      },
+      "request_id": "9b6ee3e69d7f4ee0a060253af259a111"
+    }
+  }
+}

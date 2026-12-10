@@ -149,7 +149,7 @@ class StepUpPolicyProvider(Protocol):
 
     def required(
         self, db: Session, user_id: UUID, rail: str, amount: Decimal, now: datetime
-    ) -> "StepUpNeed | list[str]": ...
+    ) -> StepUpNeed | list[str]: ...
 
 
 class HoldRule(Protocol):

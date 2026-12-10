@@ -1,0 +1,30 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/account/security-settings",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.2.8+11"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "night_shield_enabled": false,
+        "night_start": "22:00",
+        "night_end": "06:00",
+        "night_amount": "50000.00",
+        "large_amount_enabled": false,
+        "large_amount": "100000.00",
+        "timezone": "Africa/Lagos",
+        "pending_change": null,
+        "updated_at": null
+      },
+      "error": null,
+      "request_id": "18570af6189e4c489a851a5f8ff952db"
+    }
+  }
+}

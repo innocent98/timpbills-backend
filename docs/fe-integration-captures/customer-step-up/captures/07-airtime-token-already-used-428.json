@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/bills/airtime",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.2.8+11",
+      "X-Pin-Token": "<pin-token>",
+      "Idempotency-Key": "<uuid>",
+      "X-Step-Up-Token": "<step-up-token from complete>"
+    },
+    "body": {
+      "network": "mtn",
+      "phone": "08000000501",
+      "amount": "2000"
+    }
+  },
+  "response": {
+    "status": 428,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "STEP_UP_REQUIRED",
+        "message": "Confirm it is you to continue with this transfer.",
+        "details": {
+          "step_up_id": "<second step-up-id>",
+          "methods": [
+            "dojah_liveness"
+          ],
+          "reason": "large_amount",
+          "expires_in": 599,
+          "expires_at": "2026-12-10T14:26:54.151884+00:00"
+        }
+      },
+      "request_id": "1da3f0ba55734502ac27f7a2607eefae"
+    }
+  }
+}

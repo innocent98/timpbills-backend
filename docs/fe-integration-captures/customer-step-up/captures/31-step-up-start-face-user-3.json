@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/step-up/<face-user step-up-id 3>/start",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.2.8+11"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "step_up_id": "<face-user step-up-id 3>",
+        "app_id": "placeholder-app-id",
+        "public_key": "placeholder-public-key",
+        "widget_id": "placeholder-step-up-widget",
+        "reference_id": "STEPUP-d438fa3637947dbe672b6454",
+        "environment": "sandbox",
+        "methods": [
+          "dojah_liveness"
+        ],
+        "reason": "large_amount",
+        "expires_in": 599,
+        "expires_at": "2026-12-10T14:26:54.704654+00:00"
+      },
+      "error": null,
+      "request_id": "ac7242b96eaa49ec98a7624e5132c48d"
+    }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/step-up/<face-user step-up-id 5>/complete",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.2.8+11"
+    },
+    "body": {
+      "reference_id": "STEPUP-e9fb098192db7c8f4bb1c4eb"
+    }
+  },
+  "response": {
+    "status": 423,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "STEP_UP_LOCKED",
+        "message": "Too many checks did not go through. Please try again in 30 minutes.",
+        "details": {
+          "locked_until": "2026-12-10T14:46:54.796083+00:00"
+        }
+      },
+      "request_id": "93bc7879e70d444f9ef6ec3ddcae81b7"
+    }
+  }
+}

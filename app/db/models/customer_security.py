@@ -76,9 +76,7 @@ class StepUpAttempt(Base):
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
-    user_id = Column(
-        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
-    )
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     grant_id = Column(
         UUID(as_uuid=True), ForeignKey("step_up_grants.id", ondelete="SET NULL"), nullable=True
     )
@@ -99,9 +97,7 @@ class SecurityEvent(Base):
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
-    user_id = Column(
-        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
-    )
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     # protection_changed | step_up_failed | step_up_locked (N18); Task 7 adds
     # pin_locked and new_device.
     kind = Column(String(32), nullable=False)

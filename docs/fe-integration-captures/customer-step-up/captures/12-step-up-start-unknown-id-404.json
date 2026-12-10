@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/step-up/not-a-real-id/start",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.2.8+11"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 404,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "STEP_UP_NOT_FOUND",
+        "message": "This check has expired. Please try the payment again.",
+        "details": null
+      },
+      "request_id": "c0d7804745624d81b44d112a46f23d08"
+    }
+  }
+}
