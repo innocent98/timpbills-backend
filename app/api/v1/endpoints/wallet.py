@@ -94,7 +94,7 @@ async def get_wallet(
         # silent hold (notify off) must not be inferable from balance minus
         # available (N5). Spending into it still gets the plain 402. Money in
         # savings pockets is not spendable either.
-        available_balance=svc.shown_available_balance(user_id=user.id),
+        available_balance=svc.available_balance(user_id=user.id, shown=True),
         amount_on_hold=on_hold,
         pockets_total=w.pockets_total or Decimal("0.00"),
         pockets_enabled=bool(settings.POCKETS_ENABLED and w.provider is WalletProvider.anchor),

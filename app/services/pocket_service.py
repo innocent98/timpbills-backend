@@ -272,7 +272,9 @@ def _send_shortfall_notice(user_id: UUID, amount: Decimal) -> None:
 # ── the shortfall rule (decision P12) ────────────────────────────────────────
 
 
-def cover_shortfall(db: Session, wallet: Wallet, *, now: datetime | None = None) -> Decimal:
+def cover_shortfall(
+    db: Session, wallet: Wallet, *, cause: str | None, now: datetime | None = None
+) -> Decimal:
     """Restore ``pockets_total <= balance`` after a debit we could not refuse.
 
     The caller holds ``wallet``'s row lock and commits. Takes the gap from open
@@ -280,7 +282,12 @@ def cover_shortfall(db: Session, wallet: Wallet, *, now: datetime | None = None)
     and a ``pocket_withdrawal`` transaction (``meta.reason =
     "balance_correction"``) flagged for ops. Queues one neutral notice to the
     user after commit. Returns the amount moved back to the balance.
+
+    ``cause`` is the ``ForcedDebit`` the caller named. It goes on each
+    transaction (``meta.cause``), each ops flag and the ``ops_alert`` line, so
+    every shortfall says which forced debit caused it.
     """
+    cause = str(cause) if cause else "unknown"
     total = Decimal(wallet.pockets_total or 0)
     balance = Decimal(wallet.balance or 0)
     gap = total - balance
@@ -315,13 +322,15 @@ def cover_shortfall(db: Session, wallet: Wallet, *, now: datetime | None = None)
             tx_type=TransactionType.pocket_withdrawal,
             amount=take,
             key=None,
-            extra_meta={"reason": SHORTFALL_REASON},
+            extra_meta={"reason": SHORTFALL_REASON, "cause": cause},
         )
         flag_tx_for_ops(
             db,
             tx,
             OpsAlertKind.pocket_shortfall,
-            detail=f"user={wallet.user_id} pocket={pocket.id} kobo={int(take * 100)}",
+            detail=(
+                f"user={wallet.user_id} pocket={pocket.id} cause={cause} " f"kobo={int(take * 100)}"
+            ),
         )
         taken += take
         touched += 1
@@ -338,7 +347,8 @@ def cover_shortfall(db: Session, wallet: Wallet, *, now: datetime | None = None)
             int(balance * 100),
         )
     log.error(
-        "ops_alert kind=pocket_shortfall user=%s moved_kobo=%s pockets=%s",
+        "ops_alert kind=pocket_shortfall cause=%s user=%s moved_kobo=%s pockets=%s",
+        cause,
         wallet.user_id,
         int(taken * 100),
         touched,
@@ -475,9 +485,9 @@ class PocketService:
 
     def available_balance(self, user_id: UUID) -> Decimal:
         """The spendable figure a pocket answer carries: the one the customer
-        is shown (``shown_available_balance``), never one that a silent hold
+        is shown (``available_balance(shown=True)``), never one that a silent hold
         lowers."""
-        return self._wallet.shown_available_balance(user_id=user_id)
+        return self._wallet.available_balance(user_id=user_id, shown=True)
 
     # ── guards ───────────────────────────────────────────────────────────────
 
@@ -624,6 +634,9 @@ class PocketService:
         self._require_user(user_id)
         limits = self.limits()
         try:
+            # The one lock order for pockets: wallet row, then pocket rows
+            # (Opus lock-order review), even for an edit that moves no money.
+            self._lock_wallet(user_id, anchor_only=False)
             pocket = self._lock_pocket(user_id, pocket_id)
             if name is not None:
                 pocket.name = clean_name(name)
@@ -669,7 +682,7 @@ class PocketService:
             # hold they must not learn of (AML N5). The hold is not weakened:
             # pocket money stays in the account, and every spend still checks
             # the true available_balance, which subtracts holds and pockets.
-            room = self._wallet.shown_available_balance(user_id=user_id) - (
+            room = self._wallet.available_balance(user_id=user_id, shown=True) - (
                 self._money.in_flight_outbound_total(user_id)
             )
             if room < value:
@@ -806,6 +819,8 @@ def close_empty_pockets(db: Session, user_id: UUID, *, now: datetime | None = No
     for pocket in (
         db.query(SavingsPocket)
         .filter(SavingsPocket.user_id == user_id, SavingsPocket.status == PocketStatus.open.value)
+        # The same row order as cover_shortfall (Opus lock-order review).
+        .order_by(SavingsPocket.created_at.desc(), SavingsPocket.id.desc())
         .with_for_update()
         .all()
     ):

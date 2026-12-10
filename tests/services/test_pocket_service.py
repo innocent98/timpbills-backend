@@ -32,7 +32,7 @@ from app.db.models.wallet import Wallet
 from app.services import pocket_service as pocket_mod
 from app.services.pocket_service import PocketError, PocketService
 from app.services.wallet_hold_service import WalletHoldService
-from app.services.wallet_service import InsufficientBalance, WalletService
+from app.services.wallet_service import ForcedDebit, InsufficientBalance, WalletService
 from tests.services.test_anchor_money_service_p2p import (  # noqa: F401 (fixtures)
     DEP_A,
     _bal,
@@ -42,6 +42,11 @@ from tests.services.test_anchor_money_service_p2p import (  # noqa: F401 (fixtur
     env,
     notified,
 )
+
+
+# Shortfall tests mirror money Anchor already moved: a debit that cannot be
+# refused, so it names its cause (lead condition 2).
+FORCED = ForcedDebit.anchor_mirror
 
 
 @pytest.fixture(autouse=True)
@@ -537,7 +542,7 @@ async def _two_pockets(env):
 async def test_shortfall_takes_newest_pocket_first_and_alerts(env, notices, logs):
     older, newer = await _two_pockets(env)
     # Money that already left at Anchor is mirrored whatever the pockets say.
-    WalletService(db=env.db).debit(user_id=env.a, amount=Decimal("4200.00"))
+    WalletService(db=env.db).debit(user_id=env.a, amount=Decimal("4200.00"), forced=FORCED)
     env.db.expire_all()
     w = _wallet(env)
     assert w.balance == Decimal("800.00") and w.pockets_total == Decimal("800.00")
@@ -555,12 +560,14 @@ async def test_shortfall_takes_newest_pocket_first_and_alerts(env, notices, logs
     assert len(txs) == 2
     for tx in txs:
         assert tx.meta["reason"] == "balance_correction"
+        assert tx.meta["cause"] == "anchor_mirror"
+        assert "cause=anchor_mirror" in tx.meta["ops_alerts"][0]["detail"]
         assert tx.meta["needs_ops_review"] is True
         assert tx.meta["ops_alerts"][0]["kind"] == "pocket_shortfall"
         assert "Older" not in tx.meta["ops_alerts"][0]["detail"]
         assert "Newer" not in tx.meta["ops_alerts"][0]["detail"]
     assert notices == [(env.a, Decimal("700.00"))]
-    assert "ops_alert kind=pocket_shortfall" in logs.text
+    assert "ops_alert kind=pocket_shortfall cause=anchor_mirror" in logs.text
     assert "Older" not in logs.text and "Newer" not in logs.text
     assert _available(env) == Decimal("0.00")
 
@@ -570,7 +577,7 @@ async def test_shortfall_after_unrefusable_mirror_debit_inside_caller_transactio
     paths call it): nothing is told to the user until the caller commits."""
     _o, newer = await _two_pockets(env)
     ws = WalletService(db=env.db)
-    ws.debit(user_id=env.a, amount=Decimal("4000.00"), commit=False)
+    ws.debit(user_id=env.a, amount=Decimal("4000.00"), commit=False, forced=FORCED)
     assert notices == []
     env.db.commit()
     assert notices == [(env.a, Decimal("500.00"))]
@@ -579,7 +586,9 @@ async def test_shortfall_after_unrefusable_mirror_debit_inside_caller_transactio
 
 async def test_shortfall_notice_dropped_on_rollback(env, notices):
     await _two_pockets(env)
-    WalletService(db=env.db).debit(user_id=env.a, amount=Decimal("4000.00"), commit=False)
+    WalletService(db=env.db).debit(
+        user_id=env.a, amount=Decimal("4000.00"), commit=False, forced=FORCED
+    )
     env.db.rollback()
     env.db.commit()
     assert notices == []
@@ -593,8 +602,8 @@ async def test_two_debits_in_one_transaction_send_one_summed_notice(env, notices
     notice with the total."""
     _o, _n = await _two_pockets(env)
     ws = WalletService(db=env.db)
-    ws.debit(user_id=env.a, amount=Decimal("3700.00"), commit=False)  # gap 200
-    ws.debit(user_id=env.a, amount=Decimal("300.00"), commit=False)  # gap 300 more
+    ws.debit(user_id=env.a, amount=Decimal("3700.00"), commit=False, forced=FORCED)  # gap 200
+    ws.debit(user_id=env.a, amount=Decimal("300.00"), commit=False, forced=FORCED)  # gap 300 more
     env.db.commit()
     assert notices == [(env.a, Decimal("500.00"))]
     assert env.db.query(SavingsPocketEntry).filter_by(kind="shortfall").count() == 2
@@ -604,7 +613,9 @@ async def test_queued_notice_does_not_survive_a_closed_session(env, notices):
     """Review finding 8: ``close()`` fires no ``after_rollback``; the queue
     must still be dropped so a reused session never sends it later."""
     await _two_pockets(env)
-    WalletService(db=env.db).debit(user_id=env.a, amount=Decimal("4000.00"), commit=False)
+    WalletService(db=env.db).debit(
+        user_id=env.a, amount=Decimal("4000.00"), commit=False, forced=FORCED
+    )
     env.db.close()
     assert pocket_mod._AFTER_COMMIT_KEY not in env.db.info
     env.db.commit()
@@ -649,7 +660,7 @@ async def test_withdraw_from_a_drifted_total_alerts_ops(env, logs):
 
 async def test_no_shortfall_when_pockets_still_covered(env, notices):
     await _two_pockets(env)
-    WalletService(db=env.db).debit(user_id=env.a, amount=Decimal("3500.00"))
+    WalletService(db=env.db).debit(user_id=env.a, amount=Decimal("3500.00"), forced=FORCED)
     assert notices == []
     assert _wallet(env).pockets_total == Decimal("1500.00")
     assert env.db.query(SavingsPocketEntry).filter_by(kind="shortfall").count() == 0
