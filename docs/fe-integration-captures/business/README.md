@@ -43,3 +43,28 @@ timestamps are real values from the scratch run.
 `35-*` and `36-*` run after the script sets the business to `active` directly
 in the database. In the product, the KYB and admin steps (Tasks B4 and B5) do
 that, and they are not built yet.
+
+# KYB captures (Task B4)
+
+`kyb/NN-name.json`, cited as `[B4-NN]`, made on 2026-12-10 from
+`feature/business-kyb-state` with `capture_kyb.py`, against the same scratch
+Postgres (migrated to `202612250003`) and Redis.
+
+- The fake Anchor business client keeps its state per process in development,
+  so this script runs the real `app.main.app` **in its own process** through
+  Starlette's `TestClient` (every middleware and route) instead of uvicorn.
+- It seeds one throwaway owner per scenario. Each owner's BVN is a fresh
+  placeholder of the form `2220000NNNN` (random last four), so it comes back as
+  `****NNNN`. Passport `A00000077`, TIN and RC number as in the table above.
+- The business description carries the fake's outcome marker,
+  `[kyb:awaiting_documents]`, `[kyb:reenter_information]` or `[kyb:rejected]`.
+- **Not from the API:** admin review (Task B5) is not built yet, so the script
+  stands in for it. It sets the business to `in_review` and calls
+  `BusinessKybService.send_to_anchor` directly. Everything after that, the
+  owner's views and uploads, goes through the HTTP API.
+- Files `0x` are the awaiting documents scenario, `51` reenter information, `61`
+  the partner refusing.
+
+```bash
+python docs/fe-integration-captures/business/capture_kyb.py
+```

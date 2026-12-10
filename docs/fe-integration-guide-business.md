@@ -1,8 +1,10 @@
-# FE integration guide: open a business profile (business customers, Task B3)
+# FE integration guide: open a business profile (business customers, Tasks B3 and B4)
 
 Every body here is copied from a live call against the **local app** on 2026-12-10 (branch `feature/business-onboarding-api`, scratch Postgres and Redis). The captures are in `docs/fe-integration-captures/business/onboarding/`, cited as `[B3-NN]`, and their README explains the placeholders. Anchor was the **fake client** for the whole run: anything that depends on Anchor's real answers is marked **NOT verified against Anchor**. A staging pass follows after merge (Task B10). See the verification table at the end.
 
-Out of scope here: KYB progress after submit, webhooks and statuses past `submitted` (Task B4), admin review (B5), the business account and receiving money (B7), and the merchant QR (B8). This guide grows as those ship.
+The KYB section (Task B4) cites `[B4-NN]` captures from `docs/fe-integration-captures/business/kyb/`, made the same day on branch `feature/business-kyb-state`. Admin review (B5) isn't built yet, so for those captures a script stood in for compliance approving the business; everything the app did after that went through the HTTP API.
+
+Out of scope here: admin review and its reason texts (B5), the business account and receiving money (B7), and the merchant QR (B8). This guide grows as those ship.
 
 ## What the feature is (app terms)
 - **Open a business profile.** A verified Timpbills user registers their business: its details, the people who run it and own it, and its CAC documents. They then submit it for review.
@@ -245,6 +247,44 @@ Full body in [B3-31]. Fields:
 - **`missing` is empty after submit**, not because everything is fine but because it is no longer the user's to fix. Use `status`.
 - **Someone else's business id** answers 404 `BUSINESS_NOT_FOUND`, exactly like a missing one [B3-34].
 
+## After review: KYB with our partner (Task B4)
+When compliance approves a submitted business, we send it to our banking partner (Anchor) for KYB. The user sees the outcome on `GET /businesses/me`; there is **no new endpoint** for the FE. What changes:
+
+**1. The partner asks for a document again: `awaiting_documents`** [B4-02]. `missing` lists the documents to upload again; the document itself shows `status: "rejected"`.
+```json
+{"status": "awaiting_documents", "can_edit": false, "can_submit": false,
+ "missing": [{"code": "DOCUMENT_MISSING", "message": "Upload this document.", "doc_type": "PROOF_OF_ADDRESS"}]}
+```
+documents (trimmed to `doc_type`/`status`): `CERTIFICATE_OF_INCORPORATION sent`, `FORM_CAC_2 sent`, ... `PROOF_OF_ADDRESS rejected`, `RC_NUMBER sent`, `TIN sent`.
+
+Upload it with the usual `POST /businesses/{id}/documents`. Only the listed types are accepted; anything else is refused [B4-03]:
+```json
+{"success": false, "data": null,
+ "error": {"code": "DOCUMENT_TYPE_NOT_ALLOWED", "message": "This document is not needed for your business.",
+           "details": {"allowed": ["PROOF_OF_ADDRESS"]}}}
+```
+The requested type answers 201 and goes straight on to the partner, so it comes back already `sent` [B4-04]:
+```json
+{"success": true, "data": {"document": {"id": "<uuid>", "doc_type": "PROOF_OF_ADDRESS", "status": "sent",
+  "text_value": null, "mime": "application/pdf", "size_bytes": 46, "uploaded_at": "2026-12-10T13:12:38.294536+00:00"}}, "error": null}
+```
+If the partner is unreachable at that moment the upload is still kept (201) and comes back as `uploaded`; we send it within about 15 minutes. Treat both as success (tested, **NOT captured live**: it needs Anchor to be down).
+
+**2. Approved: `verified`** [B4-05]. `{"status": "verified", "can_edit": false, "can_submit": false, "missing": []}`. With the fake partner, documents stay `sent`; the real partner marks them verified and they then show `approved` (**NOT verified against Anchor**).
+
+**3. The partner asks for details to be entered again: `changes_requested`** [B4-51]. `{"status": "changes_requested", "can_edit": true, "can_submit": true, "missing": []}`. Same screen as when compliance asks for changes. The partner's own reason is internal and is **not** returned; the reason text comes with B5.
+
+**4. The partner refuses.** The user never sees `kyb_rejected`: the business goes straight back to `in_review` for compliance to decide [B4-61]: `{"status": "in_review", "can_edit": false, "can_submit": false, "missing": []}`.
+
+**5. Partner still working: `kyb_submitted` or `kyb_manual_review`.** Show "We are reviewing your business". (Both are reached in the tests; neither is a separate capture, because the fake partner answers at once.)
+
+**Traps**
+- **`missing` is non-empty but `can_edit` is false in `awaiting_documents`.** The only thing the user can do is upload the listed documents. Don't open the edit form, and don't gate the upload button on `can_edit`.
+- **The upload answer's `status` can be `sent` or `uploaded`.** Both mean the upload worked.
+- **Statuses change without the user doing anything** (a partner answer, or our 15 minute check). There are no pushes for these yet.
+
+**Polling.** Refresh `GET /me` when the business screen opens and after an upload. While the status is `kyb_submitted`, `awaiting_documents` or `kyb_manual_review`, a refresh at most every few minutes while the screen is open is plenty; the backend itself checks every 15 minutes.
+
 ## State machine
 | `status` | Meaning for the user | App shows | `can_edit` | `can_submit` |
 |---|---|---|---|---|
@@ -252,14 +292,16 @@ Full body in [B3-31]. Fields:
 | `submitted`, `in_review` | waiting for our review | "We are reviewing your business" | no | no |
 | `changes_requested` | we asked for changes | the form and what to change (reason text comes with B5) | yes | when nothing is missing |
 | `rejected` | not approved | "Your business could not be approved"; a new profile is possible after 30 days | no | no |
-| `kyb_submitted`, `awaiting_documents`, `kyb_manual_review` | with our partner | "We are reviewing your business" (`awaiting_documents` details come with B4) | no | no |
-| `kyb_rejected` | not approved by our partner | as `rejected` until B4 defines it | no | no |
-| `verified`, `active` | approved | business home | yes | no |
+| `kyb_submitted`, `kyb_manual_review` | with our partner | "We are reviewing your business" | no | no |
+| `awaiting_documents` | our partner needs a document again | the documents in `missing`, upload only [B4-02] | no | no |
+| `kyb_rejected` | never shown: moves straight back to `in_review` [B4-61] | as `in_review` | no | no |
+| `verified` | approved, account being opened (B7) | business home | no [B4-05] | no |
+| `active` | approved and live | business home | yes | no |
 | `under_review` | approved, a change is being reviewed | business home with a "Changes under review" note; it still receives money | yes | no |
 | `suspended` | paused | "Your business is paused. Contact support." | no | no |
 | `closed` | closed | allow opening a new profile | no | no |
 
-Only `draft` and `submitted`, and `active` to `under_review`, were reached live here. The rest come with B4 and B5. **Polling:** after submit, refresh `GET /me` when the business screen opens. Review takes hours to days, so don't poll in a loop. Pushes on status changes come with B4.
+Reached live: `draft`, `submitted`, `in_review`, `awaiting_documents`, `verified`, `changes_requested` (from the partner), and `active` to `under_review`. The rest come with B5. **Polling:** after submit, refresh `GET /me` when the business screen opens. Review takes hours to days, so don't poll in a loop. There are no pushes on status changes yet.
 
 ## UX the FE must surface
 1. **The owner's own details are fixed.** Show their name and date of birth from their verified profile, read only. If they're wrong, the fix is identity support, not this form.
@@ -267,11 +309,14 @@ Only `draft` and `submitted`, and `active` to `under_review`, were reached live 
 3. **Editing after approval sends the business back to review.** Before saving any edit on an `active` business, warn: "Your changes will be reviewed. You can keep receiving payments meanwhile."
 4. **A replaced document after review is kept for our records.** The user just sees the new one. No action needed, but don't promise the old file is deleted.
 5. **No screening words.** For `pending` or `needs_attention`, show the given message only. Never say screening, AML, sanctions, flagged or investigation.
-6. **Cooldown.** After a rejection, `BUSINESS_COOLDOWN` (409, "You can start a new business profile later.", `details.retry_after` is an ISO date) means the user can start again from that date. Show the date (from the code and tests, **NOT verified live**: it needs a rejection, which comes with B5).
+6. **Our partner asked for a document again.** In `awaiting_documents`, tell the user plainly which document is needed and why the business isn't approved yet: "Our partner needs this document again to finish checking your business." Without it they'll think they're stuck in review.
+7. **Approval can arrive while the app is closed.** The status moves on its own; show the new state the next time the screen opens rather than assuming nothing changed.
+8. **Cooldown.** After a rejection, `BUSINESS_COOLDOWN` (409, "You can start a new business profile later.", `details.retry_after` is an ISO date) means the user can start again from that date. Show the date (from the code and tests, **NOT verified live**: it needs a rejection, which comes with B5).
 
 ## Caveats
 - Anchor was the fake client. The real required documents, their descriptions and any Anchor side failure (503 `BUSINESS_UNAVAILABLE`) are **NOT verified against Anchor**; the staging run in B10 checks them.
-- Statuses past `submitted` need B4 and B5; this guide will be updated as they ship.
+- Admin review statuses and reason texts need B5; this guide will be updated as it ships.
+- KYB captures used the fake partner. The real partner's document requests, timings and verified flags are **NOT verified against Anchor** (B10 staging run).
 
 ## Verification table
 | Behaviour | Verified live (local, fake Anchor) | Capture |
@@ -307,3 +352,13 @@ Only `draft` and `submitted`, and `active` to `under_review`, were reached live 
 | Edit after verification goes to `under_review` | yes (status set in the database) | B3-36 |
 | `required_documents: null` when Anchor is down after a save | no (tests) | |
 | Anchor's real document list and errors | **no** (fake client) | |
+| KYB: partner asks for a document again (`awaiting_documents`, `missing`) | yes (fake partner) | B4-02 |
+| KYB: upload of an unlisted type while awaiting refused | yes | B4-03 |
+| KYB: requested upload sent on at once (`sent`) | yes (fake partner) | B4-04 |
+| KYB: approved, `verified`, `can_edit: false` | yes (fake partner) | B4-05 |
+| KYB: partner asks for details again, `changes_requested` | yes (fake partner) | B4-51 |
+| KYB: partner refuses, back to `in_review` | yes (fake partner) | B4-61 |
+| KYB: `kyb_submitted`, `kyb_manual_review` | no (tests) | |
+| KYB: upload kept as `uploaded` when the partner is down | no (tests) | |
+| KYB: documents become `approved` after verification | **no** (fake partner never marks verified) | |
+| KYB: status from the real partner's webhooks | **no** (fake sends none; tests cover routing) | |
