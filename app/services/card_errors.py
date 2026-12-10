@@ -102,3 +102,8 @@ class CardFundingFailed(CardError):
 class CardUnfundingFailed(CardError):
     status, code = 422, "CARD_UNFUNDING_FAILED"
     message = "We could not move money back to your balance. Your card balance has not changed."
+
+
+class CardBadCursor(CardError):
+    status, code = 422, "INVALID_CURSOR"
+    message = "This list could not be loaded. Please refresh and try again."

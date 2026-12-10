@@ -1,8 +1,8 @@
 # FE integration guide: virtual cards (naira, Anchor)
 
-> **Status (2026-12-10): create (Task C3), add money and move it back (Task C4).** Card
-> payments, freeze, the card number reveal and "Report a problem" are added by Tasks C5 to
-> C8, and this guide grows with each one. Creating a card and adding money are behind the `cards_enabled` flag (off by default); a holder can always see the card and move money back.
+> **Status (2026-12-10): create (Task C3), add money and move it back (Task C4), card
+> payments (Task C5).** Freeze, the card number reveal and "Report a problem" are added by
+> Tasks C6 to C8, and this guide grows with each one. Creating a card and adding money are behind the `cards_enabled` flag (off by default); a holder can always see the card and move money back.
 >
 > **Where the bodies come from.** Every body, status code and error string below is copied
 > from a capture against the running app (local uvicorn, scratch Postgres, the FAKE Anchor
@@ -34,6 +34,7 @@ All need `Authorization: Bearer <access token>`. All return the usual envelope
 | GET | `/api/v1/cards/{id}` | One card (the user's own only) | none |
 | POST | `/api/v1/cards/{id}/fund` | Add money from the balance to the card (C4) | `X-Pin-Token`, `Idempotency-Key`; `X-Step-Up-Token` on a resend after 428 |
 | POST | `/api/v1/cards/{id}/unfund` | Move money from the card back to the balance (C4) | `Idempotency-Key` only (no PIN) |
+| GET | `/api/v1/cards/{id}/payments` | The card's payments, newest first (C5). Query `limit` (1 to 50, default 20), `cursor` | none |
 
 ### GET /api/v1/cards
 
@@ -341,6 +342,122 @@ Both moves show in `/transactions` [32] as `type: "card_funding"` (`meta.title` 
 to virtual card`) and `type: "card_unfunding"` (`meta.title` `Moved from virtual card`),
 each with `meta.card_id` and `meta.last4`.
 
+### GET /api/v1/cards/{id}/payments (Task C5)
+
+What was spent on the card, newest first. Payments reach us from Anchor by webhook; the
+app never creates them. Open while cards are switched off, like the card itself.
+
+First page, `?limit=3` [49]:
+
+```json
+{
+  "success": true,
+  "data": {
+    "payments": [
+      {
+        "id": "011d42fa-0805-484c-bebc-3278ff38c0e4",
+        "status": "refunded",
+        "amount": "1000.00",
+        "amount_settled": "1000.00",
+        "amount_refunded": "500.00",
+        "amount_reversed": null,
+        "spent": "500.00",
+        "currency": "NGN",
+        "merchant_name": "JUMIA",
+        "merchant_category_code": "4899",
+        "merchant_country": "NG",
+        "decline_reason": null,
+        "transaction_date": "2026-12-10T16:59:09.548186+00:00"
+      },
+      {
+        "id": "dcc5704f-320e-4d5e-8ae6-7b2bc960e726",
+        "status": "declined",
+        "amount": "9000.00",
+        "amount_settled": null,
+        "amount_refunded": null,
+        "amount_reversed": null,
+        "spent": "0.00",
+        "currency": "NGN",
+        "merchant_name": "STEAM",
+        "merchant_category_code": "5815",
+        "merchant_country": "NG",
+        "decline_reason": "Insufficient funds",
+        "transaction_date": "2026-12-10T16:59:09.535856+00:00"
+      },
+      {
+        "id": "0360b3a3-4e09-4e86-a13f-986aa65cf0df",
+        "status": "settled",
+        "amount": "2000.00",
+        "amount_settled": "2000.00",
+        "amount_refunded": null,
+        "amount_reversed": null,
+        "spent": "2000.00",
+        "currency": "NGN",
+        "merchant_name": "SPOTIFY",
+        "merchant_category_code": "5815",
+        "merchant_country": "NG",
+        "decline_reason": null,
+        "transaction_date": "2026-12-10T16:59:09.523556+00:00"
+      }
+    ],
+    "next_cursor": "MjAyNi0xMi0xMFQxNjo1OTowOS41MjM1NTYrMDA6MDB8MDM2MGIzYTMtNGUwOS00ZTg2LWExM2YtOTg2YWE2NWNmMGRm"
+  },
+  "error": null,
+  "request_id": "040c78b3fe4047c3a1e95313971ce851"
+}
+```
+
+Pass `next_cursor` back as `cursor` for the next page [50]; `next_cursor` is `null` on the
+last page:
+
+```json
+"data": {
+  "payments": [
+    {
+      "id": "6b0d2db6-a021-4ffb-b499-b3fd7c635896",
+      "status": "authorized",
+      "amount": "1500.00",
+      "amount_settled": null,
+      "amount_refunded": null,
+      "amount_reversed": null,
+      "spent": "1500.00",
+      "currency": "NGN",
+      "merchant_name": "NETFLIX.COM",
+      "merchant_category_code": "5815",
+      "merchant_country": "US",
+      "decline_reason": null,
+      "transaction_date": "2026-12-10T16:59:09.506956+00:00"
+    }
+  ],
+  "next_cursor": null
+}
+```
+
+A cursor the server did not give answers 422 `INVALID_CURSOR` [51]; another user's card
+404 `CARD_NOT_FOUND` [53].
+
+The card after those payments [52] (₦10,000 added; ₦1,500 held, ₦2,000 settled, ₦1,000
+settled then ₦500 refunded, ₦9,000 declined):
+
+```json
+"balance": "6000.00",
+"spent_this_month": "4000.00",
+```
+
+## The payment object (Task C5)
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | UUID string | Our id for the payment |
+| `status` | string | Anchor's status, lower case: `authorized` (held, not final), `settled`, `declined`, `voided`, `reversed`, `refund_requested`, `refunded`. Show an unknown one as "Processing" |
+| `amount` | money string | What the merchant asked for |
+| `amount_settled`, `amount_refunded`, `amount_reversed` | money string or `null` | `null` until that happens |
+| `spent` | money string | What it costs the user now: held or settled, less refunds and reversals; `0.00` when declined or voided. Show this as the line amount |
+| `currency` | string or `null` | `NGN` in captures |
+| `merchant_name`, `merchant_category_code`, `merchant_country` | string or `null` | As Anchor sends them |
+| `decline_reason` | string or `null` | Anchor's words, digits removed. Show only for `declined` |
+| `transaction_date` | ISO 8601 | When the payment was made |
+
 ## The transfer object (Task C4)
 
 | Field | Type | Notes |
@@ -365,7 +482,7 @@ each with `meta.card_id` and `meta.last4`.
 | `masked_pan` | string or `null` | BIN and last 4 only, e.g. `506099******8301` |
 | `currency` | string | `NGN` |
 | `balance` | money string | The card's own balance, as Anchor last reported it. Refreshed after every finished move |
-| `spent_this_month` | money string | Card payments this month, Lagos time (C5) |
+| `spent_this_month` | money string | Card payments this month, Lagos time: held plus settled, less refunds and reversals [52] |
 | `monthly_limit` | money string | Most that can be moved onto the card in a month |
 | `monthly_funding_left` | money string | What is left of that this month. Pending and finished fundings count; moving money back does not give it back [30] |
 | `created_at`, `activated_at` | ISO 8601 or `null` | `activated_at` is `null` until `active` |
@@ -434,6 +551,13 @@ live on `/bills/airtime` in `docs/fe-integration-guide-anchor-money-out.md`.
 | 503 | `PAYMENTS_UNAVAILABLE` | `Payments are paused for a moment. No money left your account. Please try again shortly.` | Anchor money out paused |
 | 423 | `ACCOUNT_RESTRICTED` and the other spend lock answers | as on every send | Shared with P2P |
 
+**Card payments (Task C5), captured:**
+
+| Status | `code` | Exact `message` | When | Capture |
+|---|---|---|---|---|
+| 422 | `INVALID_CURSOR` | `This list could not be loaded. Please refresh and try again.` | `cursor` not one the server gave | [51] |
+| 404 | `CARD_NOT_FOUND` | `We could not find that card.` | Another user's card | [53] |
+
 `PAYMENTS_UNAVAILABLE` was also seen live on `/cards` during the first capture run (when
 the scratch Anchor rollout was still `staff`); the run in the folder is the corrected one.
 
@@ -454,6 +578,10 @@ the scratch Anchor rollout was still `staff`); the run in the folder is the corr
   [35], `GET /wallet` still says `available_balance: "9000.00"` [37], but only 6,000 can be
   spent: other payments are refused with `INSUFFICIENT_BALANCE` until Anchor answers.
   Show the pending fund on the card screen and refresh the wallet on the push.
+- **Card payments are not in `/transactions`.** They live under
+  `GET /cards/{id}/payments` only: the money left the balance when the card was funded
+  (that is the `card_funding` row), so a payment there would count it twice.
+- **`next_cursor` is present and `null`** on the last page, never missing.
 - The fee appears in `/transactions` as `type: "card_fee"` with `meta.title` `Virtual card
   fee` and `meta.card_id` [11]. A returned fee is a separate `type: "refund"` row with
   `meta.original_type: "card_fee"` [18]; the original fee row turns `failed`.
@@ -475,6 +603,11 @@ minutes). A push (`card_ready` or `card_creation_failed`) also arrives; refresh 
 
 The `card.created` webhook path was exercised live [19] to [22]: the card went `creating` →
 `active` with no app action.
+
+**Card payments** (Task C5): there is no push for a card payment yet. Refresh the
+payments list and `GET /cards/{id}` when the card screen opens and on pull to refresh.
+An `authorized` payment can become `settled`, `voided` or `reversed` later; the row keeps
+its `id`, so update it in place.
 
 **A `pending` fund or unfund** (Task C4): show "Adding ₦X to your card" on the card
 screen. Refresh `GET /cards/{id}` and `GET /wallet` on the push (`card_funded`,
@@ -503,6 +636,12 @@ an hour), so the app must not tell the user it failed on its own.
    user. A card held by us (`unavailable`) cannot be emptied by the user.
 8. **A failed move: show the `message` as is** ("Nothing left your balance" / "Your card
    balance has not changed"). It is true: nothing moved.
+9. **An `authorized` payment is held, not final.** Show it as "Pending" with its amount;
+   it counts in `spent_this_month` and is already off the card balance.
+10. **A refund shows on the same line.** Show `spent` as the amount and mention the
+    refund ("₦500 refunded"); do not add a second line.
+11. **A `declined` payment cost nothing.** Show it greyed with `decline_reason`, `spent`
+    is `0.00`.
 
 ## Verification table
 
@@ -543,4 +682,11 @@ an hour), so the app must not tell the user it failed on its own.
 | A lost answer resolved by reference, absent rule, reopen | unit tests only (timers and lost answers cannot be shown live) |
 | Fund and P2P racing cannot overspend | Postgres race test only |
 | Pushes `card_funded`, `card_funding_failed`, `card_unfunded`, `card_unfunding_failed` | unit tests only (push copy in the SOP) |
-| Anchor card transfers for real | **not verified**: no Anchor card sandbox yet (question A2); fake client only |
+| `cardPayment.*` webhook → confirmed by GET → stored | verified live [48] (signed `cardPayment.authorized`); the other event types unit tested. The body is shaped like Anchor's docs; the relationship name `cardPayment` is not documented (question A6) |
+| Payments list, newest first, cursor, last page `null` | verified live [49] [50] |
+| `spent` and `spent_this_month` with held, settled, refunded and declined | verified live [49] [50] [52] |
+| Bad cursor 422, another user's card 404 | verified live [51] [53] |
+| Payments list with the flag off | unit test only |
+| `voided`, `reversed`, `refund_requested` statuses | unit tests only (`reversed` in the spend test) |
+| Daily reconcile: drift alert, ₦1 tolerance, lost webhook healed | unit tests only (a daily timer) |
+| Anchor card transfers and card payments for real | **not verified**: no Anchor card sandbox yet (question A2); fake client only |

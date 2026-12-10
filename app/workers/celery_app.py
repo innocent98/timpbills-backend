@@ -1,4 +1,5 @@
 """Celery application + beat schedule."""
+
 from celery import Celery
 from celery.schedules import crontab
 
@@ -82,6 +83,12 @@ celery_app.conf.beat_schedule = {
     "sweep-card-transfers-every-minute": {
         "task": "app.workers.tasks.card_tasks.sweep_card_transfer_rows",
         "schedule": crontab(minute="*"),
+    },
+    # Each live card's balance at Anchor against our transfers and payments;
+    # an ops alert (ids and kobo only) on a difference above ₦1.
+    "reconcile-cards-daily": {
+        "task": "app.workers.tasks.card_tasks.reconcile_cards",
+        "schedule": crontab(hour=4, minute=41),  # 04:41 UTC, 05:41 in Lagos
     },
     "reconcile-pending-payments-every-2min": {
         "task": "app.workers.tasks.reconcile_tasks.reconcile_pending_payments",

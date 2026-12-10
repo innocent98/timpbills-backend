@@ -71,11 +71,18 @@ USERS = {
     "ife": ("+2348000000109", "tier_2", "10000.00"),
     "jide": ("+2348000000110", "tier_2", "10000.00"),
     "kemi": ("+2348000000111", "tier_2", "10000.00"),
+    "lola": ("+2348000000112", "tier_2", "20000.00"),
 }
 
 _JWT = re.compile(r"eyJ[\w-]+\.[\w-]+\.[\w-]+")
 _counter = 0
 _ids: dict[str, str] = {}
+
+
+def _scripted_payment(n: int, kobo: int, status: str) -> str:
+    """A fake Anchor payment id the ``payments`` scenario reads back: its
+    number, amount in kobo and status, joined with dashes."""
+    return "-".join(("cappay", str(n), str(kobo), status))
 
 
 def _placeholder(real: str, kind: str) -> str:
@@ -345,6 +352,35 @@ def serve(scenario: str) -> None:
             return await original_transfer(transfer_id)
 
         fake.get_card_transfer = get_card_transfer
+    elif scenario == "payments":
+        # The card's payments, scripted by id: ``cappay-<n>-<kobo>-<STATUS>``.
+        # Anchor has the payment when the webhook handler reads it back.
+        original_payment = fake.get_card_payment
+        merchants = {"AUTHORIZED": "NETFLIX.COM", "SETTLED": "SPOTIFY", "DECLINED": "STEAM"}
+
+        async def get_card_payment(payment_id):
+            if payment_id not in fake._card_payments and payment_id.startswith("cappay-"):
+                _, _n, kobo, status = payment_id.split("-")[:4]
+                card, kobo = list(fake._cards)[-1], int(kobo)
+                if status == "REFUNDED":
+                    fake.add_card_payment(
+                        card, kobo, status="SETTLED", payment_id=payment_id, merchant_name="JUMIA"
+                    )
+                    fake.update_card_payment(payment_id, "REFUNDED", refunded_kobo=kobo // 2)
+                else:
+                    fake.add_card_payment(
+                        card,
+                        kobo,
+                        status=status,
+                        payment_id=payment_id,
+                        merchant_name=merchants.get(status, "SHOP"),
+                        category_code="5815",
+                        country="US" if status == "AUTHORIZED" else "NG",
+                        decline_reason="Insufficient funds" if status == "DECLINED" else None,
+                    )
+            return await original_payment(payment_id)
+
+        fake.get_card_payment = get_card_payment
     elif scenario == "transfer_failed":
         fake.card_transfer_outcome("FAILED", "SYSTEM_ERROR")
     if scenario == "refuse":
@@ -786,6 +822,83 @@ def main() -> None:
         finally:
             stop_server(server)
             set_flag(True)
+
+        # I (C5): card payments arrive by webhook; the list and the summary.
+        server = start_server("payments")
+        try:
+            lola, lola_pin = login(c, "lola")
+            l_card = make_card(c, lola, lola_pin)
+            r = c.post(
+                f"{BASE}/cards/{l_card}/fund",
+                json={"amount": "10000"},
+                headers={**lola, **lola_pin, **_key()},
+                timeout=TIMEOUT,
+            )
+            assert r.status_code == 202, r.text
+            payments = [
+                ("cardPayment.authorized", _scripted_payment(1, 150000, "AUTHORIZED")),
+                ("cardPayment.settled", _scripted_payment(2, 200000, "SETTLED")),
+                ("cardPayment.declined", _scripted_payment(3, 900000, "DECLINED")),
+                ("cardPayment.refunded", _scripted_payment(4, 100000, "REFUNDED")),
+            ]
+            for n, (event, pid) in enumerate(payments):
+                raw = json.dumps(
+                    {
+                        "data": {
+                            "id": f"capture-evt-{uuid4().hex[:8]}",
+                            "type": event,
+                            "attributes": {"createdAt": "2026-12-10T10:00:00Z"},
+                            "relationships": {
+                                "cardPayment": {"data": {"id": pid, "type": "CardPayment"}}
+                            },
+                        }
+                    }
+                ).encode()
+                if n == 0:
+                    call(
+                        c,
+                        "webhook-card-payment-authorized",
+                        "POST",
+                        "/webhooks/anchor",
+                        raw=raw,
+                        headers=_signed(raw),
+                        note="Body shaped like Anchor's documented event (JSON:API pointer); "
+                        "the relationship name is not documented (question A6). The handler "
+                        "confirms with GET /card-payments/:id before storing anything.",
+                    )
+                else:
+                    r = c.post(
+                        f"{BASE}/webhooks/anchor",
+                        content=raw,
+                        headers=_signed(raw),
+                        timeout=TIMEOUT,
+                    )
+                    assert r.status_code == 200, r.text
+            r = call(
+                c, "payments-first-page", "GET", f"/cards/{l_card}/payments?limit=3", headers=lola
+            )
+            cursor = r.json()["data"]["next_cursor"]
+            call(
+                c,
+                "payments-next-page",
+                "GET",
+                f"/cards/{l_card}/payments?limit=3&cursor={cursor}",
+                headers=lola,
+            )
+            call(
+                c,
+                "payments-bad-cursor-422",
+                "GET",
+                f"/cards/{l_card}/payments?cursor=nope",
+                headers=lola,
+            )
+            call(c, "get-card-after-payments", "GET", f"/cards/{l_card}", headers=lola)
+            kemi, _ = login(c, "kemi")
+            call(
+                c, "payments-other-users-card-404", "GET", f"/cards/{l_card}/payments", headers=kemi
+            )
+        finally:
+            stop_server(server)
     print(f"wrote {_counter} captures to {OUT.relative_to(ROOT)}")
 
 

@@ -4,7 +4,9 @@
 for an unknown fee debit, creates or finds the card at Anchor, activates it,
 or after 30 minutes fails it and refunds the fee once.
 ``sweep_card_transfers`` (every minute) looks up card fundings and moves
-back whose answer Anchor has not given yet (C4). Ids and counts only.
+back whose answer Anchor has not given yet (C4).
+``reconcile_cards`` (daily) compares each card's balance at Anchor with our
+transfers and payments and alerts ops on a difference (C5). Ids and counts only.
 """
 
 from __future__ import annotations
@@ -65,4 +67,24 @@ def sweep_card_transfer_rows() -> dict[str, int]:
     counts = asyncio.run(_sweep_transfers())
     if counts:
         log.info("card_transfer_sweep %s", counts)
+    return counts
+
+
+async def _reconcile_cards() -> dict[str, int]:
+    from app.integrations.anchor.client import shutdown_http  # noqa: PLC0415
+    from app.services.card_payment_service import card_payment_service_for  # noqa: PLC0415
+
+    db = SessionLocal()
+    try:
+        return await card_payment_service_for(db).reconcile()
+    finally:
+        db.close()
+        await shutdown_http()
+
+
+@celery_app.task(name="app.workers.tasks.card_tasks.reconcile_cards")
+def reconcile_cards() -> dict[str, int]:
+    counts = asyncio.run(_reconcile_cards())
+    if counts:
+        log.info("card_reconcile %s", counts)
     return counts
