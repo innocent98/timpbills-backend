@@ -222,6 +222,10 @@ class Settings(BaseSettings):
     # Off means nothing new accrues: earnings already in a pot stay there.
     CASHBACK_ENABLED: bool = False
     TASKS_ENABLED: bool = False
+    # Monthly alarms (C3): cashback given above this share of the commission
+    # earned, and referral plus milestone plus task money above the budget.
+    EARN_CASHBACK_ALARM_SHARE: Decimal = Decimal("0.50")
+    EARN_MARKETING_BUDGET_MONTHLY_NGN: Decimal = Decimal("500000")
 
     # ── Anchor BaaS + PII encryption ─────────────────────────────────────
     ANCHOR_BASE_URL: str = "https://api.sandbox.getanchor.co"

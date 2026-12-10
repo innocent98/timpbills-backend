@@ -48,6 +48,7 @@ from app.services.card_funding_guard import (
     flag_card_funding_on_anchor,
     is_card_funding_on_anchor,
 )
+from app.services.earn_service import EarnService
 from app.utils.email import normalize_email
 from app.utils.masking import mask_tx_meta
 from app.utils.phone import InvalidPhoneFormat, normalize_to_e164
@@ -197,6 +198,9 @@ class AdminService:
                 "refunds_awaiting": refunds_awaiting,
                 "transactions_pending_over_5min": pending_over_5min,
             },
+            # Earn (C3): this Lagos month's cashback against the commission it
+            # is funded from, and marketing money against its budget.
+            "earn": EarnService(self._db).month_summary(),
         }
 
     def list_transactions(

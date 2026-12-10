@@ -25,6 +25,7 @@ celery_app = Celery(
         "app.workers.tasks.anchor_freeze_tasks",
         "app.workers.tasks.ops_tasks",
         "app.workers.tasks.admin_tasks",
+        "app.workers.tasks.earn_tasks",
     ],
 )
 
@@ -148,6 +149,16 @@ celery_app.conf.beat_schedule = {
     "anonymize-deleted-accounts-daily": {
         "task": "app.workers.tasks.account_tasks.anonymize_deleted_accounts",
         "schedule": crontab(hour=3, minute=0),  # 03:00 UTC
+    },
+    # Earn (C3): put failed moves back in the pot, retry missed cashback,
+    # take back cashback refunded after it was moved. Alarms once a day.
+    "earn-sweep-hourly": {
+        "task": "app.workers.tasks.earn_tasks.earn_sweep",
+        "schedule": crontab(minute=17),
+    },
+    "earn-alarms-daily": {
+        "task": "app.workers.tasks.earn_tasks.earn_alarms",
+        "schedule": crontab(hour=7, minute=20),  # 08:20 in Lagos
     },
     # Drop retained BVN/NIN ciphertext once the 5-year AML window has passed.
     "purge-expired-pii-daily": {

@@ -88,6 +88,10 @@ class Earning(Base, TimestampMixin):
         CheckConstraint("status in ('accrued', 'moved', 'void')", name="ck_earnings_status"),
         Index("ix_earnings_user_status", "user_id", "status"),
         Index("ix_earnings_user_group_day", "user_id", "cap_group", "lagos_day"),
+        CheckConstraint(
+            "clawback_status is null or clawback_status in ('pending', 'done')",
+            name="ck_earnings_clawback_status",
+        ),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -115,3 +119,14 @@ class Earning(Base, TimestampMixin):
         UUID(as_uuid=True), ForeignKey("transactions.id", ondelete="RESTRICT"), nullable=True
     )
     void_reason = Column(String(64), nullable=True)
+    # A moved cashback whose bill was refunded afterwards: ``pending`` until a
+    # ``reward_clawback`` takes it back from the wallet, then ``done``.
+    clawback_status = Column(String(16), nullable=True)
+    clawback_tx_id = Column(
+        UUID(as_uuid=True), ForeignKey("transactions.id", ondelete="RESTRICT"), nullable=True
+    )
+
+
+class ClawbackStatus(str, enum.Enum):
+    pending = "pending"
+    done = "done"

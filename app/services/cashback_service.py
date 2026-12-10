@@ -282,6 +282,19 @@ class CashbackService:
             .first()
         )
 
+    def _reversed(self, tx: Transaction) -> bool:
+        """A refund row exists for this bill and it is not the shortfall of a
+        partial delivery (that one is refunded before success and the cashback
+        counts only the delivered part)."""
+        if (tx.meta or {}).get("partial_delivery"):
+            return False
+        for r in self._db.query(Transaction).filter(
+            Transaction.user_id == tx.user_id, Transaction.type == TransactionType.refund
+        ):
+            if (r.meta or {}).get("original_reference") == tx.reference:
+                return True
+        return False
+
     def accrue(self, tx: Transaction) -> Earning | None:
         """Put this bill's cashback into the user's Earn pot. Idempotent.
 
@@ -295,6 +308,8 @@ class CashbackService:
         existing = self._existing(tx)
         if existing is not None:
             return existing
+        if self._reversed(tx):
+            return None
 
         self._wallet.lock_wallets([tx.user_id])
         existing = self._existing(tx)  # a concurrent accrue may have won the lock

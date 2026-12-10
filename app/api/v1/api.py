@@ -16,6 +16,7 @@ from app.api.v1.endpoints import (
     betting,
     bills,
     biometric,
+    earn,
     epin,
     favourites,
     gift_cards,
@@ -55,6 +56,7 @@ api_router.include_router(transfers.router)
 api_router.include_router(favourites.router)
 api_router.include_router(push_tokens.router)
 api_router.include_router(referrals.router)
+api_router.include_router(earn.router)
 api_router.include_router(users.router)
 api_router.include_router(admin.router)
 api_router.include_router(admin_audit.router)
