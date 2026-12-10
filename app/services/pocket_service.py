@@ -41,6 +41,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.logger import log
 from app.db.models._enums import (
+    POCKET_TX_TYPES,
     PocketColour,
     PocketEntryKind,
     PocketStatus,
@@ -188,6 +189,19 @@ def clean_colour(raw: Any) -> str:
         return PocketColour(raw).value
     except ValueError:
         raise _err("POCKET_COLOUR_INVALID") from None
+
+
+def history_label(tx_type: TransactionType, meta: dict | None) -> str | None:
+    """The History title of a pocket row (decision P15): "Saved to Rent" for
+    money going in, "Moved from Rent" for every way it comes back (move back,
+    delete, shortfall). ``None`` for any other type. The name is the one the
+    pocket had at the time of the move, as kept in the row's ``meta``."""
+    if tx_type not in POCKET_TX_TYPES:
+        return None
+    name = str((meta or {}).get("pocket_name") or "").strip() or "your pocket"
+    if tx_type == TransactionType.pocket_deposit:
+        return f"Saved to {name}"
+    return f"Moved from {name}"
 
 
 # ── after commit notices ─────────────────────────────────────────────────────

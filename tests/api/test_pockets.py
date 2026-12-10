@@ -449,3 +449,31 @@ async def test_silent_hold_not_inferable_from_pocket_screens(client, db_session)
 
     db_session.expire_all()
     assert WalletService(db=db_session).available_balance(user_id=user.id) == 0
+
+
+async def test_history_labels_saved_to_and_moved_from(client, db_session):
+    """Decision P15: History lists pocket moves with a backend label; the
+    detail carries it too, and ops flags never reach the customer."""
+    _user, headers, pin = await _setup(client, db_session)
+    p = await _create(client, headers)
+    dep = await client.post(
+        f"{API}/{p['id']}/deposits", json={"amount": "1500"}, headers=_pin(headers, pin)
+    )
+    await client.patch(f"{API}/{p['id']}", json={"name": "House rent"}, headers=headers)
+    wd = await client.post(
+        f"{API}/{p['id']}/withdrawals",
+        json={"amount": "500"},
+        headers={**headers, "Idempotency-Key": "wd-label"},
+    )
+    r = await client.get("/api/v1/transactions", headers=headers)
+    assert r.status_code == 200
+    labels = {i["reference"]: i["label"] for i in r.json()["data"]["items"]}
+    dep_ref = dep.json()["data"]["transaction"]["reference"]
+    wd_ref = wd.json()["data"]["transaction"]["reference"]
+    # Each row keeps the name the pocket had when the money moved.
+    assert labels[dep_ref] == f"Saved to {p['name']}"
+    assert labels[wd_ref] == "Moved from House rent"
+    assert all(v is None for k, v in labels.items() if k not in (dep_ref, wd_ref))
+    detail = (await client.get(f"/api/v1/transactions/{wd_ref}", headers=headers)).json()["data"]
+    assert detail["label"] == "Moved from House rent" and detail["type"] == "pocket_withdrawal"
+    assert "ops_alerts" not in detail["meta"] and "needs_ops_review" not in detail["meta"]
