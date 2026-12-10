@@ -1,6 +1,6 @@
 # FE integration guide: Savings pockets
 
-> Backend tasks P2 (#151), P3 (#154) and P4 (History). Every body below is copied from a real response captured against the running app (local, fake providers): `docs/fe-integration-captures/pockets-local/captures/NN-name.json`, written by `capture_pockets.py` in the same folder. IDs, references and timestamps are from that run. Tokens are shown as `<access-token>` and `<pin-token>` placeholders. Staging captures follow when the flag is turned on in staging (P7).
+> Backend tasks P2 (#151), P3 (#154), P4 (#157, History) and P5 (admin read). Every body below is copied from a real response captured against the running app (local, fake providers): `docs/fe-integration-captures/pockets-local/captures/NN-name.json`, written by `capture_pockets.py` in the same folder. IDs, references and timestamps are from that run. Tokens are shown as `<access-token>` and `<pin-token>` placeholders. Staging captures follow when the flag is turned on in staging (P7).
 
 ## What the feature is
 
@@ -357,6 +357,101 @@ Two items from `captures-history/01-history-list.json`:
 - A deleted pocket's row has `meta.reason` `"pocket_deleted"` (`03-history-detail-delete.json`); a shortfall row has `"balance_correction"`. Both use the "Moved from" label. Ops flags never appear in `meta`.
 - **Statements leave pocket rows out**: no money entered or left the account. `05-statement-csv-today.json` lists only the funding row: "Total credits, 10000.00", "Total debits, 0.00". The spend summary (`GET /api/v1/transactions/summary`) leaves them out too (tested, not captured).
 
+## Admin console: `GET /api/v1/admin/users/{user_id}/pockets` (P5)
+
+For the admin console (support, compliance, superadmin). Permission `users.view` (finance does not have it). Every read writes an admin audit row (`user.pockets_view`). Read only: admins cannot move pocket money. Optional `?entries=N` (1 to 200, default 50) caps the newest entries per pocket.
+
+Captured in `captures-admin/` by `capture_admin.py`, with real password and TOTP admin sign in, and the customer's pockets made through the customer API (`04-compliance-reads-pockets-entries-2.json`, `?entries=2`):
+
+```json
+{
+  "user_id": "ad72808b-c862-4855-bcad-c1e34d2f5177",
+  "balance": "30000.00",
+  "pockets_total": "6500.00",
+  "open_pockets_total": "6500.00",
+  "total_matches_pockets": true,
+  "within_balance": true,
+  "pockets": [
+    {
+      "id": "fd242889-1454-4b3a-9ab9-44ff7200c6b1",
+      "name": "Rent",
+      "colour": "green",
+      "status": "open",
+      "balance": "6500.00",
+      "target_amount": "50000.00",
+      "entries_total": "6500.00",
+      "matches_entries": true,
+      "goal_reached_at": null,
+      "created_at": "2026-12-10T09:47:39.836231+00:00",
+      "closed_at": null,
+      "entries": [
+        {
+          "id": "f26bce16-bf52-4664-b17b-c34581bab8dd",
+          "kind": "withdrawal",
+          "amount": "1500.00",
+          "pocket_balance_after": "6500.00",
+          "reference": "202612101047TMPKad72802WKT3VW8P3",
+          "created_at": "2026-12-10T09:47:39.945853+00:00"
+        },
+        {
+          "id": "9d2fb545-df74-456f-af5e-e93e15a0e14b",
+          "kind": "deposit",
+          "amount": "8000.00",
+          "pocket_balance_after": "8000.00",
+          "reference": "202612101047TMPKad7280JH8A52EVA4",
+          "created_at": "2026-12-10T09:47:39.918416+00:00"
+        }
+      ]
+    },
+    {
+      "id": "f18c010b-6994-461d-b0fd-73af32c24815",
+      "name": "Trip",
+      "colour": "violet",
+      "status": "closed",
+      "balance": "0.00",
+      "target_amount": "20000.00",
+      "entries_total": "0.00",
+      "matches_entries": true,
+      "goal_reached_at": null,
+      "created_at": "2026-12-10T09:47:39.856629+00:00",
+      "closed_at": "2026-12-10T09:47:40.003942+00:00",
+      "entries": [
+        {
+          "id": "360771f6-661f-403f-8ae2-ed233ab88d74",
+          "kind": "close",
+          "amount": "2000.00",
+          "pocket_balance_after": "0.00",
+          "reference": "202612101047TMPKad7280Y9AF3A2QHZ",
+          "created_at": "2026-12-10T09:47:40.003220+00:00"
+        },
+        {
+          "id": "5f6aada5-0f6d-4424-9603-f9d6a3aad25c",
+          "kind": "deposit",
+          "amount": "2000.00",
+          "pocket_balance_after": "2000.00",
+          "reference": "202612101047TMPKad7280AKSSF929JY",
+          "created_at": "2026-12-10T09:47:39.975804+00:00"
+        }
+      ]
+    }
+  ]
+}
+```
+
+- **All pockets, deleted ones too** (`status` `closed`, with `closed_at`), oldest first; entries newest first.
+- **Ledger flags for ops:**
+  - `total_matches_pockets`: `pockets_total` equals the sum of open pockets.
+  - `within_balance`: `pockets_total` is not above `balance`.
+  - Per pocket, `matches_entries`: `balance` equals `entries_total`, the signed sum of all its entries.
+  - Show a warning when any of these is `false`. The nightly check alerts ops on the same three.
+- **No spendable figure on purpose.** A spendable figure would subtract compliance holds, and support may not see holds. Show `balance` and `pockets_total` only.
+- `kind` values: `deposit` (in), `withdrawal`, `close` and `shortfall` (out). `shortfall` means the backend moved pocket money back to cover a debit it could not refuse.
+
+| Status | `code` | `message` | Capture |
+|---|---|---|---|
+| 403 | `ADMIN_FORBIDDEN` | Your role does not allow this action (`details.permission` `"users.view"`) | `captures-admin/02` |
+| 404 | `USER_NOT_FOUND` | User not found (unknown or malformed id; not audited) | `captures-admin/03` |
+
 ## Verification
 
 | Behaviour | Status | Evidence |
@@ -386,4 +481,7 @@ Two items from `captures-history/01-history-list.json`:
 | Filter by pocket types | verified live | `captures-history/04` |
 | Statement leaves pocket rows out | verified live | `captures-history/05` |
 | Spend summary and report refusal leave pocket rows out | tests only | `tests/services/test_pocket_integrations.py` |
+| Admin read: support and compliance 200, finance 403, unknown user 404 | verified live | `captures-admin/01` to `04` |
+| Admin read writes one audit row per read, none on 404 | verified live (audit table read after the run) and tests | `tests/api/test_admin_pockets.py` |
+| Admin ledger flags false on a drifted ledger | tests only | `tests/api/test_admin_pockets.py` |
 | Same journey on staging | pending | P7 (flag on in staging) |

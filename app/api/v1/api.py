@@ -9,6 +9,7 @@ from app.api.v1.endpoints import (
     admin_audit,
     admin_auth,
     admin_holds,
+    admin_pockets,
     admin_security,
     admin_settings,
     admin_tx_controls,
@@ -70,4 +71,5 @@ api_router.include_router(admin_settings.router)
 api_router.include_router(admin_user_access.router)
 api_router.include_router(admin_holds.router)
 api_router.include_router(admin_tx_controls.router)
+api_router.include_router(admin_pockets.router)
 api_router.include_router(kyc.router)
