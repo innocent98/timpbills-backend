@@ -317,6 +317,54 @@ async def test_a_refused_send_frees_the_request(client, db_session):
 
 
 @pytest.mark.asyncio
+async def test_a_held_payment_frees_the_request_and_moves_nothing(client, db_session, monkeypatch):
+    """AML 6b meets scan to pay: a payment the transaction gate holds (423)
+    is refused before anything is written, so the request goes back to
+    pending and can be paid once the hold is released."""
+    from app.core.security import hash_password
+    from app.db.models.admin_user import AdminRole, AdminUser
+    from app.services import transaction_gate as gate_mod
+    from app.services.payment_hold_service import PaymentHoldService
+
+    monkeypatch.setattr(gate_mod, "_alert", lambda *a, **k: None)
+    monkeypatch.setattr(gate_mod, "_notify_user", lambda *a, **k: None)
+    me, payee, headers, pin = await _setup(client, db_session)
+    comp = AdminUser(
+        email="comp@example.com",
+        password_hash=hash_password("pw"),
+        full_name="Comp",
+        role=AdminRole.compliance,
+    )
+    db_session.add(comp)
+    db_session.commit()
+    PaymentHoldService.place_review(
+        db_session,
+        actor=comp,
+        user_id=me.id,
+        min_amount=None,
+        reason_code="fraud_suspected",
+        note=None,
+    )
+    db_session.commit()
+    req = _svc(db_session, client).create_request(payee, Decimal("2500"))
+    ref = (await _resolve(client, headers, req["code"])).json()["data"]["recipient_ref"]
+    held = await _pay(client, headers, pin, ref, "2500.00")
+    assert held.status_code == 423, held.text
+    assert _err(held)["code"] == "TRANSFER_UNDER_REVIEW"
+    assert _sent(db_session) == []
+    row = _row(db_session, req)
+    assert row.status == "pending" and row.payer_id is None
+
+    PaymentHoldService.release(
+        db_session, actor=comp, ref=_err(held)["details"]["reference"], reason="customer confirmed"
+    )
+    db_session.commit()
+    ok = await _pay(client, headers, pin, ref, "2500.00")
+    assert ok.status_code == 200, ok.text
+    assert _row(db_session, req).status == "paid"
+
+
+@pytest.mark.asyncio
 async def test_expired_and_cancelled_requests(client, db_session):
     _, payee, headers, pin = await _setup(client, db_session)
     svc = _svc(db_session, client)

@@ -295,7 +295,7 @@ async def preview_bank_transfer(
         OutboundLimitService(db).check(user, amount)
         quote = BankTransferFeeService(db).quote(user, amount)
         wallet = db.query(Wallet).filter(Wallet.user_id == user.id).first()
-        if wallet is None or wallet.balance < quote.total:
+        if wallet is None or wallets.available_balance(user_id=user.id) < quote.total:
             raise InsufficientBalance()
     except BANK_PREVIEW_ERRORS as exc:
         raise p2p_money_http_error(exc) from None

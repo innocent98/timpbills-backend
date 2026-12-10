@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/payment-reviews?user_id=97c274f1-435f-411b-a09e-a32e04b06988",
+    "headers": null,
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "id": "07b3078f-8880-4d55-a693-48db10d5f798",
+            "user_id": "97c274f1-435f-411b-a09e-a32e04b06988",
+            "min_amount": "1000.00",
+            "reason_code": "fraud_suspected",
+            "note": "Many new recipients this week",
+            "case_id": null,
+            "status": "ended",
+            "placed_by": "2888b88b-badb-40fa-a411-702105bb345b",
+            "created_at": "2026-12-10T08:48:40.904332+00:00",
+            "ends_at": null,
+            "ended_at": "2026-12-10T08:48:42.167370+00:00",
+            "ended_by": "2888b88b-badb-40fa-a411-702105bb345b",
+            "end_reason": "Cleared after the call"
+          }
+        ],
+        "reason_codes": [
+          "fraud_suspected",
+          "aml_alert",
+          "mule_activity",
+          "account_takeover",
+          "sanctions_match",
+          "law_enforcement_request",
+          "anchor_request",
+          "kyc_failure",
+          "customer_request",
+          "other",
+          "transfer_recall"
+        ]
+      },
+      "error": null,
+      "request_id": "cae2e41ffc12414282185a5a64d13f1f"
+    }
+  }
+}
