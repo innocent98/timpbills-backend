@@ -47,11 +47,13 @@ def _svc(db, now=NOW):
     return OutboundLimitService(db, now=lambda: now)
 
 
-def test_counted_types_are_p2p_bank_transfer_and_betting():
+def test_counted_types_are_p2p_bank_transfer_betting_and_card_funding():
+    # Card funding counts toward the daily outbound limit (virtual cards decision C8).
     assert COUNTED_TYPES == (
         TransactionType.p2p_sent,
         TransactionType.bank_transfer,
         TransactionType.betting_funding,
+        TransactionType.card_funding,
     )
 
 
