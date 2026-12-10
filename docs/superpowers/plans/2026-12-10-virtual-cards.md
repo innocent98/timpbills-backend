@@ -1,6 +1,6 @@
 # Virtual Cards on Anchor (Implementation Plan)
 
-> **STATUS: DRAFT, waiting for Adebayo.** Reply "approve with defaults" to take every recommended default in section 1, or answer any decision by number. Building starts only after that. Nothing here changes production; everything is built and proven on staging behind the `cards_enabled` setting.
+> **STATUS: APPROVED 2026-12-10 09:56 WAT by Adebayo ("approve all", "C1 okay"): C1 to C16 = the recommended defaults, plan as written.** C1: build our side against the fake card client now; go live only with a naira card. Open items that do not block the build: Anchor's answers A1 to A11 (A1 and A2 block going live), AML Q17. Nothing here changes production; everything is built and proven on staging behind the `cards_enabled` setting.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task by task. Steps use checkbox (`- [ ]`) syntax. Every task follows the same loop (write the failing test, see it fail, write the code, see it pass, commit); it is stated once here and not repeated per task.
 
@@ -43,7 +43,7 @@ Easy-to-miss failure modes; each has a pinning test in the owning task.
 
 ---
 
-## 1. Decisions needed from Adebayo (answer "approve with defaults" to take all of them)
+## 1. Decisions (all approved at the defaults, 2026-12-10)
 
 Plain words, one line each.
 
