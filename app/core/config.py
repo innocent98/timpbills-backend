@@ -226,6 +226,13 @@ class Settings(BaseSettings):
     ANCHOR_API_KEY: str | None = None
     ANCHOR_WEBHOOK_SECRET: str | None = None
     ANCHOR_ENABLED: bool = False
+    # Business customers framework (plan 2026-12-10-business-customers, 4.8).
+    # Hard stops above the app settings: on production the framework stays off
+    # whatever ``business_enabled`` says until this is true, and the Anchor
+    # business client is ``fake`` unless its mode is listed here (Adebayo's go
+    # per environment).
+    BUSINESS_PRODUCTION_ALLOWED: bool = False
+    BUSINESS_ANCHOR_MODES_ALLOWED: str = "fake"
     # Shown on the account intro screen before the account exists (the row's own
     # bank_name replaces it once Anchor returns one). Set per environment: the
     # sandbox issues Providus accounts, live Anchor issues 9PSB. Unset means

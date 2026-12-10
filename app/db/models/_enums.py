@@ -140,3 +140,104 @@ class TransferReportReason(str, enum.Enum):
 class TransferReportStatus(str, enum.Enum):
     open     = "open"
     resolved = "resolved"
+
+
+# ── Business customers (plan 2026-12-10-business-customers, 4.1 and 4.2) ──
+# Stored as VARCHAR plus a CHECK built from these values (``values_sql``), not
+# as native Postgres enums: Anchor's lists may grow, and a CHECK is one
+# migration to widen where ``ALTER TYPE ... ADD VALUE`` is not.
+
+
+def values_sql(enum_cls: type[enum.Enum]) -> str:
+    """``'a', 'b'`` for a CHECK ``IN (...)``; the values are our own literals."""
+    return ", ".join(f"'{m.value}'" for m in enum_cls)
+
+
+class BusinessStatus(str, enum.Enum):
+    draft              = "draft"
+    submitted          = "submitted"
+    in_review          = "in_review"
+    changes_requested  = "changes_requested"
+    rejected           = "rejected"
+    kyb_submitted      = "kyb_submitted"
+    awaiting_documents = "awaiting_documents"
+    kyb_manual_review  = "kyb_manual_review"
+    kyb_rejected       = "kyb_rejected"
+    verified           = "verified"
+    active             = "active"
+    suspended          = "suspended"
+    under_review       = "under_review"
+    closed             = "closed"
+
+
+class BusinessRegistrationType(str, enum.Enum):
+    """Anchor's eight values, spelled as Anchor spells them. B2 allows two."""
+
+    Private_Incorporated     = "Private_Incorporated"
+    Incorporated_Trustees    = "Incorporated_Trustees"
+    Business_Name            = "Business_Name"
+    Free_Zone                = "Free_Zone"
+    Gov                      = "Gov"
+    Private_Incorporated_Gov = "Private_Incorporated_Gov"
+    Cooperative_Society      = "Cooperative_Society"
+    Public_Incorporated      = "Public_Incorporated"
+
+
+class BusinessRiskRating(str, enum.Enum):
+    low    = "low"
+    medium = "medium"
+    high   = "high"
+
+
+class BusinessVolumeBand(str, enum.Enum):
+    under_1m    = "under_1m"
+    m1_to_10m   = "1m_to_10m"
+    m10_to_50m  = "10m_to_50m"
+    over_50m    = "over_50m"
+
+
+class OfficerIdType(str, enum.Enum):
+    DRIVERS_LICENSE = "DRIVERS_LICENSE"
+    VOTERS_CARD     = "VOTERS_CARD"
+    PASSPORT        = "PASSPORT"
+    NATIONAL_ID     = "NATIONAL_ID"
+    NIN_SLIP        = "NIN_SLIP"
+
+
+class OfficerIdentityCheck(str, enum.Enum):
+    not_run  = "not_run"
+    pending  = "pending"
+    matched  = "matched"
+    mismatch = "mismatch"
+    failed   = "failed"
+
+
+class OfficerScreening(str, enum.Enum):
+    not_run               = "not_run"
+    clear                 = "clear"
+    possible_match        = "possible_match"
+    confirmed_match       = "confirmed_match"
+    cleared_by_compliance = "cleared_by_compliance"
+
+
+class BusinessDocumentStatus(str, enum.Enum):
+    missing  = "missing"
+    uploaded = "uploaded"
+    sent     = "sent"
+    approved = "approved"
+    rejected = "rejected"
+
+
+class BusinessAccountStatus(str, enum.Enum):
+    active = "active"
+    frozen = "frozen"
+    closed = "closed"
+
+
+class BusinessActorType(str, enum.Enum):
+    """Who moved a business: the owner, an admin, Anchor, or a job."""
+
+    user   = "user"
+    admin  = "admin"
+    anchor = "anchor"
+    system = "system"
