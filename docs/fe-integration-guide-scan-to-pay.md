@@ -9,8 +9,9 @@ them against the **local** app (uvicorn, scratch Postgres and Redis, FAKE Anchor
 2026-12-10. Tokens, `recipient_ref`, ids, idempotency keys, phones and account numbers are
 labelled placeholders (`PLACEHOLDER-...`). The envelope's own trace id is `PLACEHOLDER-TRACE-ID`.
 The scan codes are real, but they are sealed with the scratch key and open nowhere else. "Ada Obi"
-and "Capture Payer" are seeded fake people. A staging re-capture follows after merge (see the
-verification table).
+and "Capture Payer" are seeded fake people. **Staging** captures `[S-NN]` (2026-12-10, real Anchor
+sandbox) are in the "Staging" section near the end. They match the local shapes, with one
+correction to the meaning of `eligible`, which the business section now reflects.
 
 > **This replaces the v1 guide.** The v1 codes (`kind: "static"`) are gone. Personal codes now
 > have a reset, request codes are paid once for their exact amount, and there is a business QR.
@@ -169,8 +170,9 @@ Timpbills, a bank, a telco, Anchor or a regulator are refused. The payer always 
 
 ### `GET /transfers/scan/business`
 
-`enabled` = switch on. `eligible` = this user can use it (switch on **and** tier 2+). Show the
-business entry point only when `eligible` is true.
+`enabled` = the switch is on. `eligible` = this user's tier allows it (tier 2+), **whatever the
+switch says**: staging returns `enabled: false, eligible: true` for a tier 2 user `[S-03]`. Show the
+business entry point only when **both** are true.
 
 `27-business-off.json` (GET /transfers/scan/business): **200**
 ```json
@@ -440,9 +442,9 @@ or icon.
 - **`QR_CODE_INACTIVE`:** the payee has changed their code. Show the message, and suggest asking
   them for their new code.
 - **`CANNOT_SEND_TO_SELF`:** say it is their own code.
-- **Business entry point:** only when `GET /business` says `eligible: true`. When `enabled` is
-  true but `eligible` is false, you may show "Verify your BVN to use a business QR" (the
-  `TIER_REQUIRED` message).
+- **Business entry point:** only when `GET /business` says `enabled: true` **and**
+  `eligible: true`. When `enabled` is false, hide it. When `enabled` is true but `eligible` is
+  false, you may show "Verify your BVN to use a business QR" (the `TIER_REQUIRED` message).
 
 ## State machines
 
@@ -464,24 +466,84 @@ pending ──payer claims──► paying ──send succeeds──► paid
    └──15 min pass───► expired
 ```
 
+## Staging (2026-12-10) `[S-01]`..`[S-23]`
+
+Captured against `https://staging-api.timpbills.com` (image `785781e`, real Anchor sandbox) with
+staging test users 3 (payee, tier 2) and 2 (payer, tier 1). Method, placeholders and the full
+index are in `docs/fe-integration-captures/scan-to-pay-staging/README.md`. Three ₦100 sandbox sends
+went through: personal `[S-06]`, request `[S-10]` and business `[S-17]`. Every shape matches the
+local captures above.
+
+The key is configured on staging: `my-code` answers 200, not 503 `QR_UNAVAILABLE`:
+
+`[S-01]` (GET /transfers/scan/my-code): **200**
+```json
+{"success": true, "data": {"kind": "personal", "code": "AYHnJG62_w-17wb9CEr7dN7Tcgb_H1GzH67JlvIOErIlVQfV", "qr_text": "https://timpbills.com/pay/AYHnJG62_w-17wb9CEr7dN7Tcgb_H1GzH67JlvIOErIlVQfV", "name": "PLACEHOLDER_NAME", "business_name": null}, "error": null, "request_id": "PLACEHOLDER_TRACE_ID"}
+```
+
+**`eligible` is the tier alone.** The switch was unset here, yet a tier 2 user is `eligible`:
+
+`[S-03]` (GET /transfers/scan/business): **200**
+```json
+{"success": true, "data": {"enabled": false, "eligible": true, "business_name": null}, "error": null, "request_id": "PLACEHOLDER_TRACE_ID"}
+```
+
+A request paid once, for its exact amount:
+
+`[S-09]` (POST /transfers/p2p body `{"recipient_ref": "PLACEHOLDER_RECIPIENT_REF", "amount": "90.00"}`): **422**
+```json
+{"success": false, "data": null, "error": {"code": "QR_AMOUNT_MISMATCH", "message": "Pay the exact amount on the request.", "details": null}, "request_id": "PLACEHOLDER_TRACE_ID"}
+```
+
+`[S-11]` (GET /transfers/scan/requests/PLACEHOLDER_ID_1): **200**
+```json
+{"success": true, "data": {"id": "PLACEHOLDER_ID_1", "kind": "request", "code": "AeFV5MiuO5I3Liq1J3D9e5Sch7b0mMzM764ds-qah_vg9A", "qr_text": "https://timpbills.com/pay/AeFV5MiuO5I3Liq1J3D9e5Sch7b0mMzM764ds-qah_vg9A", "name": "PLACEHOLDER_NAME_USER_3", "business_name": null, "amount": "100.00", "status": "paid", "expires_at": "2026-12-10T14:42:31Z", "paid_at": "2026-12-10T14:27:33.705230Z", "payer_name": "PLACEHOLDER_NAME"}, "error": null, "request_id": "PLACEHOLDER_TRACE_ID"}
+```
+
+`[S-12]` (POST /transfers/p2p body `{"recipient_ref": "PLACEHOLDER_RECIPIENT_REF", "amount": "100.00"}`): **409**
+```json
+{"success": false, "data": null, "error": {"code": "QR_REQUEST_PAID", "message": "This request has already been paid.", "details": null}, "request_id": "PLACEHOLDER_TRACE_ID"}
+```
+
+A business code on staging (the switch was turned on for this capture only, then off again
+`[S-20]`):
+
+`[S-16]` (POST /transfers/scan/resolve body `{"code": "https://timpbills.com/pay/AYsRTI0nuhCnGPve2aVvi3rFseuCUwbFeVb0tWwTVLR2n03D"}`): **200**
+```json
+{"success": true, "data": {"recipient_ref": "PLACEHOLDER_RECIPIENT_REF", "name": "PLACEHOLDER_NAME_USER_3", "business_name": "Scan Test Kitchen", "kind": "business", "amount": null, "code_expires_at": null, "request_id": null, "expires_in": 600}, "error": null, "request_id": "PLACEHOLDER_TRACE_ID"}
+```
+
+`[S-19]` (POST /transfers/scan/resolve body `{"code": "AYsRTI0nuhCnGPve2aVvi3rFseuCUwbFeVb0tWwTVLR2n03D"}`): **400**
+```json
+{"success": false, "data": null, "error": {"code": "QR_CODE_INACTIVE", "message": "This code is no longer active.", "details": null}, "request_id": "PLACEHOLDER_TRACE_ID"}
+```
+
+`meta.source` on the payer's history (newest first):
+
+`[S-21]` (GET /transactions?type=p2p_sent&limit=3): **200**
+```json
+{"success": true, "data": {"items": [{"reference": "202612101527TMPT27d241RRY6AAV4HM", "type": "p2p_sent", "status": "success", "amount": "100.00", "fee": "0.00", "currency": "NGN", "created_at": "2026-12-10T14:27:42.097183Z", "category": null, "meta": {"source": "qr_business", "paid_from": "anchor", "recipient_name": "PLACEHOLDER_NAME_USER_3", "idempotency_key": "PLACEHOLDER_UUID_V4", "counterparty_reference": "202612101527TMPIf38e28HTYTZCR6AN"}}, {"reference": "202612101527TMPT27d24151NN6ZNXRV", "type": "p2p_sent", "status": "success", "amount": "100.00", "fee": "0.00", "currency": "NGN", "created_at": "2026-12-10T14:27:32.416774Z", "category": null, "meta": {"source": "qr_request", "paid_from": "anchor", "qr_request_id": "PLACEHOLDER_ID_1", "recipient_name": "PLACEHOLDER_NAME_USER_3", "idempotency_key": "PLACEHOLDER_UUID_V4", "counterparty_reference": "202612101527TMPIf38e28BPFQ3TKGMS"}}, {"reference": "202612101527TMPT27d241WYZS9HAKB0", "type": "p2p_sent", "status": "success", "amount": "100.00", "fee": "0.00", "currency": "NGN", "created_at": "2026-12-10T14:27:28.815975Z", "category": null, "meta": {"source": "qr", "paid_from": "anchor", "recipient_name": "PLACEHOLDER_NAME_USER_3", "idempotency_key": "PLACEHOLDER_UUID_V4", "counterparty_reference": "202612101527TMPIf38e288J5S8PEG4P"}}], "total": 4}, "error": null, "request_id": "PLACEHOLDER_TRACE_ID"}
+```
+
 ## Verification table
 
 | Behaviour | Status |
 |---|---|
-| Personal code 200, stable, reset kills the old code, 401 without a token | verified live (local) `01` to `05` |
+| Personal code 200, stable, reset kills the old code, 401 without a token | verified live (local) `01` to `05`; staging `[S-01]`, `[S-22]`, `[S-23]` |
 | Reset limit 429 | verified live (local) `52` |
 | Codes refused for a user who cannot receive | API tests only |
 | Request create 200, min, max, float | verified live (local) `08` to `11` |
 | Open and daily request limits | API tests only |
 | Request get, cancel, not yours, expired, cancel after paid | verified live (local) `15`, `18` to `26` |
-| Pay a request: wrong amount, exact amount, paid again | verified live (local, FAKE Anchor) `12` to `17` |
+| Pay a request: wrong amount, exact amount, paid again | verified live (local, FAKE Anchor) `12` to `17`; **staging, real Anchor sandbox** `[S-07]` to `[S-12]` |
 | `TX_IN_FLIGHT` while the same payer's send is in flight | API tests only |
 | Claim ledger: refused send frees the request, stale claim release, lost link, one transfer per request | API tests only (internal, no FE shape) |
-| Business: off, tier, blocked, invalid, set, get, code, reset, remove | verified live (local) `27` to `43` |
+| Business: off, tier, blocked, invalid, set, get, code, reset, remove | verified live (local) `27` to `43`; staging off/set/code/pay/remove `[S-03]`, `[S-13]` to `[S-20]` |
 | Business name change limit | API tests only |
 | Admin clear of a business name | API tests only |
-| Resolve personal, request, business, business request | verified live (local) `06`, `12`, `37`, `40` |
-| Resolve errors: own, invalid, tampered, suspended, locked, no token | verified live (local) `46` to `51` |
-| `meta.source` in history | verified live (local) `44` |
+| Resolve personal, request, business, business request | verified live (local) `06`, `12`, `37`, `40`; staging `[S-02]`, `[S-08]`, `[S-16]` (business request: local only) |
+| Resolve errors: own, invalid, tampered, suspended, locked, no token | verified live (local) `46` to `51`; staging own and invalid `[S-04]`, `[S-05]` |
+| `meta.source` in history | verified live (local) `44`; staging `[S-21]` |
 | `QR_UNAVAILABLE` 503 (no key outside dev), Redis down 503 | API tests only |
-| Same on staging | **not yet**: re-capture after merge against staging |
+| `QR_SIGNING_KEY` configured on staging | **verified live (staging)** `[S-01]` (200, not 503) |
+| Pay a personal code with real Anchor sandbox money | **verified live (staging)** `[S-06]` |

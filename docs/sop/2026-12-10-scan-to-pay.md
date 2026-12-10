@@ -149,8 +149,10 @@ Rejected alternatives:
   epochs and the name history are lost). Transfers already made keep their `meta.source`.
 
 ## Follow-ups
-- Staging capture after merge, appended to the FE guide. `QR_SIGNING_KEY` must be set on staging
-  first.
+- ~~Staging capture after merge~~ Done 2026-12-10: 23 captures against staging (`785781e`, real
+  Anchor sandbox), including three ₦100 sends. See `docs/fe-integration-captures/scan-to-pay-staging/`.
+  They showed that `eligible` on `GET /business` reflects the tier alone, and the FE guide is
+  corrected to say so.
 - Marketing: the `/pay/[code]` landing page plus app links (`feature/pay-qr-landing`).
 - Mobile: the scanner, the request screen with polling, the business settings, and the reset
   warnings (see the FE guide's UX section).
