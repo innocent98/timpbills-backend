@@ -32,7 +32,7 @@ from app.db.models.wallet import Wallet
 from app.services import pocket_service as pocket_mod
 from app.services.pocket_service import PocketError, PocketService
 from app.services.wallet_hold_service import WalletHoldService
-from app.services.wallet_service import WalletService
+from app.services.wallet_service import InsufficientBalance, WalletService
 from tests.services.test_anchor_money_service_p2p import (  # noqa: F401 (fixtures)
     DEP_A,
     _bal,
@@ -96,7 +96,7 @@ def _comp(db):
     return a
 
 
-def _hold(env, amount):
+def _hold(env, amount, *, notify=True):
     WalletHoldService.place(
         env.db,
         actor=_comp(env.db),
@@ -104,6 +104,8 @@ def _hold(env, amount):
         amount=amount,
         reason_code="transfer_recall",
         note="disputed",
+        notify=notify,
+        notify_off_reason=None if notify else "silent for the capture test",
     )
     env.db.commit()
 
@@ -130,6 +132,7 @@ def test_create_cleans_and_validates(env):
         ({"target_amount": "1000.001"}, "POCKET_TARGET_INVALID"),
         ({"target_amount": 1000.555}, "POCKET_TARGET_INVALID"),
         ({"target_amount": [1000]}, "POCKET_TARGET_INVALID"),
+        ({"target_amount": "1e30"}, "POCKET_TARGET_INVALID"),
         ({"target_amount": "NaN"}, "POCKET_TARGET_INVALID"),
         ({"colour": "blue"}, "POCKET_COLOUR_INVALID"),
     ):
@@ -226,6 +229,7 @@ async def test_deposit_amount_rules(env):
         ("-100", "POCKET_AMOUNT_INVALID"),
         ("100.001", "POCKET_AMOUNT_INVALID"),
         (150.555, "POCKET_AMOUNT_INVALID"),
+        ("1e30", "POCKET_AMOUNT_INVALID"),
         (True, "POCKET_AMOUNT_INVALID"),
     ):
         with pytest.raises(PocketError) as exc:
@@ -253,13 +257,35 @@ async def test_deposit_counts_in_flight_bank_transfer(env):
         idem_key="bank-1",
     )
     assert _bal(env, env.a) == Decimal("5000.00")  # mirror not yet debited
-    assert env.svc.in_flight_outbound_total(env.a) >= Decimal("4000.00")
+    assert env.svc.in_flight_outbound_total(env.a) == Decimal("4000.00")
     p = _pocket(env)
-    spare = Decimal("5000.00") - env.svc.in_flight_outbound_total(env.a)
     with pytest.raises(PocketError) as exc:
-        await _svc(env).deposit(env.a, p.id, spare + Decimal("0.01"), key="k1")
+        await _svc(env).deposit(env.a, p.id, "1000.01", key="k1")
     assert _code(exc) == "INSUFFICIENT_BALANCE"
-    await _svc(env).deposit(env.a, p.id, spare, key="k2")
+    await _svc(env).deposit(env.a, p.id, "1000.00", key="k2")
+
+
+async def test_in_flight_leaves_out_a_nip_fee_already_paid(env):
+    """Review finding 6: the fee is its own book debit, paid and mirrored
+    before the NIP row exists, so the row's fee must not count again."""
+    from app.db.models.anchor_nip_transfer import AnchorNipTransfer
+    from tests.services.test_anchor_money_service_bank import BEN
+
+    env.db.add(AppSetting(key="anchor_bank_out_enabled", value="true"))
+    env.db.commit()
+    env.fake.fail_next_nip_create(503)
+    await env.svc.send_bank_transfer(
+        user_id=env.a,
+        beneficiary=BEN,
+        amount=Decimal("4000.00"),
+        narration=None,
+        expected_fee=Decimal("0.00"),
+        idem_key="bank-1",
+    )
+    row = env.db.query(AnchorNipTransfer).filter_by(user_id=env.a).one()
+    row.fee_kobo, row.levy_kobo = 2_500, 5_000
+    env.db.commit()
+    assert env.svc.in_flight_outbound_total(env.a) == Decimal("4050.00")
 
 
 async def test_deposit_counts_in_flight_p2p(env):
@@ -282,7 +308,7 @@ async def test_deposit_refused_while_money_lock_held(env):
 
 
 async def test_deposit_cannot_leave_hold_uncovered(env):
-    """Review Focus 3: holds come before pockets."""
+    """Review Focus 3: a hold the customer was told about caps deposits."""
     p = _pocket(env)
     _hold(env, "4000.00")
     with pytest.raises(PocketError) as exc:
@@ -290,6 +316,23 @@ async def test_deposit_cannot_leave_hold_uncovered(env):
     assert _code(exc) == "INSUFFICIENT_BALANCE"
     await _svc(env).deposit(env.a, p.id, "1000.00", key="k2")
     assert _available(env) == Decimal("0.00")
+
+
+async def test_silent_hold_cannot_be_measured_by_a_deposit(env):
+    """Security review: a deposit is free and reversible, so refusing it at a
+    silent hold would let the customer find the hold's size. The deposit is
+    capped by the shown balance; the hold still stops every spend."""
+    p = _pocket(env)
+    _hold(env, "4000.00", notify=False)
+    res = await _svc(env).deposit(env.a, p.id, "4500.00", key="k1")
+    assert res.available_balance == Decimal("500.00")  # what the customer sees
+    assert _available(env) == Decimal("0.00")  # the true figure
+    with pytest.raises(InsufficientBalance):
+        WalletService(db=env.db).debit(user_id=env.a, amount=Decimal("0.01"), respect_holds=True)
+    # Moving it back does not free the held money either.
+    await _svc(env).withdraw(env.a, p.id, key="k2")
+    assert _available(env) == Decimal("1000.00")
+    assert _bal(env, env.a) == Decimal("5000.00")
 
 
 async def test_idempotent_deposit_same_key(env):
@@ -542,6 +585,66 @@ async def test_shortfall_notice_dropped_on_rollback(env, notices):
     assert notices == []
     w = _wallet(env)
     assert (w.balance, w.pockets_total) == (Decimal("5000.00"), Decimal("1500.00"))
+
+
+async def test_two_debits_in_one_transaction_send_one_summed_notice(env, notices):
+    """Review finding 5: a bank transfer debits the amount and the stamp duty
+    separately; each may run the shortfall rule, but the customer gets one
+    notice with the total."""
+    _o, _n = await _two_pockets(env)
+    ws = WalletService(db=env.db)
+    ws.debit(user_id=env.a, amount=Decimal("3700.00"), commit=False)  # gap 200
+    ws.debit(user_id=env.a, amount=Decimal("300.00"), commit=False)  # gap 300 more
+    env.db.commit()
+    assert notices == [(env.a, Decimal("500.00"))]
+    assert env.db.query(SavingsPocketEntry).filter_by(kind="shortfall").count() == 2
+
+
+async def test_queued_notice_does_not_survive_a_closed_session(env, notices):
+    """Review finding 8: ``close()`` fires no ``after_rollback``; the queue
+    must still be dropped so a reused session never sends it later."""
+    await _two_pockets(env)
+    WalletService(db=env.db).debit(user_id=env.a, amount=Decimal("4000.00"), commit=False)
+    env.db.close()
+    assert pocket_mod._AFTER_COMMIT_KEY not in env.db.info
+    env.db.commit()
+    assert notices == []
+
+
+async def test_same_key_race_past_the_lock_answers_as_a_replay(env, monkeypatch):
+    """Review finding 2: if the money lock expired, the unique key on the
+    entries is the last guard. It fires at the flush inside the move; the
+    loser must answer as a replay, never a 500."""
+    p = _pocket(env)
+    first = await _svc(env).deposit(env.a, p.id, "1000", key="same")
+    svc = _svc(env)
+    real = svc._replay
+    calls = {"n": 0}
+
+    def late(*a, **k):
+        calls["n"] += 1
+        return None if calls["n"] == 1 else real(*a, **k)  # the loser's early look missed
+
+    monkeypatch.setattr(svc, "_replay", late)
+    again = await svc.deposit(env.a, p.id, "1000", key="same")
+    assert again.replayed and again.transaction.id == first.transaction.id
+    assert _wallet(env).pockets_total == Decimal("1000.00")
+
+
+async def test_withdraw_from_a_drifted_total_alerts_ops(env, logs):
+    """Review finding 3: a total already below the pocket must not be
+    clamped quietly; the money still comes back and ops is told."""
+    p = _pocket(env)
+    await _svc(env).deposit(env.a, p.id, "1000", key="k1")
+    env.db.query(Wallet).filter_by(user_id=env.a).update({"pockets_total": Decimal("400.00")})
+    env.db.commit()
+    res = await _svc(env).withdraw(env.a, p.id, key="k2")
+    assert res.moved == Decimal("1000.00")
+    assert _wallet(env).pockets_total == Decimal("0.00")
+    meta = env.db.get(Transaction, res.transaction.id).meta
+    assert meta["needs_ops_review"] is True
+    assert [a["kind"] for a in meta["ops_alerts"]] == ["pocket_ledger_drift"]
+    assert "kind=pocket_ledger_drift" in logs.text and "Rent" not in logs.text
 
 
 async def test_no_shortfall_when_pockets_still_covered(env, notices):

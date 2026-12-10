@@ -42,6 +42,9 @@ class OpsAlertKind(str, enum.Enum):
     # A debit we could not refuse went into money set aside in savings pockets
     # and the shortfall rule moved it back to the balance (pockets plan P12).
     pocket_shortfall = "pocket_shortfall"
+    # Money left a pocket while pockets_total was already below that pocket's
+    # balance: the pockets ledger is out of step (pockets P2 review).
+    pocket_ledger_drift = "pocket_ledger_drift"
 
 
 _MAX_DETAIL = 200

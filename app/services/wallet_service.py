@@ -459,7 +459,10 @@ class WalletService:
         they were told about minus pockets. A silent hold (notify off) is left
         out so it cannot be inferred from ``balance - available`` (AML N5);
         spending into it still gets the plain 402. Use ``available_balance``
-        for every check, this only for display."""
+        for every spend check. The one check that uses this figure is the
+        savings pocket deposit: the money stays in the account, so a hold is
+        not weakened, and a free, reversible move must not reveal a silent
+        hold (``PocketService.deposit``)."""
         w = (
             self._db.query(Wallet.balance, Wallet.pockets_total)
             .filter(Wallet.user_id == user_id)

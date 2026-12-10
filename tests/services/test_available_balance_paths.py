@@ -2,13 +2,14 @@
 
 Every way money leaves goes through one of these checks:
 
-* user to user send: ``AnchorMoneyService.send_p2p`` (``available_balance``);
+* user to user send: ``AnchorMoneyService.send_p2p`` (``spendable_now``:
+  ``available_balance`` minus money still in flight to Anchor);
 * bills, data, airtime, electricity, cable, education, gift cards, betting and
   ePIN on an Anchor wallet: ``BillService`` -> ``debit_for_purchase``
-  (``available_balance`` under the money lock);
+  (``spendable_now`` under the money lock);
 * the same purchases on a legacy Paystack wallet: ``WalletService.debit``
   with ``respect_holds=True`` (under the wallet row lock);
-* bank transfer: ``AnchorBankTransferService._send_locked`` (and the quote
+* bank transfer: ``AnchorBankTransferService._send_locked`` (``spendable_now``; and the quote
   pre-check in ``transfers.py``);
 * electricity's early pre-flight in ``bills.py``.
 
@@ -73,6 +74,45 @@ async def test_every_outbound_path_uses_available_balance_anchor_purchase(env):
     assert (result.outcome, result.code) == (DebitOutcome.failed, CODE_INSUFFICIENT)
     env.db.expire_all()
     assert env.db.get(type(tx), tx.id).status == TransactionStatus.failed
+    assert _bal(env, env.a) == Decimal("5000.00")
+
+
+async def test_purchase_counts_another_purchase_still_in_flight(env):
+    """Review finding 1: Anchor cannot see pockets or holds, so its own
+    balance check no longer backs ours. A purchase whose outcome is unknown
+    (book row left ``sending``, mirror not yet debited) must count against
+    the next purchase, or the two together could spend pocket money."""
+    from app.integrations.anchor.errors import AnchorUnavailable
+
+    await _save(env, env.a, "3900.00")  # 1,100.00 left to spend
+    txs = TransactionService(db=env.db)
+    orig_lookup, orig_create = env.fake.get_transfer_by_reference, env.fake.create_book_transfer
+    calls = {"n": 0}
+
+    async def flaky(ref):  # the pre-send lookup works, the follow-up fails
+        calls["n"] += 1
+        if calls["n"] >= 2:
+            raise AnchorUnavailable(503, "x")
+        return await orig_lookup(ref)
+
+    async def boom(**_k):
+        raise AnchorUnavailable(503, "x")
+
+    env.fake.create_book_transfer = boom
+    env.fake.get_transfer_by_reference = flaky
+    first = txs.create(
+        user_id=env.a, type=TransactionType.gift_card, amount=Decimal("1000.00"), meta={}
+    )
+    assert (await env.svc.debit_for_purchase(first)).outcome is DebitOutcome.unknown
+    assert env.svc.in_flight_outbound_total(env.a) == Decimal("1000.00")
+    assert env.svc.spendable_now(env.a) == Decimal("100.00")
+
+    env.fake.get_transfer_by_reference, env.fake.create_book_transfer = orig_lookup, orig_create
+    second = txs.create(
+        user_id=env.a, type=TransactionType.gift_card, amount=Decimal("1000.00"), meta={}
+    )
+    result = await env.svc.debit_for_purchase(second)
+    assert (result.outcome, result.code) == (DebitOutcome.failed, CODE_INSUFFICIENT)
     assert _bal(env, env.a) == Decimal("5000.00")
 
 
@@ -156,9 +196,14 @@ _OUTBOUND = [
     "app/api/v1/endpoints/transfers.py",
     "app/api/v1/endpoints/wallet.py",
 ]
-# ``x.balance`` or ``svc.balance(user_id=...)`` on either side of < <= > >=.
+# ``x.balance`` or ``svc.balance(user_id=...)`` on either side of < <= > >=,
+# also with something subtracted first (``w.balance - fee < amount``).
 # Comparisons with a KYC cap are about the cap, not spending, and are allowed.
-_RAW_CHECK = re.compile(r"\.balance\b(\(.*\))?\s*[<>]=?|[<>]=?\s*[\w.]*\.balance\b")
+# Known limit: a comparison split across lines is not seen.
+_RAW_CHECK = re.compile(
+    r"\.balance\b(\(.*\))?(\s*-\s*[\w.()]+)*\s*[<>]=?|[<>]=?\s*[\w.]*\.balance\b"
+)
+_CAP = re.compile(r"\bcap\b|balance_cap")
 
 
 def test_source_sweep_catches_a_raw_balance_check():
@@ -166,9 +211,14 @@ def test_source_sweep_catches_a_raw_balance_check():
         "    if wallet_svc.balance(user_id=UUID(str(user.id))) < body.amount:",
         "if wallet is None or wallet.balance < amount:",
         "if amount > w.balance:",
+        "if w.balance - fee < amount:",
+        "if wallet.balance - held - fee >= amount:",
     ):
         assert _RAW_CHECK.search(line), line
     assert not _RAW_CHECK.search("if wallets.available_balance(user_id=u) < quote.total:")
+    # Only a real cap comparison is exempt, not any line containing "cap".
+    assert _CAP.search("if w.balance + amount > w.balance_cap:")
+    assert not _CAP.search("if captured.balance < amount:")
 
 
 def test_every_outbound_path_uses_available_balance_source_sweep():
@@ -177,6 +227,6 @@ def test_every_outbound_path_uses_available_balance_source_sweep():
     for rel in _OUTBOUND:
         for n, line in enumerate((root / rel).read_text().splitlines(), 1):
             code = line.split("#", 1)[0]
-            if _RAW_CHECK.search(code) and "cap" not in code:
+            if _RAW_CHECK.search(code) and not _CAP.search(code):
                 offenders.append(f"{rel}:{n}: {line.strip()}")
     assert offenders == [], "outbound checks must use available_balance:\n" + "\n".join(offenders)

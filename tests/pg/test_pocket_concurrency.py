@@ -97,11 +97,12 @@ def test_concurrent_send_and_deposit_cannot_overspend(pg, fake_anchor, race):
     assert balance == Decimal("2000.00" if sent else "5000.00")
 
 
-def test_without_the_shared_lock_the_shortfall_rule_still_holds_the_invariant(
-    pg, fake_anchor, race
-):
+def test_without_the_shared_lock_the_invariant_holds_in_any_order(pg, fake_anchor, race):
     """Private Redis per racer (the lock cannot serialise them): whatever
-    interleaving Postgres allows, the pockets never end above the balance."""
+    interleaving Postgres allows, the pockets never end above the balance.
+    This does not force the interleaving where the shortfall rule fires (the
+    racers may run one after the other); that rule is proven step by step in
+    ``tests/services/test_pocket_service.py`` (the shortfall tests)."""
     a, b, pid = _seed(pg, fake_anchor)
     send, deposit = _jobs(fake_anchor, a, b, pid, lambda r: r.redis)
     race(send, deposit)

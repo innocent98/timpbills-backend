@@ -427,7 +427,7 @@ class AnchorMoneyService:
             raise
 
         wallet = self._db.query(Wallet).filter(Wallet.user_id == user_id).first()
-        if wallet is None or self._wallet.available_balance(user_id=user_id) < amount:
+        if wallet is None or self.spendable_now(user_id) < amount:
             self._fail_tx(tx, "insufficient_balance_before_anchor")
             return DebitResult(DebitOutcome.failed, CODE_INSUFFICIENT)
 
@@ -706,10 +706,12 @@ class AnchorMoneyService:
         (savings pockets plan 4.3, Review Focus 1): book debits and user to user
         sends still ``queued`` or ``sending`` (the mirror is debited when they
         complete), and NIP transfers still ``sending`` (an accepted one is
-        already debited, with its stamp duty). A balance move between Paystack
-        and Anchor is not money out. Counted by the pocket deposit so a send
-        whose outcome is unknown and a deposit cannot together promise more
-        than the account holds."""
+        already debited, with its stamp duty). A NIP row's fee is left out: the
+        fee is its own book debit, paid and mirrored before the NIP row exists
+        (while it is still in flight, its book row counts). A balance move
+        between Paystack and Anchor is not money out. Counted by the pocket
+        deposit and ``spendable_now`` so a send whose outcome is unknown and a
+        new move cannot together promise more than the account holds."""
         book = (
             self._db.query(func.coalesce(func.sum(AnchorBookTransfer.amount_kobo), 0))
             .filter(
@@ -723,11 +725,7 @@ class AnchorMoneyService:
         nip = (
             self._db.query(
                 func.coalesce(
-                    func.sum(
-                        AnchorNipTransfer.amount_kobo
-                        + AnchorNipTransfer.fee_kobo
-                        + AnchorNipTransfer.levy_kobo
-                    ),
+                    func.sum(AnchorNipTransfer.amount_kobo + AnchorNipTransfer.levy_kobo),
                     0,
                 )
             )
@@ -738,6 +736,17 @@ class AnchorMoneyService:
             .scalar()
         )
         return (Decimal(int(book or 0) + int(nip or 0)) / 100).quantize(Decimal("0.01"))
+
+    def spendable_now(self, user_id: UUID) -> Decimal:
+        """What a new outbound may take: ``available_balance`` (balance minus
+        holds minus pockets) minus money already promised to Anchor that the
+        mirror has not debited yet. Anchor cannot see holds or pockets, so its
+        own balance check no longer backs ours: without the in flight part, a
+        purchase started while another is still ``sending`` could spend held
+        or pocket money (pockets P2 review, finding 1)."""
+        return self._wallet.available_balance(user_id=user_id) - self.in_flight_outbound_total(
+            user_id
+        )
 
     @asynccontextmanager
     async def _money_lock(self, user_id: UUID):
@@ -851,7 +860,7 @@ class AnchorMoneyService:
         sender = self._db.get(User, sender_id)
         OutboundLimitService(self._db, now=self._now).check(sender, amount)
         wallet = self._db.query(Wallet).filter(Wallet.user_id == sender_id).first()
-        if wallet is None or self._wallet.available_balance(user_id=sender_id) < amount:
+        if wallet is None or self.spendable_now(sender_id) < amount:
             raise InsufficientBalance()
         # AML 6b: the last check before anything is written (held: nothing moves).
         TransactionGate(self._db, now=self._now()).enforce(

@@ -4,8 +4,8 @@
 
 | Task | Branch | PR | State |
 |---|---|---|---|
-| P1 models, migration, settings, flag | `feature/pockets-models` | (this PR) | open |
-| P2 pocket service, locks, `available_balance`, shortfall | `feature/pockets-ledger` | | waits for AML 6b (#145) |
+| P1 models, migration, settings, flag | `feature/pockets-models` | #148 | open |
+| P2 pocket service, locks, `available_balance`, shortfall | `feature/pockets-ledger` | (this PR) | open; merge after #145 and #148 |
 | P3 endpoints and wallet fields | `feature/pockets-api` | | |
 | P4 history, statement, spend, reports, deletion, facts | `feature/pockets-integrations` | | |
 | P5 admin read and nightly check | `feature/pockets-admin` | | |
@@ -16,6 +16,11 @@
 - Tables `savings_pockets` and `savings_pocket_entries`, column `wallets.pockets_total`, transaction types `pocket_deposit` and `pocket_withdrawal`.
 - The env flag `POCKETS_ENABLED` (default off) and three bounded app settings: `pockets_max_open` (10), `pocket_min_deposit` (₦100), `pocket_min_target` (₦1,000).
 - No service, route or behaviour change yet: nothing reads or writes the new tables until P2 and P3.
+
+### P2: pocket service, money lock, spendable balance, shortfall rule
+- `PocketService` (`app/services/pocket_service.py`): create, edit, deposit, withdraw, close, with every refusal as a `PocketError(code, status, message)`. No route yet (P3).
+- Spendable money everywhere is `available_balance = max(balance - held - pockets_total, 0)` (`WalletService`), and the Anchor send paths now check `spendable_now = available_balance - in_flight_outbound_total` (`AnchorMoneyService`).
+- **Shortfall rule (P12)** inside `WalletService.debit`: a debit we could not refuse that leaves `pockets_total > balance` takes the gap from the newest pockets first, writes `shortfall` entries and `pocket_withdrawal` rows (`meta.reason = "balance_correction"`), flags each row for ops (`pocket_shortfall`) and sends one neutral push after commit.
 
 ## Why
 Users want to set money aside for a goal (rent, school fees, a phone). Anchor has no savings product we can use on the API, so the plan chose option A: **a pocket is an earmark in our database, not an account at Anchor.** `wallets.balance` keeps meaning the whole Anchor account, so reconciliation, the tier balance cap and every Anchor call are untouched. What the user may spend becomes `balance - held - pockets_total` (P2).
@@ -30,6 +35,30 @@ Users want to set money aside for a goal (rent, school fees, a phone). Anchor ha
 - **Transaction facts:** both pocket types map to direction `internal` in `DIRECTION_BY_TYPE` (nothing leaves the account), so the "every type has a direction" test stays whole. The `pocket:<uuid>` counterparty comes in P4.
 - **Migration id `202612220001`** off develop's head `202612200003`, picked so it cannot collide with AML 6b (`202612200004`) or cashback (`202612210001`, `202612210002`). Whichever of these merges later re-points its `down_revision`.
 
+### P2 decisions
+- **Lock order, everywhere:** the per user Redis money lock (`anchor:money:<user>`, the one every send takes), then the wallet row `FOR UPDATE`, then pocket rows. A send and a deposit cannot interleave; the shortfall rule runs inside `debit` with the wallet row already locked. No deadlock path found in the Opus review.
+- **In flight money counts.** A send whose outcome is unknown has not reached the mirror yet. `in_flight_outbound_total` adds book debits and P2P sends still `queued` or `sending` (not migration) and NIP rows still `sending` (amount plus stamp duty; the fee is its own book debit, already mirrored).
+- **Silent holds and deposits (security review).** A deposit is capped by what the customer is shown (`shown_available_balance`: balance minus the holds they were told about minus pockets) less in flight money. Refusing a free, reversible deposit at a silent hold would let the customer measure it (AML N5). The hold is not weakened: pocket money never leaves the account, and every spend checks the true `available_balance`. Every pocket answer carries the shown figure.
+- **Flag off:** create, edit and deposit answer 403 `FEATURE_DISABLED`; withdraw and close still work, so turning the flag off never strands money (plan 9).
+- **Access states:** `restricted` may still move money both ways (it stays in the account); `suspended` and `closed` get 423 `ACCOUNT_RESTRICTED`. Paystack wallets get 403 `POCKETS_NOT_AVAILABLE` (P13).
+- **Idempotency:** deposit and withdraw replay on the per user key; the same key with another pocket, kind or amount is 409 `POCKET_KEY_REUSED`. If the money lock expired and two requests with one key race, the unique key fires at the flush and the loser answers as a replay.
+- **Deviations from the plan:** `INSUFFICIENT_BALANCE` keeps the app's existing 402 (the plan said 422). There is no automated "reconcile correction" code path today (ops only acknowledge drift), so the debit hook covers every path that lowers the mirror.
+
+### Opus review of P2 (685d69e) and what changed
+| # | Finding | Outcome |
+|---|---|---|
+| 1 | A purchase started while another was still `sending` could spend pocket or held money (Anchor cannot see either) | Fixed: `spendable_now` on purchases, P2P and bank sends; test `test_purchase_counts_another_purchase_still_in_flight` (fails without the fix) |
+| 2 | Same key race past the lock gave a raw 500 | Fixed: `_once` rolls back and replays |
+| 3 | `max(total - take, 0)` hid ledger drift | Fixed: `_release_total` clamps but logs `ops_alert kind=pocket_ledger_drift` and flags the row |
+| 4 | Comments promised a nightly check that does not exist yet | Reworded; the check is P5 |
+| 5 | Amount and stamp duty debits gave two notices | Fixed: one notice per transaction, amounts summed (two entries stay: two real moves) |
+| 6 | NIP fee counted twice in flight | Fixed in `in_flight_outbound_total`. 6b's `unmirrored_outbound` has the same issue and leaves out P2P sends: reported to the lead, not changed here |
+| 7 | `1e30` gave a 500 | Fixed: `POCKET_*_INVALID` |
+| 8 | A notice queued in a session closed without commit could fire later | Fixed: dropped on `after_transaction_end` |
+| 9 | `create` kept the wallet lock on a non pocket error | Fixed: roll back on any error (also `update` and the money moves) |
+| 10 | `close_empty_pockets` not called yet | P4 (account deletion) |
+| 11 | `GET /wallet` must subtract pockets | P3 |
+
 ## What's involved
 | Area | Path |
 |---|---|
@@ -38,7 +67,9 @@ Users want to set money aside for a goal (rent, school fees, a phone). Anchor ha
 | Flag | `POCKETS_ENABLED` in `app/core/config.py` |
 | Settings | `app/services/app_setting_admin_service.py` (`EDITABLE_SETTINGS`), `app/services/setting_bounds.py` (`read_bounded_int`, `PocketLimits`, `POCKET_DEFAULTS`, `read_pocket_limits`) |
 | Facts | `app/services/transaction_facts_service.py` (`DIRECTION_BY_TYPE`) |
-| Tests | `tests/db/test_savings_pocket_model.py`, `tests/pg/test_pocket_entries_append_only.py` |
+| Tests (P1) | `tests/db/test_savings_pocket_model.py`, `tests/pg/test_pocket_entries_append_only.py` |
+| Service (P2) | `app/services/pocket_service.py`; `app/services/wallet_service.py` (`available_balance`, `shown_available_balance`, the `debit` hook); `app/services/anchor_money_service.py` (`in_flight_outbound_total`, `spendable_now`, purchase and P2P checks); `app/services/anchor_bank_transfer_service.py` (bank check); `app/services/ops_alerts.py` (`pocket_shortfall`, `pocket_ledger_drift`); `app/services/notification_service.py` (`pocket_shortfall` push); `app/api/v1/endpoints/bills.py` (electricity pre-flight) |
+| Tests (P2) | `tests/services/test_pocket_service.py`, `tests/services/test_available_balance_paths.py` (each outbound path plus a source sweep), `tests/pg/test_pocket_concurrency.py` |
 
 ### Schema
 | Table | Columns | Constraints |
@@ -53,10 +84,14 @@ Users want to set money aside for a goal (rent, school fees, a phone). Anchor ha
 - Migration on a scratch Postgres 15: one head (`202612220001`), upgrade, downgrade, upgrade; `\d savings_pocket_entries` shows the trigger and constraints. Container removed after.
 - Touched test files plus `tests/db`, `tests/api/test_admin_settings.py`, `tests/services/test_outbound_limits_from_settings.py` and `tests/services/test_transaction_facts_service.py` pass locally; `ruff check app tests` clean. CI runs the full suite.
 
+- P2: the pocket service, balance path and Postgres race tests, plus the Anchor money (purchase, P2P, bank), wallet hold and bill service test files: 241 passed locally. The race test proves a send and a deposit under the shared lock never both succeed, and the invariant holds in any order without it. `ruff check app tests` clean.
+
 ## Operate / roll back
 - Nothing to operate yet: the flag is off and no code path uses the tables.
 - Roll back: revert the PR and run `alembic downgrade 202612200003`. The downgrade **refuses while any pocket holds money** (plan 9: empty and close every pocket first). The two `tx_type_enum` values stay (Postgres cannot drop an enum value); nothing references them once the code is reverted.
 
 ## Follow-ups
-- P2 needs AML Task 6b (`available_balance`, `wallet_holds`; PR #145) merged first; it then subtracts `pockets_total` in that helper.
-- If 6b or cashback merges before this PR, re-point `down_revision` to the new develop head.
+- P2 is built on AML 6b (#145, merged into this branch); its migration chains off 6b's `202612200004`. Merge #145 and #148 first. If cashback merges first, re-point `down_revision`.
+- 6b's `unmirrored_outbound` (hold placement) counts the NIP fee twice and leaves out P2P sends; one shared helper with `in_flight_outbound_total` would fix both (lead to route to 6b's owner).
+- Pre-existing, not ours: `ops_alerts.flag_tx_for_ops` logs with `{}` placeholders, which the `%s` style logger does not fill.
+- The pocket shortfall notice has push copy only (no email template), by design.
