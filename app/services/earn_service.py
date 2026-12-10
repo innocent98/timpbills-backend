@@ -38,7 +38,6 @@ from app.core.logger import log
 from app.db.models._enums import BookPurpose, TransactionStatus, TransactionType, WalletProvider
 from app.db.models.earning import ClawbackStatus, Earning, EarningKind, EarningStatus
 from app.db.models.transaction import Transaction
-from app.db.models.wallet import Wallet
 from app.services.anchor_money_service import AnchorMoneyService
 from app.services.cashback_service import CashbackService
 from app.services.transaction_service import TransactionService
@@ -363,10 +362,23 @@ class EarnService:
             if last.status in (TransactionStatus.pending, TransactionStatus.processing):
                 self._db.rollback()
                 return "inflight"
-        wallet = self._db.query(Wallet).filter(Wallet.user_id == user_id).first()
-        if wallet is None or Decimal(wallet.balance) < amount:
+        # A CHECKED debit, not a forced one: taking cashback back can wait, so it
+        # never reaches money on hold, set aside in a pocket, or already promised
+        # to Anchor. Short of free money it waits for the next sweep (C3 plan:
+        # never a negative balance, never a dip into pockets).
+        on_anchor = anchor.uses_anchor(user_id)
+        free = (
+            anchor.spendable_now(user_id)
+            if on_anchor
+            else self._wallet.available_balance(user_id=user_id)
+        )
+        if free < amount:
             self._db.rollback()
-            log.warning("earn: clawback short on funds, deferring earning=%s", earning_id)
+            log.warning(
+                "earn: clawback short of free funds (holds, pockets or in flight), "
+                "deferring earning=%s",
+                earning_id,
+            )
             return "short"
         meta = {"earning_id": str(earning_id), "title": CLAWBACK_TITLE, "kind": "cashback"}
         tx = self._tx.create(
@@ -376,7 +388,7 @@ class EarnService:
             meta=meta,
             commit=False,
         )
-        if anchor.uses_anchor(user_id):
+        if on_anchor:
             self._tx.transition(
                 tx, to_status=TransactionStatus.processing, reason="earn_clawback", commit=False
             )
@@ -389,6 +401,7 @@ class EarnService:
                 amount=amount,
                 commit=False,
                 expected_provider=WalletProvider.paystack,
+                respect_holds=True,  # checked under the row lock: holds and pockets
             )
         except (InsufficientBalance, WalletProviderChanged):
             self._db.rollback()
