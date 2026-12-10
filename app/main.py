@@ -11,6 +11,7 @@ from app.core.limiter import limiter
 from app.core.logger import log
 from app.core.sentry_setup import setup_sentry
 from app.middleware.admin_contact_mask import AdminContactMaskMiddleware
+from app.middleware.body_size_limit import BodySizeLimitMiddleware
 from app.middleware.error_handler import install_error_handlers
 from app.middleware.request_context import RequestContextMiddleware
 from app.middleware.request_id import RequestIdMiddleware
@@ -62,6 +63,8 @@ app.add_middleware(RequestContextMiddleware)
 # Masks customer contact details in admin responses for roles without
 # users.view (reads the role require_admin records in request.state).
 app.add_middleware(AdminContactMaskMiddleware)
+# Business B3: refuse an oversized document upload before it is spooled.
+app.add_middleware(BodySizeLimitMiddleware)
 
 # CORS middleware
 app.add_middleware(
