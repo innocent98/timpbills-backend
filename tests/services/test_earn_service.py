@@ -10,6 +10,7 @@ import pytest
 from app.core.config import settings
 from app.db.models._enums import (
     BookPurpose,
+    BookStatus,
     TransactionStatus,
     TransactionType,
     WalletProvider,
@@ -264,6 +265,7 @@ def test_refund_after_the_move_claws_back_from_a_paystack_wallet(db_session, cas
         "inflight": 0,
         "short": 0,
         "waiting": 0,
+        "stuck": 0,
     }
 
 
@@ -398,6 +400,58 @@ def test_clawback_waits_rather_than_take_held_or_pocket_money(db_session, anchor
         db_session.query(WalletHold).update({"amount": D("100")})
         db_session.commit()
     assert svc.process_clawbacks()["staged" if anchor else "done"] == 1
+
+
+def _settled_anchor_clawback(db):
+    user = _user(db, balance="100", anchor=True)
+    e, move_tx = _moved_then_refunded(db, user)
+    move_tx.status = TransactionStatus.success
+    db.query(Wallet).filter(Wallet.user_id == user.id).update({"balance": D("130")})
+    db.commit()
+    return user, e
+
+
+def _claws(db):
+    return (
+        db.query(Transaction)
+        .filter(Transaction.type == TransactionType.reward_clawback)
+        .order_by(Transaction.created_at)
+        .all()
+    )
+
+
+def test_clawback_waits_while_the_wallet_is_migrating_to_anchor(db_session):
+    """Mid migration the mirror counts money Anchor does not hold yet: a
+    clawback then would only fail at Anchor (Opus review)."""
+    from app.db.models._enums import SpendLockReason
+
+    user, e = _settled_anchor_clawback(db_session)
+    db_session.query(Wallet).filter(Wallet.user_id == user.id).update(
+        {"spend_locked": True, "spend_locked_reason": SpendLockReason.migrating}
+    )
+    db_session.commit()
+    assert EarnService(db_session).process_clawbacks()["waiting"] == 1
+    assert _claws(db_session) == []
+
+
+def test_a_clawback_anchor_keeps_refusing_stops_after_three_attempts(db_session):
+    """Each failed Anchor attempt is retried by the next sweep, but not
+    forever: after three failures the sweep stops and raises an ops alert."""
+    user, e = _settled_anchor_clawback(db_session)
+    svc = EarnService(db_session)
+    for attempt in range(1, 4):
+        assert svc.process_clawbacks()["staged"] == 1
+        claws = _claws(db_session)
+        assert len(claws) == attempt
+        claws[-1].status = TransactionStatus.failed  # what settle does on FAILED
+        db_session.query(AnchorBookTransfer).filter(
+            AnchorBookTransfer.transaction_id == claws[-1].id
+        ).update({"status": BookStatus.failed})
+        db_session.commit()
+    assert svc.process_clawbacks()["stuck"] == 1
+    assert len(_claws(db_session)) == 3
+    db_session.expire_all()
+    assert db_session.get(Earning, e.id).clawback_status == "pending"
 
 
 # ── sweeps ───────────────────────────────────────────────────────────────
