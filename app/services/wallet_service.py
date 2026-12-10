@@ -62,6 +62,27 @@ def live_cap_value(kyc_level: KycLevel) -> Decimal:
     return cap if cap is not None else _UNLIMITED_CAP
 
 
+class ForcedDebit(enum.StrEnum):
+    """Why a debit may go into money set aside in savings pockets (decision
+    P12). Only debits that cannot be refused name one; an ordinary customer
+    payment never does, so ``debit`` refuses it instead (lead condition 1).
+
+    * ``anchor_mirror``: the mirror of money Anchor has already moved (book
+      purchase, P2P out, NIP and its levy). Pre-checked by ``spendable_now``
+      under the money lock, so it reaches pockets only if Anchor and the mirror
+      disagreed.
+    * ``anchor_correction``: Anchor completed after we closed or refunded
+      (late completion, clawback of a refund).
+    * ``reward_clawback``: a referral reward taken back.
+    * ``refund_reversal``: a refund credited in error, taken back.
+    """
+
+    anchor_mirror = "anchor_mirror"
+    anchor_correction = "anchor_correction"
+    reward_clawback = "reward_clawback"
+    refund_reversal = "refund_reversal"
+
+
 class InsufficientBalance(Exception):
     pass
 
@@ -258,8 +279,15 @@ class WalletService:
         paystack_rail_only: bool = False,
         expected_provider: WalletProvider | None = None,
         respect_holds: bool = False,
+        forced: ForcedDebit | None = None,
     ) -> Decimal:
         """Debit atomically. Raises InsufficientBalance.
+
+        Savings pockets: a debit that would leave the balance below
+        ``pockets_total`` is refused (``InsufficientBalance``, nothing moves)
+        unless the caller names why it cannot be refused (``forced``). A forced
+        debit then takes the gap back from pockets under this row lock
+        (``cover_shortfall``), which alerts ops with the cause.
 
         ``respect_holds`` (AML Task 6b): a customer-started spend checks the
         AVAILABLE balance (balance minus active wallet holds) under the same row
@@ -316,18 +344,31 @@ class WalletService:
             raise WalletKeyAlreadyApplied(idempotency_key)
         if w is None or w.balance < amount:
             raise InsufficientBalance()
-        if respect_holds and w.balance - self.held_total(user_id=user_id) < amount:
+        if forced is None and w.balance - (w.pockets_total or 0) < amount:
+            # Money set aside in pockets is never spent by an ordinary debit,
+            # whatever the caller asked about holds.
+            raise InsufficientBalance()
+        if (
+            respect_holds
+            and w.balance - self.held_total(user_id=user_id) - (w.pockets_total or 0) < amount
+        ):
             raise InsufficientBalance()
         if idempotency_key is not None:
-            self._db.add(
-                WalletCreditKey(key=idempotency_key, user_id=user_id, amount=amount)
-            )
+            self._db.add(WalletCreditKey(key=idempotency_key, user_id=user_id, amount=amount))
             try:
                 self._db.flush()
             except IntegrityError:
                 self._db.rollback()
                 raise WalletKeyAlreadyApplied(idempotency_key) from None
         w.balance = w.balance - amount
+        if (w.pockets_total or 0) > w.balance:
+            # Only reachable with ``forced`` (or a ledger that had already
+            # drifted, where ``forced`` is set too, since anything else was
+            # refused above): take the gap back from pockets under this same
+            # row lock (decision P12).
+            from app.services.pocket_service import cover_shortfall  # noqa: PLC0415
+
+            cover_shortfall(self._db, w, cause=forced)
         if commit:
             self._db.commit()
         else:
@@ -428,14 +469,35 @@ class WalletService:
         )
         return Decimal(total or 0).quantize(Decimal("0.01"))
 
-    def available_balance(self, *, user_id: UUID, now: datetime | None = None) -> Decimal:
-        """Balance minus active wallet holds, never below zero. The one helper
-        every outbound pre-check uses (plan 4.2), so a partial hold stops
-        exactly the held amount on every rail and leaves the rest spendable."""
-        w = self._db.query(Wallet.balance).filter(Wallet.user_id == user_id).first()
-        balance = Decimal(w[0]) if w is not None else Decimal("0.00")
-        available = balance - self.held_total(user_id=user_id, now=now)
-        return max(available, Decimal("0.00"))
+    def available_balance(
+        self, *, user_id: UUID, now: datetime | None = None, shown: bool = False
+    ) -> Decimal:
+        """Balance minus active wallet holds minus money set aside in savings
+        pockets, never below zero. The one place that subtracts everything not
+        spendable (AML plan 4.2, pockets plan 4.1): every outbound pre-check
+        uses it, so a partial hold stops exactly the held amount on every rail
+        and pocket money is never spendable.
+
+        ``shown=True`` is the figure the customer is shown: only the holds they
+        were told about are subtracted, so a silent hold (notify off) cannot be
+        inferred from ``balance - available`` (AML N5). Spending into it still
+        gets the plain 402. Never use ``shown=True`` for a spend check. Its uses
+        are the wallet and pocket answers, and the savings pocket deposit cap:
+        pocket money stays in the account, so the hold is not weakened, and a
+        free, reversible move must not reveal a silent hold."""
+        w = (
+            self._db.query(Wallet.balance, Wallet.pockets_total)
+            .filter(Wallet.user_id == user_id)
+            .first()
+        )
+        if w is None:
+            return Decimal("0.00")
+        held = (
+            self.notified_held_total(user_id=user_id, now=now)
+            if shown
+            else self.held_total(user_id=user_id, now=now)
+        )
+        return max(Decimal(w[0]) - held - Decimal(w[1] or 0), Decimal("0.00"))
 
     def raise_if_spend_locked(self, *, user_id: UUID) -> None:
         """Guard for every outbound money-move. Raises ``AccountRestricted``

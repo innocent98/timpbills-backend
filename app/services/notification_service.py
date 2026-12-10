@@ -144,6 +144,9 @@ class NotificationEvent(str, Enum):
     transfer_blocked                = "transfer_blocked"
     funds_on_hold                   = "funds_on_hold"
     funds_hold_released             = "funds_hold_released"
+    # Savings pockets (decision P12): money moved back from pockets to cover a
+    # balance correction. Neutral words, push and inbox only.
+    pocket_shortfall                = "pocket_shortfall"
 
 
 # ─── Notification categories (Sprint 5c · Task 5.2) ─────────────────────────
@@ -222,6 +225,7 @@ EVENT_CATEGORY: dict[NotificationEvent, NotificationCategory] = {
     NotificationEvent.transfer_blocked: NotificationCategory.security,
     NotificationEvent.funds_on_hold: NotificationCategory.security,
     NotificationEvent.funds_hold_released: NotificationCategory.security,
+    NotificationEvent.pocket_shortfall: NotificationCategory.transaction_alerts,
 }
 
 
@@ -612,6 +616,12 @@ def _push_copy(event: NotificationEvent, ctx: dict[str, Any]) -> _PushCopy | Non
     if event in ACCESS_COPY:
         title, body = ACCESS_COPY[event]
         return _PushCopy(title=title, body=body)
+    if event is NotificationEvent.pocket_shortfall:
+        return _PushCopy(
+            title="Money moved from your pockets",
+            body=f"We moved ₦{ctx['amount']} from your pockets back to your balance "
+                 "to cover a balance correction.",
+        )
     if event is NotificationEvent.bank_transfer_successful:
         return _PushCopy(
             title="Transfer successful",

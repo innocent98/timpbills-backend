@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
 from redis.exceptions import RedisError, WatchError
-from sqlalchemy import event, select
+from sqlalchemy import event, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -85,6 +85,7 @@ from app.services.p2p_recipient_service import display_name
 from app.services.transaction_gate import TransactionGate
 from app.services.transaction_service import InvalidStateTransition, TransactionService
 from app.services.wallet_service import (
+    ForcedDebit,
     InsufficientBalance,
     OverCapPolicy,
     WalletKeyAlreadyApplied,
@@ -427,7 +428,7 @@ class AnchorMoneyService:
             raise
 
         wallet = self._db.query(Wallet).filter(Wallet.user_id == user_id).first()
-        if wallet is None or self._wallet.available_balance(user_id=user_id) < amount:
+        if wallet is None or self.spendable_now(user_id) < amount:
             self._fail_tx(tx, "insufficient_balance_before_anchor")
             return DebitResult(DebitOutcome.failed, CODE_INSUFFICIENT)
 
@@ -653,7 +654,13 @@ class AnchorMoneyService:
             raise BookRaceLost(key)
         payment = self._add_payment(tx_id, key)
         try:
-            self._wallet.debit(user_id=user_id, amount=amount, idempotency_key=key, commit=False)
+            self._wallet.debit(
+                user_id=user_id,
+                amount=amount,
+                idempotency_key=key,
+                commit=False,
+                forced=ForcedDebit.anchor_mirror,
+            )
         except InsufficientBalance:
             self._db.rollback()
             raise
@@ -717,6 +724,53 @@ class AnchorMoneyService:
             )
             .first()
             is not None
+        )
+
+    def in_flight_outbound_total(self, user_id: UUID) -> Decimal:
+        """Money already promised to Anchor that the mirror has not debited yet
+        (savings pockets plan 4.3, Review Focus 1): book debits and user to user
+        sends still ``queued`` or ``sending`` (the mirror is debited when they
+        complete), and NIP transfers still ``sending`` (an accepted one is
+        already debited, with its stamp duty). A NIP row's fee is left out: the
+        fee is its own book debit, paid and mirrored before the NIP row exists
+        (while it is still in flight, its book row counts). A balance move
+        between Paystack and Anchor is not money out. Counted by the pocket
+        deposit and ``spendable_now`` so a send whose outcome is unknown and a
+        new move cannot together promise more than the account holds."""
+        book = (
+            self._db.query(func.coalesce(func.sum(AnchorBookTransfer.amount_kobo), 0))
+            .filter(
+                AnchorBookTransfer.user_id == user_id,
+                AnchorBookTransfer.direction.in_((BookDirection.debit, BookDirection.transfer)),
+                AnchorBookTransfer.status.in_((BookStatus.queued, BookStatus.sending)),
+                AnchorBookTransfer.purpose != BookPurpose.migration,
+            )
+            .scalar()
+        )
+        nip = (
+            self._db.query(
+                func.coalesce(
+                    func.sum(AnchorNipTransfer.amount_kobo + AnchorNipTransfer.levy_kobo),
+                    0,
+                )
+            )
+            .filter(
+                AnchorNipTransfer.user_id == user_id,
+                AnchorNipTransfer.status == NipStatus.sending,
+            )
+            .scalar()
+        )
+        return (Decimal(int(book or 0) + int(nip or 0)) / 100).quantize(Decimal("0.01"))
+
+    def spendable_now(self, user_id: UUID) -> Decimal:
+        """What a new outbound may take: ``available_balance`` (balance minus
+        holds minus pockets) minus money already promised to Anchor that the
+        mirror has not debited yet. Anchor cannot see holds or pockets, so its
+        own balance check no longer backs ours: without the in flight part, a
+        purchase started while another is still ``sending`` could spend held
+        or pocket money (pockets P2 review, finding 1)."""
+        return self._wallet.available_balance(user_id=user_id) - self.in_flight_outbound_total(
+            user_id
         )
 
     @asynccontextmanager
@@ -831,7 +885,7 @@ class AnchorMoneyService:
         sender = self._db.get(User, sender_id)
         OutboundLimitService(self._db, now=self._now).check(sender, amount)
         wallet = self._db.query(Wallet).filter(Wallet.user_id == sender_id).first()
-        if wallet is None or self._wallet.available_balance(user_id=sender_id) < amount:
+        if wallet is None or self.spendable_now(sender_id) < amount:
             raise InsufficientBalance()
         # AML 6b: the last check before anything is written (held: nothing moves).
         TransactionGate(self._db, now=self._now()).enforce(
@@ -1034,7 +1088,11 @@ class AnchorMoneyService:
         out_payment = self._add_payment(tx.id, key_out)
         try:
             self._wallet.debit(
-                user_id=sender_id, amount=amount, idempotency_key=key_out, commit=False
+                user_id=sender_id,
+                amount=amount,
+                idempotency_key=key_out,
+                commit=False,
+                forced=ForcedDebit.anchor_mirror,
             )
         except InsufficientBalance:
             self._db.rollback()
@@ -2032,7 +2090,11 @@ class AnchorMoneyService:
                 payment = self._add_payment(tx.id, key)
             try:
                 self._wallet.debit(
-                    user_id=user_id, amount=amount, idempotency_key=key, commit=False
+                    user_id=user_id,
+                    amount=amount,
+                    idempotency_key=key,
+                    commit=False,
+                    forced=ForcedDebit.anchor_correction,
                 )
             except InsufficientBalance:
                 self._db.rollback()
@@ -2131,7 +2193,11 @@ class AnchorMoneyService:
                 payment = self._add_payment(tx.id, key)
             try:
                 self._wallet.debit(
-                    user_id=claim.user_id, amount=amount, idempotency_key=key, commit=False
+                    user_id=claim.user_id,
+                    amount=amount,
+                    idempotency_key=key,
+                    commit=False,
+                    forced=ForcedDebit.anchor_correction,
                 )
             except InsufficientBalance:
                 self._db.rollback()
