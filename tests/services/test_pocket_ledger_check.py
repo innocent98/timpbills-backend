@@ -32,9 +32,11 @@ async def _moves(env):
     await svc.deposit(env.a, phone.id, "1000", key="d2")
     await svc.withdraw(env.a, rent.id, "500", key="w1")
     await svc.close(env.a, phone.id)
-    from app.services.wallet_service import WalletService
+    from app.services.wallet_service import ForcedDebit, WalletService
 
-    WalletService(db=env.db).debit(user_id=env.a, amount=Decimal("4000.00"))  # gap 500
+    WalletService(db=env.db).debit(
+        user_id=env.a, amount=Decimal("4000.00"), forced=ForcedDebit.anchor_mirror
+    )  # gap 500
     return rent
 
 
