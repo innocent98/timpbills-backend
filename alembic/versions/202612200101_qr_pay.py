@@ -6,7 +6,7 @@ single-use request QRs; ``qr_business_name_events`` the audit trail of business
 name changes. Plan: docs/superpowers/plans/2026-12-10-scan-to-pay.md.
 
 Revision ID: 202612200101
-Revises: 202612200002
+Revises: 202612200003
 Create Date: 2026-12-10 10:00:00.000000
 
 """
