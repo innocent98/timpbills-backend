@@ -221,6 +221,12 @@ class Settings(BaseSettings):
     EPIN_MIN_ACCOUNT_AGE_HOURS: int = 24
     EPIN_STOCK_TTL_SECONDS: int = 60
 
+    # ── Earn: cashback, referral and task rewards (plan section 8) ───────
+    # Kill switches. Off by default; turn on per environment through the env.
+    # Off means nothing new accrues: earnings already in a pot stay there.
+    CASHBACK_ENABLED: bool = False
+    TASKS_ENABLED: bool = False
+
     # ── Savings pockets (plan 2026-12-10): earmarks inside the Anchor wallet ──
     # Off until staging proves it. While off, the pocket routes answer 403
     # FEATURE_DISABLED. Limits (count, smallest deposit, smallest target) are

@@ -15,6 +15,7 @@ from app.db.models.customer_security import (  # noqa: F401
     StepUpAttempt,
     UserSecuritySettings,
 )
+from app.db.models.earning import CashbackRule, Earning  # noqa: F401
 from app.db.models.epin_pack import EpinPack  # noqa: F401
 from app.db.models.favourite import Favourite  # noqa: F401
 from app.db.models.inbox_notification import InboxNotification  # noqa: F401
