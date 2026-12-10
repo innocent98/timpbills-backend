@@ -96,16 +96,18 @@ async def test_transactions_invalid_exclude_type_filter_400(admin_ctx, login_adm
 async def test_transactions_q_filters_by_customer_name(admin_ctx, login_admin):
     client, db, _redis = admin_ctx
     await login_admin()
-    ada = _seed_user(db, full_name="Ada Customer", email="ada@x.com", phone="+2348030000001")
+    # "Adaeze" has a non-hex letter: q also matches the hex transaction reference,
+    # so a bare "Ada" could hit a random reference and flake.
+    ada = _seed_user(db, full_name="Adaeze Customer", email="ada@x.com", phone="+2348030000001")
     bola = _seed_user(db, full_name="Bola Seller", email="bola@x.com", phone="+2348030000002")
     _seed_tx(db, ada.id, type_=TransactionType.airtime, status=TransactionStatus.success, amount="1000")
     _seed_tx(db, bola.id, type_=TransactionType.data, status=TransactionStatus.success, amount="500")
 
-    r = await client.get("/api/v1/admin/transactions?q=Ada")
+    r = await client.get("/api/v1/admin/transactions?q=Adaeze")
     assert r.status_code == 200
     data = r.json()["data"]
     assert data["total"] == 1
-    assert all(i["customer_name"] == "Ada Customer" for i in data["items"])
+    assert all(i["customer_name"] == "Adaeze Customer" for i in data["items"])
 
 
 @pytest.mark.asyncio
