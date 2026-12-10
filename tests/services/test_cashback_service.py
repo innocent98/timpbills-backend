@@ -28,6 +28,7 @@ from app.services.cashback_service import (
     quote,
     service_key_for,
     stored_commission,
+    tightest_caps,
 )
 from app.services.transaction_service import TransactionService
 from app.services.wallet_service import WalletService
@@ -410,3 +411,18 @@ def test_a_failed_bill_accrues_nothing(db_session, cashback_on):
     r = translate_response(body, request_id="R", requested=D("50"))
     _bill_svc(db_session).apply_provider_result(tx=tx, amount=tx.amount, result=r)
     assert db_session.query(Earning).count() == 0
+
+
+def test_a_cap_group_uses_its_tightest_cap_whichever_service_was_bought(db_session, cashback_on):
+    _seed_rules(db_session)
+    data = db_session.get(CashbackRule, "data")
+    data.daily_cap = D("100")  # misconfigured: airtime still says 200
+    db_session.commit()
+    user = _user(db_session)
+    svc = CashbackService(db_session)
+    a = svc.accrue(_bill(db_session, user, amount="20000", commission="800"))
+    assert a.amount == D("100.00")
+    assert tightest_caps([_rule(), _rule(daily_cap=None, monthly_cap=D("5"))]) == (
+        D("200"),
+        D("5"),
+    )

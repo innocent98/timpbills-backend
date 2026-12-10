@@ -154,6 +154,7 @@ def quote(
     commission: Decimal | None,
     used_day: Decimal = _ZERO,
     used_month: Decimal = _ZERO,
+    group_caps: tuple[Decimal | None, Decimal | None] | None = None,
 ) -> CashbackQuote:
     """Pure: the cashback for one bill given its rule and the caps already used."""
     if service_key is None:
@@ -173,11 +174,12 @@ def quote(
     commission_cap = _round(commission * Decimal(rule.max_commission_share))
     amount = min(rate_amount, commission_cap)
 
+    daily_cap, monthly_cap = group_caps or (rule.daily_cap, rule.monthly_cap)
     room = None
-    if rule.daily_cap is not None:
-        room = Decimal(rule.daily_cap) - used_day
-    if rule.monthly_cap is not None:
-        month_room = Decimal(rule.monthly_cap) - used_month
+    if daily_cap is not None:
+        room = Decimal(daily_cap) - used_day
+    if monthly_cap is not None:
+        month_room = Decimal(monthly_cap) - used_month
         room = month_room if room is None else min(room, month_room)
     outcome = Outcome.paid
     if room is not None and amount > room:
@@ -195,6 +197,13 @@ def quote(
         commission,
         commission_cap,
     )
+
+
+def tightest_caps(rules: list[CashbackRule]) -> tuple[Decimal | None, Decimal | None]:
+    """Pure: the smallest daily and monthly cap set on any of ``rules``."""
+    daily = [Decimal(r.daily_cap) for r in rules if r.daily_cap is not None]
+    monthly = [Decimal(r.monthly_cap) for r in rules if r.monthly_cap is not None]
+    return (min(daily) if daily else None, min(monthly) if monthly else None)
 
 
 # ── Service ──────────────────────────────────────────────────────────────
@@ -229,15 +238,28 @@ class CashbackService:
         used_month = total(Earning.lagos_day >= f"{month}-01", Earning.lagos_day <= f"{month}-31")
         return used_day, used_month
 
+    def group_caps(self, cap_group: str) -> tuple[Decimal | None, Decimal | None]:
+        """The tightest daily and monthly cap among the rules of a cap group, so
+        a group's limit never depends on which of its services was bought."""
+        return tightest_caps(
+            self._db.query(CashbackRule).filter(CashbackRule.cap_group == cap_group).all()
+        )
+
     def compute(self, tx: Transaction) -> CashbackQuote:
-        """The cashback this bill would earn now. Reads only, writes nothing."""
+        """The cashback this bill would earn now. Reads only, writes nothing.
+
+        Caps count by the bill's purchase day in Lagos (``tx.created_at``), not
+        the day it finished: a bill bought at 23:59 and confirmed after
+        midnight uses the earlier day's cap."""
         key = service_key_for(tx)
         rule = self.rule_for(key)
         used_day = used_month = _ZERO
+        caps = None
         if rule is not None and rule.enabled:
             used_day, used_month = self._used(
                 user_id=tx.user_id, cap_group=rule.cap_group, day=lagos_day(tx.created_at)
             )
+            caps = self.group_caps(rule.cap_group)
         return quote(
             service_key=key,
             rule=rule,
@@ -245,6 +267,7 @@ class CashbackService:
             commission=stored_commission(tx),
             used_day=used_day,
             used_month=used_month,
+            group_caps=caps,
         )
 
     def _existing(self, tx: Transaction) -> Earning | None:
