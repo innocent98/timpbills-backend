@@ -13,6 +13,11 @@ class WalletResponse(BaseModel):
     bank_transfers_enabled: bool = False
     spend_locked: bool = False
     spend_locked_reason: str | None = None
+    # AML Task 6b: balance minus the holds the customer was told about, and
+    # those holds' total (a neutral line, no reason). A silent hold is in
+    # neither; spending into it gets the plain 402 INSUFFICIENT_BALANCE.
+    available_balance: Decimal | None = None
+    amount_on_hold: Decimal = Decimal("0.00")
 
 
 class FundWalletRequest(BaseModel):

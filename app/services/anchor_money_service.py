@@ -82,6 +82,7 @@ from app.services.narration import clean_narration
 from app.services.outbound_limit_service import MIN_TRANSFER, OutboundLimitService
 from app.services.p2p_errors import AccountNotReady, RecipientNotFound
 from app.services.p2p_recipient_service import display_name
+from app.services.transaction_gate import TransactionGate
 from app.services.transaction_service import InvalidStateTransition, TransactionService
 from app.services.wallet_service import (
     InsufficientBalance,
@@ -426,7 +427,7 @@ class AnchorMoneyService:
             raise
 
         wallet = self._db.query(Wallet).filter(Wallet.user_id == user_id).first()
-        if wallet is None or wallet.balance < amount:
+        if wallet is None or self._wallet.available_balance(user_id=user_id) < amount:
             self._fail_tx(tx, "insufficient_balance_before_anchor")
             return DebitResult(DebitOutcome.failed, CODE_INSUFFICIENT)
 
@@ -443,6 +444,17 @@ class AnchorMoneyService:
             self._fail_tx(tx, "anchor_master_unavailable")
             return DebitResult(DebitOutcome.failed, CODE_UNAVAILABLE)
 
+        # Re-check under the tx row lock: the commit above ended the read, so a
+        # sweeper or another path may have failed the tx during the lookup.
+        # The debit row is inserted in this same locked transaction, so a
+        # failer that locks the tx afterwards sees the sending row. Only the
+        # tx row is locked here (no wallet), so no lock order inversion.
+        locked_tx = self._db.execute(
+            select(Transaction)
+            .where(Transaction.id == tx_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).scalar_one_or_none()
         existing = (
             self._db.query(AnchorBookTransfer)
             .filter(
@@ -452,7 +464,14 @@ class AnchorMoneyService:
             .first()
         )
         if existing is not None:
-            return self._result_for_existing(existing)
+            res = self._result_for_existing(existing)
+            self._db.rollback()
+            return res
+        if locked_tx is None or locked_tx.status != TransactionStatus.pending:
+            status = None if locked_tx is None else locked_tx.status.value
+            self._db.rollback()
+            log.warning("anchor_debit_tx_not_pending tx=%s status=%s", tx_ref, status)
+            return DebitResult(DebitOutcome.failed, CODE_UNAVAILABLE)
 
         row = AnchorBookTransfer(
             id=uuid4(),
@@ -812,8 +831,16 @@ class AnchorMoneyService:
         sender = self._db.get(User, sender_id)
         OutboundLimitService(self._db, now=self._now).check(sender, amount)
         wallet = self._db.query(Wallet).filter(Wallet.user_id == sender_id).first()
-        if wallet is None or wallet.balance < amount:
+        if wallet is None or self._wallet.available_balance(user_id=sender_id) < amount:
             raise InsufficientBalance()
+        # AML 6b: the last check before anything is written (held: nothing moves).
+        TransactionGate(self._db, now=self._now()).enforce(
+            user_id=sender_id,
+            rail="p2p",
+            amount=amount,
+            counterparty_key=facts.user_counterparty(recipient_id).key,
+            counterparty_name=recipient_name,
+        )
         src_id = self._deposit_account_id(sender_id)
         dst_id = self._deposit_account_id(recipient_id)
         if src_id is None:

@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/transactions/202612100948TMP97c274C0W5Q49FCQ/flag",
+    "headers": {
+      "X-CSRF-Token": "<csrf-token>"
+    },
+    "body": {
+      "flag_type": "suspicious",
+      "reason": "Bought right after the review ended"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "202612100948TMP97c274C0W5Q49FCQ",
+        "flags": [
+          {
+            "id": "061a1902-ef37-4549-8a90-bba19a59efd8",
+            "flag_type": "suspicious",
+            "reason": "Bought right after the review ended",
+            "set_by": "2888b88b-badb-40fa-a411-702105bb345b",
+            "created_at": "2026-12-10T08:48:42.566826+00:00",
+            "cleared_at": null,
+            "cleared_by": null,
+            "clear_reason": null
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "c3a63a3b0ce843c5a01c6fe8fe32456d"
+    }
+  }
+}

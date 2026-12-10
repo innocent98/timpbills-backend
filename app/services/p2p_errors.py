@@ -26,6 +26,7 @@ from app.services.anchor_money_errors import (
     RequestNotOpen,
     SelfTransfer,
     WalletFrozenUntilBvn,
+    spend_locked_details,
     spend_locked_error,
 )
 from app.services.narration import NarrationTooLong
@@ -219,7 +220,11 @@ def p2p_money_http_error(exc: Exception) -> HTTPException:
     if isinstance(exc, PaymentDeclined):
         return _coded(422, "PAYMENT_DECLINED", PAYMENT_DECLINED_MESSAGE)
     if isinstance(exc, WalletSpendLocked):
-        return _coded(*spend_locked_error(exc))
+        http = _coded(*spend_locked_error(exc))
+        details = spend_locked_details(exc)
+        if details:
+            http.detail["details"] = details  # type: ignore[index]
+        return http
     if isinstance(exc, PurchaseInFlight):
         return _coded(409, "TX_IN_FLIGHT", TX_IN_FLIGHT_MESSAGE)
     if isinstance(exc, RecipientUnavailable):

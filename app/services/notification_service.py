@@ -137,6 +137,13 @@ class NotificationEvent(str, Enum):
     account_restricted              = "account_restricted"
     account_suspended               = "account_suspended"
     account_reactivated             = "account_reactivated"
+    # AML Task 6b: payment holds and wallet holds. Same neutral rules.
+    transfer_under_review           = "transfer_under_review"
+    protection_weakening_scheduled  = "protection_weakening_scheduled"
+    transfer_released               = "transfer_released"
+    transfer_blocked                = "transfer_blocked"
+    funds_on_hold                   = "funds_on_hold"
+    funds_hold_released             = "funds_hold_released"
 
 
 # ─── Notification categories (Sprint 5c · Task 5.2) ─────────────────────────
@@ -209,6 +216,12 @@ EVENT_CATEGORY: dict[NotificationEvent, NotificationCategory] = {
     NotificationEvent.account_restricted:          NotificationCategory.security,
     NotificationEvent.account_suspended:           NotificationCategory.security,
     NotificationEvent.account_reactivated:         NotificationCategory.security,
+    NotificationEvent.transfer_under_review: NotificationCategory.security,
+    NotificationEvent.protection_weakening_scheduled: NotificationCategory.security,
+    NotificationEvent.transfer_released: NotificationCategory.security,
+    NotificationEvent.transfer_blocked: NotificationCategory.security,
+    NotificationEvent.funds_on_hold: NotificationCategory.security,
+    NotificationEvent.funds_hold_released: NotificationCategory.security,
 }
 
 
@@ -259,6 +272,30 @@ ACCESS_COPY: dict[NotificationEvent, tuple[str, str]] = {
     NotificationEvent.account_reactivated: (
         "Your account is active again",
         "Your account is active again. Thank you for your patience.",
+    ),
+    NotificationEvent.protection_weakening_scheduled: (
+        "A protection on your account is changing",
+        "You asked to turn off or loosen Night Shield or Large amount check. It takes effect in 12 hours. If this was not you, turn it back on in the app now and contact support.",
+    ),
+    NotificationEvent.transfer_under_review: (
+        "Your transfer is paused",
+        "This transfer is paused for a moment. Nothing has left your wallet. We will tell you when you can try again.",
+    ),
+    NotificationEvent.transfer_released: (
+        "You can send your transfer now",
+        "You can try the transfer again within 24 hours.",
+    ),
+    NotificationEvent.transfer_blocked: (
+        "Your transfer could not be completed",
+        "This transfer cannot be completed. Nothing has left your wallet. Please contact support.",
+    ),
+    NotificationEvent.funds_on_hold: (
+        "Part of your balance is on hold",
+        "Part of your balance is on hold. Please contact support.",
+    ),
+    NotificationEvent.funds_hold_released: (
+        "Your full balance is available",
+        "Your full balance is available again.",
     ),
 }
 
@@ -350,6 +387,12 @@ _EMAIL_TEMPLATES: dict[NotificationEvent, str | None] = {
     NotificationEvent.account_restricted:          "account_restricted",
     NotificationEvent.account_suspended:           "account_suspended",
     NotificationEvent.account_reactivated:         "account_reactivated",
+    NotificationEvent.transfer_under_review: "transfer_under_review",
+    NotificationEvent.protection_weakening_scheduled: "protection_weakening_scheduled",
+    NotificationEvent.transfer_released: "transfer_released",
+    NotificationEvent.transfer_blocked: "transfer_blocked",
+    NotificationEvent.funds_on_hold: "funds_on_hold",
+    NotificationEvent.funds_hold_released: "funds_hold_released",
 }
 
 
