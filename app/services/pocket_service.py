@@ -154,9 +154,10 @@ def clean_name(raw: Any) -> str:
 
 
 def _money(raw: Any, code: str) -> Decimal:
-    """A positive naira amount with at most two decimal places. Floats are
-    refused (they cannot carry kobo exactly); the API sends strings or ints."""
-    if isinstance(raw, bool) or not isinstance(raw, Decimal | int | str):
+    """A positive naira amount with at most two decimal places. A JSON number
+    arrives as a float: ``str`` gives its shortest round trip text (1000.5 ->
+    "1000.5"), so it is read as the decimal the app sent, never as binary."""
+    if isinstance(raw, bool) or not isinstance(raw, Decimal | int | float | str):
         raise _err(code)
     try:
         value = Decimal(str(raw).strip())

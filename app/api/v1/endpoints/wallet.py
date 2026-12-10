@@ -92,9 +92,12 @@ async def get_wallet(
         ),
         # Only holds the customer was told about are shown, in both fields: a
         # silent hold (notify off) must not be inferable from balance minus
-        # available (N5). Spending into it still gets the plain 402.
-        available_balance=max(w.balance - on_hold, Decimal("0.00")),
+        # available (N5). Spending into it still gets the plain 402. Money in
+        # savings pockets is not spendable either.
+        available_balance=svc.shown_available_balance(user_id=user.id),
         amount_on_hold=on_hold,
+        pockets_total=w.pockets_total or Decimal("0.00"),
+        pockets_enabled=bool(settings.POCKETS_ENABLED and w.provider is WalletProvider.anchor),
     )
     return success(
         body.model_dump(mode="json"),

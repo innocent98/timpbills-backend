@@ -128,7 +128,8 @@ def test_create_cleans_and_validates(env):
         ({"target_amount": "999.99"}, "POCKET_TARGET_TOO_LOW"),
         ({"target_amount": "100000000.01"}, "POCKET_TARGET_TOO_HIGH"),
         ({"target_amount": "1000.001"}, "POCKET_TARGET_INVALID"),
-        ({"target_amount": 1000.5}, "POCKET_TARGET_INVALID"),
+        ({"target_amount": 1000.555}, "POCKET_TARGET_INVALID"),
+        ({"target_amount": [1000]}, "POCKET_TARGET_INVALID"),
         ({"target_amount": "NaN"}, "POCKET_TARGET_INVALID"),
         ({"colour": "blue"}, "POCKET_COLOUR_INVALID"),
     ):
@@ -224,7 +225,7 @@ async def test_deposit_amount_rules(env):
         ("0", "POCKET_AMOUNT_INVALID"),
         ("-100", "POCKET_AMOUNT_INVALID"),
         ("100.001", "POCKET_AMOUNT_INVALID"),
-        (150.5, "POCKET_AMOUNT_INVALID"),
+        (150.555, "POCKET_AMOUNT_INVALID"),
         (True, "POCKET_AMOUNT_INVALID"),
     ):
         with pytest.raises(PocketError) as exc:
