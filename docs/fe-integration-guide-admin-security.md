@@ -444,6 +444,131 @@ And before any action (`02-access-before.json`) it has the same shape with `froz
 3. Right after a suspend, re-fetch `/access` once after 2 to 3 seconds to show the freeze; don't poll in a loop.
 4. If the account was frozen by someone else (for example in Anchor's dashboard), `frozen_by_us_at` stays null and ops gets an alert; reactivating will not lift that freeze. Nothing to show beyond the warning in point 2.
 
+## 13. Transaction search, monitoring facts and CSV export (added by the transaction facts PR, Task 6a)
+
+### 13.1 What this is, in the console's terms
+Every transaction now has a small **facts** record: which way the money went (`in`, `out` or `internal`), **who was on the other side** (another Timpbills user, or a bank account), and, when the customer did it from the app, **which phone install, ip address and app build** it came from. The transactions screen can search by those, and staff with `tx.export` can download the current search as a CSV file. Facts are written with the transaction itself, so they are there for every new transaction. Older transactions get them from a one-off backfill (device, ip and build stay empty for those).
+
+A bank account is never shown in full. The console sees the last four digits (`counterparty_mask`) and an opaque `counterparty_key` (`bank:<32 hex>`). The same bank account has the same key on every transaction, in or out and for any customer, so "show me everything with this account" is one filter. Staff can also type the full account number into the counterparty search: the backend turns it into the key and does not store what was typed.
+
+Captures: `docs/fe-integration-captures/aml-admin-local/transaction-facts/NN-*.json` (local app, scratch Postgres and Redis, 2026-12-10, script `capture_transaction_facts.py` in the folder above). In that capture the customer's card top up (`01`) and every admin call are **live**. The bank transfer, P2P pair and inbound credit were **seeded server side** through `TransactionService`, which is the same call the money services make with the same counterparty arguments. Real P2P and bank transfers need the Anchor sandbox. The admin responses do not depend on how the row was made.
+
+### 13.2 Endpoints (cookie session, as before)
+| Call | Permission | Notes |
+|---|---|---|
+| `GET /api/v1/admin/transactions` | `tx.view` | existing list, new filters and three new item fields |
+| `GET /api/v1/admin/transactions/{reference}` | `tx.view` | existing detail, new `facts` object |
+| `GET /api/v1/admin/transactions/export` | `tx.export` (super admin, finance) | **new**: CSV of the same search, every page, newest first |
+
+**New list filters** (all optional, combine with the existing `type`, `exclude_type`, `status`, `date_from`, `date_to`, `user_id`, `q`):
+
+| Query param | Meaning |
+|---|---|
+| `amount_min`, `amount_max` | naira, inclusive, plain decimal string (`"1000"`, `"45000.50"`) |
+| `direction` | `in`, `out` or `internal` (`internal` = moving a balance between our providers) |
+| `counterparty` | a Timpbills user id, a full bank account number, or a `counterparty_key` copied from a detail |
+| `device_id` | the app install id (roles with `users.view` only) |
+| `ip` | an IPv4 or IPv6 address (roles with `users.view` only) |
+| `references` | comma separated list, at most 50 |
+
+**List item, new fields** (`03`, trimmed to one item):
+```json
+{
+  "reference": "202612100912TMPBa89d49PBET61TKSA",
+  "type": "bank_transfer",
+  "status": "pending",
+  "amount": "25000.00",
+  "customer_name": "Ada Demo",
+  "created_at": "2026-12-10T08:12:00.963707+00:00",
+  "direction": "out",
+  "counterparty_name": "CHI DEMO",
+  "counterparty_mask": "******6789"
+}
+```
+That item came from `GET /api/v1/admin/transactions?counterparty=<the full placeholder account number>` (`03`).
+
+**Detail, new `facts` object.** A bank transfer (`08`):
+```json
+"facts": {
+  "direction": "out",
+  "counterparty_key": "bank:bbb80ded3a7f7cba3c42102ff8acd99c",
+  "counterparty_name": "CHI DEMO",
+  "counterparty_mask": "******6789",
+  "device_id": null,
+  "ip_address": null,
+  "app_build": null,
+  "app_platform": null,
+  "source": "live"
+}
+```
+A card top up the customer made from the app (`09`; the customer request is `01`):
+```json
+"facts": {
+  "direction": "in",
+  "counterparty_key": null,
+  "counterparty_name": null,
+  "counterparty_mask": null,
+  "device_id": "0f8fad5b-d9cb-469f-a165-70867728950e",
+  "ip_address": "127.0.0.1",
+  "app_build": 11,
+  "app_platform": "ios",
+  "source": "live"
+}
+```
+The same detail read by **finance** (no `users.view`, `18`): `device_id` and `ip_address` are `null`, everything else is the same.
+
+Copying `counterparty_key` from an inbound credit's detail (`10`) into `?counterparty=` (`11`) lists every transaction with that bank account.
+
+**CSV export** (`16`, `17`): status 200, headers `content-type: text/csv; charset=utf-8`, `content-disposition: attachment; filename="transactions-20261210-081201.csv"`, `cache-control: no-store`. First lines of `16-export-csv-superadmin.csv` (`?direction=out`):
+```
+reference,created_at,type,status,amount,fee,direction,customer_id,customer_name,counterparty_name,counterparty_mask,counterparty_key
+202612100912TMPTa89d49RQRK181VJ5,2026-12-10T08:12:00.981056+00:00,p2p_sent,pending,1500.00,0.00,out,a89d493d-7019-4877-8cb1-8c9481cec252,Ada Demo,Bola Demo,,user:3a4a288f-1a39-4ec4-b3c0-aad9e9c1f52c
+```
+The file has no email, phone, device id, ip or full account number, for every role. A cell that would start with `=`, `+`, `-`, `@`, tab or carriage return gets a leading `'`, so a spreadsheet does not run it as a formula. Each download writes an audit row `tx.export` with the filters and the row count.
+
+### 13.3 Field-nesting traps
+- `direction`, `counterparty_name` and `counterparty_mask` sit **on the list item**. On the detail they are **inside `facts`**, together with `counterparty_key`, device, ip and build. The list has no `counterparty_key`.
+- `facts` is **`null`** (not an object with nulls) for a transaction the backfill has not reached yet. On the list, the same case shows `direction: null`.
+- `counterparty_key` is `null` for bills, gift cards, fees, rewards, card top ups and for old inbound credits (only the masked number was ever kept for those). Don't show a "find similar" link when it is null.
+- `counterparty_mask` has one star per hidden digit (`******6789`). The customer-facing transaction meta for inbound credits uses `****6789`. Don't compare the two strings.
+- `device_id`, `ip_address`, `app_build` and `app_platform` are filled only on rows **the customer themself started** in the app: money out (bills, transfers, gift cards, fees) and card top ups. The recipient's row of a P2P transfer, inbound bank credits, refunds and anything a background job creates have them `null`. `ip_address` is stored in canonical form (an IPv4-mapped IPv6 address becomes plain IPv4), the same form the `ip` filter uses.
+- `source` is `live` (written with the transaction) or `backfill` (written later; device fields always null).
+- `amount_min` and `amount_max` are **strings in the query**, compared inclusively.
+
+### 13.4 Errors the console must handle (exact strings from the captures)
+| When | Status | `error.code` | `error.message` |
+|---|---|---|---|
+| bad amount (`NaN`, negative, not a number, too large, more than 2 decimal places) (`12`) | 400 | `INVALID_FILTER` | `Invalid value for amount_min` (or `amount_max`) |
+| bad direction (`13`) | 400 | `INVALID_FILTER` | `Invalid value for direction` |
+| counterparty that is not a user id, account number or key (`14`) | 400 | `INVALID_FILTER` | `Invalid value for counterparty` |
+| bad ip (`15`) | 400 | `INVALID_FILTER` | `Invalid value for ip` |
+| more than 50 references, or one longer than 64 characters | 400 | `INVALID_FILTER` | `Invalid value for references` (**not captured live**: `tests/api/test_admin_transactions_search.py::test_filter_reference_list`) |
+| finance searching by device or ip (`19`) | 403 | `FILTER_NOT_ALLOWED` | `Your role cannot search by device or ip address.` |
+| export by a role without `tx.export` (support, compliance) (`20`) | 403 | `ADMIN_FORBIDDEN` | `Your role does not allow this action` (with `details.permission: "tx.export"`) |
+| export of more than 10,000 rows | 422 | `EXPORT_TOO_LARGE` | `<n> transactions match. Narrow the filters to 10000 or fewer.` with `details: {"total": n, "max_rows": 10000}` (**not captured live**: needs 10,001 rows; `test_export_too_large_is_refused` lowers the cap) |
+
+### 13.5 UX instructions for the console
+1. Show the counterparty column as `counterparty_name` plus `counterparty_mask` when present ("CHI DEMO ******6789"). Never ask the backend for the full number; it will not give it.
+2. On the transaction detail, when `facts.counterparty_key` is set, add a link "All transactions with this counterparty" that opens the list with `?counterparty=<counterparty_key>`.
+3. The counterparty search box accepts a full account number, a user id, or a pasted key. Explain this in the placeholder text. A 400 `Invalid value for counterparty` means the text is none of those.
+4. Hide the device and ip filters and columns for roles without `users.view` (finance). Calling them anyway gets 403 `FILTER_NOT_ALLOWED`.
+5. Show the export button only for roles with `tx.export` (from `/me` permissions). On 422 `EXPORT_TOO_LARGE`, show the message and the total and ask the user to narrow the date range. The download is audited; say so next to the button ("Downloads are logged").
+6. When `facts` is `null` or `source` is `backfill`, show "No device data for this transaction" rather than empty cells.
+
+### 13.6 For the mobile app: send `X-Device-Id` (plan N14)
+Send `X-Device-Id: <random UUID generated once per install, kept in secure storage>` on **every** request, next to the existing `X-App-Version` and `X-App-Platform`. It carries no personal data and is never used to sign in. The backend accepts 8 to 64 letters, digits and hyphens and silently drops anything else. No new error codes, and nothing changes for an app that does not send it (its facts just have `device_id: null`). Captured live, request `01` (headers as sent, secrets as placeholders):
+```json
+{
+  "Authorization": "Bearer <access-token>",
+  "X-Device-Id": "0f8fad5b-d9cb-469f-a165-70867728950e",
+  "X-App-Version": "1.2.8+11",
+  "X-App-Platform": "ios",
+  "X-Pin-Token": "<pin-token>",
+  "Idempotency-Key": "<uuid>"
+}
+```
+The response to `POST /api/v1/wallet/fund` is unchanged (200). The resulting transaction's facts are `09` above.
+
 ## 10. Verification table
 | Behaviour | Status |
 |---|---|
@@ -478,6 +603,11 @@ And before any action (`02-access-before.json`) it has the same shape with `froz
 | Freeze failure stored as `last_error` with an ops alert, daily reconcile repairing drift (dashboard unfreeze, missed sync, stored failure), never lifting a freeze we did not place, `account.frozen`, `account.unfrozen` and `account.closed` webhooks (compare and alert only) | **not captured live** (would need Anchor to fail on demand, or a dashboard action, or webhooks whose payload is not documented); verified by `tests/services/test_anchor_frozen_reconcile.py` and `tests/integrations/test_anchor_unfreeze.py` with a fake built from the sandbox captures in `docs/research/anchor-sandbox-freeze-unfreeze.md` |
 | The customer's push during the capture | failed in the capture worker only (no push keys with fake providers off); not part of this feature |
 | Privileged admin creation: 202, identical repeat 409, different-case email 409, same email with another role 409, withdraw, new request 202 | **verified live** (local app, scratch Postgres 17 and Redis, 2026-12-09; `admin-create-dedupe/` captures; script `capture_admin_create_dedupe.py`) |
+| Transaction search: list with `direction` / `counterparty_name` / `counterparty_mask`, filter by typed account number, by user id, by direction and amount range, by device, by reference list, by a key copied from a detail; detail `facts` for a bank transfer, an inbound credit and an app top up with device, ip and build; finance detail with device and ip `null`; finance device filter 403 `FILTER_NOT_ALLOWED`; bad amount, direction, counterparty and ip 400; CSV export as super admin and as finance (no contact columns), support 403 | **verified live** (local app, scratch Postgres and Redis, 2026-12-10; `transaction-facts/` captures; script `capture_transaction_facts.py`). The bank transfer, P2P pair and inbound credit were **seeded** through `TransactionService` (same call and arguments as the money services); the top up and every admin call are live |
+| `user_devices` row written by the top up request; `tx.export` audit rows with filters and row count | **verified live** with psql on the scratch database (same run) |
+| Backfill script dry run, `--apply`, no-op rerun | **verified live** on the scratch database (same run; `transaction-facts/backfill-run.txt`) |
+| Facts written by the real P2P, bank transfer, NIP inbound and inbound payment services; facts and transaction roll back together; device fields never on another user's row; hourly device write; daily missing-facts alert; `EXPORT_TOO_LARGE`; formula cells neutralised; reference list limit | **not captured live**; verified by `tests/services/test_transaction_facts_service.py`, `tests/services/test_anchor_money_service_{p2p,bank}.py`, `tests/services/test_anchor_inbound*_service.py`, `tests/services/test_user_device_service.py`, `tests/workers/test_aml_tasks.py`, `tests/api/test_admin_transactions_search.py` |
+| Staging | **not run on staging** (transaction facts); local only |
 
 ## 12. Confirmed on staging (2026-12-09)
 

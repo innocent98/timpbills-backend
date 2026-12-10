@@ -1,0 +1,21 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/transactions?direction=sideways",
+    "headers": null,
+    "body": null
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "INVALID_FILTER",
+        "message": "Invalid value for direction",
+        "details": null
+      },
+      "request_id": "a545fdc212664565a29011f6bd9cfb47"
+    }
+  }
+}
