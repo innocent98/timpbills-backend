@@ -25,6 +25,9 @@ MONEY_ROUTES = [
     ("get", "/api/v1/transfers/banks"),
     ("get", "/api/v1/account/bank"),
     ("post", "/api/v1/kyc/verify/start"),
+    ("post", "/api/v1/pockets"),
+    ("post", "/api/v1/pockets/00000000-0000-0000-0000-000000000001/deposits"),
+    ("post", "/api/v1/pockets/00000000-0000-0000-0000-000000000001/withdrawals"),
 ]
 
 NON_MONEY_ROUTES = [

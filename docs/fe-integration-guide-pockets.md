@@ -1,0 +1,342 @@
+# FE integration guide: Savings pockets
+
+> Backend tasks P2 (#151) and P3. Every body below is copied from a real response captured against the running app (local, fake providers): `docs/fe-integration-captures/pockets-local/captures/NN-name.json`, written by `capture_pockets.py` in the same folder. IDs, references and timestamps are from that run. Tokens are shown as `<access-token>` and `<pin-token>` placeholders. Staging captures follow when the flag is turned on in staging (P7).
+
+## What the feature is
+
+A **pocket** is money the customer sets aside for a goal ("Rent", "New phone"). It never leaves their account and **earns nothing**: never show or imply interest. Money moves in two ways:
+
+- **Add money**: balance → pocket. Needs the PIN.
+- **Move back**: pocket → balance. No PIN, and it always works, even when pockets are switched off.
+
+Deleting a pocket moves whatever is in it back to the balance in the same step.
+
+What changes on Home: the account still holds the same money, but pocket money is no longer spendable. Show `available_balance` as the spendable figure and `pockets_total` as "Saved". See the traps below before using `balance` anywhere.
+
+## Auth, headers, envelope
+
+All routes need the normal access token (`Authorization: Bearer <access-token>`).
+
+| Route | `Idempotency-Key` | `X-Pin-Token` | App version gate (426) |
+|---|---|---|---|
+| `GET /api/v1/pockets` | | | |
+| `GET /api/v1/pockets/{id}` | | | |
+| `POST /api/v1/pockets` (create) | required | | yes |
+| `PATCH /api/v1/pockets/{id}` (edit) | | | |
+| `POST /api/v1/pockets/{id}/deposits` (add money) | required | **required** | yes |
+| `POST /api/v1/pockets/{id}/withdrawals` (move back) | required | | yes |
+| `DELETE /api/v1/pockets/{id}` | | | yes |
+
+- **PIN:** get a token from `POST /api/v1/auth/pin/verify` (scope money ops, as for sends), then send it as the `X-Pin-Token` header. Never put the PIN in the body.
+- **Idempotency-Key:** a new UUID per user action. Reuse the same key when retrying the same action after a timeout; the backend then returns the first result (see replay below).
+- **Envelope:** success is `{"success": true, "data": {...}, "error": null, "request_id": "..."}`. Errors are `{"success": false, "data": null, "error": {"code", "message", "details"}, "request_id"}`. Show `error.message` and branch on `error.code`.
+- **Amounts:** send strings like `"5000"` or `"1500.50"`, with at most 2 decimals. JSON numbers are accepted too, but strings avoid float surprises. Every amount comes back as a 2 decimal string.
+
+## Home: `GET /api/v1/wallet` (new fields)
+
+Captured before any pocket existed (`01-wallet-before.json`), then after ₦5,000 went into a pocket (`14-wallet-after-deposit.json`):
+
+```json
+{
+  "balance": "50000.00", "balance_cap": "500000.00", "currency": "NGN", "provider": "anchor",
+  "card_funding_enabled": false, "frozen_until_bvn": false, "bank_transfers_enabled": false,
+  "spend_locked": false, "spend_locked_reason": null,
+  "available_balance": "45000.00", "amount_on_hold": "0.00",
+  "pockets_total": "5000.00", "pockets_enabled": true
+}
+```
+
+- `pockets_total`: everything set aside, across all pockets. Show it as "Saved".
+- `pockets_enabled`: show the Pockets entry point only when this is `true`. It is `false` for Paystack (legacy) wallets and while the feature is off, even if the user still has pockets (see "Flag off").
+
+## List: `GET /api/v1/pockets`
+
+Empty state (`02-list-empty.json`):
+
+```json
+{
+  "success": true,
+  "data": {
+    "enabled": true,
+    "total_saved": "0.00",
+    "available_balance": "50000.00",
+    "pocket_count": 0,
+    "max_pockets": 10,
+    "can_create": true,
+    "min_deposit": "100.00",
+    "min_target": "1000.00",
+    "pockets": []
+  },
+  "error": null,
+  "request_id": "30b0b9e16a78434ba513a6517af31766"
+}
+```
+
+- `min_deposit`, `min_target` and `max_pockets` are live settings: use them for form hints and validation, and never hardcode 100, 1,000 or 10.
+- `can_create` is false at the limit (`34-list-at-limit.json`: `pocket_count` 10, `max_pockets` 10) and whenever `enabled` is false. Hide or disable "New pocket" then.
+- Pockets come oldest first. Only open pockets are listed.
+
+One pocket object, as it appears in every response (`19-list-two.json`, second item):
+
+```json
+{
+  "id": "7987c68f-b6b0-4de0-b04c-af6b717ec5f9",
+  "name": "New phone",
+  "colour": "pink",
+  "colour_hex": "#C11574",
+  "balance": "3500.00",
+  "target_amount": "3000.00",
+  "progress_percent": 100,
+  "left_to_save": "0.00",
+  "goal_reached": true,
+  "goal_reached_at": "2026-12-10T09:32:09.137369+00:00",
+  "status": "open",
+  "created_at": "2026-12-10T09:32:09.106943+00:00"
+}
+```
+
+- `colour` is one of `violet, green, amber, pink, ink`. Paint `colour_hex` (`#5B3FE6, #067647, #B54708, #C11574, #1D2939`).
+- `progress_percent` is a whole number, rounded down and capped at 100 (3,499.50 of 100,000 shows 3).
+- `left_to_save` is never below 0.
+
+## Create: `POST /api/v1/pockets` → 201
+
+Request (`03-create.json`): `{"name": "Rent", "target_amount": "100000", "colour": "green"}`
+
+```json
+{
+  "success": true,
+  "data": {
+    "pocket": {
+      "id": "fdff4475-45de-4754-97f9-3570c9392a9a",
+      "name": "Rent",
+      "colour": "green",
+      "colour_hex": "#067647",
+      "balance": "0.00",
+      "target_amount": "100000.00",
+      "progress_percent": 0,
+      "left_to_save": "100000.00",
+      "goal_reached": false,
+      "goal_reached_at": null,
+      "status": "open",
+      "created_at": "2026-12-10T09:32:08.789572+00:00"
+    }
+  },
+  "error": null,
+  "request_id": "51239c145a5d4130b22a15eeb0992c50"
+}
+```
+
+Rules: the name is 2 to 30 characters after trimming (spaces are collapsed). The target is at least `min_target` and at most ₦100,000,000. A new pocket starts empty.
+
+## Edit: `PATCH /api/v1/pockets/{id}` → 200
+
+Send only what changed. Request (`15-patch.json`): `{"name": "House rent", "colour": "violet"}`. The answer is `{"pocket": {...}}` with the new values. The same name, target and colour rules apply (`16-patch-target-too-low-400.json`).
+
+## Add money: `POST /api/v1/pockets/{id}/deposits` → 201
+
+Request (`09-deposit.json`): `{"amount": "5000"}`, with `X-Pin-Token` and `Idempotency-Key`.
+
+```json
+{
+  "success": true,
+  "data": {
+    "pocket": {
+      "id": "fdff4475-45de-4754-97f9-3570c9392a9a",
+      "name": "Rent",
+      "colour": "green",
+      "colour_hex": "#067647",
+      "balance": "5000.00",
+      "target_amount": "100000.00",
+      "progress_percent": 5,
+      "left_to_save": "95000.00",
+      "goal_reached": false,
+      "goal_reached_at": null,
+      "status": "open",
+      "created_at": "2026-12-10T09:32:08.789572+00:00"
+    },
+    "moved": "5000.00",
+    "available_balance": "45000.00",
+    "transaction": {
+      "reference": "202612101032TMPKec3fc3QE09NFJK77",
+      "type": "pocket_deposit",
+      "status": "success",
+      "amount": "5000.00",
+      "created_at": "2026-12-10T09:32:08.912587+00:00"
+    }
+  },
+  "error": null,
+  "request_id": "a62d74052e39474f82d4836a4f5809fd"
+}
+```
+
+- The move is instant: `transaction.status` is always `success`, so there is nothing to poll.
+- Use `data.available_balance` to update Home at once, without refetching the wallet.
+- The most the customer can add is the `available_balance` shown to them (`13-deposit-above-available-402.json`: ₦45,000.01 with ₦45,000 available gives 402).
+- **Replay:** the same `Idempotency-Key` with the same amount returns the first result again, with the same reference (`10-deposit-replay-same-key.json`). Nothing moves twice. The same key with another amount gives 409 `POCKET_KEY_REUSED` (`11-deposit-same-key-other-amount-409.json`).
+- **Goal reached:** the deposit that reaches the target sets `goal_reached: true` and `goal_reached_at` (`18-deposit-reaches-goal.json`: ₦3,500 into a ₦3,000 pocket, so going over the target is allowed). Celebrate once, when `goal_reached` turns true in a deposit answer.
+
+## Move back: `POST /api/v1/pockets/{id}/withdrawals` → 201
+
+- Part: `{"amount": "1500.50"}` (`20-withdraw-part.json`).
+- Everything: send no body, or `{}` (`22-withdraw-all.json` sent no body).
+
+The answer has the same shape as a deposit, with `transaction.type` `pocket_withdrawal`:
+
+```json
+"moved": "1500.50", "available_balance": "43000.50",
+"transaction": {"reference": "202612101032TMPKec3fc3HAG6DBYZRF", "type": "pocket_withdrawal", "status": "success", "amount": "1500.50", ...}
+```
+
+(Trimmed from `20-withdraw-part.json`; the `pocket` object is as above, with `balance` `3499.50`.) There is no PIN, because the money stays with the customer. This works while the account is restricted, under a hold, and with the feature off.
+
+## Detail: `GET /api/v1/pockets/{id}` → 200
+
+`24-detail.json`, after one deposit and two moves back. The newest 20 entries come first:
+
+```json
+{
+  "success": true,
+  "data": {
+    "pocket": { "id": "fdff4475-45de-4754-97f9-3570c9392a9a", "name": "House rent", "colour": "violet", "colour_hex": "#5B3FE6", "balance": "0.00", "target_amount": "100000.00", "progress_percent": 0, "left_to_save": "100000.00", "goal_reached": false, "goal_reached_at": null, "status": "open", "created_at": "2026-12-10T09:32:08.789572+00:00" },
+    "available_balance": "46500.00",
+    "entries": [
+      { "id": "2bc62401-0b5f-4050-b059-3d15df2d2e1c", "kind": "withdrawal", "amount": "3499.50", "pocket_balance_after": "0.00", "reference": "202612101032TMPKec3fc33SDF7HAX6K", "created_at": "2026-12-10T09:32:09.219837+00:00" },
+      { "id": "efcd0087-0025-465d-80a3-a1a2162c6996", "kind": "withdrawal", "amount": "1500.50", "pocket_balance_after": "3499.50", "reference": "202612101032TMPKec3fc3HAG6DBYZRF", "created_at": "2026-12-10T09:32:09.186583+00:00" },
+      { "id": "baa06fd0-a36e-4bd3-b1f3-e7705d4b2ffb", "kind": "deposit", "amount": "5000.00", "pocket_balance_after": "5000.00", "reference": "202612101032TMPKec3fc3QE09NFJK77", "created_at": "2026-12-10T09:32:08.935526+00:00" }
+    ]
+  },
+  "error": null,
+  "request_id": "721aa0ed372f4bc49f33130fb30ae1e4"
+}
+```
+
+`kind` is one of:
+
+| `kind` | Suggested line |
+|---|---|
+| `deposit` | "Added" |
+| `withdrawal` | "Moved to balance" |
+| `close` | "Moved to balance" (when the pocket was deleted) |
+| `shortfall` | "Moved to balance" (see the shortfall section) |
+
+Amounts are always positive; the kind gives the direction. An entry's `reference` matches the transaction reference in the move answer and in History.
+
+## Delete: `DELETE /api/v1/pockets/{id}` → 200
+
+`29-delete-with-money.json` (the pocket held ₦2,500):
+
+```json
+{
+  "success": true,
+  "data": {
+    "moved_to_balance": "2500.00",
+    "available_balance": "3000.00",
+    "pocket": { "id": "fdff4475-45de-4754-97f9-3570c9392a9a", "name": "House rent", "colour": "violet", "colour_hex": "#5B3FE6", "balance": "0.00", "target_amount": "100000.00", "progress_percent": 0, "left_to_save": "100000.00", "goal_reached": false, "goal_reached_at": null, "status": "closed", "created_at": "2026-12-10T09:32:08.789572+00:00" },
+    "transaction": { "reference": "202612101032TMPKec3fc3ZJE1656Y86", "type": "pocket_withdrawal", "status": "success", "amount": "2500.00", "created_at": "2026-12-10T09:32:09.444895+00:00" }
+  },
+  "error": null,
+  "request_id": "ddd1ad13023c40c7966b5cb711c47819"
+}
+```
+
+- Before deleting, confirm with the user and say how much goes back. Suggested copy: "₦2,500 will move back to your balance."
+- **Not captured live:** deleting an empty pocket. `tests/api/test_pockets.py` (`test_delete_empty_pocket_has_no_transaction`) asserts the answer has `moved_to_balance` `"0.00"` and `transaction` `null`.
+- A deleted pocket is gone: `GET /pockets/{id}` then answers 409 `POCKET_CLOSED` (`30-detail-deleted-409.json`). Go back to the list.
+
+## Errors
+
+Every row is captured (file in the last column) except where marked.
+
+| Status | `code` | `message` (verbatim) | When | FE action | Capture |
+|---|---|---|---|---|---|
+| 400 | `POCKET_NAME_INVALID` | Give your pocket a name of 2 to 30 characters. | create, edit | inline on name | 04 |
+| 400 | `POCKET_TARGET_TOO_LOW` | Your target must be at least ₦1,000. | create, edit | inline on target | 05, 16 |
+| 400 | `POCKET_TARGET_TOO_HIGH` | (not captured; from the service) | target above ₦100,000,000 | inline on target | |
+| 400 | `POCKET_TARGET_INVALID` | (not captured) | not a number, or more than 2 decimals | inline | |
+| 400 | `POCKET_COLOUR_INVALID` | Choose one of the pocket colours. | unknown colour | should not happen with a picker | 06 |
+| 400 | `POCKET_AMOUNT_TOO_LOW` | Add at least ₦100 at a time. | deposit below `min_deposit` | inline | 12 |
+| 400 | `POCKET_AMOUNT_INVALID` | (not captured) | not a number, ≤ 0, or more than 2 decimals | inline | |
+| 400 | `IDEMPOTENCY_KEY_REQUIRED` | Idempotency-Key header required for this endpoint | header missing | app bug | 07 |
+| 401 | `PIN_TOKEN_REQUIRED` | Missing X-Pin-Token | deposit without PIN token | ask for the PIN | 08 |
+| 402 | `INSUFFICIENT_BALANCE` | Your balance is not enough to add this amount. | deposit above available | show message; keep the sheet open | 13, 26 |
+| 403 | `FEATURE_DISABLED` | Pockets are not available right now. | create, edit or deposit with the feature off | refresh the list (`enabled` false) | 42, 43 |
+| 403 | `POCKETS_NOT_AVAILABLE` | (not captured; tested) | Paystack wallet | hide the entry point (`pockets_enabled` false) | |
+| 404 | `POCKET_NOT_FOUND` | We could not find that pocket. | wrong id, or another user's pocket | back to the list | 31 |
+| 409 | `POCKET_CLOSED` | This pocket has been deleted. | any call on a deleted pocket | back to the list | 30 |
+| 409 | `POCKET_LIMIT_REACHED` | You can have up to 10 pockets. | create at the limit | show message | 33 |
+| 409 | `POCKET_KEY_REUSED` | This request was already used for a different move. | same key, different move | new key, retry | 11 |
+| 409 | `TX_IN_FLIGHT` | (not captured; tested) | another money move for this user is running | retry after a few seconds | |
+| 422 | `POCKET_AMOUNT_ABOVE_BALANCE` | That is more than this pocket holds. | move back more than the pocket holds | inline | 21 |
+| 422 | `POCKET_EMPTY` | There is no money in this pocket. | move back from an empty pocket | disable "Move back" when `balance` is 0 | 23 |
+| 423 | `ACCOUNT_RESTRICTED` | (not captured; tested) | suspended or closed account | the app's existing restricted screen | |
+| 426 | `APP_UPDATE_REQUIRED` | Please update Timpbills to continue. | build below the minimum | the existing update prompt | 46 |
+| 503 | `SERVICE_UNAVAILABLE` | (not captured) | lock service down | retry later | |
+
+The 402 code is the app's existing `INSUFFICIENT_BALANCE`, with pocket copy.
+
+## Field traps
+
+1. **`balance` is the whole account, including pocket money.** After saving ₦5,000, `GET /wallet` still says `balance` `50000.00`. Showing `balance` as spendable would offer money the customer cannot spend; every send would then fail with 402. Spendable is `available_balance`.
+2. **Three different "available" values can be on screen.** They all mean the same thing: what the customer can spend now. Use the newest one you have: a move answer's `data.available_balance`, then the list's or detail's, then `GET /wallet`'s.
+3. **`moved` vs `moved_to_balance`.** Deposit and move back say `moved`; delete says `moved_to_balance`.
+4. **`transaction` can be `null`** on delete (empty pocket). It is never null on a deposit or move back.
+5. **`goal_reached` means "reached at least once", not "at target now".** After the money moves back, `balance` is `0.00` and `progress_percent` is 0, but `goal_reached` stays `true` (`44-flag-off-withdraw.json`). Use `progress_percent` for the bar and `goal_reached` only for a badge, if at all.
+6. **`goal_reached_at` is `null` until reached.** It is present but null, never absent.
+7. **`amount_on_hold` only counts holds the customer was told about.** Compliance can place a hold the customer is never told about. It never appears in `amount_on_hold` or in any `available_balance` the app gets (`38-silent-hold-wallet.json`: a ₦15,000 silent hold, `available_balance` still `20000.00`). This is deliberate. Never compute `balance - amount_on_hold - pockets_total` yourself; show the backend's `available_balance`.
+
+## Holds
+
+A hold the customer was told about lowers `available_balance`, and pockets cannot take that money (`25-wallet-with-hold.json`: balance ₦50,000, on hold ₦44,000, saved ₦3,500, available ₦2,500). Adding ₦3,000 then gives 402 (`26`); adding ₦2,500 works (`27`). Moving money back always works under a hold (`28`).
+
+## Shortfall (rare; cannot be triggered from the app)
+
+If a debit the backend cannot refuse lowers the account below what is saved, the backend moves the gap back out of the newest pockets first. The customer gets one push ("We moved ₦X from your pockets back to your balance to cover a balance correction."), and the pocket's detail shows a `shortfall` entry.
+
+The FE needs nothing special: show the entry as "Moved to balance". **Not captured live**: it needs an ops-side debit. The shape comes from `tests/services/test_pocket_service.py` (the shortfall tests), and the push copy comes from `app/services/notification_service.py`.
+
+## Flag off
+
+Pockets can be switched off for everyone (env `POCKETS_ENABLED`). Money must never be stranded, so (captured on a second server with the flag off):
+
+- `GET /wallet`: `pockets_enabled` `false` (`45`). Hide the Home entry point, but if `pockets_total` > 0, keep a way to reach the list so the customer can move money back.
+- `GET /pockets`: 200 with `enabled` `false` and `can_create` `false` (`41`). Hide "New pocket", "Add money" and edit.
+- Create, edit and deposit: 403 `FEATURE_DISABLED` (`42`, `43`).
+- Move back and delete still work (`44`: ₦3,000 moved back with the flag off).
+
+## Access states
+
+- **Restricted** customers can still add and move back (`36`, `37`). The money stays in their account.
+- **Suspended** or **closed** customers get 423 `ACCOUNT_RESTRICTED` on every move (tested, not captured).
+
+## History
+
+Each move writes a transaction of type `pocket_deposit` or `pocket_withdrawal` (reference prefix `TMPK`), visible in the transactions list. Labels ("Saved to Rent", "Moved from Rent"), the statement and spend summaries come in P4. **Not captured in this guide yet**; P4 updates this section.
+
+## Verification
+
+| Behaviour | Status | Evidence |
+|---|---|---|
+| Wallet fields `pockets_total`, `pockets_enabled`; `available_balance` subtracts pockets | verified live | 01, 14, 25, 45 |
+| List empty, with pockets, at the limit | verified live | 02, 19, 34 |
+| Create and its validation errors | verified live | 03 to 07 |
+| Deposit with PIN; without PIN 401 | verified live | 08, 09 |
+| Deposit replay with same key; same key other amount 409 | verified live | 10, 11 |
+| Deposit below minimum, above available | verified live | 12, 13 |
+| Goal reached on deposit, stays set after moving back | verified live | 18, 44 |
+| Edit and its validation | verified live | 15, 16 |
+| Move back part, all, too much, empty | verified live | 20 to 23 |
+| Detail with entries | verified live | 24 |
+| Notified hold limits deposits; move back under hold | verified live | 25 to 28 |
+| Silent hold never shown, never measurable by a deposit | verified live | 38 to 40 |
+| Delete with money; deleted pocket 409 | verified live | 29, 30 |
+| Another user's pocket 404 | verified live | 31 |
+| Limit of 10 | verified live | 32, 33 |
+| Restricted customer moves both ways | verified live | 35 to 37 |
+| Flag off: list, create 403, deposit 403, move back, wallet | verified live | 41 to 45 |
+| Old build 426 | verified live | 46 |
+| Delete an empty pocket (`transaction` null) | tests only | `tests/api/test_pockets.py` |
+| Paystack wallet 403, suspended 423, `TX_IN_FLIGHT` 409 | tests only | `tests/api/test_pockets.py`, `tests/services/test_pocket_service.py` |
+| Shortfall entry and push | tests only | `tests/services/test_pocket_service.py` |
+| History labels, statement | not yet built | P4 |
+| Same journey on staging | pending | P7 (flag on in staging) |

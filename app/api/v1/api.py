@@ -25,6 +25,7 @@ from app.api.v1.endpoints import (
     help,
     kyc,
     notifications,
+    pockets,
     push_tokens,
     referrals,
     scan_to_pay,
@@ -61,6 +62,7 @@ api_router.include_router(epin.router)
 api_router.include_router(transfers.router)
 api_router.include_router(scan_to_pay.router)
 api_router.include_router(favourites.router)
+api_router.include_router(pockets.router)
 api_router.include_router(push_tokens.router)
 api_router.include_router(referrals.router)
 api_router.include_router(users.router)
