@@ -10,7 +10,7 @@ TRUNCATE (``_append_only``).
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import CheckConstraint, Column, DateTime, ForeignKey, Index, Numeric, String
+from sqlalchemy import CheckConstraint, Column, DateTime, ForeignKey, Index, Numeric, String, func
 from sqlalchemy.dialects.postgresql import UUID
 
 from app.db.base import Base
@@ -30,7 +30,7 @@ class BusinessLedgerEntry(Base):
     business_account_id = Column(
         UUID(as_uuid=True), ForeignKey("business_accounts.id", ondelete="RESTRICT"), nullable=False
     )
-    direction = Column(String(4), nullable=False, default="in")
+    direction = Column(String(4), nullable=False, default="in", server_default="in")
     amount = Column(Numeric(14, 2), nullable=False)
     source = Column(String(16), nullable=False)
     payer_user_id = Column(
@@ -43,7 +43,12 @@ class BusinessLedgerEntry(Base):
         unique=True,
     )
     anchor_transfer_id = Column(String(64), nullable=True, unique=True)
-    created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC))
+    created_at = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(UTC),
+        server_default=func.now(),
+    )
 
 
 make_append_only(BusinessLedgerEntry.__table__)

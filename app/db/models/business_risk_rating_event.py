@@ -7,7 +7,18 @@ person. Postgres refuses UPDATE, DELETE and TRUNCATE (``_append_only``).
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import JSON, CheckConstraint, Column, DateTime, ForeignKey, Index, String, Text
+from sqlalchemy import (
+    JSON,
+    CheckConstraint,
+    Column,
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 
 from app.db.base import Base
@@ -41,7 +52,7 @@ class BusinessRiskRatingEvent(Base):
     )
     from_rating = Column(String(8), nullable=True)
     to_rating = Column(String(8), nullable=False)
-    reasons = Column(_JSON, nullable=False, default=list)
+    reasons = Column(_JSON, nullable=False, default=list, server_default=text("'[]'"))
     actor_type = Column(String(8), nullable=False)
     actor_admin_id = Column(
         UUID(as_uuid=True), ForeignKey("admin_users.id", ondelete="RESTRICT"), nullable=True
@@ -50,7 +61,12 @@ class BusinessRiskRatingEvent(Base):
         UUID(as_uuid=True), ForeignKey("admin_approvals.id", ondelete="RESTRICT"), nullable=True
     )
     note = Column(Text, nullable=True)
-    created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC))
+    created_at = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(UTC),
+        server_default=func.now(),
+    )
 
 
 make_append_only(BusinessRiskRatingEvent.__table__)

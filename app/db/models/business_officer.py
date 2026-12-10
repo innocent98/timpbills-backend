@@ -2,8 +2,9 @@
 
 Identity numbers (BVN, ID number, NIN) are stored only as ``encrypt_pii``
 ciphertext, a ``blind_index`` where we need to compare, and the last four for
-display. Nothing on this model returns or logs a full number: ``__repr__`` and
-``audit_view`` show masks only (Review Focus 4). Write them with ``set_bvn``,
+display. The ID document number has no blind index on purpose: nothing looks an
+officer up by it (BVN and NIN are the match keys). Nothing on this model returns
+or logs a full number: ``__repr__`` and ``audit_view`` show masks only (Review Focus 4). Write them with ``set_bvn``,
 ``set_id_number`` and ``set_nin``; never assign the columns directly.
 """
 
@@ -22,6 +23,7 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    false,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 
@@ -70,6 +72,7 @@ class BusinessOfficer(TimestampMixin, Base):
         ),
         Index("ix_business_officers_business", "business_id"),
         Index("ix_business_officers_bvn_bidx", "bvn_bidx"),
+        Index("ix_business_officers_nin_bidx", "nin_bidx"),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -98,11 +101,19 @@ class BusinessOfficer(TimestampMixin, Base):
     id_number_last4 = Column(String(4), nullable=False)
     nin_ciphertext = Column(Text, nullable=True)
     nin_bidx = Column(String(64), nullable=True)
+    nin_last4 = Column(String(4), nullable=True)
     percentage_owned = Column(Numeric(5, 2), nullable=True)
     anchor_officer_id = Column(String(64), nullable=True)
-    identity_check = Column(String(16), nullable=False, default=OfficerIdentityCheck.not_run.value)
-    screening = Column(String(24), nullable=False, default=OfficerScreening.not_run.value)
-    is_pep = Column(Boolean, nullable=False, default=False)
+    identity_check = Column(
+        String(16),
+        nullable=False,
+        default=OfficerIdentityCheck.not_run.value,
+        server_default="not_run",
+    )
+    screening = Column(
+        String(24), nullable=False, default=OfficerScreening.not_run.value, server_default="not_run"
+    )
+    is_pep = Column(Boolean, nullable=False, default=False, server_default=false())
     removed_at = Column(DateTime(timezone=True), nullable=True)
 
     # ── identity numbers: write only ───────────────────────────────────
@@ -123,10 +134,12 @@ class BusinessOfficer(TimestampMixin, Base):
         if nin is None:
             self.nin_ciphertext = None
             self.nin_bidx = None
+            self.nin_last4 = None
             return
         value = _required(nin, field="nin")
         self.nin_ciphertext = encrypt_pii(value)
         self.nin_bidx = blind_index(value)
+        self.nin_last4 = value[-4:]
 
     # ── safe views ─────────────────────────────────────────────────────
 
@@ -148,7 +161,7 @@ class BusinessOfficer(TimestampMixin, Base):
             "bvn": mask_last4(self.bvn_last4),
             "id_type": self.id_type,
             "id_number": mask_last4(self.id_number_last4),
-            "nin_provided": self.nin_ciphertext is not None,
+            "nin": mask_last4(self.nin_last4),
             "identity_check": self.identity_check,
             "screening": self.screening,
             "is_pep": bool(self.is_pep),

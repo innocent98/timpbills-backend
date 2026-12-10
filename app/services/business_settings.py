@@ -15,7 +15,7 @@ from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
+from app.core.config import SANDBOX_ALIAS_ENVS, settings
 from app.db.models._enums import BusinessRegistrationType
 from app.services.app_setting_service import AppSettingService
 from app.services.setting_bounds import read_bounded_decimal
@@ -24,15 +24,14 @@ ENABLED = "business_enabled"
 QR_ENABLED = "business_qr_enabled"
 ANCHOR_MODE = "business_anchor_mode"
 IDENTITY_CHECKER = "business_identity_checker"
-ALLOWED_REGISTRATION_TYPES = "business_allowed_registration_types"
 OWNER_THRESHOLD_PERCENT = "business_owner_threshold_percent"
 DAILY_RECEIVE_LIMIT = "business_daily_receive_limit"
 BALANCE_LIMIT = "business_balance_limit"
 
 ANCHOR_MODES = ("fake", "sandbox", "live")
 IDENTITY_CHECKERS = ("noop", "fake")
-# B2: registered business names and private limited companies only. Not admin
-# editable: widening it is a product and Anchor (K1) decision, made in code.
+# B2: registered business names and private limited companies only. Not a
+# setting at all: widening it is a product and Anchor (K1) decision, made in code.
 DEFAULT_REGISTRATION_TYPES = (
     BusinessRegistrationType.Business_Name.value,
     BusinessRegistrationType.Private_Incorporated.value,
@@ -44,9 +43,11 @@ _LIMIT_LO, _LIMIT_HI = Decimal("1000"), Decimal("100000000")
 
 
 def _env_allows_framework() -> bool:
-    if settings.ENVIRONMENT.strip().lower() == "production":
-        return bool(settings.BUSINESS_PRODUCTION_ALLOWED)
-    return True
+    """Allow list, not a deny list: any environment that is not a known dev,
+    test or staging name (``prod``, a typo) counts as production."""
+    if settings.ENVIRONMENT.strip().lower() in SANDBOX_ALIAS_ENVS:
+        return True
+    return bool(settings.BUSINESS_PRODUCTION_ALLOWED)
 
 
 def _store(db: Session) -> AppSettingService:
@@ -78,13 +79,9 @@ def identity_checker(db: Session) -> str:
     return name if name in IDENTITY_CHECKERS else "noop"
 
 
-def allowed_registration_types(db: Session) -> tuple[str, ...]:
-    raw = _store(db).get_str(
-        ALLOWED_REGISTRATION_TYPES, default=",".join(DEFAULT_REGISTRATION_TYPES)
-    )
-    known = {t.value for t in BusinessRegistrationType}
-    picked = tuple(t.strip() for t in raw.split(",") if t.strip() in known)
-    return picked or DEFAULT_REGISTRATION_TYPES
+def allowed_registration_types(db: Session) -> tuple[str, ...]:  # noqa: ARG001
+    """Fixed in code (B2); no stored row can widen it."""
+    return DEFAULT_REGISTRATION_TYPES
 
 
 def owner_threshold_percent(db: Session) -> int:

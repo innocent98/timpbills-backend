@@ -64,7 +64,12 @@ class BusinessDocument(TimestampMixin, Base):
     mime = Column(String(64), nullable=True)
     size_bytes = Column(Integer, nullable=True)
     sha256 = Column(String(64), nullable=True)
-    status = Column(String(16), nullable=False, default=BusinessDocumentStatus.missing.value)
+    status = Column(
+        String(16),
+        nullable=False,
+        default=BusinessDocumentStatus.missing.value,
+        server_default="missing",
+    )
     rejection_reason = Column(Text, nullable=True)
     uploaded_by_user_id = Column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=True

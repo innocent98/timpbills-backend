@@ -56,6 +56,7 @@ def test_officer_bvn_only_ciphertext_bidx_last4(db_session):
     assert raw["id_number_last4"] == PLACEHOLDER_ID_NUMBER[-4:]
     assert decrypt_pii(raw["nin_ciphertext"]) == PLACEHOLDER_NIN
     assert raw["nin_bidx"] == blind_index(PLACEHOLDER_NIN)
+    assert raw["nin_last4"] == PLACEHOLDER_NIN[-4:]
     # No column is named for a plaintext number.
     cols = {c["name"] for c in inspect(db_session.bind).get_columns("business_officers")}
     assert not cols & {"bvn", "nin", "id_number"}
@@ -73,7 +74,7 @@ def test_officer_repr_and_audit_mask_ids(db_session):
     assert officer.bvn_ciphertext not in printable
     assert view["bvn"] == "****" + PLACEHOLDER_BVN[-4:]
     assert view["id_number"] == "****" + PLACEHOLDER_ID_NUMBER[-4:]
-    assert view["nin_provided"] is True
+    assert view["nin"] == "****" + PLACEHOLDER_NIN[-4:]
     assert view["roles"] == ["director", "owner"]
 
 
@@ -82,6 +83,7 @@ def test_set_nin_none_clears_both_columns(db_session):
     officer = make_officer(db_session, make_business(db_session, owner), nin=PLACEHOLDER_NIN)
     officer.set_nin(None)
     assert officer.nin_ciphertext is None and officer.nin_bidx is None
+    assert officer.nin_last4 is None
 
 
 def test_blank_identity_number_refused(db_session):

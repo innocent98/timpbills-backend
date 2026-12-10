@@ -36,8 +36,13 @@ class BusinessAccount(TimestampMixin, Base):
     )
     anchor_deposit_account_id = Column(String(64), nullable=False, unique=True)
     account_number_masked = Column(String(16), nullable=False)
-    balance = Column(Numeric(14, 2), nullable=False, default=Decimal("0.00"))
-    status = Column(String(8), nullable=False, default=BusinessAccountStatus.active.value)
+    balance = Column(Numeric(14, 2), nullable=False, default=Decimal("0.00"), server_default="0")
+    status = Column(
+        String(8),
+        nullable=False,
+        default=BusinessAccountStatus.active.value,
+        server_default="active",
+    )
     compliance_frozen_at = Column(DateTime(timezone=True), nullable=True)
 
     def __repr__(self) -> str:

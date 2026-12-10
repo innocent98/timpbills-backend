@@ -177,6 +177,7 @@ def upgrade() -> None:
         sa.Column("id_number_last4", sa.String(4), nullable=False),
         sa.Column("nin_ciphertext", sa.Text(), nullable=True),
         sa.Column("nin_bidx", sa.String(64), nullable=True),
+        sa.Column("nin_last4", sa.String(4), nullable=True),
         sa.Column("percentage_owned", sa.Numeric(5, 2), nullable=True),
         sa.Column("anchor_officer_id", sa.String(64), nullable=True),
         sa.Column("identity_check", sa.String(16), nullable=False, server_default="not_run"),
@@ -197,6 +198,7 @@ def upgrade() -> None:
     )
     op.create_index("ix_business_officers_business", "business_officers", ["business_id"])
     op.create_index("ix_business_officers_bvn_bidx", "business_officers", ["bvn_bidx"])
+    op.create_index("ix_business_officers_nin_bidx", "business_officers", ["nin_bidx"])
 
     op.create_table(
         "business_documents",
@@ -409,6 +411,7 @@ def downgrade() -> None:
     op.drop_table("business_verification_events")
     op.drop_index("ix_business_documents_business", table_name="business_documents")
     op.drop_table("business_documents")
+    op.drop_index("ix_business_officers_nin_bidx", table_name="business_officers")
     op.drop_index("ix_business_officers_bvn_bidx", table_name="business_officers")
     op.drop_index("ix_business_officers_business", table_name="business_officers")
     op.drop_table("business_officers")

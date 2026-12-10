@@ -89,14 +89,18 @@ class Business(TimestampMixin, Base):
     operating_address = Column(_JSON, nullable=False)
     tin_ciphertext = Column(Text, nullable=True)
     expected_monthly_volume = Column(String(16), nullable=False)
-    status = Column(String(32), nullable=False, default=BusinessStatus.draft.value)
-    risk_rating = Column(String(8), nullable=False, default=BusinessRiskRating.medium.value)
-    risk_reasons = Column(_JSON, nullable=False, default=list)
+    status = Column(
+        String(32), nullable=False, default=BusinessStatus.draft.value, server_default="draft"
+    )
+    risk_rating = Column(
+        String(8), nullable=False, default=BusinessRiskRating.medium.value, server_default="medium"
+    )
+    risk_reasons = Column(_JSON, nullable=False, default=list, server_default=text("'[]'"))
     anchor_customer_id = Column(String(64), nullable=True, unique=True)
     verified_at = Column(DateTime(timezone=True), nullable=True)
     next_review_at = Column(DateTime(timezone=True), nullable=True)
     # Bumped by a merchant QR reset (Task B8); old codes then resolve inactive.
-    merchant_epoch = Column(SmallInteger, nullable=False, default=0)
+    merchant_epoch = Column(SmallInteger, nullable=False, default=0, server_default="0")
 
     def __repr__(self) -> str:  # no contact details or TIN in logs
         return f"<Business id={self.id} status={self.status}>"

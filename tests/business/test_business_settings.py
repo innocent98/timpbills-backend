@@ -56,6 +56,21 @@ def test_production_stays_off_without_the_env_stop(db_session, monkeypatch):
     assert bs.business_enabled(db_session) is True
 
 
+@pytest.mark.parametrize("env", ["prod", "live", "Production ", "uat"])
+def test_unknown_environment_counts_as_production(db_session, monkeypatch, env):
+    _set(db_session, "business_enabled", "true")
+    monkeypatch.setattr(settings, "ENVIRONMENT", env)
+    monkeypatch.setattr(settings, "BUSINESS_PRODUCTION_ALLOWED", False)
+    assert bs.business_enabled(db_session) is False
+
+
+@pytest.mark.parametrize("env", ["staging", "development", "test"])
+def test_sandbox_environments_follow_the_switch(db_session, monkeypatch, env):
+    _set(db_session, "business_enabled", "true")
+    monkeypatch.setattr(settings, "ENVIRONMENT", env)
+    assert bs.business_enabled(db_session) is True
+
+
 @pytest.mark.parametrize("stored", ["sandbox", "live"])
 def test_anchor_mode_fake_unless_env_allows(db_session, monkeypatch, stored):
     _set(db_session, "business_anchor_mode", stored)
@@ -69,13 +84,13 @@ def test_garbage_values_fail_closed(db_session):
     _set(db_session, "business_enabled", "yes")
     _set(db_session, "business_anchor_mode", "turbo")
     _set(db_session, "business_identity_checker", "dojah")
-    _set(db_session, "business_allowed_registration_types", "Gov,Nonsense")
+    _set(db_session, "business_allowed_registration_types", "Gov")
     _set(db_session, "business_owner_threshold_percent", "abc")
     _set(db_session, "business_daily_receive_limit", "-5")
     assert bs.business_enabled(db_session) is False
     assert bs.anchor_mode(db_session) == "fake"
     assert bs.identity_checker(db_session) == "noop"
-    # A known type an admin listed is honoured; unknown names are dropped.
-    assert bs.allowed_registration_types(db_session) == ("Gov",)
+    # A stored row cannot widen the registration types (B2 is fixed in code).
+    assert bs.allowed_registration_types(db_session) == ("Business_Name", "Private_Incorporated")
     assert bs.owner_threshold_percent(db_session) == 5
     assert bs.daily_receive_limit(db_session) == Decimal("10000000.00")

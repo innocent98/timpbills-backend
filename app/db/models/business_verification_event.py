@@ -8,7 +8,7 @@ Postgres refuses UPDATE, DELETE and TRUNCATE (``_append_only``).
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import CheckConstraint, Column, DateTime, ForeignKey, Index, String, Text
+from sqlalchemy import CheckConstraint, Column, DateTime, ForeignKey, Index, String, Text, func
 from sqlalchemy.dialects.postgresql import UUID
 
 from app.db.base import Base
@@ -49,7 +49,12 @@ class BusinessVerificationEvent(Base):
     )
     reason_code = Column(String(48), nullable=True)
     note = Column(Text, nullable=True)
-    created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC))
+    created_at = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(UTC),
+        server_default=func.now(),
+    )
 
 
 make_append_only(BusinessVerificationEvent.__table__)
