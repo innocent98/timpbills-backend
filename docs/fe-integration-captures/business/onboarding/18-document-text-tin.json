@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "POST",
-    "path": "/api/v1/businesses/13d50ac9-29d7-4be1-a27a-1274c0a006a9/documents",
+    "path": "/api/v1/businesses/0a7a899a-3e2f-46dc-badf-8655caffb0a7/documents",
     "form": {
       "doc_type": "TIN",
       "text_value": "12345678"
@@ -13,13 +13,13 @@
       "success": true,
       "data": {
         "document": {
-          "id": "ee890876-c957-4376-958b-8ff07d0cff7c",
+          "id": "715b0175-e463-40f4-975b-c7f37553cc93",
           "doc_type": "TIN",
           "status": "uploaded",
           "text_value": "****5678",
           "mime": null,
           "size_bytes": null,
-          "uploaded_at": "2026-12-10T09:48:46.700618+00:00"
+          "uploaded_at": "2026-12-10T12:48:32.647176+00:00"
         }
       },
       "error": null

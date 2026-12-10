@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "GET",
-    "path": "/api/v1/businesses/fe184d3d-e8f5-4a68-a1cf-ec343ed17354/required-documents"
+    "path": "/api/v1/businesses/51705cff-a1e2-43ad-9ef6-a069a79d22e0/required-documents"
   },
   "response": {
     "status": 404,

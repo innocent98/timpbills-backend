@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "POST",
-    "path": "/api/v1/businesses/13d50ac9-29d7-4be1-a27a-1274c0a006a9/officers",
+    "path": "/api/v1/businesses/0a7a899a-3e2f-46dc-badf-8655caffb0a7/officers",
     "json": {
       "is_director": false,
       "first_name": "Chidi",
@@ -20,7 +20,7 @@
       "success": true,
       "data": {
         "officer": {
-          "id": "b72ecb03-9cdd-4454-9701-0d13bbc6d0ce",
+          "id": "d45ceaf3-4f58-4da6-8e53-055bc1de2aef",
           "is_self": false,
           "is_director": false,
           "is_owner": true,

@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "POST",
-    "path": "/api/v1/businesses/13d50ac9-29d7-4be1-a27a-1274c0a006a9/officers",
+    "path": "/api/v1/businesses/0a7a899a-3e2f-46dc-badf-8655caffb0a7/officers",
     "json": {
       "is_director": true,
       "first_name": "Bola",
@@ -21,7 +21,7 @@
       "success": true,
       "data": {
         "officer": {
-          "id": "0bb267af-a7ef-45a2-b024-92b5f10efd2f",
+          "id": "ce283f62-e13c-445a-87f1-dce43e160d6c",
           "is_self": true,
           "is_director": true,
           "is_owner": true,

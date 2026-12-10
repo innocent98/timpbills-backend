@@ -32,7 +32,7 @@
       "success": true,
       "data": {
         "business": {
-          "id": "13d50ac9-29d7-4be1-a27a-1274c0a006a9",
+          "id": "0a7a899a-3e2f-46dc-badf-8655caffb0a7",
           "status": "draft",
           "legal_name": "Placeholder Traders Ltd",
           "trading_name": null,
@@ -88,7 +88,7 @@
               "code": "OWNERSHIP_INCOMPLETE",
               "message": "List everyone who owns 5% or more of the business.",
               "threshold": 5,
-              "unlisted_percent": "100"
+              "unlisted_percent": "100.00"
             },
             {
               "code": "DOCUMENT_MISSING",
@@ -133,8 +133,8 @@
           ],
           "can_edit": true,
           "can_submit": false,
-          "created_at": "2026-12-10T09:48:46.414504+00:00",
-          "updated_at": "2026-12-10T09:48:46.414508+00:00"
+          "created_at": "2026-12-10T12:48:32.365025+00:00",
+          "updated_at": "2026-12-10T12:48:32.365028+00:00"
         }
       },
       "error": null

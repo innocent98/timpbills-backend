@@ -66,6 +66,16 @@ def _seed() -> tuple[str, str]:
     return str(owner.id), str(tier1.id)
 
 
+def _set_status(business_id: str, status: str) -> None:
+    """Stands in for B4/B5 (KYB approval), which do not exist yet."""
+    from app.db.models.business import Business
+
+    db = SessionLocal()
+    db.get(Business, uuid.UUID(business_id)).status = status
+    db.commit()
+    db.close()
+
+
 def _flag(value: str) -> None:
     db = SessionLocal()
     db.merge(AppSetting(key="business_enabled", value=value))
@@ -241,8 +251,23 @@ def main() -> None:
             files={"file": (f"{doc_type.lower()}.pdf", PDF, "application/pdf")},
         )
         first = False
-    owner.call("submit-ownership-incomplete", "POST", f"/businesses/{bid}/submit")
     owner.call(
+        "document-too-large-413",
+        "POST",
+        f"/businesses/{bid}/documents",
+        data={"doc_type": "PROOF_OF_ADDRESS"},
+        files={"file": ("big.pdf", PDF + b"0" * (11 * 1024 * 1024), "application/pdf")},
+    )
+    owner.call(
+        "document-replace",
+        "POST",
+        f"/businesses/{bid}/documents",
+        data={"doc_type": "PROOF_OF_ADDRESS"},
+        files={"file": ("proof_of_address_v2.pdf", PDF, "application/pdf")},
+    )
+    owner.call("required-documents-after-uploads", "GET", f"/businesses/{bid}/required-documents")
+    owner.call("submit-ownership-incomplete", "POST", f"/businesses/{bid}/submit")
+    second = owner.call(
         "officer-add-second-owner",
         "POST",
         f"/businesses/{bid}/officers",
@@ -270,6 +295,21 @@ def main() -> None:
         json_body={"trading_name": "Other"},
     )
     owner.call("other-business-id-404", "GET", f"/businesses/{uuid.uuid4()}/required-documents")
+
+    # After verification (status set directly: B4/B5 not built yet).
+    _set_status(bid, "active")
+    second_id = second["data"]["officer"]["id"]
+    owner.call(
+        "active-remove-owner-change-incomplete",
+        "DELETE",
+        f"/businesses/{bid}/officers/{second_id}",
+    )
+    owner.call(
+        "active-update-goes-under-review",
+        "PATCH",
+        f"/businesses/{bid}",
+        json_body={"website": "https://placeholder.example"},
+    )
 
 
 if __name__ == "__main__":

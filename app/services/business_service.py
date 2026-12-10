@@ -671,7 +671,7 @@ class BusinessService:
                 _missing(
                     "OWNERSHIP_INCOMPLETE",
                     threshold=threshold,
-                    unlisted_percent=str(Decimal(100) - listed),
+                    unlisted_percent=str((Decimal(100) - listed).quantize(Decimal("0.01"))),
                 )
             )
         return missing

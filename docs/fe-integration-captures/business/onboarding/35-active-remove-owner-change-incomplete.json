@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/api/v1/businesses/0a7a899a-3e2f-46dc-badf-8655caffb0a7/officers/d45ceaf3-4f58-4da6-8e53-055bc1de2aef"
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "CHANGE_INCOMPLETE",
+        "message": "This change would leave your business details incomplete.",
+        "details": {
+          "missing": [
+            {
+              "code": "OWNERSHIP_INCOMPLETE",
+              "message": "List everyone who owns 5% or more of the business.",
+              "threshold": 5,
+              "unlisted_percent": "40.00"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

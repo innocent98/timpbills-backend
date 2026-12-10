@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "POST",
-    "path": "/api/v1/businesses/13d50ac9-29d7-4be1-a27a-1274c0a006a9/documents",
+    "path": "/api/v1/businesses/0a7a899a-3e2f-46dc-badf-8655caffb0a7/documents",
     "form": {
       "doc_type": "CERTIFICATE_OF_INCORPORATION"
     },
@@ -19,13 +19,13 @@
       "success": true,
       "data": {
         "document": {
-          "id": "2abfd0c5-8b9d-41ea-ad1f-297ce0d161b5",
+          "id": "963948e1-13d4-4acd-aa1d-3e85fd6d9420",
           "doc_type": "CERTIFICATE_OF_INCORPORATION",
           "status": "uploaded",
           "text_value": null,
           "mime": "application/pdf",
           "size_bytes": 46,
-          "uploaded_at": "2026-12-10T09:48:46.717255+00:00"
+          "uploaded_at": "2026-12-10T12:48:32.661037+00:00"
         }
       },
       "error": null
