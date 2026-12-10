@@ -26,7 +26,7 @@ from app.services.card_admin_service import (
     request_unfund,
     update_report,
 )
-from app.services.card_errors import CardNotFound
+from app.services.card_errors import CardNotFound, CardUnavailable
 from app.services.card_freeze_service import CardFreezeService
 from app.services.card_funding_service import sweep_admin_unfunds
 from tests.services.test_card_funding import _env_with_card, _rows
@@ -49,7 +49,7 @@ def quiet(monkeypatch):
 @pytest.fixture
 def alerts(monkeypatch):
     seen: list = []
-    for mod in (cfz, cas):
+    for mod in (cfz, cas, cfs):
         monkeypatch.setattr(mod, "card_alert", lambda kind, detail, **kw: seen.append(kind))
     return seen
 
@@ -505,3 +505,84 @@ async def test_admin_writes_audited(db_session):
     db.expire_all()
     row = db.query(AdminAuditLog).filter(AdminAuditLog.action == "card.compliance_freeze").one()
     assert row.target_type == "card" and row.target_id == str(e.card_id)
+
+
+async def test_only_an_admin_release_lifts_an_admin_hold(db_session):
+    """Neither the converge after a reactivation nor the user can lift it."""
+    db = db_session
+    e = await _setup(db)
+    admin = _admin(db)
+    e.user.access_state = UserAccessState.restricted
+    db.commit()
+    await compliance_freeze(db, actor=admin, card_id=e.card_id, reason="review", freezer=e.freezes)
+    # The user is reactivated: the converge (and the verify reconcile) keep the hold.
+    e.user.access_state = UserAccessState.active
+    db.commit()
+    assert await e.freezes.converge(e.user.id) != "unfrozen"
+    assert await e.freezes.converge(e.user.id, verify=True) != "unfrozen"
+    assert _card(db, e).status == "compliance_frozen" and _anchor_status(e) == "INACTIVE"
+    # The user's own unfreeze is refused with the neutral answer.
+    with pytest.raises(CardUnavailable):
+        await e.freezes.unfreeze(e.user, e.card_id)
+    # Only the admin release lifts it, and it is audited.
+    await compliance_unfreeze(
+        db, actor=admin, card_id=e.card_id, reason="cleared", freezer=e.freezes
+    )
+    assert _card(db, e).status == "active" and _anchor_status(e) == "ACTIVE"
+    assert _audit_actions(db)[-1] == "card.compliance_unfreeze"
+
+
+# ── review fixes: the approved admin unfund never fails silently ────────
+
+
+async def _approved_unfund(db, e, amount="3000"):
+    await _held_card_with_money(db, e, amount)
+    approval = request_unfund(db, actor=_admin(db), card_id=e.card_id, reason="return it")
+    AdminApprovalService.approve(db, approver=_admin(db), approval_id=approval.id)
+
+
+async def test_refused_admin_unfund_alerts_ops_not_the_user(db_session, alerts, monkeypatch):
+    db = db_session
+    e = await _setup(db)
+    await _approved_unfund(db, e)
+    pushed: list = []
+    monkeypatch.setattr(cfs, "_notify", lambda db, uid, ev, ctx: pushed.append(ev))
+    e.fake.card_transfer_fail_next(400)
+    row = await e.funding.unfund_for_admin(e.card_id)
+    assert row.status == "failed"
+    assert "card_admin_unfund_failed" in alerts
+    assert pushed == []  # the user did not ask for this move
+    # The money is still on the held card; nothing retries a refused move.
+    assert _card(db, e).admin_unfund_at is None
+    assert await sweep_admin_unfunds(e.funding) == {}
+
+
+async def test_admin_unfund_dropped_when_card_no_longer_held(db_session):
+    db = db_session
+    e = await _setup(db)
+    await _approved_unfund(db, e)
+    # Lifted before the worker ran (admin release and the user reactivated).
+    e.user.access_state = UserAccessState.active
+    db.commit()
+    await e.freezes.converge(e.user.id)
+    assert _card(db, e).compliance_frozen_at is None
+    assert await e.funding.unfund_for_admin(e.card_id) is None
+    assert _card(db, e).admin_unfund_at is None
+    assert [r.direction for r in _rows(db, e.user)] == ["fund"]
+
+
+async def test_stuck_admin_unfund_alerts_once_an_hour(db_session, alerts):
+    db = db_session
+    e = await _setup(db)
+    await _approved_unfund(db, e)
+    e.fake.card_fail_next(503)
+    await sweep_admin_unfunds(e.funding)
+    assert "card_admin_unfund_stuck" not in alerts  # under an hour
+    e.clock.advance(hours=2)
+    e.fake.card_fail_next(503)
+    await sweep_admin_unfunds(e.funding)
+    assert alerts.count("card_admin_unfund_stuck") == 1
+    e.fake.card_fail_next(503)
+    await sweep_admin_unfunds(e.funding)
+    assert alerts.count("card_admin_unfund_stuck") == 1  # the clock restarted
+    assert _card(db, e).admin_unfund_at is not None

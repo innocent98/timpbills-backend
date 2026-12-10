@@ -106,6 +106,7 @@ OPEN = ("pending", "submitted")
 # Cards an approved admin unfund may empty (Task C8). A closing card is emptied
 # by the terminate step instead.
 ADMIN_UNFUNDABLE = ("active", "frozen", "compliance_frozen")
+ADMIN_UNFUND_STUCK_AFTER = timedelta(hours=1)
 # The request that wrote a row holds it this long (the HTTP timeout is 20 s).
 FUND_LEASE = timedelta(minutes=5)
 # A move Anchor has not finished (PENDING, or an answer we lost): look again.
@@ -388,7 +389,18 @@ class CardFundingService:
         )
         return self._write_row(card, "fund", amount)
 
-    def _write_row(self, card: Card, direction: str, amount: Decimal) -> UUID:
+    def _write_row(
+        self, card: Card, direction: str, amount: Decimal, *, origin: str | None = None
+    ) -> UUID:
+        meta: dict[str, Any] = {
+            "card_id": str(card.id),
+            "last4": card.last4,
+            "title": TITLES[direction],
+        }
+        if origin is not None:
+            # ``admin``: an approved admin unfund (Task C8). A failure is for ops,
+            # never a push to the user (who did not ask for it).
+            meta["origin"] = origin
         tx = self._tx.create(
             user_id=card.user_id,
             type=(
@@ -397,7 +409,7 @@ class CardFundingService:
                 else TransactionType.card_unfunding
             ),
             amount=amount,
-            meta={"card_id": str(card.id), "last4": card.last4, "title": TITLES[direction]},
+            meta=meta,
             commit=False,
             counterparty=card_counterparty(card.id),
         )
@@ -536,9 +548,12 @@ class CardFundingService:
         if card.admin_unfund_at is None:
             self._db.commit()
             return None
-        if card.status not in ADMIN_UNFUNDABLE:
+        if card.status not in ADMIN_UNFUNDABLE or card.compliance_frozen_at is None:
+            # Closing, or no longer held (C15 scope): the user moves their own
+            # money from a card they can use.
             card.admin_unfund_at = None
             self._db.commit()
+            log.info("card_admin_unfund_dropped card=%s status=%s", card_id, card.status)
             return None
         if open_unfund_kobo(self._db, card_id) > 0:
             # A move back is still open: keep the marker and look again later.
@@ -550,7 +565,23 @@ class CardFundingService:
             self._db.commit()
             return None
         # One commit: the marker clears with the row it produced.
-        return self._write_row(card, "unfund", naira_from_kobo(on_card))
+        return self._write_row(card, "unfund", naira_from_kobo(on_card), origin="admin")
+
+    def alert_if_admin_unfund_stuck(self, card_id: UUID) -> None:
+        """Hourly while an approved unfund cannot run: alert, then restart the
+        clock (the marker's time), so ops hears once an hour, not every minute."""
+        card = self._lock_card(card_id)
+        since = _aware(card.admin_unfund_at)
+        if since is None or self._clock() - since < ADMIN_UNFUND_STUCK_AFTER:
+            self._db.commit()
+            return
+        card.admin_unfund_at = self._clock()
+        self._db.commit()
+        card_alert(
+            "card_admin_unfund_stuck",
+            f"card={card_id} waiting since {since.isoformat()}",
+            hint="An approved admin unfund has not run for an hour. Check the card at Anchor.",
+        )
 
     def admin_unfund_due(self, limit: int = 50) -> list[UUID]:
         return [
@@ -806,8 +837,18 @@ class CardFundingService:
                 commit=False,
             )
         user_id, card_id, direction, amount = row.user_id, row.card_id, row.direction, _amount(row)
+        admin_origin = (tx.meta or {}).get("origin") == "admin"
+        row_id = row.id
         self._db.commit()
-        log.info("card_transfer_failed row=%s reason=%s", row.id, reason[:60])
+        log.info("card_transfer_failed row=%s reason=%s", row_id, reason[:60])
+        if admin_origin:
+            card_alert(
+                "card_admin_unfund_failed",
+                f"card={card_id} row={row_id} reason={reason[:60]}",
+                hint="An approved admin unfund did not move. The money is still on the held "
+                "card. Ask for a new card.unfund once the cause is fixed.",
+            )
+            return "failed", None
         event = "card_funding_failed" if direction == "fund" else "card_unfunding_failed"
         return "failed", (event, user_id, card_id, {"amount": str(amount)})
 
@@ -1027,6 +1068,11 @@ async def sweep_admin_unfunds(service: CardFundingService, limit: int = 50) -> d
             service._db.rollback()
             log.error("card_admin_unfund_failed card=%s err=%s", card_id, type(exc).__name__)
             outcome = "admin_unfund_error"
+        if outcome not in ("admin_unfund_started", "admin_unfund_nothing"):
+            try:
+                service.alert_if_admin_unfund_stuck(card_id)
+            except Exception:  # noqa: BLE001
+                service._db.rollback()
         counts[outcome] = counts.get(outcome, 0) + 1
     return counts
 
