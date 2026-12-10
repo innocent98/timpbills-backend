@@ -1,8 +1,8 @@
 # FE integration guide: virtual cards (naira, Anchor)
 
 > **Status (2026-12-10): create (Task C3), add money and move it back (Task C4), card
-> payments (Task C5), freeze and close (Task C6), the card details reveal (Task C7).**
-> "Report a problem" is added by Task C8, and this guide grows with it. Creating a card and adding money are behind the `cards_enabled` flag (off by default); a holder can always see the card and move money back.
+> payments (Task C5), freeze and close (Task C6), the card details reveal (Task C7),
+> "Report a problem" and the console's card routes (Task C8).** Creating a card and adding money are behind the `cards_enabled` flag (off by default); a holder can always see the card and move money back.
 >
 > **Where the bodies come from.** Every body, status code and error string below is copied
 > from a capture against the running app (local uvicorn, scratch Postgres, the FAKE Anchor
@@ -39,6 +39,7 @@ All need `Authorization: Bearer <access token>`. All return the usual envelope
 | POST | `/api/v1/cards/{id}/unfreeze` | Unfreeze a card the user froze (C6) | `X-Pin-Token` |
 | DELETE | `/api/v1/cards/{id}` | Close the card: money on it comes back to the balance first (C6) | `X-Pin-Token` |
 | POST | `/api/v1/cards/{id}/reveal` | A 5 minute token to show the full card details through Anchor (C7) | `X-Pin-Token` minted in the last 60 s, used once |
+| POST | `/api/v1/cards/{id}/payments/{payment_id}/report` | "Report a problem" with one payment (C8) | none (no PIN) |
 
 ### GET /api/v1/cards
 
@@ -558,6 +559,48 @@ card we hold 423 `CARD_UNAVAILABLE`; someone else's card 404 `CARD_NOT_FOUND` [7
 **5 reveals an hour** per user (429 `CARD_REVEAL_LIMIT`); a refused or failed attempt does
 not use one up.
 
+### POST /api/v1/cards/{id}/payments/{payment_id}/report (Task C8)
+
+Body `{"reason": ..., "note": ...}`. `reason` is one of `not_recognised`, `not_received`,
+`wrong_amount`, `charged_twice` or `other`; `note` is optional, up to 500 characters. No
+PIN. Not behind the flag (a holder can always report). **201** with three keys side by
+side [75]:
+
+```json
+"data": {
+  "report": {
+    "id": "74236d96-b322-459c-a64e-6cf19e2f2fc6",
+    "payment_id": "6c599ee5-df1c-45a1-91e0-2b8f2ea2bf3a",
+    "reason": "not_recognised",
+    "note": "I did not make this payment",
+    "status": "open",
+    "created_at": "2026-12-10T17:50:54.767275+00:00"
+  },
+  "card": {
+    "id": "00000000-0000-0000-0000-c00000000015",
+    "status": "frozen",
+    "frozen_by_user": true,
+    ...
+    "message": null
+  },
+  "message": "Thanks. Our team will look into this and get back to you."
+}
+```
+
+- **`not_recognised` freezes the card** in the same call, as the user's own freeze: the
+  answer's `card` is already `frozen` [75], and the user can unfreeze it with the PIN
+  (C6). The other reasons leave the card as it was [77]. If the freeze could not be done
+  (Anchor down), the report is still saved and `card` shows the card not frozen: show
+  the "Freeze card" button.
+- **One open report per payment:** a second report answers 409 `CARD_REPORT_EXISTS` [76].
+  A new one can be sent after support closes the first.
+- Another card's payment: 404 `CARD_PAYMENT_NOT_FOUND` [78]; someone else's card: 404
+  `CARD_NOT_FOUND` [79]. An unknown `reason`: the usual 422 validation answer.
+
+In the capture the payment rows were put straight into the scratch database, so
+`spent_this_month` (3700.00) does not match the card balance there. The payment webhook
+path is captured in [48].
+
 ## The payment object (Task C5)
 
 | Field | Type | Notes |
@@ -702,6 +745,14 @@ live on `/bills/airtime` in `docs/fe-integration-guide-anchor-money-out.md`.
 | 503 | `CARD_PROVIDER_UNAVAILABLE` | `Cards are not available right now. Please try again later.` | Anchor did not give a token. Does not count toward the 5 |
 | 403 | `FEATURE_DISABLED` | `Virtual cards are not available yet.` | Flag off |
 
+**Report a problem (Task C8), captured:**
+
+| Status | `code` | Exact `message` | When | Capture |
+|---|---|---|---|---|
+| 409 | `CARD_REPORT_EXISTS` | `You have already reported this payment. Our team is looking into it.` | An open report for this payment exists | [76] |
+| 404 | `CARD_PAYMENT_NOT_FOUND` | `We could not find that payment.` | The payment is not on this card | [78] |
+| 404 | `CARD_NOT_FOUND` | `We could not find that card.` | Someone else's card | [79] |
+
 **Card payments (Task C5), captured:**
 
 | Status | `code` | Exact `message` | When | Capture |
@@ -733,6 +784,13 @@ the scratch Anchor rollout was still `staff`); the run in the folder is the corr
   `GET /cards/{id}/payments` only: the money left the balance when the card was funded
   (that is the `card_funding` row), so a payment there would count it twice.
 - **`next_cursor` is present and `null`** on the last page, never missing.
+- **Report returns `report`, `card` and `message` side by side** [75], unlike freeze
+  (the card as `data`). Refresh the card screen from `data.card`.
+- **A card an admin holds looks exactly like any held card** to the app: `status:
+  "unavailable"` with the neutral `message` [84]. `frozen_by_user` can be `true` at the
+  same time (the user froze it earlier); `unavailable` wins.
+- **A move an admin made shows as an ordinary "Moved from virtual card" row** in
+  `/transactions` [90], with no sign of who made it.
 - **Reveal returns `data` with exactly four keys** (`reveal_token`, `expires_at`,
   `expires_in_seconds`, `details_url`), never the card. Do not cache the answer or the
   token, and do not log either.
@@ -810,10 +868,99 @@ an hour), so the app must not tell the user it failed on its own.
     a screen that blocks screenshots, and hide them again after `expires_in_seconds` or when
     the app goes to the background. On `PIN_TOKEN_STALE` ask for the PIN again (do not show
     an error). On `CARD_REVEAL_LIMIT` show the `message` and disable the button.
+16. **"Report a problem" on a payment.** Offer the five reasons in plain words (for
+    example "I don't recognise this", "I didn't get what I paid for", "Wrong amount",
+    "Charged twice", "Something else"). After `not_recognised` tell the user the card is
+    now frozen and that they can unfreeze it. Show `message` from the answer as the
+    confirmation. On `CARD_REPORT_EXISTS` show its `message`, not an error.
+
+## The console (admin routes, Task C8)
+
+For the internal console at `/platform-admin`, not the app. Admin session cookie plus
+`X-CSRF-Token` on writes, and the step up (a second factor in the last 5 minutes) on the
+holds and the unfund. In the captures the admin sessions were made directly in Redis with
+a fresh second factor; the console login and 2FA are captured in the admin guides.
+
+| Method | Path | Permission | Answer |
+|---|---|---|---|
+| GET | `/api/v1/admin/users/{user_id}/cards` | `cards.read` | `{user_id, cards[]}`, newest first [82] [83] |
+| POST | `/api/v1/admin/cards/{card_id}/compliance-freeze` | `cards.freeze` | `{card, anchor_sync}` [80]; again 409 `CARD_ALREADY_HELD` [81] |
+| POST | `/api/v1/admin/cards/{card_id}/compliance-unfreeze` | `cards.freeze` | `{card, anchor_sync}` [94]; no admin hold: 409 `CARD_NOT_HELD` |
+| POST | `/api/v1/admin/cards/{card_id}/unfund` | `funds.hold` | **202** `{approval_required: true, approval}` [86] |
+| GET | `/api/v1/admin/card-payment-reports` | `cards.read` | `{items, total, limit, offset}` [91]; query `status`, `user_id`, `limit` (1 to 200), `offset` |
+| PATCH | `/api/v1/admin/card-payment-reports/{report_id}` | `reports.resolve` | the report [93] |
+
+Body for the hold, the lift and the unfund: `{"reason": "..."}` (3 to 500 characters).
+Without the permission: 403 `ADMIN_FORBIDDEN` with `details.permission` [85].
+
+**Who sees why a card is held.** The admin card has a `compliance` block only for
+`cards.freeze` (compliance, super admin) [83]:
+
+```json
+"compliance": {
+  "frozen_at": "2026-12-10T17:50:55.296093+00:00",
+  "last_error": null,
+  "admin_hold": {
+    "at": "2026-12-10T17:50:55.296093+00:00",
+    "reason": "Possible mule pattern, under review",
+    "by": "69864917-24bf-40cc-b73b-cea2c0d8bcb6"
+  },
+  "access_state": "active",
+  "access_reason_code": null,
+  "terminate_reason": null
+}
+```
+
+Support gets the same card with `"compliance": null` and `"held_for_compliance": true`
+[82]: show "Held" and no reason. The other fields are the same for every role: `status`
+(the internal state), `app_status` (what the app shows), `frozen_by_user`,
+`held_for_compliance`, `last4`, `masked_pan`, `balance`, `open_transfers`,
+`admin_unfund_pending`, and the timestamps. There is never a card number.
+
+**`anchor_sync`** is `ok` or `failed`. `failed` means the card is held on our side and ops
+is alerted; the daily reconcile retries Anchor. Show it as a warning, not an error.
+
+**Lifting a hold lifts only the admin's hold.** The card stays held while the user's
+account is restricted, suspended or closed (lift that by reactivating the user), and the
+user's own freeze stays [94] (`status: "frozen"` after the lift).
+
+**Emptying a held card** takes two people. The unfund answers 202 with a pending
+`card.unfund` approval [86]. The requester cannot approve it (403
+`APPROVAL_SELF_APPROVE` [87]; break glass is refused too). A second admin with
+`funds.hold` approves it through `POST /api/v1/admin/approvals/{id}/approve` [88]. The
+money then moves in the background: the card shows `balance: "0.00"` [89] and the user's
+history has the move [90]. While it is waiting, the admin card shows
+`admin_unfund_pending: true`. The unfund is only for a held card; otherwise 409
+`CARD_NOT_HELD` (the user can move the money). A viewer without `cards.freeze` sees the
+approval `redacted`.
+
+**Reports:** `PATCH` with `{"status": "with_anchor" | "resolved" | "rejected",
+"resolution_note"}`. `resolved` and `rejected` need a note: without one, 422
+`REASON_REQUIRED` [92]. A closed report cannot move again (409 `REPORT_STATUS_INVALID`).
+`reports.resolve` is held by **support, compliance and super admin**. Each report embeds
+its `payment` (the app's payment object) [91].
 
 ## Verification table
 
-**Task C7 rows first:**
+**Task C8 rows first:**
+
+| Behaviour | Status |
+|---|---|
+| Report 201 with `{report, card, message}`; `not_recognised` freezes the card | verified live [75] |
+| Second report on the same payment 409; other reason does not freeze | verified live [76] [77] |
+| Unknown payment 404, someone else's card 404 | verified live [78] [79] |
+| Report kept when the freeze fails | unit test only (Anchor down) |
+| Admin hold 200, again 409; app shows the neutral `unavailable` | verified live [80] [81] [84] |
+| Support sees no reason; compliance sees it | verified live [82] [83], unit and API tests |
+| Support cannot hold or lift (403 `cards.freeze`) | verified live [85], role matrix test |
+| Unfund 202, self approve 403, approve 200, card 0.00, the move in history with no admin mark | verified live [86] to [90]; the move ran in the capture server, as the worker would |
+| Reports list, close without a note 422, resolve 200 | verified live [91] [92] [93] |
+| Lifting the admin hold keeps the user's freeze | verified live [94]; the access state case in unit tests |
+| The daily reconcile never lifts an admin hold; only the admin release does | unit tests only (`test_only_an_admin_release_lifts_an_admin_hold`) |
+| A refused unfund alerts ops, never the user; stuck alert hourly; dropped when no longer held | unit tests only |
+| Freeze and card transfers out of a held card at real Anchor | **not verified**: fake client only (no card sandbox, question A2) |
+
+**Task C7 rows:**
 
 | Behaviour | Status |
 |---|---|

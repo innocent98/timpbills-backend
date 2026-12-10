@@ -79,6 +79,16 @@ USERS = {
     "pemi": ("+2348000000116", "tier_2", "1000.00"),
     # Task C7: showing the card details.
     "remi": ("+2348000000117", "tier_2", "10000.00"),
+    # Task C8: report a payment; admin hold and admin unfund.
+    "sade": ("+2348000000118", "tier_2", "10000.00"),
+}
+
+# Task C8: console admins (role, email). Sessions are made directly in Redis
+# with a fresh second factor (the console login and 2FA are captured elsewhere).
+ADMINS = {
+    "support": ("support", "support@example.com"),
+    "compliance": ("compliance", "compliance@example.com"),
+    "compliance2": ("compliance", "compliance2@example.com"),
 }
 
 _JWT = re.compile(r"eyJ[\w-]+\.[\w-]+\.[\w-]+")
@@ -116,6 +126,10 @@ def _redact(obj, key: str = ""):
             return "PLACEHOLDER-BASE64-HMAC"
         if key == "Authorization":
             return "Bearer PLACEHOLDER-ACCESS-TOKEN"
+        if key == "Cookie":
+            return "admin_session=PLACEHOLDER-ADMIN-SESSION; admin_csrf=PLACEHOLDER-CSRF"
+        if key == "X-CSRF-Token":
+            return "PLACEHOLDER-CSRF"
         s = _JWT.sub("PLACEHOLDER-JWT", obj)
         for name, (phone, _, _) in USERS.items():
             s = s.replace(phone, "+2340000000000").replace(_email(name), "user@example.com")
@@ -325,6 +339,109 @@ def compliance_freeze(card_id: str) -> None:
         db.close()
 
 
+def add_payment(card_id: str, amount: str, merchant: str) -> str:
+    """A settled card payment row, inserted straight into the scratch DB (the
+    cardPayment webhook path is captured in phase H)."""
+    from app.db.models.card import Card, CardPayment
+    from app.db.session import SessionLocal
+
+    db = SessionLocal()
+    try:
+        card = db.get(Card, card_id)
+        p = CardPayment(
+            card_id=card.id,
+            user_id=card.user_id,
+            anchor_payment_id=f"cappay-report-{secrets.token_hex(4)}",
+            status="SETTLED",
+            currency="NGN",
+            amount_authorized=Decimal(amount),
+            amount_settled=Decimal(amount),
+            merchant_name=merchant,
+            merchant_category_code="5815",
+            merchant_country="NG",
+        )
+        db.add(p)
+        db.commit()
+        return str(p.id)
+    finally:
+        db.close()
+
+
+def reset_rate_limits() -> None:
+    """The limiter keeps its counters in the same Redis db across server
+    processes; earlier phases use up the PIN verify budget for the run."""
+    import redis
+
+    from app.core.config import settings
+
+    r = redis.Redis.from_url(settings.REDIS_URL)
+    try:
+        keys = list(r.scan_iter("LIMITS*"))
+        if keys:
+            r.delete(*keys)
+    finally:
+        r.close()
+
+
+def _user_id(name: str) -> str:
+    from app.db.models.user import User
+    from app.db.session import SessionLocal
+
+    db = SessionLocal()
+    try:
+        return str(db.query(User.id).filter(User.phone == USERS[name][0]).scalar())
+    finally:
+        db.close()
+
+
+def admin_session(name: str) -> dict:
+    """Seed the console admin and a live session with a fresh second factor;
+    returns the Cookie and CSRF headers."""
+    import asyncio
+
+    from redis.asyncio import Redis
+
+    from app.api.deps import make_admin_session_store
+    from app.core.config import settings
+    from app.core.security import hash_password
+    from app.db.models.admin_user import AdminRole, AdminUser
+    from app.db.session import SessionLocal
+
+    role, email = ADMINS[name]
+    db = SessionLocal()
+    try:
+        admin = db.query(AdminUser).filter(AdminUser.email == email).one_or_none()
+        if admin is None:
+            admin = AdminUser(
+                email=email,
+                password_hash=hash_password(PASSWORD),
+                full_name=f"Capture {name}",
+                role=AdminRole(role),
+            )
+            db.add(admin)
+            db.commit()
+        admin_id, admin_role = str(admin.id), admin.role.value
+    finally:
+        db.close()
+
+    async def make() -> str:
+        redis = Redis.from_url(settings.REDIS_URL, decode_responses=True)
+        try:
+            store = make_admin_session_store(redis)
+            return await store.create(
+                admin_id=admin_id, role=admin_role, mfa_at=store.now(), csrf="capture-csrf"
+            )
+        finally:
+            await redis.aclose()
+
+    sid = asyncio.run(make())
+    return {
+        "Cookie": f"{settings.ADMIN_SESSION_COOKIE_NAME}={sid}; "
+        f"{settings.ADMIN_CSRF_COOKIE_NAME}=capture-csrf",
+        "X-CSRF-Token": "capture-csrf",
+    }
+
+
 def anchor_transfer_id(card_id: str) -> str:
     from app.db.models.card import CardTransfer
     from app.db.session import SessionLocal
@@ -443,6 +560,32 @@ def serve(scenario: str) -> None:
             asyncio.get_running_loop().create_task(run())
 
         cts.enqueue_step = enqueue_step
+    elif scenario == "admin":
+        # Celery does not run here: run the approved admin unfund in this
+        # process, on the same fake, as the admin_unfund_card task would.
+        import asyncio
+        from uuid import UUID
+
+        from redis.asyncio import Redis
+
+        from app.core.config import settings
+        from app.services import card_admin_service as cas
+        from app.services.card_funding_service import card_funding_service_for
+
+        def enqueue_admin_unfund(card_id):
+            async def run():
+                await asyncio.sleep(0.2)
+                db = SessionLocal()
+                redis = Redis.from_url(settings.REDIS_URL, decode_responses=True)
+                try:
+                    await card_funding_service_for(db, redis).unfund_for_admin(UUID(str(card_id)))
+                finally:
+                    db.close()
+                    await redis.aclose()
+
+            asyncio.get_running_loop().create_task(run())
+
+        cas.enqueue_admin_unfund = enqueue_admin_unfund
     elif scenario == "transfer_failed":
         fake.card_transfer_outcome("FAILED", "SYSTEM_ERROR")
     if scenario == "refuse":
@@ -1134,6 +1277,202 @@ def main() -> None:
                 "POST",
                 f"/cards/{r_card}/reveal",
                 headers={**kemi, **_fresh_pin(c, kemi)},
+            )
+        finally:
+            stop_server(server)
+
+        # L (C8): report a payment; admin hold, admin unfund and reports.
+        reset_rate_limits()
+        server = start_server("admin")
+        try:
+            sade, sade_pin = login(c, "sade")
+            s_card = make_card(c, sade, sade_pin)
+            fund = c.post(
+                f"{BASE}/cards/{s_card}/fund",
+                headers={**sade, **sade_pin, **_key()},
+                json={"amount": "3000.00"},
+                timeout=TIMEOUT,
+            )
+            assert fund.status_code == 202, fund.text
+            pay1 = add_payment(s_card, "2500.00", "NETFLIX.COM")
+            pay2 = add_payment(s_card, "1200.00", "SPOTIFY")
+            note = "The payment row was inserted into the scratch DB (see phase H for the webhook)."
+            call(
+                c,
+                "report-not-recognised-201",
+                "POST",
+                f"/cards/{s_card}/payments/{pay1}/report",
+                headers=sade,
+                body={"reason": "not_recognised", "note": "I did not make this payment"},
+                note=note,
+            )
+            call(
+                c,
+                "report-same-payment-409",
+                "POST",
+                f"/cards/{s_card}/payments/{pay1}/report",
+                headers=sade,
+                body={"reason": "other"},
+            )
+            call(
+                c,
+                "report-wrong-amount-201",
+                "POST",
+                f"/cards/{s_card}/payments/{pay2}/report",
+                headers=sade,
+                body={"reason": "wrong_amount"},
+                note=note + " The card was already frozen by the first report.",
+            )
+            call(
+                c,
+                "report-unknown-payment-404",
+                "POST",
+                f"/cards/{s_card}/payments/00000000-0000-0000-0000-000000000000/report",
+                headers=sade,
+                body={"reason": "other"},
+            )
+            kemi, _ = login(c, "kemi")
+            call(
+                c,
+                "report-other-users-card-404",
+                "POST",
+                f"/cards/{s_card}/payments/{pay2}/report",
+                headers=kemi,
+                body={"reason": "other"},
+            )
+            # The console (admin routes; session made directly, see admin_session).
+            support = admin_session("support")
+            compliance = admin_session("compliance")
+            checker = admin_session("compliance2")
+            sade_id = _user_id("sade")
+            adm = "/api/v1"
+            call(
+                c,
+                "admin-compliance-freeze-200",
+                "POST",
+                f"/admin/cards/{s_card}/compliance-freeze",
+                headers=compliance,
+                body={"reason": "Possible mule pattern, under review"},
+                prefix=adm,
+            )
+            call(
+                c,
+                "admin-compliance-freeze-again-409",
+                "POST",
+                f"/admin/cards/{s_card}/compliance-freeze",
+                headers=compliance,
+                body={"reason": "again"},
+                prefix=adm,
+            )
+            call(
+                c,
+                "admin-user-cards-support-200",
+                "GET",
+                f"/admin/users/{sade_id}/cards",
+                headers=support,
+                prefix=adm,
+                note="Support sees that the card is held, never why (compliance is null).",
+            )
+            call(
+                c,
+                "admin-user-cards-compliance-200",
+                "GET",
+                f"/admin/users/{sade_id}/cards",
+                headers=compliance,
+                prefix=adm,
+            )
+            call(
+                c,
+                "card-held-by-admin-get",
+                "GET",
+                f"/cards/{s_card}",
+                headers=sade,
+                note="The app's view of a card an admin holds: the same neutral unavailable.",
+            )
+            call(
+                c,
+                "admin-compliance-unfreeze-support-403",
+                "POST",
+                f"/admin/cards/{s_card}/compliance-unfreeze",
+                headers=support,
+                body={"reason": "cleared"},
+                prefix=adm,
+            )
+            unfund = call(
+                c,
+                "admin-unfund-202",
+                "POST",
+                f"/admin/cards/{s_card}/unfund",
+                headers=compliance,
+                body={"reason": "Return the card money to the balance"},
+                prefix=adm,
+            )
+            approval_id = unfund.json()["data"]["approval"]["id"]
+            call(
+                c,
+                "admin-unfund-self-approve-403",
+                "POST",
+                f"/admin/approvals/{approval_id}/approve",
+                headers=compliance,
+                body={},
+                prefix=adm,
+            )
+            call(
+                c,
+                "admin-unfund-approve-200",
+                "POST",
+                f"/admin/approvals/{approval_id}/approve",
+                headers=checker,
+                body={"reason": "Checked the case"},
+                prefix=adm,
+                note="The money moves right after (in this server, as the worker would).",
+            )
+            time.sleep(2)
+            call(
+                c,
+                "card-after-admin-unfund-get",
+                "GET",
+                f"/cards/{s_card}",
+                headers=sade,
+                note="The ₦3,000 on the card is back in the balance.",
+            )
+            call(c, "transactions-after-admin-unfund", "GET", "/transactions", headers=sade)
+            reports = call(
+                c,
+                "admin-card-payment-reports-200",
+                "GET",
+                "/admin/card-payment-reports?status=open",
+                headers=support,
+                prefix=adm,
+            )
+            report_id = reports.json()["data"]["items"][0]["id"]
+            call(
+                c,
+                "admin-report-resolve-no-note-422",
+                "PATCH",
+                f"/admin/card-payment-reports/{report_id}",
+                headers=support,
+                body={"status": "resolved"},
+                prefix=adm,
+            )
+            call(
+                c,
+                "admin-report-resolve-200",
+                "PATCH",
+                f"/admin/card-payment-reports/{report_id}",
+                headers=support,
+                body={"status": "resolved", "resolution_note": "Merchant refunded the payment"},
+                prefix=adm,
+            )
+            call(
+                c,
+                "admin-compliance-unfreeze-200",
+                "POST",
+                f"/admin/cards/{s_card}/compliance-unfreeze",
+                headers=compliance,
+                body={"reason": "Review closed"},
+                prefix=adm,
+                note="The user's own freeze from the not_recognised report stays.",
             )
         finally:
             stop_server(server)
