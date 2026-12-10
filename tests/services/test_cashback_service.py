@@ -324,7 +324,9 @@ def test_no_commission_and_card_and_unfinished_bills_accrue_nothing(db_session, 
     assert svc.accrue(pending) is None
     edu = _bill(db_session, user, type_=TransactionType.education, commission="100")
     assert svc.accrue(edu) is None
-    assert db_session.query(Earning).count() == 0
+    # Only the no-commission airtime bill was eligible: one zero void marker.
+    row = db_session.query(Earning).one()
+    assert (row.status, row.amount, row.void_reason) == ("void", D("0"), "no_commission")
 
 
 def test_compute_reads_but_never_writes(db_session, cashback_on):

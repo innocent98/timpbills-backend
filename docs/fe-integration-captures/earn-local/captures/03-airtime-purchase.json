@@ -1,0 +1,29 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/bills/airtime",
+    "headers": {
+      "Idempotency-Key": "17616895-c440-4433-9113-e498c3ecfcd0"
+    },
+    "body": {
+      "network": "MTN",
+      "phone": "08000000301",
+      "amount": "1000.00"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "202612100948TMPd0d718GSSTD0XES6",
+        "status": "success",
+        "delivered_amount": "1000.00",
+        "requested_amount": "1000.00",
+        "partial": false
+      },
+      "error": null,
+      "request_id": "1192aea31064429183d73d67190d6c3e"
+    }
+  }
+}

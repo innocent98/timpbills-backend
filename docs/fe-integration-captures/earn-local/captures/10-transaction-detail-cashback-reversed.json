@@ -1,0 +1,31 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/transactions/202612100948TMPd0d7188VAS3V80J8",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "202612100948TMPd0d7188VAS3V80J8",
+        "type": "reward_clawback",
+        "status": "success",
+        "amount": "17.50",
+        "fee": "0.00",
+        "currency": "NGN",
+        "created_at": "2026-12-10T08:48:17.265761Z",
+        "category": null,
+        "meta": {
+          "kind": "cashback",
+          "title": "Cashback reversed",
+          "earning_id": "7e657b05-b92e-443b-b496-c12343f0da7c"
+        }
+      },
+      "error": null,
+      "request_id": "5874e05f21f74312bd7920900b530ad1"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/earn/move",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "39d18cc2280444738e5431a80c4f59cc",
+      "error": {
+        "code": "IDEMPOTENCY_KEY_REQUIRED",
+        "message": "Idempotency-Key header required for this endpoint",
+        "details": null
+      }
+    }
+  }
+}
