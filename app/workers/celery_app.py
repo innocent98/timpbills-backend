@@ -27,6 +27,7 @@ celery_app = Celery(
         "app.workers.tasks.admin_tasks",
         "app.workers.tasks.earn_tasks",
         "app.workers.tasks.aml_tasks",
+        "app.workers.tasks.pocket_tasks",
     ],
 )
 
@@ -57,6 +58,12 @@ celery_app.conf.beat_schedule = {
     "check-transaction-facts-daily": {
         "task": "app.workers.tasks.aml_tasks.check_transaction_facts",
         "schedule": crontab(hour=4, minute=23),
+    },
+    # Savings pockets: pockets_total matches the open pockets, each pocket its
+    # entries, and nothing set aside above the balance. Alerts only (ids).
+    "check-pocket-ledger-daily": {
+        "task": "app.workers.tasks.pocket_tasks.check_pocket_ledger",
+        "schedule": crontab(hour=4, minute=41),
     },
     # Two-person approvals older than 24 h are marked expired (and audited).
     "expire-admin-approvals-hourly": {

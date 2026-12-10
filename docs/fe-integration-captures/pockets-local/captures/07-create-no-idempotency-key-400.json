@@ -1,0 +1,29 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/pockets",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.3.0+20",
+      "X-App-Platform": "ios"
+    },
+    "body": {
+      "name": "Phone",
+      "target_amount": "5000",
+      "colour": "pink"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "IDEMPOTENCY_KEY_REQUIRED",
+        "message": "Idempotency-Key header required for this endpoint",
+        "details": null
+      },
+      "request_id": "034641ea230c4e60a5faaa99655dbfe1"
+    }
+  }
+}

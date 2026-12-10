@@ -1,0 +1,31 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/wallet",
+    "headers": {
+      "Authorization": "Bearer <access-token>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "balance": "17500.00",
+        "balance_cap": "500000.00",
+        "currency": "NGN",
+        "provider": "paystack",
+        "card_funding_enabled": true,
+        "frozen_until_bvn": false,
+        "bank_transfers_enabled": false,
+        "spend_locked": false,
+        "spend_locked_reason": null,
+        "available_balance": "17500.00",
+        "amount_on_hold": "0.00"
+      },
+      "error": null,
+      "request_id": "7b8953b51e564bb0aa5402fa8d49ef79"
+    }
+  }
+}

@@ -27,7 +27,9 @@ DEVICE_ID_MAX = 64
 IP_MAX = 45
 # Postgres int4: a larger client-chosen build would fail the insert it rides on.
 BUILD_MAX = 2**31 - 1
-_DEVICE_ID_RE = re.compile(r"^[A-Za-z0-9-]{8,64}$")
+# URL-safe alphabet: the app's ids carry "_", and the biometric schema
+# (app/schemas/biometric.py) accepts the same id with "_".
+_DEVICE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 
 
 @dataclass
@@ -61,7 +63,7 @@ def set_user(user_id: UUID) -> None:
 
 
 def clean_device_id(raw: str | None) -> str | None:
-    """Accept a plain id (a UUID from the app); anything else is dropped."""
+    """Accept a plain URL-safe id (letters, digits, "-", "_"); anything else is dropped."""
     if not raw:
         return None
     value = raw.strip()
