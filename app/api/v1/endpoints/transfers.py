@@ -39,6 +39,7 @@ from app.schemas.bank_transfers import (
     TimpbillsRouteResponse,
 )
 from app.schemas.money_requests import MoneyRequestCreate, MoneyRequestOut
+from app.schemas.scan_to_pay import ScanCodeOut, ScanRequestCodeIn, ScanResolveIn, ScanResolveOut
 from app.schemas.transfer_reports import ReportRequest, ReportResponse
 from app.schemas.transfers import (
     P2PLookupRequest,
@@ -93,12 +94,15 @@ from app.services.p2p_errors import (
     LookupLimit,
     RecipientExpired,
     RecipientNotFound,
+    ScanAmountTooHigh,
     http_error,
     p2p_failed_error,
     p2p_money_http_error,
 )
 from app.services.p2p_recipient_service import P2PRecipientService
 from app.services.recent_recipients_service import RecentRecipientsService
+from app.services.scan_code import ScanCodeExpired, ScanCodeInvalid
+from app.services.scan_to_pay_service import ScanToPayService
 from app.services.transfer_report_service import (
     ReportAlreadyOpen,
     ReportTargetNotFound,
@@ -160,6 +164,74 @@ async def recent_recipients(
     fresh lookup (valid 10 minutes, bound to the caller)."""
     rows = RecentRecipientsService(db, svc).recent(user, limit)
     data = RecentRecipientsResponse(recipients=rows).model_dump(mode="json")
+    return success(data, request_id=getattr(request.state, "request_id", None))
+
+
+# ── Scan to pay (2026-12-10) ────────────────────────────────────────────────
+# Codes only: paying a scanned code is POST /transfers/p2p with the returned
+# recipient_ref (no new money path). Plan: 2026-12-10-scan-to-pay.md.
+SCAN_ERRORS = (
+    AccountNotReady,
+    AmountTooLow,
+    LookupLimit,
+    PaymentsUnavailable,
+    RecipientNotFound,
+    ScanAmountTooHigh,
+    ScanCodeExpired,
+    ScanCodeInvalid,
+    SelfTransfer,
+)
+
+
+@router.get("/scan/my-code", response_model=None, status_code=200)
+@limiter.limit("30/minute", key_func=per_user_or_ip)
+async def scan_my_code(
+    request: Request,
+    user: User = Depends(require_full_auth_gates),
+    svc: P2PRecipientService = Depends(get_p2p_recipient_service),
+):
+    """The caller's static pay code (never expires, the same every time)."""
+    try:
+        result = ScanToPayService(svc).my_code(user)
+    except SCAN_ERRORS as exc:
+        raise p2p_money_http_error(exc) from None
+    data = ScanCodeOut(**result).model_dump(mode="json")
+    return success(data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.post("/scan/request-code", response_model=None, status_code=200)
+@limiter.limit("30/minute", key_func=per_user_or_ip)
+async def scan_request_code(
+    request: Request,
+    body: ScanRequestCodeIn,
+    user: User = Depends(require_full_auth_gates),
+    svc: P2PRecipientService = Depends(get_p2p_recipient_service),
+):
+    """A 15 minute pay code that asks for a set amount. Nothing is stored."""
+    try:
+        result = ScanToPayService(svc).request_code(user, body.amount)
+    except SCAN_ERRORS as exc:
+        raise p2p_money_http_error(exc) from None
+    data = ScanCodeOut(**result).model_dump(mode="json")
+    return success(data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.post("/scan/resolve", response_model=None, status_code=200)
+# Backstop only: the coded LOOKUP_LIMIT (shared with lookup) comes from Redis.
+@limiter.limit("30/minute", key_func=per_user_or_ip)
+async def scan_resolve(
+    request: Request,
+    body: ScanResolveIn,
+    user: User = Depends(require_full_auth_gates),
+    svc: P2PRecipientService = Depends(get_p2p_recipient_service),
+):
+    """A scanned code to a ``recipient_ref`` for ``POST /transfers/p2p``."""
+    try:
+        svc.ensure_ready(user)
+        result = await ScanToPayService(svc).resolve(user, body.code)
+    except SCAN_ERRORS as exc:
+        raise p2p_money_http_error(exc) from None
+    data = ScanResolveOut(**result).model_dump(mode="json")
     return success(data, request_id=getattr(request.state, "request_id", None))
 
 
