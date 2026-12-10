@@ -209,6 +209,14 @@ class Settings(BaseSettings):
     # Verified account marker lifetime and per-user verify rate.
     BETTING_VERIFY_TTL_SECONDS: int = 900
 
+    # ── Recharge cards / ePIN (Sogo bills): airtime packs of 10 cards ────
+    BILL_EPIN_ENABLED: bool = False
+    EPIN_MAX_PER_TX_NGN: Decimal = Decimal("20000")
+    EPIN_DAILY_LIMIT_NGN: Decimal = Decimal("50000")
+    EPIN_DAILY_MAX_COUNT: int = 5
+    EPIN_MIN_ACCOUNT_AGE_HOURS: int = 24
+    EPIN_STOCK_TTL_SECONDS: int = 60
+
     # ── Anchor BaaS + PII encryption ─────────────────────────────────────
     ANCHOR_BASE_URL: str = "https://api.sandbox.getanchor.co"
     ANCHOR_API_KEY: str | None = None

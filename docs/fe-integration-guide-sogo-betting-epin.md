@@ -1,10 +1,12 @@
-# FE integration guide: betting funding (Sogo)
+# FE integration guide: betting funding and recharge cards (Sogo)
+
+Part 1 is betting funding. **Part 2 (recharge cards, ePIN) starts at the heading “Part 2” near the end.**
 
 > **Status of the evidence.** Two capture sets, both from the real API:
 > - **Staging against the real Sogo sandbox** (`docs/captures/betting-staging/NN-*.json`, `scripts/capture_betting_staging.py`, 2026-12-09, staging test user, one ₦100 sandbox order). Cited as `stg-NN`. This is the authority for the happy path: services, providers, config, verify, fund, replay, the order reaching `success`, recent, wallet, and the `dob_missing` refusal.
 > - **Local app with the fake Sogo client** (`docs/captures/betting/NN-*.json`, `scripts/capture_betting.py`). Cited as a bare number. Still used for the error cases the sandbox run did not exercise (limits, PIN token, idempotency conflict, webhook signature, refund). Each is marked inline.
 >
-> The **ePIN (recharge cards)** section is not written yet: that slice is not built. This file will gain it.
+> The ePIN captures are in `docs/captures/epin/NN-*.json`, produced by `scripts/capture_epin.py` the same way (fake Sogo client, real app, real Postgres and Redis, real item encryption keys). Part 2 says the same about its own evidence.
 >
 > Identity, account ids, tokens and PINs in the captures are placeholders. `ACCT-PLACEHOLDER-8` stands for an 8-character betting account id.
 
@@ -187,4 +189,158 @@ Real staging `stg-10` (trimmed to `data`):
 | Webhook failure refunds the wallet once (`29`, `30`, `31`) | same caveat; wallet balance in `31` shows the refund |
 | Real Sogo sandbox: refunded and stuck outcomes | **not captured**: the refunded sandbox id (ends `0000`) is refused at our verify, so it cannot be funded; the stuck id (ends `9999`) was not run (it would sit `processing` until the 6-hour ops flag). Real bills webhook body still not captured (needs staging logs) |
 | `INSUFFICIENT_BALANCE`, `BETTING_PURCHASE_IN_PROGRESS`, `BETTING_PROVIDER_UNAVAILABLE`, `daily_*`, `account_age`, `underage` bodies | **not captured**; covered by `tests/api/test_betting.py` |
+| Push notification text | tested in code only, not seen on a device |
+
+
+---
+
+# Part 2: Recharge cards (ePIN)
+
+> **Evidence.** Bodies come from `docs/captures/epin/NN-*.json` (`scripts/capture_epin.py`): the running app, real Postgres and Redis, real AES-GCM sealing, **fake Sogo client** (a 1×1 placeholder WebP stands in for a card image; stock is a fixed table). It is not a Sogo sandbox or live capture. Image bytes are not stored in the captures: `18` and `19` record the status, headers, length and SHA-256 only.
+
+## 7. What the feature is
+
+One screen, two tabs.
+
+- **Airtime PIN** (Sogo). The user picks a network (MTN, Glo, Airtel, 9mobile), a card value (₦100, ₦200, ₦500, ₦1,000) and a number of **packs**. One pack is **10 cards** of that value, so a ₦500 pack costs **₦5,000**. Up to 5 packs per order. After payment the user gets each pack as **one image** (a sealed sheet of 10 cards) that they view, save or share from the app. The card numbers are **inside the image**: the API never returns them as text.
+- **Exam PIN** (VTPass, WAEC only today). This is the existing WAEC purchase behind the same screen. The PINs are **text**, read from the transaction detail exactly as before.
+
+Not available: NECO and NABTEB. VTPass does not list them (checked 2026-12-09 on sandbox and production: `Service is Not Valid`). JAMB is not on this screen (it needs a profile check, keep using the JAMB flow).
+
+Behind two server flags. `GET /bills/services` (`03`) lists `"epin"` for the airtime tab and `"waec"` for the exam tab; both missing means hide the screen. With both off (`01`, `02`) the catalogue is `{"tabs": [], "unavailable": []}`.
+
+## 8. Endpoints (all under `/api/v1`)
+
+### 8.1 Catalogue (`04-catalog`)
+
+`GET /bills/epin/catalog`, bearer only. Response 200 (long arrays trimmed to the first and last item):
+```json
+{"success": true, "data": {"tabs": [
+  {"id": "airtime", "label": "Airtime PIN", "delivery": "image",
+   "networks": [
+     {"slug": "mtn", "name": "MTN", "init": "MT", "values": [100, 200, 500, 1000]},
+     "... glo, airtel ...",
+     {"slug": "9mobile", "name": "9mobile", "init": "9M", "values": [100, 200, 500]}],
+   "values": [100, 200, 500, 1000], "min_qty": 1, "max_qty": 5, "unit": "pack", "cards_per_pack": 10},
+  {"id": "exam", "label": "Exam PIN", "delivery": "text",
+   "items": [
+     {"id": "waec:waecdirect", "name": "WAEC Result Checker PIN", "price": "900.00", "max_qty": 5},
+     {"id": "waec-registration:waec-registraion", "name": "WAEC GCE Registration PIN", "price": "14450.00", "max_qty": 1}],
+   "min_qty": 1, "max_qty": 5}],
+ "unavailable": []}}
+```
+- A network's `values` lists only card values **in stock right now** (9mobile has no ₦1,000 packs in the capture). Stock is cached 60 seconds, so a value can still sell out between catalogue and purchase: handle `EPIN_OUT_OF_STOCK`.
+- Airtime prices are **face value × 10 × quantity**: no fee, no discount shown. The airtime tab has no price field: compute `value × 10 × packs` and send it as `expected_amount`.
+- Exam `price` is a **per-PIN** price (money string); total is `price × quantity`; use the item's own `max_qty`.
+- `unavailable` names a tab (`"airtime"` or `"exam"`) that is on but whose provider could not answer; show it greyed out with "Try again shortly". A tab whose flag is off is just missing from `tabs`.
+- The `"waec-registration:waec-registraion"` code really is spelled that way (it is VTPass's spelling). Treat `id` as opaque.
+
+### 8.2 Buy (`11-buy-processing`)
+
+`POST /bills/epin`. Headers: bearer, `X-Pin-Token`, fresh `Idempotency-Key`. Airtime body:
+```json
+{"tab": "airtime", "network": "mtn", "value": 500, "quantity": 2, "expected_amount": "10000"}
+```
+`expected_amount` is the total the user saw. Response 200:
+```json
+{"success": true, "data": {"reference": "202612091851TMPa0fed5EX35WJ2Y6V", "status": "processing", "total": "10000.00", "title": "MTN airtime PIN x2", "quantity": 2}}
+```
+**`status` is `"processing"` here, always.** The response never contains card data. Replaying the same key and body (`12`) returns the same 200 and reference with no second charge; the same key with a different body (`13`) is 409 `IDEMPOTENCY_CONFLICT`.
+
+Exam body (`26`): `{"tab": "exam", "item_id": "waec:waecdirect", "quantity": 2, "expected_amount": "1800"}`. Response 200:
+```json
+{"success": true, "data": {"reference": "202612091851TMPa0fed58EW86SVXTX", "status": "success", "total": "1800.00", "title": "WAEC PIN x2", "quantity": 2}}
+```
+Same five fields. The exam purchase follows the existing WAEC rules (same errors, `status` may be `success` at once); read the PINs from `GET /transactions/{reference}` as the education guide says (`docs/fe-integration-guide-new-services.md`).
+
+Buy errors (airtime):
+
+| Capture | Status | `code` | `message` | FE action |
+|---|---|---|---|---|
+| `05` | 401 | `PIN_TOKEN_REQUIRED` | `Missing X-Pin-Token` | ask for the PIN |
+| `06` | 422 | `INVALID_EPIN_REQUEST` | `Choose a card value.` | the value is not one of 100/200/500/1000 |
+| `07` | 422 | `INVALID_EPIN_REQUEST` | `You can buy 1 to 5 packs at a time.` | clamp the stepper |
+| `08` | 409 | `PRICE_CHANGED` | `The total has changed. Please review it.` (`details.current_amount: "10000.00"`) | show the new total |
+| `09` | 409 | `EPIN_OUT_OF_STOCK` | `That card value is out of stock. Try a smaller pack or another value.` | refresh the catalogue |
+| `10` | 422 | `EPIN_LIMIT` | `This is above the most you can buy in one order.` (`details: {"reason": "per_tx", "limit": "20000"}`) | show the limit |
+| `27` | 400 | `UNKNOWN_EDUCATION_PRODUCT` | `Unknown exam product` | exam tab: `item_id` is not a WAEC item |
+
+Also possible, **not captured live** (covered by `tests/api/test_epin.py`): 402 `INSUFFICIENT_BALANCE`; 409 `EPIN_PURCHASE_IN_PROGRESS` ("Another recharge card order is in progress. Try again in a moment."); 503 `EPIN_PROVIDER_UNAVAILABLE` ("Recharge cards are temporarily unavailable. Try again shortly."; nothing was charged); 503 `SERVICE_UNAVAILABLE` when the flag is off; `EPIN_LIMIT` with `details.reason` `daily_amount`, `daily_count`, `account_age`.
+
+`EPIN_LIMIT.details.reason`:
+
+| `reason` | Meaning | Show |
+|---|---|---|
+| `per_tx` | above ₦20,000 in one order (`details.limit`) | "Maximum per order is ₦{limit}" |
+| `daily_amount` | over ₦50,000 in 24 h | "You have reached today's recharge card limit" |
+| `daily_count` | 5 orders in 24 h | "You have reached today's number of orders" |
+| `account_age` | account under 24 h old | "Recharge cards open 24 hours after you join" |
+
+### 8.3 Pack image (`18-image-pack-0`)
+
+`GET /bills/epin/{reference}/packs/{index}/image`, **bearer only** (no PIN, no idempotency key). `index` is 0-based, `0` to `quantity - 1`. Response 200 is the **raw image**, not JSON:
+
+```
+Content-Type: image/webp
+Cache-Control: no-store
+X-Content-Type-Options: nosniff
+Content-Disposition: inline; filename="recharge-pack-1"
+```
+- Anything wrong is the **same** 404 (`15`, `20`, `21`): `{"success": false, "error": {"code": "NOT_FOUND", "message": "Not found"}}`. That covers an unknown reference, **someone else's order** (not captured live, covered by a test that fails if the owner check is removed), an index past the end, an order that has not succeeded yet (`15`), and a pack that cannot be opened. Do not tell the user "not yours"; treat 404 as "not ready or not found".
+- No bearer is 401 `UNAUTHORIZED` (`22`).
+- `no-store`: do **not** persist the bytes in a disk cache, a shared gallery or a log. Hold them in memory for the screen, and let the user save or share on purpose. On cold start, fetch again.
+- Fetch with the auth header (an `<img src>` without headers will 401). Load each pack when the user opens it.
+
+## 9. State machine and polling
+
+`GET /transactions/{reference}` (`type: "epin"`). Two things move: `status` and `meta.packs_status`.
+
+| `status` | `meta.packs_status` | Meaning | FE |
+|---|---|---|---|
+| `processing` (`14`) | absent | paid, Sogo has not confirmed | "Getting your cards" |
+| `success` (`17`) | `delivered` | cards ready (`meta.pack_count` packs) | show the packs, fetch images |
+| `success` | `pending` | paid and confirmed, images still being fetched (**not captured live**, covered by tests) | "Almost ready", keep polling |
+| `success` | `ops_review` | images still missing after 24 h (**not captured live**) | "We are checking this for you, contact support"; the money is **not** refunded automatically |
+| `failed` (`25`) | absent | not delivered, money returned; `meta.refunded_amount`, `meta.refund_reference` set | "Not delivered, your money is back" |
+
+Poll every 5 seconds for the first minute, then every 15 seconds, stop after 10 minutes and say "Still processing, we will notify you". A push **Recharge cards ready** arrives when the packs are ready (tested in code only, not seen on a device). The server also settles stuck orders every 2 minutes, so the user never needs to retry. **Never let them buy again to "fix" a processing order**: it would be a second charge.
+
+Useful `meta` keys: `title`, `network`, `network_name`, `denomination`, `quantity`, `pieces_per_pack`, `packs_status`, `pack_count`. Ignore `sogo_*`. The images and ciphertext are never in the transaction body (checked in `17`).
+
+## 10. Field-nesting and shape traps
+
+- Buy response uses `total` (money string `"10000.00"`); the transaction detail uses `amount` for the same number, and `fee` is always `"0.00"`.
+- `quantity` means **packs** for airtime and **PINs** for exam. `value` is a JSON **number** in the request and the catalogue; `expected_amount`, `total`, `price` are strings.
+- `status` is `success` on an order whose packs are still `pending`: read `packs_status` before showing cards.
+- The exam tab returns **text PINs in the transaction detail**; the airtime tab returns **images from a separate endpoint**. Do not look for card numbers in JSON for airtime.
+- `GET /bills/services` `enabled` contains `"epin"` (airtime) and `"waec"` (exam) separately.
+- Error `message` strings are written for the user and safe to show.
+
+## 11. UX consequences to surface
+
+- **Say what a pack is** before payment: "1 pack = 10 cards of ₦500 = ₦5,000". The price looks large to anyone expecting a single card.
+- **Cards are only as private as the screen.** Show a short "Anyone who sees these can use them" warning on the packs screen, and do not screenshot-share it for the user.
+- Cards are **not refunded or replaced by us** once delivered. Tell the user to redeem them promptly and keep them safe. A card already redeemed by someone else is a support case.
+- After payment, say it can take a minute or two. Do not say "instant".
+- A user can see their cards again any time from history (bearer only, no PIN), as long as they are logged in. Do not ask for the PIN again, but do not cache the images to disk.
+- A brand-new account cannot buy for 24 hours (`account_age`).
+- Out of stock is normal for 9mobile ₦1,000: hide values that are missing from the catalogue instead of showing them disabled.
+
+## 12. Verification table (Part 2)
+
+| Behaviour | Verified live? |
+|---|---|
+| Flags off: empty catalogue, `enabled` empty (`01`, `02`) | yes, running app |
+| Catalogue with airtime and exam tabs (`03`, `04`) | yes against the fake Sogo stock and the fake VTPass catalogue; real stock and prices come from Sogo and VTPass |
+| Buy, replay, idempotency conflict (`11`, `12`, `13`) | yes, running app |
+| PIN token, invalid value and quantity, price changed, out of stock, per-order limit (`05` to `10`) | yes, running app |
+| Cards sealed at rest (AES-GCM, key id `k1`), not in meta, response or idempotency cache | yes in the capture run (real key); also unit tested |
+| Webhook completes the order and packs show as delivered (`16`, `17`) | yes, but the webhook body is **modelled on Sogo's OpenAPI, not a captured Sogo bills webhook** |
+| Image endpoint: 200 headers, bytes, 404s, 401 (`15`, `18` to `22`) | yes, running app; the bytes are a **placeholder 1×1 WebP**, not a real Sogo card sheet |
+| Webhook failure refunds the wallet once (`23` to `25`, `28`) | same webhook caveat |
+| Exam tab: WAEC buy and unknown product (`26`, `27`) | yes against the fake VTPass client |
+| Real Sogo: stock shape, cards in the 201, download URL, card retention, refund after delivery | **not yet**; staging capture against the Sogo sandbox, and a first live purchase for real images |
+| Pack fetch after a webhook with no cards (`packs_status: pending`, 24 h `ops_review`) | **not captured**; covered by `tests/workers/test_epin_tasks.py` |
+| Someone else's order gives 404 | **not captured**; covered by `tests/api/test_epin.py` (mutation-checked) |
+| `INSUFFICIENT_BALANCE`, `EPIN_PURCHASE_IN_PROGRESS`, `EPIN_PROVIDER_UNAVAILABLE`, daily and age limits | **not captured**; covered by `tests/api/test_epin.py` |
 | Push notification text | tested in code only, not seen on a device |

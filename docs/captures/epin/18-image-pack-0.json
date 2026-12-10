@@ -1,0 +1,23 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Sogo client) by scripts/capture_epin.py. Not a Sogo sandbox or live capture. Tokens, PINs, signatures, pack images and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/bills/epin/202612091851TMPa0fed5EX35WJ2Y6V/packs/0/image",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "_binary": true,
+      "content_type": "image/webp",
+      "bytes": 68,
+      "sha256": "5511cad2c0368f8d1d157c6853df1a371b70dae9a5c1c2efdfc4d88282b6a5af",
+      "cache_control": "no-store",
+      "x_content_type_options": "nosniff",
+      "content_disposition": "inline; filename=\"recharge-pack-1\""
+    }
+  }
+}

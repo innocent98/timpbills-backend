@@ -75,6 +75,8 @@ class NotificationEvent(str, Enum):
     gift_card_delivered             = "gift_card_delivered"
     # A betting account was funded (Sogo confirmed). Push only.
     betting_funded                  = "betting_funded"
+    # Recharge card packs are sealed and ready. Push only: never any card data.
+    epin_ready                      = "epin_ready"
     # Reserved for a future flow (e.g. ops-initiated refunds, reconcile
     # worker refunds where we want a distinct user-visible message).
     refund_complete                 = "refund_complete"
@@ -176,6 +178,7 @@ EVENT_CATEGORY: dict[NotificationEvent, NotificationCategory] = {
     NotificationEvent.education_pins_delivered:    NotificationCategory.transaction_alerts,
     NotificationEvent.gift_card_delivered:         NotificationCategory.transaction_alerts,
     NotificationEvent.betting_funded:              NotificationCategory.transaction_alerts,
+    NotificationEvent.epin_ready:                  NotificationCategory.transaction_alerts,
     NotificationEvent.refund_complete:             NotificationCategory.transaction_alerts,
     NotificationEvent.referrer_signup_notified:    NotificationCategory.referral_updates,
     NotificationEvent.referral_credited:           NotificationCategory.referral_updates,
@@ -316,6 +319,7 @@ _EMAIL_TEMPLATES: dict[NotificationEvent, str | None] = {
     NotificationEvent.education_pins_delivered:    "education_pins_delivered",
     NotificationEvent.gift_card_delivered:         None,
     NotificationEvent.betting_funded:              None,
+    NotificationEvent.epin_ready:                  None,
     NotificationEvent.refund_complete:             None,
     NotificationEvent.referrer_signup_notified:    None,
     NotificationEvent.referral_credited:           None,
@@ -456,6 +460,11 @@ def _push_copy(event: NotificationEvent, ctx: dict[str, Any]) -> _PushCopy | Non
             title="Your exam PINs are ready",
             body=f"{ctx.get('plan_name', '')}. Open the app to see them.",
         )
+    if event is NotificationEvent.epin_ready:
+        # Never card data: push bodies sit on lock screens.
+        name = ctx.get("network_name")
+        subject = f"Your {name} recharge cards" if name else "Your recharge cards"
+        return _PushCopy(title="Recharge cards ready", body=f"{subject} are ready. Open the app to see them.")
     if event is NotificationEvent.betting_funded:
         label = ctx.get("provider_label")
         subject = f"Your {label} account" if label else "Your betting account"
@@ -1399,6 +1408,7 @@ _TX_TYPE_LABELS = {
     "international_airtime": "international airtime",
     "gift_card":   "Gift card",
     "betting":     "betting funding",
+    "epin":        "recharge cards",
 }
 
 

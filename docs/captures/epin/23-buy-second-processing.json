@@ -1,0 +1,35 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Sogo client) by scripts/capture_epin.py. Not a Sogo sandbox or live capture. Tokens, PINs, signatures, pack images and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/bills/epin",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN",
+      "X-Pin-Token": "PLACEHOLDER-PIN-TOKEN",
+      "Idempotency-Key": "capture-ep-0007",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "tab": "airtime",
+      "network": "glo",
+      "value": 100,
+      "quantity": 1,
+      "expected_amount": "1000"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "202612091851TMPa0fed55QB7P0ZYAE",
+        "status": "processing",
+        "total": "1000.00",
+        "title": "Glo airtime PIN x1",
+        "quantity": 1
+      },
+      "error": null,
+      "request_id": "2ccc15bc6d0e461b8ef8cd596d3b6e07"
+    }
+  }
+}

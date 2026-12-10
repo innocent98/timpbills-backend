@@ -61,7 +61,9 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
 from app.core.config import settings
+from app.core.item_keyring import ItemCryptoNotConfigured
 from app.core.logger import log
+from app.core.sealed_bytes import seal_bytes
 from app.db.models._enums import TransactionStatus, TransactionType
 from app.db.models.payment import Payment, PaymentStatus
 from app.db.models.transaction import Transaction
@@ -117,6 +119,14 @@ from app.services.delivered_items import (
     extract_electricity_token_units,
     reveal_items,
     seal_items,
+)
+from app.services.epin_service import (
+    EpinLockUnavailable,
+    EpinPackStore,
+    EpinProviderUnavailable,
+    EpinPurchaseInProgress,
+    EpinService,
+    build_order,
 )
 from app.services.gift_card_service import (
     SOGO_TX_TYPES,
@@ -1540,6 +1550,123 @@ class BillService:
             meta=meta,
             provider_fn=_provider_fn,
         )
+
+    async def purchase_epin(
+        self,
+        *,
+        user: User,
+        network: str,
+        denomination: int,
+        quantity: int,
+        expected_amount: Decimal,
+    ) -> BillResult:
+        """Buy recharge card packs (airtime ePIN) from the wallet through Sogo.
+        Face value, no fee. Stock is checked live BEFORE any row or debit;
+        limits run inside the per-user lock. Sogo's first answer is
+        ``processing``: the webhook (or the sweep) finishes the order and the
+        pack images are sealed into ``epin_packs``, never into ``tx.meta``."""
+        from app.integrations.sogo.factory import select_sogo_client
+
+        order = build_order(network, denomination, quantity)  # InvalidEpinRequest
+        try:
+            seal_bytes(b"preflight", owner="preflight")
+        except ItemCryptoNotConfigured:
+            # Cards we cannot seal must never be bought: refuse before any debit.
+            log.error("epin purchase refused: item encryption key not configured")
+            raise EpinProviderUnavailable() from None
+        if not self._anchor().uses_anchor(user.id):
+            self._guard_not_frozen(user.id)  # before any Sogo call
+        sogo = self._sogo or select_sogo_client()
+        epin = EpinService(db=self._db, redis=self._redis, sogo=sogo)
+        lock_key = f"epin:purchase_lock:{user.id}"
+        lock_token = uuid4().hex
+        try:
+            acquired = await self._redis.set(lock_key, lock_token, nx=True, ex=120)
+        except RedisError as exc:
+            log.error("epin purchase lock unavailable: %s", type(exc).__name__)
+            raise EpinLockUnavailable() from exc
+        if not acquired:
+            raise EpinPurchaseInProgress()
+        try:
+            if order.total != expected_amount:
+                raise PriceChanged(current_amount=order.total)
+            await epin.require_in_stock(order)
+            epin.check_limits(user, order.total)
+            return await self._execute_bill(
+                user_id=user.id,
+                tx_type=TransactionType.epin,
+                amount=order.total,
+                fee=Decimal("0"),
+                meta={
+                    "service_id": "epin",
+                    "provider": "sogo",
+                    "network": order.network,
+                    "network_name": order.network_name,
+                    "denomination": order.denomination,
+                    "quantity": order.quantity,
+                    "pieces_per_pack": 10,
+                    "title": order.title,
+                },
+                provider_fn=lambda reference: self._epin_provider_call(sogo, order, reference),
+            )
+        finally:
+            try:
+                await self._release_lock(lock_key, lock_token)
+            except RedisError as exc:
+                log.warning("epin purchase lock release failed: %s", type(exc).__name__)
+
+    async def _epin_provider_call(self, sogo, order, reference: str) -> BillPurchaseResponse:
+        key = sogo_idempotency_key(reference)
+        # Persist the key BEFORE the call: a crash mid-call must leave it
+        # findable for the webhook and the reconcile sweep.
+        row = self._db.execute(
+            select(Transaction).where(Transaction.reference == reference)
+        ).scalar_one()
+        row.meta = {**(row.meta or {}), "sogo_idempotency_key": key}
+        self._db.commit()
+        try:
+            stx = await sogo.epin_buy(
+                network=order.sogo_network,
+                denomination=order.denomination,
+                quantity=order.quantity,
+                idempotency_key=key,
+            )
+        except SogoPermanentError as exc:
+            if exc.code == "insufficient_funds":
+                log.error("sogo float exhausted: epin_buy refused insufficient_funds tx=%s", reference)
+            raise ProviderPermanentFailure(f"sogo:{exc.code}") from exc
+        except SogoTemporaryError as exc:
+            raise ProviderTemporaryFailure(f"sogo:{exc.code}") from exc
+        if stx.epin_cards:
+            await self._seal_sync_packs(sogo, reference, stx.epin_cards)
+        return BillPurchaseResponse(
+            request_id=reference,
+            transaction_id=stx.reference,
+            status=BillDeliveryStatus.pending,
+            code="sogo_processing",
+            requested_amount_ngn=order.total,
+            delivered_amount_ngn=Decimal("0.00"),
+            description=f"sogo:{stx.status}",
+            raw={"sogo_status": stx.status},  # never the cards
+        )
+
+    async def _seal_sync_packs(self, sogo, reference: str, cards: list[dict]) -> None:
+        """Best effort: Sogo may hand the cards back with the order. The order
+        exists at Sogo already, so a fault here must never fail or refund it;
+        anything missed is fetched later by the pack task. Logs no bytes."""
+        try:
+            row = self._db.execute(
+                select(Transaction).where(Transaction.reference == reference)
+            ).scalar_one()
+            store = EpinPackStore(self._db)
+            for idx, card in enumerate(cards):
+                img = await sogo.epin_image(card)
+                if img is not None:
+                    store.store_pack(row, card, idx, img[0], img[1])
+            self._db.commit()
+        except Exception as exc:  # noqa: BLE001
+            self._db.rollback()
+            log.warning("epin: sealing sync packs failed tx=%s err=%s", reference, type(exc).__name__)
 
     # ── Orchestration internals ─────────────────────────────────────────
 

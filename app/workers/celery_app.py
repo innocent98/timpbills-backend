@@ -67,6 +67,14 @@ celery_app.conf.beat_schedule = {
         "task": "app.workers.tasks.sogo_bill_tasks.reconcile_betting",
         "schedule": crontab(minute="*/2"),
     },
+    "reconcile-epin-every-2min": {
+        "task": "app.workers.tasks.sogo_bill_tasks.reconcile_epin",
+        "schedule": crontab(minute="*/2"),
+    },
+    "fetch-pending-epin-packs-every-2min": {
+        "task": "app.workers.tasks.sogo_bill_tasks.fetch_pending_epin_packs",
+        "schedule": crontab(minute="*/2"),
+    },
     "fetch-pending-gift-card-codes-every-2min": {
         "task": "app.workers.tasks.gift_card_tasks.fetch_pending_gift_card_codes",
         "schedule": crontab(minute="*/2"),

@@ -1,0 +1,34 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Sogo client) by scripts/capture_epin.py. Not a Sogo sandbox or live capture. Tokens, PINs, signatures, pack images and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/bills/epin",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN",
+      "X-Pin-Token": "PLACEHOLDER-PIN-TOKEN",
+      "Idempotency-Key": "capture-ep-0008",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "tab": "exam",
+      "item_id": "waec:waecdirect",
+      "quantity": 2,
+      "expected_amount": "1800"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "202612091851TMPa0fed58EW86SVXTX",
+        "status": "success",
+        "total": "1800.00",
+        "title": "WAEC PIN x2",
+        "quantity": 2
+      },
+      "error": null,
+      "request_id": "1edd9eb23c8e472ba79be35a9182f4ab"
+    }
+  }
+}
