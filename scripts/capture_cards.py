@@ -64,6 +64,11 @@ USERS = {
     "chi": ("+2348000000103", "tier_2", "5000.00"),
     "dami": ("+2348000000104", "tier_2", "5000.00"),
     "ese": ("+2348000000105", "tier_2", "500.00"),
+    # Task C4: add money and move it back.
+    "funa": ("+2348000000106", "tier_2", "30000.00"),
+    "gozie": ("+2348000000107", "tier_2", "10000.00"),
+    "hadiza": ("+2348000000108", "tier_2", "10000.00"),
+    "ife": ("+2348000000109", "tier_2", "10000.00"),
 }
 
 _JWT = re.compile(r"eyJ[\w-]+\.[\w-]+\.[\w-]+")
@@ -226,6 +231,74 @@ def set_flag(on: bool) -> None:
         db.close()
 
 
+def set_setting(key: str, value: str | None) -> None:
+    from app.db.models.app_setting import AppSetting
+    from app.db.session import SessionLocal
+
+    db = SessionLocal()
+    try:
+        db.query(AppSetting).filter(AppSetting.key == key).delete()
+        if value is not None:
+            db.add(AppSetting(key=key, value=value))
+        db.commit()
+    finally:
+        db.close()
+
+
+def large_amount_check(name: str, amount: str) -> None:
+    """Turn on the user's own Large amount check (N18), as the app would."""
+    from datetime import time as dtime
+
+    from app.db.models.customer_security import UserSecuritySettings
+    from app.db.models.user import User
+    from app.db.session import SessionLocal
+
+    db = SessionLocal()
+    try:
+        uid = db.query(User.id).filter(User.phone == USERS[name][0]).scalar()
+        db.query(UserSecuritySettings).filter(UserSecuritySettings.user_id == uid).delete()
+        db.add(
+            UserSecuritySettings(
+                user_id=uid,
+                night_shield_enabled=False,
+                night_start=dtime(23, 0),
+                night_end=dtime(5, 0),
+                night_amount=Decimal("20000"),
+                large_amount_enabled=True,
+                large_amount=Decimal(amount),
+            )
+        )
+        db.commit()
+    finally:
+        db.close()
+
+
+def make_card(client: httpx.Client, bearer: dict, pin: dict) -> str:
+    """A card for a C4 phase (set up, not captured)."""
+    r = client.post(f"{BASE}/cards", headers={**bearer, **pin, **_key()}, timeout=TIMEOUT)
+    assert r.status_code == 202, r.text
+    card_id = r.json()["data"]["id"]
+    _placeholder(card_id, "c")
+    return card_id
+
+
+def anchor_transfer_id(card_id: str) -> str:
+    from app.db.models.card import CardTransfer
+    from app.db.session import SessionLocal
+
+    db = SessionLocal()
+    try:
+        row = (
+            db.query(CardTransfer)
+            .filter(CardTransfer.card_id == card_id)
+            .order_by(CardTransfer.created_at.desc())
+            .first()
+        )
+        return row.anchor_transfer_id
+    finally:
+        db.close()
+
+
 # ── the server (one process per scenario) ───────────────────────────────
 
 
@@ -257,6 +330,21 @@ def serve(scenario: str) -> None:
     finally:
         db.close()
 
+    if scenario == "transfer_pending":
+        # Card transfers answer PENDING; Anchor reports COMPLETED on the next
+        # read (the GET the cardTransfer webhook handler makes to confirm it).
+        fake.card_transfer_outcome("PENDING")
+        original_transfer = fake.get_card_transfer
+
+        async def get_card_transfer(transfer_id):
+            t = fake._card_transfers_by_id.get(transfer_id)
+            if t is not None and t.status == "PENDING":
+                fake.settle_card_transfer(transfer_id, "COMPLETED")
+            return await original_transfer(transfer_id)
+
+        fake.get_card_transfer = get_card_transfer
+    elif scenario == "transfer_failed":
+        fake.card_transfer_outcome("FAILED", "SYSTEM_ERROR")
     if scenario == "refuse":
         fake.card_fail_next(400)  # Anchor refuses the create: the fee comes back
     elif scenario == "pending":
@@ -314,9 +402,13 @@ def login(client: httpx.Client, name: str) -> tuple[dict, dict]:
 
 def _login(client: httpx.Client, name: str) -> tuple[dict, dict]:
     phone = USERS[name][0]
-    r = client.post(
-        f"{BASE}/auth/login", json={"phone": phone, "password": PASSWORD}, timeout=TIMEOUT
-    )
+    for _ in range(2):
+        r = client.post(
+            f"{BASE}/auth/login", json={"phone": phone, "password": PASSWORD}, timeout=TIMEOUT
+        )
+        if r.status_code != 429:
+            break
+        time.sleep(62)  # the login limit is 5 a minute
     r.raise_for_status()
     bearer = {"Authorization": f"Bearer {r.json()['data']['tokens']['access_token']}"}
     uid = client.get(f"{BASE}/auth/me", headers=bearer, timeout=TIMEOUT).json()["data"]["user_id"]
@@ -470,6 +562,185 @@ def main() -> None:
                 "The handler confirms with a GET; the fake then reports ACTIVE.",
             )
             call(c, "get-after-card-created", "GET", "/cards", headers=dami)
+        finally:
+            stop_server(server)
+
+        # E (C4): add money and move it back. Anchor answers COMPLETED at once.
+        server = start_server("ok")
+        try:
+            funa, funa_pin = login(c, "funa")
+            card_id = make_card(c, funa, funa_pin)
+            fund, unfund = f"/cards/{card_id}/fund", f"/cards/{card_id}/unfund"
+            key = _key()
+            call(
+                c,
+                "fund-completed-202",
+                "POST",
+                fund,
+                body={"amount": "5000"},
+                headers={**funa, **funa_pin, **key},
+            )
+            call(
+                c,
+                "fund-replay-same-key-202",
+                "POST",
+                fund,
+                body={"amount": "5000"},
+                headers={**funa, **funa_pin, **key},
+                note="Same Idempotency-Key: the stored answer, nothing moves again.",
+            )
+            call(
+                c,
+                "fund-missing-pin-token-401",
+                "POST",
+                fund,
+                body={"amount": "5000"},
+                headers={**funa, **_key()},
+            )
+            call(
+                c,
+                "fund-below-minimum-422",
+                "POST",
+                fund,
+                body={"amount": "50"},
+                headers={**funa, **funa_pin, **_key()},
+            )
+            call(
+                c,
+                "fund-insufficient-balance-402",
+                "POST",
+                fund,
+                body={"amount": "100000"},
+                headers={**funa, **funa_pin, **_key()},
+            )
+            set_setting("card_monthly_funding_limit", "6000.00")
+            call(
+                c,
+                "fund-monthly-limit-422",
+                "POST",
+                fund,
+                body={"amount": "2000"},
+                headers={**funa, **funa_pin, **_key()},
+                note="card_monthly_funding_limit set to 6000.00 for this one call "
+                "(default 200000.00); 5000.00 already added this month.",
+            )
+            set_setting("card_monthly_funding_limit", None)
+            call(c, "get-card-after-fund", "GET", f"/cards/{card_id}", headers=funa)
+            call(
+                c,
+                "unfund-completed-202",
+                "POST",
+                unfund,
+                body={"amount": "2000"},
+                headers={**funa, **_key()},
+                note="No X-Pin-Token: moving money back to the balance needs no PIN.",
+            )
+            call(
+                c,
+                "unfund-more-than-card-holds-402",
+                "POST",
+                unfund,
+                body={"amount": "10000"},
+                headers={**funa, **_key()},
+            )
+            call(
+                c,
+                "transactions-after-fund-and-unfund",
+                "GET",
+                "/transactions?limit=3",
+                headers=funa,
+                note="Added to card and moved from card in the history.",
+            )
+            ada, ada_pin = login(c, "ada")
+            call(
+                c,
+                "fund-other-users-card-404",
+                "POST",
+                fund,
+                body={"amount": "1000"},
+                headers={**ada, **ada_pin, **_key()},
+            )
+            hadiza, hadiza_pin = login(c, "hadiza")
+            h_card = make_card(c, hadiza, hadiza_pin)
+            large_amount_check("hadiza", "2000.00")
+            call(
+                c,
+                "fund-step-up-428",
+                "POST",
+                f"/cards/{h_card}/fund",
+                body={"amount": "2500"},
+                headers={**hadiza, **hadiza_pin, **_key()},
+                note="The user's own Large amount check (N18) is on at 2000.00. The app runs "
+                "the face check with step_up_id, then resends the same request with "
+                "X-Step-Up-Token and the same Idempotency-Key.",
+            )
+        finally:
+            stop_server(server)
+
+        # F (C4): Anchor answers PENDING; cardTransfer.completed settles it.
+        server = start_server("transfer_pending")
+        try:
+            gozie, gozie_pin = login(c, "gozie")
+            card_id = make_card(c, gozie, gozie_pin)
+            call(
+                c,
+                "fund-pending-202",
+                "POST",
+                f"/cards/{card_id}/fund",
+                body={"amount": "3000"},
+                headers={**gozie, **gozie_pin, **_key()},
+                note="Fake hook: Anchor answers PENDING. Nothing has left the balance yet; "
+                "other payments already cannot use the 3000.00 (GET /wallet below does not "
+                "show that part as set aside).",
+            )
+            call(c, "get-card-while-fund-pending", "GET", f"/cards/{card_id}", headers=gozie)
+            call(c, "wallet-while-fund-pending", "GET", "/wallet", headers=gozie)
+            raw = json.dumps(
+                {
+                    "data": {
+                        "id": f"capture-evt-{uuid4().hex[:8]}",
+                        "type": "cardTransfer.completed",
+                        "attributes": {"createdAt": "2026-12-10T10:00:00Z"},
+                        "relationships": {
+                            "cardTransfer": {
+                                "data": {"id": anchor_transfer_id(card_id), "type": "CardTransfer"}
+                            }
+                        },
+                    }
+                }
+            ).encode()
+            call(
+                c,
+                "webhook-card-transfer-completed",
+                "POST",
+                "/webhooks/anchor",
+                raw=raw,
+                headers=_signed(raw),
+                note="Body shaped like Anchor's documented event (JSON:API pointer); the "
+                "relationship name is not documented (question A6). The handler confirms "
+                "with a GET; the fake then reports COMPLETED.",
+            )
+            call(c, "get-card-after-transfer-completed", "GET", f"/cards/{card_id}", headers=gozie)
+        finally:
+            stop_server(server)
+
+        # G (C4): Anchor fails the transfer.
+        server = start_server("transfer_failed")
+        try:
+            # The fake lives in the server process: a card from an earlier phase
+            # is unknown to this one, so this phase makes its own.
+            ife, ife_pin = login(c, "ife")
+            f_card = make_card(c, ife, ife_pin)
+            call(
+                c,
+                "fund-failed-422",
+                "POST",
+                f"/cards/{f_card}/fund",
+                body={"amount": "1000"},
+                headers={**ife, **ife_pin, **_key()},
+                note="Fake hook: Anchor answers FAILED. Nothing left the balance.",
+            )
+            call(c, "transactions-after-failed-fund", "GET", "/transactions?limit=1", headers=ife)
         finally:
             stop_server(server)
     print(f"wrote {_counter} captures to {OUT.relative_to(ROOT)}")
