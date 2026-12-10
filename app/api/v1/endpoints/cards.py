@@ -14,6 +14,7 @@ from decimal import Decimal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from redis.asyncio import Redis
 from sqlalchemy.orm import Session
@@ -34,6 +35,7 @@ from app.api.v1.endpoints.bills import (
     spend_locked_http_error,
 )
 from app.core.limiter import limiter, per_user_or_ip
+from app.core.security import decode_token
 from app.db.models.card import Card
 from app.db.models.transaction import Transaction
 from app.db.models.user import User
@@ -58,6 +60,7 @@ from app.services.card_payment_service import (
     list_payments,
     payment_view,
 )
+from app.services.card_reveal_service import CardRevealService, card_reveal_service_for
 from app.services.card_service import (
     CardService,
     card_for_display,
@@ -111,6 +114,12 @@ def get_card_terminate_service(
     db: Session = Depends(get_db), redis: Redis = Depends(get_redis)
 ) -> CardTerminateService:
     return card_terminate_service_for(db, redis)
+
+
+def get_card_reveal_service(
+    db: Session = Depends(get_db), redis: Redis = Depends(get_redis)
+) -> CardRevealService:
+    return card_reveal_service_for(db, redis)
 
 
 def _rid(request: Request) -> str | None:
@@ -458,3 +467,36 @@ async def close_card(
     except CardError as exc:
         raise card_http_error(exc) from None
     return success(card_view(db, card, card_settings.load(db)), request_id=_rid(request))
+
+
+# ── showing the card details (Task C7) ──────────────────────────────────────
+
+# The answer holds a reveal token: no cache anywhere, ever.
+_NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
+
+
+@router.post(
+    "/{card_id}/reveal",
+    response_model=None,
+    dependencies=[Depends(require_cards_enabled), Depends(require_supported_app)],
+)
+@limiter.limit("10/hour", key_func=per_user_or_ip)
+async def reveal_card(
+    card_id: UUID,
+    request: Request,
+    user: User = Depends(require_full_auth_gates),
+    pin_token: str = Depends(require_pin_token),
+    revealer: CardRevealService = Depends(get_card_reveal_service),
+):
+    """A short lived pass to fetch the card number, expiry, CVV and PIN straight
+    from Anchor (decision C7): ``{reveal_token, expires_at, expires_in_seconds,
+    details_url}``. The app calls ``GET details_url`` with ``Authorization:
+    Bearer <reveal_token>``; our servers never see the details.
+
+    Needs a PIN token minted in the last 60 seconds (PIN entry or biometric
+    approval), used once for this; 5 a user an hour. ``Cache-Control: no-store``."""
+    try:
+        out = await revealer.reveal(user, card_id, decode_token(pin_token))
+    except CardError as exc:
+        raise card_http_error(exc) from None
+    return JSONResponse(content=success(out, request_id=_rid(request)), headers=_NO_STORE)

@@ -117,3 +117,18 @@ class CardUnfreezeRefused(CardError):
 
     status, code = 409, "UNFREEZE_REFUSED"
     message = "We could not unfreeze your card right now. Please contact support."
+
+
+# ── showing the card details (Task C7) ──────────────────────────────────────
+
+
+class CardRevealStalePin(CardError):
+    """The PIN token is older than a minute, or already opened the details."""
+
+    status, code = 401, "PIN_TOKEN_STALE"
+    message = "Enter your PIN again to see your card details."
+
+
+class CardRevealLimit(CardError):
+    status, code = 429, "CARD_REVEAL_LIMIT"
+    message = "You have viewed your card details too many times. Please try again later."

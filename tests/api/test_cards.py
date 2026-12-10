@@ -557,3 +557,43 @@ async def test_other_users_card_cannot_be_frozen_or_closed(client, db_session, _
     pin = await _pin(client, other)
     r = await client.delete(f"{URL}/{card_id}", headers={**other, "X-Pin-Token": pin})
     assert r.status_code == 404
+
+
+# ── showing the card details (Task C7) ──────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_reveal_answers_a_pass_not_card_data(client, db_session, _quiet):
+    user, h, card_id = await _card(client, db_session)
+    h = {**h, "X-Pin-Token": await _pin(client, h)}
+    r = await client.post(f"{URL}/{card_id}/reveal", headers=h)
+    assert r.status_code == 200, r.text
+    assert r.headers["cache-control"] == "no-store"
+    data = r.json()["data"]
+    assert set(data) == {"reveal_token", "expires_at", "expires_in_seconds", "details_url"}
+    assert data["expires_in_seconds"] == 300 and data["details_url"].endswith("/cards/details")
+    # The pass is the only allowed secret here; still no card data.
+    _no_card_data({k: v for k, v in data.items() if k != "reveal_token"})
+    # The same PIN token opens the details once.
+    r = await client.post(f"{URL}/{card_id}/reveal", headers=h)
+    assert r.status_code == 401 and r.json()["error"]["code"] == "PIN_TOKEN_STALE"
+    assert r.json()["error"]["message"] == "Enter your PIN again to see your card details."
+
+
+@pytest.mark.asyncio
+async def test_reveal_needs_pin_flag_and_own_card(client, db_session, _quiet):
+    user, h, card_id = await _card(client, db_session)
+    no_pin = {k: v for k, v in h.items() if k != "X-Pin-Token"}
+    r = await client.post(f"{URL}/{card_id}/reveal", headers=no_pin)
+    assert r.status_code == 401 and r.json()["error"]["code"] == "PIN_TOKEN_REQUIRED"
+    _, h2 = await _seed_logged_in_user(client, email="rv@r.co", phone="+2348000010009")
+    r = await client.post(
+        f"{URL}/{card_id}/reveal", headers={**h2, "X-Pin-Token": await _pin(client, h2)}
+    )
+    assert r.status_code == 404
+    db_session.query(AppSetting).filter_by(key="cards_enabled").update({"value": "false"})
+    db_session.commit()
+    r = await client.post(
+        f"{URL}/{card_id}/reveal", headers={**h, "X-Pin-Token": await _pin(client, h)}
+    )
+    assert r.status_code == 403 and r.json()["error"]["code"] == "FEATURE_DISABLED"
