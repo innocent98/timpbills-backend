@@ -168,3 +168,52 @@ async def test_details_url_from_settings(db_session, monkeypatch):
     )
     out = await e.reveal.reveal(e.user, e.card_id, _claims())
     assert out["details_url"] == "https://apiv2.anchor.test/api/v1/cards/details"
+
+
+# ── Opus review findings (C7) ───────────────────────────────────────────
+
+
+async def test_reveal_window_always_has_a_ttl(db_session):
+    db = db_session
+    e = await _setup(db)
+    await e.reveal.reveal(e.user, e.card_id, _claims())
+    key = f"card_reveal_count:{e.user.id}"
+    assert 0 < await e.redis.ttl(key) <= 3600
+
+
+async def test_failed_attempts_do_not_use_the_quota(db_session):
+    db = db_session
+    e = await _setup(db)
+    key = f"card_reveal_count:{e.user.id}"
+    claims = _claims()
+    await e.reveal.reveal(e.user, e.card_id, claims)
+    for _ in range(3):  # replays of a spent PIN token
+        with pytest.raises(CardRevealStalePin):
+            await e.reveal.reveal(e.user, e.card_id, claims)
+    assert int(await e.redis.get(key)) == 1
+    # Anchor down: the slot and the PIN token come back.
+    again = _claims()
+    e.fake.card_fail_next(503)
+    with pytest.raises(CardProviderUnavailable):
+        await e.reveal.reveal(e.user, e.card_id, again)
+    assert int(await e.redis.get(key)) == 1
+    assert (await e.reveal.reveal(e.user, e.card_id, again))["reveal_token"]
+
+
+async def test_freeze_during_the_anchor_call_drops_the_token(db_session):
+    db = db_session
+    e = await _setup(db)
+    real = e.fake.create_reveal_token
+
+    async def frozen_meanwhile(cid):
+        token = await real(cid)
+        db.query(Card).filter(Card.id == e.card_id).update(
+            {"status": "frozen", "user_frozen_at": datetime.now(UTC)}
+        )
+        db.commit()
+        return token
+
+    e.fake.create_reveal_token = frozen_meanwhile
+    with pytest.raises(CardNotActive):
+        await e.reveal.reveal(e.user, e.card_id, _claims())
+    assert e.fake.reveal_tokens_issued == 1  # minted at Anchor, never handed out
