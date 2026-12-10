@@ -106,7 +106,8 @@ ERRORS: dict[str, tuple[int, str]] = {
     "POCKET_CLOSED": (409, "This pocket has been deleted."),
     "POCKET_EMPTY": (422, "There is no money in this pocket."),
     "POCKET_AMOUNT_ABOVE_BALANCE": (422, "That is more than this pocket holds."),
-    "INSUFFICIENT_BALANCE": (402, "Wallet balance is not enough for this purchase"),
+    # The app's existing 402 code; pocket copy (a deposit is not a purchase).
+    "INSUFFICIENT_BALANCE": (402, "Your balance is not enough to add this amount."),
     "POCKET_KEY_REUSED": (409, "This request was already used for a different move."),
     "TX_IN_FLIGHT": (409, "Transaction is still being processed; retry shortly"),
     "SERVICE_UNAVAILABLE": (503, "This service is not available right now"),
