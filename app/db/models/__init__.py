@@ -16,6 +16,8 @@ from app.db.models.kyc_record import KycRecord  # noqa: F401
 from app.db.models.money_request import MoneyRequest  # noqa: F401
 from app.db.models.notification_log import NotificationLog  # noqa: F401
 from app.db.models.notification_preference import NotificationPreference  # noqa: F401
+from app.db.models.savings_pocket import SavingsPocket  # noqa: F401
+from app.db.models.savings_pocket_entry import SavingsPocketEntry  # noqa: F401
 from app.db.models.transaction_fact import TransactionFact  # noqa: F401
 from app.db.models.transfer_report import TransferReport  # noqa: F401
 from app.db.models.user_access_event import UserAccessEvent  # noqa: F401

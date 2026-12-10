@@ -221,6 +221,12 @@ class Settings(BaseSettings):
     EPIN_MIN_ACCOUNT_AGE_HOURS: int = 24
     EPIN_STOCK_TTL_SECONDS: int = 60
 
+    # ── Savings pockets (plan 2026-12-10): earmarks inside the Anchor wallet ──
+    # Off until staging proves it. While off, the pocket routes answer 403
+    # FEATURE_DISABLED. Limits (count, smallest deposit, smallest target) are
+    # app settings, see ``app_setting_admin_service.EDITABLE_SETTINGS``.
+    POCKETS_ENABLED: bool = False
+
     # ── Anchor BaaS + PII encryption ─────────────────────────────────────
     ANCHOR_BASE_URL: str = "https://api.sandbox.getanchor.co"
     ANCHOR_API_KEY: str | None = None
