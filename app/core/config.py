@@ -309,6 +309,10 @@ class Settings(BaseSettings):
     DOJAH_PUBLIC_KEY: str | None = None
     DOJAH_BVN_WIDGET_ID: str | None = None
     DOJAH_NIN_WIDGET_ID: str | None = None
+    # N18 customer step-up (Night Shield, Large amount check): a separate Dojah
+    # widget doing liveness + a selfie match to the user's BVN photo. Optional:
+    # unset means every step-up fails closed (the payment does not go).
+    DOJAH_STEP_UP_WIDGET_ID: str | None = None
     DOJAH_WEBHOOK_SECRET: str | None = None
     DOJAH_BASE_URL: str = "https://api.dojah.io"
     DOJAH_ENVIRONMENT: str = "sandbox"

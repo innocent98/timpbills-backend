@@ -42,7 +42,7 @@ Anchor requires real admin controls before live access, including transaction mo
   - The Anchor mirror debits, which record money that has already left, ignore holds on purpose.
 - **Silent holds.** `notify: false` needs a `notify_off_reason` (10 characters or more), which is appended to the note. Such a hold lowers `available_balance` but is not counted in `amount_on_hold`.
 - **Customer copy.** The 5a copy test bans words such as review, fraud and compliance, so the copy says "paused" and "on hold". The error code stays `TRANSFER_UNDER_REVIEW` (the app already parses it). Five new security notification events have push and email templates.
-- **Step-up grants (answers backend-gaps 20.3).** The token is stored as sha256. It is bound to the user and the fingerprint, **not** to the idempotency key, so a re-PIN resend reuses it. Single use, 15 min. States: issued → verified (N18 calls `verify_step_up_grant`) → used.
+- **Step-up grants (answers backend-gaps 20.3).** The token is stored as sha256. It is bound to the user and the fingerprint, **not** to the idempotency key, so a re-PIN resend reuses it. Single use. States: issued → verified → used. Updated by N18 (`docs/sop/2026-12-10-customer-step-up.md`): the challenge lives 10 min, a passed Dojah check verifies it only through `StepUpService.complete`, which rotates the token (5 min); the old `verify_step_up_grant` helper was removed.
 - **Times (answers backend-gaps 20.2).** Every time in these responses carries `+00:00` and is stored in UTC.
 - **Not built: a `held` filter on transactions.** Holds create no transaction, so the filter would always be empty. Only `flagged` was added.
 
