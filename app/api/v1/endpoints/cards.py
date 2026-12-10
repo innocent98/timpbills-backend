@@ -12,7 +12,7 @@ from __future__ import annotations
 from decimal import Decimal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from redis.asyncio import Redis
 from sqlalchemy.orm import Session
@@ -39,6 +39,7 @@ from app.db.models.user import User
 from app.services import card_settings
 from app.services.anchor_money_errors import PaymentsUnavailable
 from app.services.card_errors import (
+    CardBadCursor,
     CardError,
     CardFundingFailed,
     CardsDisabled,
@@ -48,6 +49,12 @@ from app.services.card_funding_service import (
     CardFundingService,
     card_funding_service_for,
     transfer_view,
+)
+from app.services.card_payment_service import (
+    PAGE_MAX,
+    BadCursor,
+    list_payments,
+    payment_view,
 )
 from app.services.card_service import (
     CardService,
@@ -198,6 +205,31 @@ async def get_card(
     except CardError as exc:
         raise card_http_error(exc)
     return success(card_view(db, card, card_settings.load(db)), request_id=_rid(request))
+
+
+@router.get("/{card_id}/payments", response_model=None)
+async def get_card_payments(
+    card_id: UUID,
+    request: Request,
+    cursor: str | None = Query(default=None, max_length=200),
+    limit: int = Query(default=20, ge=1, le=PAGE_MAX),
+    user: User = Depends(require_full_auth_gates),
+    service: CardService = Depends(get_card_service),
+    db: Session = Depends(get_db),
+):
+    """The card's payments, newest first (Task C5). Open while the flag is
+    off, like the card itself: a holder can always see what was spent."""
+    try:
+        card = service.get_own(user.id, card_id)
+        rows, next_cursor = list_payments(db, card.id, cursor=cursor, limit=limit)
+    except CardError as exc:
+        raise card_http_error(exc)
+    except BadCursor:
+        raise card_http_error(CardBadCursor())
+    return success(
+        {"payments": [payment_view(p) for p in rows], "next_cursor": next_cursor},
+        request_id=_rid(request),
+    )
 
 
 # ── money between the balance and the card (Task C4) ────────────────────────

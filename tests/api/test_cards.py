@@ -438,3 +438,47 @@ async def test_other_users_card_cannot_be_funded(client, db_session, _quiet):
         headers={**h2, "X-Pin-Token": pin, "Idempotency-Key": str(uuid4())},
     )
     assert r.status_code == 404 and r.json()["error"]["code"] == "CARD_NOT_FOUND"
+
+
+# ── card payments (Task C5) ─────────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_payments_list_newest_first_and_paged(client, db_session, _quiet):
+    from app.services.card_payment_service import CardPaymentService
+
+    _, h, card_id = await _card(client, db_session)
+    fake = get_fake_anchor()
+    anchor_card_id = db_session.get(Card, UUID(card_id)).anchor_card_id
+    fake.set_card_balance(anchor_card_id, 1_000_000)
+    svc = CardPaymentService(db_session, card_client=fake)
+    for n in range(3):
+        p = fake.add_card_payment(anchor_card_id, 10_000 * (n + 1), status="SETTLED")
+        await svc.on_payment_event(p.id, "cardPayment.settled")
+    r = await client.get(f"{URL}/{card_id}/payments?limit=2", headers=h)
+    assert r.status_code == 200, r.text
+    d = r.json()["data"]
+    assert len(d["payments"]) == 2 and d["next_cursor"]
+    first = d["payments"][0]
+    assert set(first) >= {"id", "status", "amount", "spent", "merchant_name", "transaction_date"}
+    assert first["status"] == "settled"
+    _no_card_data(r.json())
+    r = await client.get(
+        f"{URL}/{card_id}/payments", params={"cursor": d["next_cursor"]}, headers=h
+    )
+    assert len(r.json()["data"]["payments"]) == 1 and r.json()["data"]["next_cursor"] is None
+    r = await client.get(f"{URL}/{card_id}/payments?cursor=nope", headers=h)
+    assert r.status_code == 422 and r.json()["error"]["code"] == "INVALID_CURSOR"
+    # Open while the flag is off, like the card itself.
+    db_session.query(AppSetting).filter_by(key="cards_enabled").update({"value": "false"})
+    db_session.commit()
+    r = await client.get(f"{URL}/{card_id}/payments", headers=h)
+    assert r.status_code == 200 and len(r.json()["data"]["payments"]) == 3
+
+
+@pytest.mark.asyncio
+async def test_other_users_card_payments_are_404(client, db_session, _quiet):
+    _, _h1, card_id = await _card(client, db_session)
+    _, h2 = await _seed_logged_in_user(client, email="g@g.co", phone="+2348000010003")
+    r = await client.get(f"{URL}/{card_id}/payments", headers=h2)
+    assert r.status_code == 404 and r.json()["error"]["code"] == "CARD_NOT_FOUND"
