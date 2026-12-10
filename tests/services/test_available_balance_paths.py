@@ -230,3 +230,77 @@ def test_every_outbound_path_uses_available_balance_source_sweep():
             if _RAW_CHECK.search(code) and not _CAP.search(code):
                 offenders.append(f"{rel}:{n}: {line.strip()}")
     assert offenders == [], "outbound checks must use available_balance:\n" + "\n".join(offenders)
+
+
+# ── lead condition 1: pocket money is never spent by an ordinary debit ───────
+
+
+def test_unforced_debit_into_pockets_is_refused_and_nothing_moves(env):
+    """Whatever the caller asked about holds, ``debit`` without a named
+    ``forced`` cause refuses to go into pocket money (and so never runs the
+    shortfall rule)."""
+    env.db.query(Wallet).filter_by(user_id=env.a).update({"pockets_total": Decimal("4900.00")})
+    env.db.commit()
+    ws = WalletService(db=env.db)
+    for respect_holds in (False, True):
+        with pytest.raises(InsufficientBalance):
+            ws.debit(user_id=env.a, amount=Decimal("100.01"), respect_holds=respect_holds)
+    env.db.expire_all()
+    w = env.db.query(Wallet).filter_by(user_id=env.a).one()
+    assert (w.balance, w.pockets_total) == (Decimal("5000.00"), Decimal("4900.00"))
+    ws.debit(user_id=env.a, amount=Decimal("100.00"))  # exactly the free money
+
+
+_DEBIT_CALL = re.compile(r"\.debit\(")
+
+
+def _calls(text: str):
+    """Yield (line number, full call text) for each ``.debit(`` call."""
+    for m in _DEBIT_CALL.finditer(text):
+        depth, i = 0, m.end() - 1
+        while True:
+            depth += {"(": 1, ")": -1}.get(text[i], 0)
+            if depth == 0:
+                break
+            i += 1
+        yield text.count("\n", 0, m.start()) + 1, text[m.start() : i + 1]
+
+
+def test_every_wallet_debit_is_a_checked_spend_or_names_its_forced_cause():
+    """Each ``WalletService.debit`` caller is either a customer spend that
+    checks holds and pockets (``respect_holds=True``) or a debit that cannot be
+    refused and says why (``forced=ForcedDebit.<cause>``). A new caller with
+    neither fails here, so it cannot reach pocket money by default."""
+    root = Path(__file__).resolve().parents[2]
+    seen, offenders = [], []
+    for path in sorted((root / "app").rglob("*.py")):
+        text = path.read_text()
+        for n, call in _calls(text):
+            if call.startswith(".debit(self") or "def debit" in text.splitlines()[n - 1]:
+                continue
+            rel = f"{path.relative_to(root)}:{n}"
+            seen.append(rel)
+            if "respect_holds=True" not in call and "forced=ForcedDebit." not in call:
+                offenders.append(rel)
+    assert offenders == [], "debit callers without a check or a forced cause: " + str(offenders)
+    assert len(seen) >= 8, seen  # the sweep really found the callers
+
+
+def test_every_purchase_debits_through_the_bill_service():
+    """Gift cards, betting and ePIN buy through ``BillService``: its two debit
+    points (``debit_for_purchase`` on Anchor, ``debit(respect_holds=True)`` on
+    Paystack) are the only ones, so the behaviour tests above cover them all."""
+    root = Path(__file__).resolve().parents[2]
+    for rel in (
+        "app/services/gift_card_service.py",
+        "app/services/betting_service.py",
+        "app/services/epin_service.py",
+    ):
+        text = (root / rel).read_text()
+        assert ".debit(" not in text and "debit_for_purchase(" not in text, rel
+    users = [
+        str(p.relative_to(root))
+        for p in (root / "app").rglob("*.py")
+        if "debit_for_purchase(" in p.read_text() and p.name != "anchor_money_service.py"
+    ]
+    assert users == ["app/services/bill_service.py"]
