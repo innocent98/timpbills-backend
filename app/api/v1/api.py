@@ -27,7 +27,9 @@ from app.api.v1.endpoints import (
     notifications,
     push_tokens,
     referrals,
+    security_settings,
     statements,
+    step_up,
     transactions,
     transfers,
     users,
@@ -40,6 +42,8 @@ api_router = APIRouter()
 api_router.include_router(health.router, prefix="/health", tags=["health"])
 api_router.include_router(account.router)
 api_router.include_router(account_limits.router)
+api_router.include_router(security_settings.router)
+api_router.include_router(step_up.router)
 api_router.include_router(anchor_account.router)
 api_router.include_router(auth.router)
 api_router.include_router(biometric.router)
