@@ -11,7 +11,7 @@ from app.schemas.account import (
     AccountDeletionResponse,
     CancelDeletionResponse,
 )
-from app.services.account_deletion_service import AccountDeletionService
+from app.services.account_deletion_service import CARD_DELETION_ERRORS, AccountDeletionService
 from app.services.token_store import TokenStore
 from app.services.user_access_errors import ACCOUNT_RESTRICTED_MESSAGE
 from app.utils.responses import success
@@ -29,6 +29,7 @@ _ERROR_MAP: dict[str, tuple[int, str]] = {
         "This account has already been permanently deleted.",
     ),
     "ACCOUNT_RESTRICTED": (423, ACCOUNT_RESTRICTED_MESSAGE),
+    **{code: (409, msg) for code, msg in CARD_DELETION_ERRORS.items()},
     "NOT_PENDING_DELETION": (
         409,
         "There is no pending deletion to cancel for this account.",

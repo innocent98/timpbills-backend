@@ -1,7 +1,8 @@
 """Virtual cards: eligibility, create with the fee, activation, the view.
 
-Plan 2026-12-10-virtual-cards, section 4.3 path 1 (Task C3). Funding,
-freezing and termination are added by Tasks C4 and C6.
+Plan 2026-12-10-virtual-cards, section 4.3 path 1 (Task C3). Funding is in
+``card_funding_service`` (C4); freezing and closing are in
+``card_freeze_service`` and ``card_terminate_service`` (C6).
 
 Create, in order:
 
@@ -597,6 +598,12 @@ class CardService:
         if activated:
             log.info("card_activated card=%s", card_id)
             _notify(self._db, user_id, "card_ready", {"card_id": str(card_id)})
+            state = self._db.query(User.access_state).filter(User.id == user_id).scalar()
+            if state in NO_MONEY_OUT_STATES:
+                # Restricted while the card was being made: freeze it now (C6).
+                from app.services.card_freeze_service import enqueue_sync  # noqa: PLC0415
+
+                enqueue_sync(user_id)
 
     def _settle_fee(self, card: Card) -> None:
         if card.fee_transaction_id is None:

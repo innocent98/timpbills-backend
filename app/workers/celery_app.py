@@ -90,6 +90,17 @@ celery_app.conf.beat_schedule = {
         "task": "app.workers.tasks.card_tasks.reconcile_cards",
         "schedule": crontab(hour=4, minute=41),  # 04:41 UTC, 05:41 in Lagos
     },
+    # Closing cards: wait for moves, move the money back, cancel at Anchor.
+    # Does nothing while no card is closing.
+    "sweep-card-terminations-every-5min": {
+        "task": "app.workers.tasks.card_tasks.sweep_card_terminations",
+        "schedule": crontab(minute="*/5"),
+    },
+    # Card compliance freezes against the users' access states (and Anchor).
+    "reconcile-card-freezes-daily": {
+        "task": "app.workers.tasks.card_tasks.reconcile_card_freezes",
+        "schedule": crontab(hour=4, minute=47),  # 04:47 UTC, 05:47 in Lagos
+    },
     "reconcile-pending-payments-every-2min": {
         "task": "app.workers.tasks.reconcile_tasks.reconcile_pending_payments",
         "schedule": crontab(minute="*/2"),

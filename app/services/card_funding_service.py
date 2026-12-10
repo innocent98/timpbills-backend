@@ -461,6 +461,38 @@ class CardFundingService:
             raise CardBalanceTooLow({"card_balance": str(naira_from_kobo(max(on_card, 0)))})
         return self._write_row(card, "unfund", amount)
 
+    async def unfund_for_close(self, card_id: UUID) -> CardTransfer | None:
+        """Plan 4.3 path 5: move everything on a closing card back to the
+        balance. Only for a ``terminating`` card (the close step calls it). No
+        access check, limit or gate: the user's own money comes home, and a
+        compliance hold stays on the balance, where it belongs. None when there
+        is nothing to move (or a move is already open)."""
+        card = self._db.get(Card, card_id)
+        if card is None or card.status != "terminating" or not card.anchor_card_id:
+            return None
+        user_id = card.user_id
+
+        async def work() -> CardTransfer | None:
+            ac = await self._fresh_card(self._db.get(Card, card_id))
+            row_id = self._write_close_unfund(card_id, ac)
+            if row_id is None:
+                return None
+            await self._send(row_id)
+            return self._row(row_id)
+
+        return await self._locked(user_id, work)
+
+    def _write_close_unfund(self, card_id: UUID, ac: AnchorCard) -> UUID | None:
+        card = self._lock_card(card_id)
+        if card.status != "terminating" or open_unfund_kobo(self._db, card_id) > 0:
+            self._db.commit()
+            return None
+        on_card = int(ac.available_kobo or 0)
+        if on_card <= 0:
+            self._db.commit()
+            return None
+        return self._write_row(card, "unfund", naira_from_kobo(on_card))
+
     # ── the Anchor call ──────────────────────────────────────────────────
 
     def _send_args(self, row_id: UUID) -> _Send | None:
