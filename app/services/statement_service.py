@@ -5,7 +5,8 @@ expire. Bounded two ways (366 days, MAX_ROWS rows) so one request cannot build
 an unbounded document. Only a whitelist of meta keys is read (names, bank,
 narration, plan), never tokens, PINs or delivered items. Every text cell is
 neutralised against spreadsheet formula injection. Rows are the caller's own
-(``user_id`` filter); the migration row is internal and never listed.
+(``user_id`` filter); the migration row and savings pocket moves are never
+listed (no money entered or left the account).
 """
 
 import csv
@@ -18,6 +19,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.db.models._enums import POCKET_TX_TYPES
 from app.db.models._enums import TransactionStatus as S
 from app.db.models._enums import TransactionType as T
 from app.db.models.anchor_account import AnchorAccount
@@ -65,6 +67,9 @@ _CREDITS = {
     T.refund,
     T.card_unfunding,
 }
+# Never listed: the balance migration (internal) and savings pocket moves (no
+# money entered or left the account; decision P15).
+_NOT_LISTED = (T.migration, *sorted(POCKET_TX_TYPES, key=lambda t: t.value))
 # Totals: what the app calls money in / out. Refund credits and failed or
 # refunded originals are listed but left out of the totals (they cancel out).
 _TOTAL_CREDITS = {T.wallet_funding, T.p2p_received, T.reward}
@@ -160,7 +165,7 @@ class StatementService:
         LIST_MONTHS. The running month is listed with ``ready: false`` (partial)."""
         first = (
             self._db.query(func.min(Transaction.created_at))
-            .filter(Transaction.user_id == user_id, Transaction.type != T.migration)
+            .filter(Transaction.user_id == user_id, Transaction.type.notin_(_NOT_LISTED))
             .scalar()
         )
         if first is None:
@@ -199,7 +204,7 @@ class StatementService:
             self._db.query(Transaction)
             .filter(
                 Transaction.user_id == user_id,
-                Transaction.type != T.migration,
+                Transaction.type.notin_(_NOT_LISTED),
                 Transaction.created_at >= lo,
                 Transaction.created_at < hi,
             )

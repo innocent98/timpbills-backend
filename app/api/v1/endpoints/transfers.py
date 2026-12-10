@@ -3,6 +3,7 @@
 
 from decimal import Decimal
 from typing import Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from redis.exceptions import RedisError
@@ -98,7 +99,9 @@ from app.services.p2p_errors import (
     p2p_money_http_error,
 )
 from app.services.p2p_recipient_service import P2PRecipientService
+from app.services.qr_errors import QR_ERRORS, qr_http_error
 from app.services.recent_recipients_service import RecentRecipientsService
+from app.services.scan_to_pay_service import QR_SOURCES, SOURCE_REQUEST, QrRequestLedger
 from app.services.transfer_report_service import (
     ReportAlreadyOpen,
     ReportTargetNotFound,
@@ -292,7 +295,7 @@ async def preview_bank_transfer(
         OutboundLimitService(db).check(user, amount)
         quote = BankTransferFeeService(db).quote(user, amount)
         wallet = db.query(Wallet).filter(Wallet.user_id == user.id).first()
-        if wallet is None or wallet.balance < quote.total:
+        if wallet is None or wallets.available_balance(user_id=user.id) < quote.total:
             raise InsufficientBalance()
     except BANK_PREVIEW_ERRORS as exc:
         raise p2p_money_http_error(exc) from None
@@ -408,17 +411,33 @@ async def send_p2p(
         raise await _tx_in_flight_error(idem, user, idem_key)
 
     try:
-        recipient_id = svc.read_ref(body.recipient_ref, user.id)
-        result = await money.send_p2p(
-            sender_id=user.id,
-            recipient_id=recipient_id,
-            amount=amount,
-            narration=note,
-            idem_key=idem_key,
-        )
+        recipient_id, qr = svc.read_ref_claims(body.recipient_ref, user.id)
+        # Scan to pay: a request QR is claimed for this payer and its exact
+        # amount before any money moves, and paid once (QrRequestLedger).
+        qr_request_id = _qr_request_id(qr)
+        ledger = QrRequestLedger(db)
+        if qr_request_id is not None:
+            ledger.claim(qr_request_id, payer_id=user.id, recipient_id=recipient_id, amount=amount)
+        try:
+            result = await money.send_p2p(
+                sender_id=user.id,
+                recipient_id=recipient_id,
+                amount=amount,
+                narration=note,
+                idem_key=idem_key,
+            )
+        except P2P_SEND_ERRORS:
+            if qr_request_id is not None:  # nothing was created: free the request
+                ledger.release(qr_request_id, user.id)
+            raise
         if result.outcome is P2POutcome.failed:
+            if qr_request_id is not None:
+                _qr_record(db, ledger, qr_request_id, user.id, result.tx_reference)
             raise p2p_failed_error(result.code)
         tx = db.query(Transaction).filter(Transaction.reference == result.tx_reference).one()
+        if qr_request_id is not None:
+            _qr_record(db, ledger, qr_request_id, user.id, tx.reference)
+        _set_qr_source(db, tx, qr)
         _set_category(db, tx, body.category)
         body_out = success(_send_body(tx), request_id=rid)
         await idem.store(
@@ -432,13 +451,64 @@ async def send_p2p(
     except P2P_SEND_ERRORS as exc:
         await idem.release_in_flight(user_id=str(user.id), key=idem_key)
         raise p2p_money_http_error(exc) from None
+    except QR_ERRORS as exc:
+        await idem.release_in_flight(user_id=str(user.id), key=idem_key)
+        raise qr_http_error(exc) from None
     except HTTPException:
         await idem.release_in_flight(user_id=str(user.id), key=idem_key)
         raise
     except Exception:
         # Unexpected: money may be held; keep the sentinel (same-key retry
-        # gets 409 TX_IN_FLIGHT, never a second send).
+        # gets 409 TX_IN_FLIGHT, never a second send). A claimed request QR
+        # stays claimed; QrRequestLedger.settle links or frees it later.
         raise
+
+
+def _qr_request_id(qr: dict) -> UUID | None:
+    if qr.get("src") != SOURCE_REQUEST:
+        return None
+    try:
+        return UUID(str(qr.get("qrr")))
+    except ValueError:
+        raise RecipientExpired() from None  # a signed ref never gets here
+
+
+def _qr_record(
+    db: Session, ledger: QrRequestLedger, request_id: UUID, payer_id: UUID, reference: str | None
+) -> None:
+    """Link the send to the request (paid, still paying, or freed if it
+    failed). Never fails the send: a missed link is found by settle."""
+    try:
+        tx = (
+            db.query(Transaction).filter(Transaction.reference == reference).first()
+            if reference
+            else None
+        )
+        if tx is None:
+            ledger.release(request_id, payer_id)
+        else:
+            ledger.record(request_id, payer_id, tx)
+    except Exception:  # noqa: BLE001
+        db.rollback()
+        log.error("qr request link failed request=%s", request_id)
+
+
+def _set_qr_source(db: Session, tx: Transaction, qr: dict) -> None:
+    """S10: ``meta.source`` (and ``meta.qr_request_id``) on a scan payment.
+    Metadata only, set after the money moved; never fails the send."""
+    source = qr.get("src")
+    if source not in QR_SOURCES:
+        return
+    try:
+        meta = dict(tx.meta or {})
+        meta["source"] = source
+        if source == SOURCE_REQUEST and qr.get("qrr"):
+            meta["qr_request_id"] = str(qr["qrr"])
+        tx.meta = meta
+        db.commit()
+    except Exception:  # noqa: BLE001
+        db.rollback()
+        log.warning("transfer source not saved")
 
 
 def _refresh_pending(db: Session, cached_body: dict) -> dict:

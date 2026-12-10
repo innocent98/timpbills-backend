@@ -140,6 +140,16 @@ class NotificationEvent(str, Enum):
     # Virtual cards (plan 2026-12-10-virtual-cards).
     card_ready                      = "card_ready"
     card_creation_failed            = "card_creation_failed"
+    # AML Task 6b: payment holds and wallet holds. Same neutral rules.
+    transfer_under_review           = "transfer_under_review"
+    protection_weakening_scheduled  = "protection_weakening_scheduled"
+    transfer_released               = "transfer_released"
+    transfer_blocked                = "transfer_blocked"
+    funds_on_hold                   = "funds_on_hold"
+    funds_hold_released             = "funds_hold_released"
+    # Savings pockets (decision P12): money moved back from pockets to cover a
+    # balance correction. Neutral words, push and inbox only.
+    pocket_shortfall                = "pocket_shortfall"
 
 
 # ─── Notification categories (Sprint 5c · Task 5.2) ─────────────────────────
@@ -214,6 +224,13 @@ EVENT_CATEGORY: dict[NotificationEvent, NotificationCategory] = {
     NotificationEvent.account_reactivated:         NotificationCategory.security,
     NotificationEvent.card_ready:                  NotificationCategory.transaction_alerts,
     NotificationEvent.card_creation_failed:        NotificationCategory.transaction_alerts,
+    NotificationEvent.transfer_under_review: NotificationCategory.security,
+    NotificationEvent.protection_weakening_scheduled: NotificationCategory.security,
+    NotificationEvent.transfer_released: NotificationCategory.security,
+    NotificationEvent.transfer_blocked: NotificationCategory.security,
+    NotificationEvent.funds_on_hold: NotificationCategory.security,
+    NotificationEvent.funds_hold_released: NotificationCategory.security,
+    NotificationEvent.pocket_shortfall: NotificationCategory.transaction_alerts,
 }
 
 
@@ -264,6 +281,30 @@ ACCESS_COPY: dict[NotificationEvent, tuple[str, str]] = {
     NotificationEvent.account_reactivated: (
         "Your account is active again",
         "Your account is active again. Thank you for your patience.",
+    ),
+    NotificationEvent.protection_weakening_scheduled: (
+        "A protection on your account is changing",
+        "You asked to turn off or loosen Night Shield or Large amount check. It takes effect in 12 hours. If this was not you, turn it back on in the app now and contact support.",
+    ),
+    NotificationEvent.transfer_under_review: (
+        "Your transfer is paused",
+        "This transfer is paused for a moment. Nothing has left your wallet. We will tell you when you can try again.",
+    ),
+    NotificationEvent.transfer_released: (
+        "You can send your transfer now",
+        "You can try the transfer again within 24 hours.",
+    ),
+    NotificationEvent.transfer_blocked: (
+        "Your transfer could not be completed",
+        "This transfer cannot be completed. Nothing has left your wallet. Please contact support.",
+    ),
+    NotificationEvent.funds_on_hold: (
+        "Part of your balance is on hold",
+        "Part of your balance is on hold. Please contact support.",
+    ),
+    NotificationEvent.funds_hold_released: (
+        "Your full balance is available",
+        "Your full balance is available again.",
     ),
 }
 
@@ -357,6 +398,12 @@ _EMAIL_TEMPLATES: dict[NotificationEvent, str | None] = {
     NotificationEvent.account_reactivated:         "account_reactivated",
     NotificationEvent.card_ready:                  None,
     NotificationEvent.card_creation_failed:        None,
+    NotificationEvent.transfer_under_review: "transfer_under_review",
+    NotificationEvent.protection_weakening_scheduled: "protection_weakening_scheduled",
+    NotificationEvent.transfer_released: "transfer_released",
+    NotificationEvent.transfer_blocked: "transfer_blocked",
+    NotificationEvent.funds_on_hold: "funds_on_hold",
+    NotificationEvent.funds_hold_released: "funds_hold_released",
 }
 
 
@@ -576,6 +623,12 @@ def _push_copy(event: NotificationEvent, ctx: dict[str, Any]) -> _PushCopy | Non
     if event in ACCESS_COPY:
         title, body = ACCESS_COPY[event]
         return _PushCopy(title=title, body=body)
+    if event is NotificationEvent.pocket_shortfall:
+        return _PushCopy(
+            title="Money moved from your pockets",
+            body=f"We moved ₦{ctx['amount']} from your pockets back to your balance "
+                 "to cover a balance correction.",
+        )
     if event is NotificationEvent.bank_transfer_successful:
         return _PushCopy(
             title="Transfer successful",
