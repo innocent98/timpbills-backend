@@ -19,7 +19,7 @@ from app.services.anchor_money_service import CODE_INSUFFICIENT, DebitOutcome
 from app.services.payment_hold_service import PaymentHoldService
 from app.services.transaction_gate import TransferUnderReview
 from app.services.transaction_service import TransactionService
-from app.services.wallet_hold_service import WalletHoldError, WalletHoldService
+from app.services.wallet_hold_service import unmirrored_outbound, WalletHoldError, WalletHoldService
 from app.services.wallet_service import InsufficientBalance, WalletService
 from tests.services.test_anchor_money_service_p2p import (  # noqa: F401 (fixtures)
     _bal,
@@ -171,6 +171,35 @@ def test_hold_counts_anchor_money_already_leaving(env, comp):
     with pytest.raises(WalletHoldError) as exc:
         _hold(env, comp, "4000.00")
     assert exc.value.details == {"holdable": "3500.00"}
+
+
+@pytest.mark.parametrize("status", [BookStatus.queued, BookStatus.sending])
+def test_hold_counts_a_p2p_still_in_flight(env, comp, status):
+    """Lead 11 / pockets-build finding: a P2P (direction ``transfer``, row
+    owned by the sender) debits the sender's mirror only on completion, so
+    while it is queued or sending a hold must not cover that money."""
+    tx = TransactionService(db=env.db).create(
+        user_id=env.a, type=TransactionType.p2p_sent, amount=Decimal("1500.00"), meta={}
+    )
+    env.db.add(
+        AnchorBookTransfer(
+            user_id=env.a,
+            counterparty_user_id=env.b,
+            transaction_id=tx.id,
+            direction=BookDirection.transfer,
+            purpose=BookPurpose.p2p,
+            status=status,
+            amount_kobo=150_000,
+            base_reference="p2p1",
+            last_attempt=1,
+        )
+    )
+    env.db.commit()
+    with pytest.raises(WalletHoldError) as exc:
+        _hold(env, comp, "4000.00")
+    assert exc.value.details == {"holdable": "3500.00"}
+    # the recipient's incoming money is not counted against them
+    assert unmirrored_outbound(env.db, env.b) == Decimal("0")
 
 
 def test_release_and_expiry_give_the_money_back(env, comp):
