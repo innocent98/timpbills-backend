@@ -1,0 +1,30 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/pockets",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.3.0+20",
+      "X-App-Platform": "ios",
+      "Idempotency-Key": "<new uuid>"
+    },
+    "body": {
+      "name": "Holiday",
+      "target_amount": "5000",
+      "colour": "green"
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "FEATURE_DISABLED",
+        "message": "Pockets are not available right now.",
+        "details": null
+      },
+      "request_id": "b65eb7de36ae4a33a25f6f1ac2a9505b"
+    }
+  }
+}

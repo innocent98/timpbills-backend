@@ -715,14 +715,16 @@ async def test_success_envelope_shape(client):
 # ===========================================================================
 
 @pytest.mark.asyncio
-async def test_register_is_idempotent_on_id(client):
+async def test_register_is_idempotent_on_id(client, db_session):
     """
-    Idempotency-Key header is not implemented in the current codebase.
-    The second identical call returns 409 USER_ALREADY_EXISTS, not a cached
-    201.  This test documents that behaviour.
+    A second identical register (same email, phone and password) for an
+    account that has not verified its email resumes it: 201 with the same
+    ``user_id`` and no second user row (fix/register-otp-send-failure).
+    Inside the 60 s resend cooldown no new code is sent, so
+    ``email_otp_sent`` is false. The Idempotency-Key header itself is still
+    not implemented; the resume is keyed on the account, not the header.
 
-    If idempotent register is added later, this test should be updated to
-    assert that both calls return 201 with the same response body.
+    A repeat with a different password is still 409 USER_ALREADY_EXISTS.
     """
     payload = {
         "full_name": "Idempotent User",
@@ -736,15 +738,29 @@ async def test_register_is_idempotent_on_id(client):
         headers={"Idempotency-Key": "idem-key-001"},
     )
     assert r1.status_code == 201, r1.text
+    first = r1.json()["data"]
+    assert first["email_otp_sent"] is True
 
     r2 = await client.post(
         "/api/v1/auth/register",
         json=payload,
         headers={"Idempotency-Key": "idem-key-001"},
     )
-    # Current behaviour: duplicate → 409 (no idempotency implemented)
-    assert r2.status_code == 409, r2.text
-    assert r2.json()["error"]["code"] == "USER_ALREADY_EXISTS"
+    assert r2.status_code == 201, r2.text
+    second = r2.json()["data"]
+    assert second["user_id"] == first["user_id"]
+    assert second["next_action"] == "verify_email_and_phone"
+    assert second["email_otp_sent"] is False  # inside the resend cooldown
+    assert db_session.query(User).filter(User.phone == payload["phone"]).count() == 1
+
+    # Same email and phone, different password: still a plain duplicate.
+    other_password = "Zz9" + "y" * 6  # built at runtime: not a credential
+    r3 = await client.post(
+        "/api/v1/auth/register",
+        json={**payload, "password": other_password},
+    )
+    assert r3.status_code == 409, r3.text
+    assert r3.json()["error"]["code"] == "USER_ALREADY_EXISTS"
 
 
 # ===========================================================================

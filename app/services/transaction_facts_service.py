@@ -68,6 +68,9 @@ DIRECTION_BY_TYPE: dict[TransactionType, str] = {
     TransactionType.levy: OUT,
     # Moving a balance from the Paystack wallet to Anchor: no money in or out.
     TransactionType.migration: INTERNAL,
+    # Savings pockets: an earmark inside the same account; nothing leaves.
+    TransactionType.pocket_deposit: INTERNAL,
+    TransactionType.pocket_withdrawal: INTERNAL,
 }
 
 
@@ -105,6 +108,47 @@ def bank_key(account_number: str | None) -> str | None:
         return None
     mac = hmac.new(_hash_key(), digits.encode(), hashlib.sha256).hexdigest()
     return f"bank:{mac[:32]}"
+
+
+# What a purchase is for: who receives it and which product. A release of a
+# held purchase must cover only that exact purchase (Task 6b review finding),
+# so the gate fingerprints a keyed hash of these, never the raw values.
+_BILL_TARGET_KEYS = (
+    "meter_number",
+    "smartcard_number",
+    "account_id",
+    "profile_id",
+    "phone",
+)
+_BILL_PRODUCT_KEYS = (
+    "service_id",
+    "network",
+    "variation_code",
+    "plan_code",
+    "meter_type",
+    "mode",
+    "product_id",
+    "face_amount",
+    "quantity",
+    "denomination",
+    "country_code",
+    "operator_id",
+    "bet_provider",
+)
+
+
+def bill_key(tx_type: TransactionType | str, meta: dict | None) -> str:
+    """``bill:<32 hex>``: a keyed hash of the purchase's recipient and
+    product, so "airtime 5,000 to phone A" never matches phone B."""
+    meta = meta or {}
+    kind = tx_type.value if isinstance(tx_type, TransactionType) else str(tx_type)
+    parts = [kind] + [
+        f"{k}={str(meta[k]).strip().lower()}"
+        for k in (*_BILL_TARGET_KEYS, *_BILL_PRODUCT_KEYS)
+        if meta.get(k) not in (None, "")
+    ]
+    mac = hmac.new(_hash_key(), "|".join(parts).encode(), hashlib.sha256).hexdigest()
+    return f"bill:{mac[:32]}"
 
 
 def user_counterparty(user_id: UUID | str, *, name: str | None = None) -> Counterparty:

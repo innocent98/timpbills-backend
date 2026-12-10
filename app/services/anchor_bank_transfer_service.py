@@ -54,6 +54,7 @@ from app.db.models.wallet import Wallet
 from app.integrations.anchor.errors import AnchorError, AnchorSendUnknown, AnchorUnavailable
 from app.integrations.anchor.safe_send import send_nip_transfer_safely
 from app.integrations.anchor.schemas import TransferResult
+from app.services import transaction_facts_service as facts
 from app.services.anchor_money_errors import (
     AccountFrozen,
     AmountTooLow,
@@ -90,7 +91,9 @@ from app.services.p2p_errors import (
     p2p_failed_error,
 )
 from app.services.p2p_recipient_service import P2PRecipientService
+from app.services.transaction_gate import TransactionGate
 from app.services.wallet_service import (
+    ForcedDebit,
     InsufficientBalance,
     OverCapPolicy,
     WalletKeyAlreadyApplied,
@@ -293,8 +296,16 @@ class AnchorBankTransferService:
         if quote.fee != expected_fee:
             raise FeeChanged(quote.as_preview())
         wallet = self._db.query(Wallet).filter(Wallet.user_id == user_id).first()
-        if wallet is None or wallet.balance < quote.total:
+        if wallet is None or m.spendable_now(user_id) < quote.total:
             raise InsufficientBalance()
+        # AML 6b: the last check before anything is written (held: nothing moves).
+        TransactionGate(self._db, now=m._now()).enforce(
+            user_id=user_id, rail="bank", amount=amount,
+            counterparty_key=facts.bank_key(beneficiary.account_number),
+            counterparty_name=beneficiary.account_name,
+            # The release matches the bank too, not only the 10 digits.
+            match_key=f"{facts.bank_key(beneficiary.account_number)}@{beneficiary.bank_code}",
+        )
         src_id = m._deposit_account_id(user_id)
         if src_id is None:
             raise AccountNotReady()
@@ -514,7 +525,13 @@ class AnchorBankTransferService:
             raise BookRaceLost(key_out)
         payment = m._add_payment(tx.id, key_out)
         try:
-            m._wallet.debit(user_id=user_id, amount=amount, idempotency_key=key_out, commit=False)
+            m._wallet.debit(
+                user_id=user_id,
+                amount=amount,
+                idempotency_key=key_out,
+                commit=False,
+                forced=ForcedDebit.anchor_mirror,
+            )
         except InsufficientBalance:
             self._db.rollback()
             raise
@@ -536,7 +553,11 @@ class AnchorBankTransferService:
             levy_payment = m._add_payment(levy_tx.id, key_levy)
             try:
                 m._wallet.debit(
-                    user_id=user_id, amount=duty, idempotency_key=key_levy, commit=False
+                    user_id=user_id,
+                    amount=duty,
+                    idempotency_key=key_levy,
+                    commit=False,
+                    forced=ForcedDebit.anchor_mirror,
                 )
             except InsufficientBalance:
                 self._db.rollback()

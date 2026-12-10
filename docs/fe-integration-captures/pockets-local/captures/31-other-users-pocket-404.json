@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/pockets/7987c68f-b6b0-4de0-b04c-af6b717ec5f9",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.3.0+20",
+      "X-App-Platform": "ios"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 404,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "POCKET_NOT_FOUND",
+        "message": "We could not find that pocket.",
+        "details": null
+      },
+      "request_id": "465708b621144d2b81e052c7846bc5dd"
+    }
+  }
+}

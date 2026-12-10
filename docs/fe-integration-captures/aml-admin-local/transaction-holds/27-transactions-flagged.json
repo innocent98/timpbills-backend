@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/transactions?flagged=true",
+    "headers": null,
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "reference": "202612100948TMP97c274C0W5Q49FCQ",
+            "type": "airtime",
+            "status": "failed",
+            "amount": "13000.00",
+            "customer_name": "Ada Demo",
+            "created_at": "2026-12-10T08:48:42.408477+00:00",
+            "direction": "out",
+            "counterparty_name": null,
+            "counterparty_mask": null,
+            "flagged": true
+          }
+        ],
+        "total": 1,
+        "limit": 20,
+        "offset": 0
+      },
+      "error": null,
+      "request_id": "6434a368ede54d9bbf9c7812f97f79d6"
+    }
+  }
+}

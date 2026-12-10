@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/wallet-holds",
+    "headers": {
+      "X-CSRF-Token": "<csrf-token>"
+    },
+    "body": {
+      "user_id": "97c274f1-435f-411b-a09e-a32e04b06988",
+      "amount": "100.00",
+      "reason_code": "law_enforcement_request",
+      "notify": false
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "NOTIFY_OFF_REASON_REQUIRED",
+        "message": "Say why the customer is not told (at least 10 characters).",
+        "details": null
+      },
+      "request_id": "6f9da0d3570f4597b1a3eba487fa7462"
+    }
+  }
+}

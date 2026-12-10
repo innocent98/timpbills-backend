@@ -1,0 +1,30 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/pockets",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.3.0+20",
+      "X-App-Platform": "ios",
+      "Idempotency-Key": "<new uuid>"
+    },
+    "body": {
+      "name": "Goal 11",
+      "target_amount": "2000",
+      "colour": "amber"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "POCKET_LIMIT_REACHED",
+        "message": "You can have up to 10 pockets.",
+        "details": null
+      },
+      "request_id": "38bc58e759d84a40b39285c5a8652216"
+    }
+  }
+}

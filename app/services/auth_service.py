@@ -61,6 +61,25 @@ _REFRESH_EXPIRE = timedelta(days=30)
 REFRESH_TOKEN_TTL_SECONDS = int(_REFRESH_EXPIRE.total_seconds())
 
 
+# Lazily built argon2 hash of a random throwaway secret. Register's
+# USER_ALREADY_EXISTS paths verify against it so every 409 costs one
+# password verify, the same as the resumable branch: timing must not show
+# which collisions belong to a pending signup.
+_dummy_password_hash: str | None = None
+
+
+async def _get_dummy_password_hash() -> str:
+    global _dummy_password_hash
+    if _dummy_password_hash is None:
+        _dummy_password_hash = await hash_password_async(secrets.token_urlsafe(32))
+    return _dummy_password_hash
+
+
+async def _equalize_password_timing(password: str) -> None:
+    """Spend one password verify on a hash that never matches."""
+    await verify_password_async(password, await _get_dummy_password_hash())
+
+
 class OtpCooldownActive(Exception):
     """The most recent OTP for this (user, purpose) is younger than
     ``OTP_RESEND_COOLDOWN_SECONDS``."""
@@ -333,6 +352,12 @@ class AuthService:
                 and _ensure_aware_utc(existing_phone.deleted_at) > thirty_days_ago
             ):
                 raise ValueError("PHONE_RECENTLY_DELETED")
+            if await self._can_resume_signup(
+                existing_phone, email=email, password=req.password,
+            ):
+                return await self._resume_signup(
+                    existing_phone, raw_referral_code=req.referral_code,
+                )
             raise ValueError("USER_ALREADY_EXISTS")
 
         existing_email = (
@@ -344,6 +369,7 @@ class AuthService:
                 and _ensure_aware_utc(existing_email.deleted_at) > thirty_days_ago
             ):
                 raise ValueError("EMAIL_RECENTLY_DELETED")
+            await _equalize_password_timing(req.password)
             raise ValueError("USER_ALREADY_EXISTS")
 
         # Eager referral-code generation (spec §5.1 + B1 decision #3):
@@ -380,17 +406,13 @@ class AuthService:
         # helper exists for resend paths, not the initial register
         # emission). The phone OTP is deferred to verify_email_otp, where
         # the phone gate becomes active.
-        email_code = f"{secrets.randbelow(1_000_000):06d}"
-        self._db.add(OtpCode(
-            user_id=user.id,
-            email=user.email,
-            code_hash=await hash_pin_async(email_code),
-            purpose=OtpPurpose.email_verification,
-            expires_at=datetime.now(UTC) + timedelta(minutes=settings.OTP_EXPIRE_MINUTES),
-        ))
-        self._db.commit()
-
-        await self._email.send_otp(to=user.email, code=email_code)
+        #
+        # The user row is committed together with the OTP row BEFORE the
+        # send. If the send fails, the helper drops the unsent OTP row and
+        # raises OTP_SEND_FAILED (503); the user row stays, and a retry of
+        # register with the same email, phone and password resumes it via
+        # ``_resume_signup`` instead of answering USER_ALREADY_EXISTS.
+        await self._mint_and_send_signup_email_otp(user)
 
         return RegisterResponse(
             user_id=str(user.id),
@@ -398,7 +420,114 @@ class AuthService:
             phone=user.phone,
             referred_by=referred_by,
             next_action="verify_email_and_phone",
+            email_otp_sent=True,
         )
+
+    async def _can_resume_signup(
+        self, user: User, *, email: str, password: str,
+    ) -> bool:
+        """True when a register retry may resume ``user``'s signup.
+
+        Only an account that never got past the first gate qualifies: live,
+        email unverified, phone unverified, no PIN. The retry must carry the
+        same email (the phone already matched) AND the same password, so a
+        third party who knows someone's email and phone cannot take over a
+        pending signup or learn anything new: every other case still answers
+        USER_ALREADY_EXISTS exactly as before.
+
+        Every branch runs exactly one password verify (a dummy one when the
+        account is not resumable), so response timing does not reveal which
+        email is linked to a pending signup's phone.
+        """
+        if (
+            user.deleted_at is not None
+            or not user.is_active
+            or user.email_verified
+            or user.is_phone_verified
+            or user.pin_hash is not None
+            or user.email != email
+        ):
+            await _equalize_password_timing(password)
+            return False
+        return await verify_password_async(password, user.password_hash)
+
+    async def _resume_signup(
+        self, user: User, *, raw_referral_code: str | None,
+    ) -> RegisterResponse:
+        """Answer a register retry for a half registered account.
+
+        Sends a fresh email OTP, subject to the same cooldown / daily cap as
+        every resend path. A cooldown block means a code went out moments
+        ago and is still valid, so we answer normally with
+        ``email_otp_sent=False`` (mobile shows the countdown). A send failure
+        raises OTP_SEND_FAILED like the first attempt. The original name and
+        password are kept; a referral code is attributed only if none was.
+        """
+        self._maybe_attribute_referral(referee=user, raw_code=raw_referral_code)
+        self._db.commit()
+        referred_by = user.referred_by_user_id is not None
+
+        try:
+            _check_otp_cooldown(
+                self._db, user_id=user.id, purpose=OtpPurpose.email_verification,
+            )
+        except (OtpCooldownActive, OtpDailyCapExceeded):
+            email_otp_sent = False
+        else:
+            await self._mint_and_send_signup_email_otp(user)
+            email_otp_sent = True
+
+        log.info("auth: register resumed half registered user=%s", user.id)
+        return RegisterResponse(
+            user_id=str(user.id),
+            email=user.email,
+            phone=user.phone,
+            referred_by=referred_by,
+            next_action="verify_email_and_phone",
+            email_otp_sent=email_otp_sent,
+        )
+
+    async def _mint_and_send_signup_email_otp(self, user: User) -> None:
+        """Mint an email_verification OTP and email it, failing cleanly.
+
+        Used by register (fresh and resumed) and the public email resend.
+        The OTP row is committed before the send so a code is never emailed
+        without a row to check it against. On a send failure the row is
+        dropped (a code that never left must not hold the resend cooldown)
+        and ``ValueError("OTP_SEND_FAILED")`` is raised, which the route maps
+        to a retryable 503 instead of a 500.
+        """
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        otp = OtpCode(
+            user_id=user.id,
+            email=user.email,
+            code_hash=await hash_pin_async(code),
+            purpose=OtpPurpose.email_verification,
+            expires_at=datetime.now(UTC) + timedelta(minutes=settings.OTP_EXPIRE_MINUTES),
+        )
+        self._db.add(otp)
+        self._db.commit()
+        try:
+            await self._email.send_otp(to=user.email, code=code)
+        except Exception as exc:
+            log.warning(
+                "auth: signup email OTP send failed user=%s err=%s", user.id, exc,
+            )
+            self._drop_unsent_otp(otp)
+            raise ValueError("OTP_SEND_FAILED") from exc
+
+    def _drop_unsent_otp(self, otp: OtpCode) -> None:
+        """Delete an OTP row whose code never reached the user.
+
+        Best effort: a failure here is logged, never raised, so it cannot
+        mask the send failure the caller is already handling.
+        """
+        try:
+            self._db.delete(otp)
+            self._db.commit()
+        except Exception as exc:  # noqa: BLE001
+            self._db.rollback()
+            log.warning("auth: dropping unsent OTP row failed err=%s", exc)
 
     # ── Referral attribution (Sprint 5b/B3) ──────────────────────────────
 
@@ -510,18 +639,7 @@ class AuthService:
         if user.email_verified:
             raise ValueError("EMAIL_ALREADY_VERIFIED")
 
-        code = f"{secrets.randbelow(1_000_000):06d}"
-        otp = OtpCode(
-            user_id=user.id,
-            email=user.email,
-            code_hash=await hash_pin_async(code),
-            purpose=OtpPurpose.email_verification,
-            expires_at=datetime.now(UTC) + timedelta(minutes=settings.OTP_EXPIRE_MINUTES),
-        )
-        self._db.add(otp)
-        self._db.commit()
-
-        await self._email.send_otp(to=user.email, code=code)
+        await self._mint_and_send_signup_email_otp(user)
 
     async def verify_email_otp(self, req: VerifyEmailOtpRequest) -> EmailVerifiedResponse:
         email = normalize_email(req.email)
@@ -717,10 +835,17 @@ class AuthService:
         if user.is_phone_verified:
             raise ValueError("PHONE_ALREADY_VERIFIED")
 
-        phone_otp_sent = await self._mint_and_send_phone_otp(user)
+        # Explicit resend: a provider failure is reported as a retryable
+        # 503 OTP_SEND_FAILED rather than ``phone_otp_sent=False`` (which
+        # mobile reads as "cooldown, a code is already on its way").
+        phone_otp_sent = await self._mint_and_send_phone_otp(
+            user, raise_on_send_failure=True,
+        )
         return {"phone_otp_sent": phone_otp_sent}
 
-    async def _mint_and_send_phone_otp(self, user: User) -> bool:
+    async def _mint_and_send_phone_otp(
+        self, user: User, *, raise_on_send_failure: bool = False,
+    ) -> bool:
         """Mint a phone_verification OTP for ``user`` and SMS it.
 
         Shared by the lazy inline sends in ``verify_email_otp`` / ``login``
@@ -739,17 +864,32 @@ class AuthService:
                 purpose=OtpPurpose.phone_verification,
             )
             code = f"{secrets.randbelow(1_000_000):06d}"
-            self._db.add(OtpCode(
+            otp = OtpCode(
                 user_id=user.id, phone=user.phone,
                 code_hash=await hash_pin_async(code),
                 purpose=OtpPurpose.phone_verification,
                 expires_at=datetime.now(UTC) + timedelta(minutes=settings.OTP_EXPIRE_MINUTES),
-            ))
-            self._db.commit()
-            await self._send_otp_sms(
-                phone=user.phone, code=code, user_id=user.id,
             )
-            phone_otp_sent = True
+            self._db.add(otp)
+            self._db.commit()
+            try:
+                await self._send_otp_sms(
+                    phone=user.phone, code=code, user_id=user.id,
+                )
+            except Exception as exc:
+                # Drop the unsent row so a retry is not held by the cooldown.
+                # The inline callers (verify_email_otp, login) have already
+                # committed state, so a provider error must not become a
+                # 500 there: they get phone_otp_sent=False and mobile offers
+                # resend. The explicit resend asks for a retryable error.
+                log.warning(
+                    "auth: phone OTP SMS send failed user=%s err=%s", user.id, exc,
+                )
+                self._drop_unsent_otp(otp)
+                if raise_on_send_failure:
+                    raise ValueError("OTP_SEND_FAILED") from exc
+            else:
+                phone_otp_sent = True
         except (OtpCooldownActive, OtpDailyCapExceeded):
             pass
         return phone_otp_sent
@@ -778,17 +918,13 @@ class AuthService:
                 user_id=user.id,
                 purpose=OtpPurpose.email_verification,
             )
-            code = f"{secrets.randbelow(1_000_000):06d}"
-            self._db.add(OtpCode(
-                user_id=user.id, email=user.email,
-                code_hash=await hash_pin_async(code),
-                purpose=OtpPurpose.email_verification,
-                expires_at=datetime.now(UTC) + timedelta(minutes=settings.OTP_EXPIRE_MINUTES),
-            ))
-            self._db.commit()
-            await self._email.send_otp(to=user.email, code=code)
-            email_otp_sent = True
         except (OtpCooldownActive, OtpDailyCapExceeded):
+            return False
+        try:
+            await self._mint_and_send_signup_email_otp(user)
+            email_otp_sent = True
+        except ValueError:
+            # Already logged, and the unsent row dropped, by the helper.
             pass
         except Exception as exc:  # noqa: BLE001
             log.warning("auth: inline login email OTP send failed err=%s", exc)
