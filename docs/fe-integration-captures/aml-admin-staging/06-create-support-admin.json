@@ -1,0 +1,30 @@
+{
+  "captured_on": "staging",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/admins",
+    "body": {
+      "email": "aml.capture.support@example.com",
+      "full_name": "AML Capture Support",
+      "role": "support",
+      "password": "<password>"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "ea415805-80c2-4441-b3af-fc099bbb1d5d",
+        "email": "aml.capture.support@example.com",
+        "full_name": "AML Capture Support",
+        "role": "support",
+        "is_active": true,
+        "last_login_at": null,
+        "created_at": "2026-12-09T21:07:05.693120+00:00"
+      },
+      "error": null,
+      "request_id": "0360ecd3f0154b7cbf313f712eb7c76c"
+    }
+  }
+}

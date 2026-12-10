@@ -140,7 +140,23 @@ Not signed in is still 401 `ADMIN_AUTH_REQUIRED` and a disabled admin 403 `ADMIN
 The rows are the permissions enforced by routes in this PR; `/me` lists more (AML, approvals, settings) that later PRs enforce. Hide a button when the permission is missing, but still handle 403.
 
 ### Contact details hidden for roles without `users.view`
-Finance can open a transaction but not the user pages, so `GET /transactions/{reference}` returns `user.email` and `user.phone` as **`null`** for them (capture `15-finance-tx-detail-contact-hidden.json`; support sees the real values in `16-support-tx-detail-contact-shown.json`). Same for `user_email` on `/anchor/drifts` and `/anchor/book-transfers`. Keys are always present; render "Hidden" for `null`, never "no email on file". `full_name` is still returned.
+Finance can open transactions and Anchor screens but not the user pages, so **every admin response** returns customer emails and phones as **`null`** for any role without `users.view` (today: finance). This is applied centrally to all `/admin` JSON responses, so it holds for screens added later too. Rule: any key whose name contains `email` or `phone` (`email`, `phone`, `user_email`, `user_phone`, nested, in lists) is `null`; booleans such as `email_verified` and `phone_verified` are kept. Keys are always present; render "Hidden" for `null`, never "no email on file". `full_name` is still returned.
+
+Finance, `GET /transactions/{reference}` (`contact-masking/01-finance-tx-detail-contact-hidden.json`, `data.user`, verbatim):
+```json
+{"id": "384bec62-04d0-41be-9b6e-c484ce5d7e6a", "full_name": "Demo Customer", "email": null, "phone": null, "kyc_tier": 0, "wallet_balance": "0.00", "created_at": "2026-12-09T21:02:35.368713+00:00"}
+```
+Support sees the same object with the real values (`04-support-tx-detail-contact-shown.json`). Finance on `/anchor/drifts` gets `"user_email": null` (`02`).
+
+**Admins are not masked.** Objects that describe an admin keep their email when they sit near the top of the response:
+- the signed-in admin under `admin` (`GET /me`, `03-finance-me-own-email-shown.json`, and the login response);
+- an audit `actor`;
+- an approval's `requested_by` / `decided_by`;
+- `actor_admin_email` in a transaction event's `context`.
+
+Email-shaped keys deeper inside audit `before`/`after` are `null` for these roles.
+
+**Non-JSON for these roles is refused:** a CSV or other non-JSON body is answered 403 `RESPONSE_NOT_MASKABLE` "This response cannot be shown to your role." (tests only, not captured live; no such route exists yet). An export endpoint will opt out once it masks its own columns.
 
 ### `GET /admin/audit-log` now depends on the role
 Without `audit.view` (support, finance) the server returns only that admin's own rows and **ignores the `actor` filter** (capture `17-support-sees-only-own-audit-rows.json`: three rows, all the caller's). `/audit-log/verify` is 403 for them.
@@ -279,7 +295,8 @@ Refunds at or below the threshold, creating a support admin, and deactivating an
 | value not valid for the setting | 422 `SETTING_INVALID` | "Must be a number." / "Must be at least 1000." / "Cannot be above outbound_limit_per_day_tier0_2 (currently 200000.00)." (`details.key` holds the key) | `03`, `04`, `05` |
 | unknown setting | 404 `SETTING_UNKNOWN` | "That setting does not exist." | `06` |
 | role cannot do it | 403 `ADMIN_FORBIDDEN` | "Your role does not allow this action", `details.permission` names the permission | `07`, `10`, `11`, `22`, `33` |
-| same request already waiting | 409 `APPROVAL_ALREADY_PENDING` | "The same request is already waiting for approval." | `12`, `21` |
+| same request already waiting | 409 `APPROVAL_ALREADY_PENDING` | "The same request is already waiting for approval." | `12`, `21` 
+|  |  | **Not raised for admin creation** (staging capture `approvals/02`, section 12.1): a second identical create request is another 202 |  |
 | request no longer pending | 409 `APPROVAL_NOT_PENDING` | "This request is already executed." (or `rejected`; `details.status`) | `14`, `18` |
 | approving your own request | 403 `APPROVAL_SELF_APPROVE` | "A different admin must approve your request." | `28`, `34` |
 | break-glass without a written reason | 422 `BREAK_GLASS_REASON_REQUIRED` | "Self-approval needs a written reason of at least 20 characters." | `35` |
@@ -433,25 +450,64 @@ And before any action (`02-access-before.json`) it has the same shape with `froz
 | `admin.login_blocked`, `user.resend_verification`, `refund.trigger`, `transaction.requery` and `_result`, `anchor.book_transfer_retry`, `anchor.drift_acknowledge`, `transfer_report.resolve` rows | **not exercised live** (needs Anchor, providers and seeded money rows); verified by `tests/api/test_admin_audit_log.py` only. Row shapes for these are not captured |
 | 500 when the audit write fails | **not exercised live**; verified by tests that force the failure. The exact 500 body is the app's generic server-error envelope, not captured |
 | 429 on `/audit-log/verify` | **not exercised live**; limit declared in code (6 per minute) |
-| Anything on staging | **not run** (needs Adebayo's typed permission and a staging test admin) |
+| Staging | **verified on staging** for the rows above that section 12 lists; the rest are local only |
 | `/me` for all four roles, 403 `ADMIN_FORBIDDEN` (support, finance), admin create (201), duplicate email, short password, bad role, superadmin refused, list, role change, unknown admin, self change, missing reason, deactivate, support sees only own audit rows, compliance verify, finance contact details hidden, support sees them | **verified live** (local app, scratch Postgres, 2026-12-09; `rbac/` captures) |
+| Central masking: finance gets `null` customer email and phone on transaction detail and drifts, keeps own email on `/me`; support sees the values | **verified live** (local app, scratch Postgres and Redis, 2026-12-09; `contact-masking/` captures; script `capture_contact_masking.py`). Every admin GET route walked as every role in `tests/api/test_admin_contact_masking.py` |
 | `NO_FIELDS`, `LAST_SUPERADMIN`, promote or reactivate to super admin refused, denial audit throttling, case-insensitive email clash, `ADMIN_DISABLED` after deactivation | **not captured live**; verified by `tests/api/test_admin_permissions.py` and `tests/pg/test_admin_management_race.py` only |
 | Which routes need which permission | verified by the pinned route table in `tests/api/test_admin_permissions.py` (every route in the app is walked) |
 | Enrol required, enrol start, wrong code, enrol confirm, enrol token spent, `/me` `mfa_enrolled: true`, CSRF refused, `mfa_required`, wrong code, sign-in ok, step-up ok and wrong, spent challenge, replayed code refused, recovery code ok and reused, unknown challenge, lock at fifth wrong code and during lock, deactivation ends sessions | **verified live** (local app, scratch Postgres, 2026-12-09; `2fa/` captures) |
 | Escalating lock durations (30 min, 1 h, ...), idle 30 min and absolute 12 h expiry, 3-session cap, wrong-password lock, parallel guess cap, `STEP_UP_REQUIRED`, `ADMIN_2FA_UNAVAILABLE`, 429 on the sign-in steps | **not captured live** (long timers or no live route yet); verified by `tests/api/test_admin_login_2fa.py`, `tests/services/test_admin_totp_service.py`, `tests/services/test_admin_session_store.py` |
-| Anything on staging | **not run** (needs Adebayo's typed permission and a staging test admin) |
+| Staging | **verified on staging** for the rows above that section 12 lists; the rest are local only |
+
 | Setting change request (202), bad value, below minimum, ordering, unknown key, support denied, inbox and mine, finance cannot approve, same request twice, approve (200), approve again, reject (short reason, ok), approve after reject, small refund direct, large refund request, repeat refund no-op, support refund denied, refund approve, role change request, support admin created directly, privileged admin request, requester cannot approve, role change approved, 2FA reset request and approval (`sessions_revoked`), unknown action type, finance break-glass refused, self-approve refused, break-glass reason, break-glass ok, `self_approved` filter, break-glass switched off, expired request, `STEP_UP_REQUIRED` | **verified live** (local app, scratch Postgres and Redis, 2026-12-09; `approvals/` captures; script `capture_approvals.py`) |
 | The expired-request capture (`39`) | live, but **prepared** by moving that request's `expires_at` into the past in the scratch database (a real expiry takes 24 h) |
 | The `STEP_UP_REQUIRED` capture (`41`) | live, but **prepared** by ageing the session's `mfa_at` in the scratch Redis (the window is 5 minutes) |
 | Limits and threshold actually applied to customer transfers and refunds, cache within 60 s, fallback to defaults on a bad stored value, per-action approve permissions, executor failure rollback, requester deactivated, race of two approvers, identical requests at once | **not captured live**; verified by `tests/services/test_admin_approval_service.py`, `tests/services/test_outbound_limits_from_settings.py`, `tests/api/test_admin_settings.py` and the Postgres race tests in `tests/pg/test_admin_approval_race.py` |
 | `GET /approvals/{id}` unknown id (404), `INVALID_STATUS`, reject by the requester (withdraw) | **not captured live**; tests only |
 | `aml_engine_mode` | listed live (default `off`); nothing reads it yet |
-| Anything on staging | **not run** (needs Adebayo's typed permission and a staging test admin) |
+| Staging | admin creation requests (202), self-approve refused, compliance refused, withdraw: **verified on staging** (section 12). Settings, refunds, role change, 2FA reset and break-glass: **local only** |
+| Staging | **not run on staging** (user access); local only |
 | Restrict (ok, bad reason, `other` without note, notify off without reason, support denied, again refused), customer `/auth/me` `access_state`, customer airtime 423 `ACCOUNT_RESTRICTED`, support detail state only, support access history denied, suspend, customer old token 403, refresh 401, sign-in 403 `ACCOUNT_SUSPENDED`, access history, list filter and bad filter, AML lift as 202 request, finance sees it redacted, own approval refused, second admin approves, customer signs in again, non-AML restrict and direct lift, lift of an active user refused, revoke sessions, close without a reason refused, close request with `close_reason`, own break-glass on a close refused, second admin approves the close, closed customer sign-in 403, lift of closed refused, `STEP_UP_REQUIRED` | **verified live** (local app, scratch Postgres and Redis, 2026-12-09; `user-access/` captures; script `capture_user_access.py`) |
 | The `STEP_UP_REQUIRED` capture (`33`) | live, but **prepared** by ageing the session's `mfa_at` in the scratch Redis |
 | Push and email delivered | **not exercised live** (fake providers); copy verified by `test_customer_response_has_no_aml_words`; queued after commit, verified by tests |
 | PIN and biometric sign-in refused, P2P, bank and gift card refused, suspended recipient unreachable, restricted recipient still receives, deletion refused, `APPROVAL_STALE`, sticky approval after a softer re-suspend, break-glass refused on a lift, held users skipped by the deletion anonymiser, PIN setup refused for a held user, audit failure rolls back | **not captured live** (need Anchor or device keys); verified by `tests/services/test_user_access_service.py`, `tests/api/test_admin_user_controls.py` and the per-path endpoint tests |
-| Anything on staging | **not run** (needs Adebayo's typed permission and a staging test admin) |
+| Staging | **not run on staging** (Anchor freeze); local and Anchor sandbox only |
 | Suspend (`mule_activity`) freezes the real Anchor sandbox account within seconds through a Celery worker (`FRAUD`, `aml_mule_activity`), `anchor_freeze` on `/access`, AML lift as 202, second admin approves, account unfrozen at Anchor | **verified live** (local app, local Celery worker, **real Anchor sandbox**, scratch Postgres and Redis, 2026-12-09; `anchor-freeze/` captures; script `capture_anchor_freeze.py`) |
 | Freeze failure stored as `last_error` with an ops alert, daily reconcile repairing drift (dashboard unfreeze, missed sync, stored failure), never lifting a freeze we did not place, `account.frozen`, `account.unfrozen` and `account.closed` webhooks (compare and alert only) | **not captured live** (would need Anchor to fail on demand, or a dashboard action, or webhooks whose payload is not documented); verified by `tests/services/test_anchor_frozen_reconcile.py` and `tests/integrations/test_anchor_unfreeze.py` with a fake built from the sandbox captures in `docs/research/anchor-sandbox-freeze-unfreeze.md` |
 | The customer's push during the capture | failed in the capture worker only (no push keys with fake providers off); not part of this feature |
+
+## 12. Confirmed on staging (2026-12-09)
+
+On 2026-12-09 between 22:06 and 22:11 WAT, the audit log, roles, two-factor and sessions behaviour above was run again on **staging** (`https://staging-api.timpbills.com`, develop at `19933a6`), with four staging test admins, one per role. Adebayo allowed the test admins and the staging sign-in on 2026-12-09 at 22:04 WAT. Captures: `docs/fe-integration-captures/aml-admin-staging/01..35-*.json`, made by `capture_staging.py` in the same folder. Re-run that script to re-derive any claim; it needs the private credentials file and refuses any host other than staging.
+
+**Result: staging returns the same status codes, the same response field nesting and the same `error.code` and `error.message` text as the local captures above.** The only differences are `request_id` values and audit row contents, which depend on the action. Nothing in sections 1 to 9 needs a correction, except the one gap marked below (duplicate admin creation requests).
+
+**Redactions** in the staging captures: CSRF, enrol and challenge tokens, the 2FA secret, the otpauth URI, recovery codes, passwords, codes and IP addresses. A real (non-test) admin's email and name appear as `<real-admin-email>` and `<real-admin-name>`. Every `@example.com` address is a staging test account (placeholder data).
+
+| Behaviour | Staging capture | Status |
+|---|---|---|
+| First sign-in: `mfa_enrol_required`, enrol start, enrol confirm with 10 recovery codes, `/me` with `mfa_enrolled: true` | 01 to 04 (super admin), 10 to 12, 15 to 17, 21 to 23 (other roles) | **verified on staging** |
+| `POST /admins` creates support, compliance and finance (201), `superadmin` refused 409 `SUPERADMIN_NEEDS_APPROVAL`, write without CSRF 403 `CSRF_FAILED` | 05 to 09 | **verified on staging before #111; superseded.** After #111, compliance, finance and super admin creation returns 202 (rows below). Creating support is still 201 (not re-run on staging, to avoid a fifth test admin) |
+| `/me` per role with its permission list | 04, 13, 18, 24 | **verified on staging** |
+| 403 `ADMIN_FORBIDDEN`: support on refunds and admins, finance on users | 19, 20, 25 | **verified on staging** |
+| Compliance runs the audit chain check (`ok: true`) | 14, 32 | **verified on staging** |
+| Wrong password 401 `ADMIN_INVALID_CREDENTIALS`; `mfa_required`; wrong code 401 `ADMIN_2FA_INVALID`; code accepted; step-up accepted | 26 to 30 | **verified on staging** |
+| Audit log filtered to one admin, admins list, logout, then 401 `ADMIN_AUTH_REQUIRED` | 31, 33 to 35 | **verified on staging** |
+| Lockout, replayed code, recovery code sign-in, deactivation ending sessions, tamper detection | not run on staging (they lock or change the test accounts, or need a database write); verified locally, captures in sections 2 to 7 | **local only** |
+
+### 12.1 Admin creation with approvals, on staging (after #111)
+Run on 2026-12-09 at 22:35 WAT against develop `914009c` with the same test admins, by `capture_staging_approvals.py`. Captures: `docs/fe-integration-captures/aml-admin-staging/approvals/01..12-*.json`. Every request the run made was withdrawn, so no admin account was created.
+
+| Behaviour | Staging capture | Status |
+|---|---|---|
+| Super admin creates a compliance admin: 202 `{"approval_required": true, "approval": {...}}`, `action_type` `admin.create_privileged`, `summary` `{email, full_name, role}`, no password or hash in the body | 01 | **verified on staging**, same shape as local `approvals/27` |
+| Super admin creates a super admin: 202, same shape | 03 | **verified on staging** |
+| `GET /approvals/mine` lists both | 04 | **verified on staging** |
+| Approving your own request: 403 `APPROVAL_SELF_APPROVE` "A different admin must approve your request." | 05 | **verified on staging** |
+| Compliance sees the pending request with `you_can_approve: false` and `you_can_reject: false`; approving is 403 `ADMIN_FORBIDDEN`, `details.permission` `admins.approve` | 06, 07 | **verified on staging** |
+| Requester withdraws: `POST /approvals/{id}/reject` 200, the request comes back **directly in `data`** with `status: "rejected"` | 08, 09, 12 | **verified on staging** |
+| **Same admin requested twice: a second 202, not 409 `APPROVAL_ALREADY_PENDING`** | 02 | **verified on staging: gap.** Two pending requests for the same email exist side by side (see the trap below) |
+
+**Traps the console must handle (from these captures):**
+- **A withdrawn request is `rejected`.** There is no `withdrawn` status. Show "Withdrawn" when `decided_by.id` equals `requested_by.id`, otherwise "Rejected" (`08`).
+- **Admin creation is not de-duplicated.** Unlike settings and refunds, asking twice to create the same compliance, finance or super admin makes two pending requests (`01` and `02`, both `pending`). Before sending, check the pending list for the same `summary.email` and warn instead. A backend fix is reported to the lead; this note goes when it ships.

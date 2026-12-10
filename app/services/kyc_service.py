@@ -33,6 +33,7 @@ from app.integrations.dojah.schemas import KycVerificationResult
 from app.schemas.anchor_account import AddressIn
 from app.services.anchor_account_service import AnchorAccountService, map_gender, normalize_phone
 from app.services.anchor_rollout import anchor_enabled_for
+from app.services.identity_lock import legal_name_from_parts
 
 
 def _using_fake_provider() -> bool:
@@ -509,6 +510,13 @@ class KycService:
         row.last_name = result.identity_last_name or row.last_name
         row.middle_name = result.identity_middle_name or row.middle_name
         row.gender = map_gender(result.identity_gender) or row.gender
+        # Gap 19 (Adebayo, "Lock it (A)"): the profile name and gender become
+        # the BVN's; PATCH /auth/me then refuses changes (identity_lock).
+        name = legal_name_from_parts(row.first_name, row.middle_name, row.last_name)
+        if name:
+            user.full_name = name
+        if row.gender:
+            user.gender = row.gender.lower()
         if result.identity_phone:
             phone = normalize_phone(result.identity_phone)
             row.bvn_phone_ciphertext = encrypt_pii(phone)

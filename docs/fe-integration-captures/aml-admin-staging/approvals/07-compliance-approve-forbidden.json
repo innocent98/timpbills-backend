@@ -1,0 +1,25 @@
+{
+  "captured_on": "staging",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/approvals/c925ed45-d5dd-4e29-b480-df9334a80493/approve",
+    "body": {
+      "reason": "capture: compliance cannot approve this"
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "ADMIN_FORBIDDEN",
+        "message": "Your role does not allow this action",
+        "details": {
+          "permission": "admins.approve"
+        }
+      },
+      "request_id": "0413e6be216d4293b46f5e8315e629b8"
+    }
+  }
+}
