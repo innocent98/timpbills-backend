@@ -147,6 +147,7 @@ GOLDEN = {
     ("GET", "/api/v1/admin/notes"): "tx.view",
     ("GET", "/api/v1/admin/users/{user_id}/timeline"): "users.view",
     ("DELETE", "/api/v1/admin/users/{user_id}/business-name"): "users.edit",
+    ("GET", "/api/v1/admin/users/{user_id}/pockets"): "users.view",
 }
 
 

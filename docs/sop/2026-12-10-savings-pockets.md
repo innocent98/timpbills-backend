@@ -7,8 +7,8 @@
 | P1 models, migration, settings, flag | `feature/pockets-models` | #148 | open |
 | P2 pocket service, locks, `available_balance`, shortfall | `feature/pockets-ledger` | #151 | open; merge after #145 and #148 |
 | P3 endpoints and wallet fields | `feature/pockets-api` | #154 | open; merge after #151 |
-| P4 history, statement, spend, reports, deletion, facts | `feature/pockets-integrations` | (this PR) | open; merge after #154 |
-| P5 admin read and nightly check | `feature/pockets-admin` | | |
+| P4 history, statement, spend, reports, deletion, facts | `feature/pockets-integrations` | #157 | open; merge after #154 |
+| P5 admin read and nightly check | `feature/pockets-admin` | (this PR) | open; merge after #157 |
 
 ## What shipped
 
@@ -31,6 +31,10 @@
 - History: `GET /transactions` and the detail carry a new `label` ("Saved to Rent", "Moved from Rent"); `null` for every other type.
 - Statements (CSV, PDF and the months list) and the admin dashboard counts and volume leave pocket rows out, the same way they leave out the balance migration.
 - Account deletion closes the user's (empty) open pockets in the deletion transaction.
+
+### P5: admin read and nightly check
+- `GET /admin/users/{user_id}/pockets` (`users.view`, audited as `user.pockets_view`): every pocket with its newest entries and three ledger flags.
+- Nightly beat job `check-pocket-ledger-daily` (04:41 UTC). It checks that `pockets_total` equals the sum of open pockets, that each pocket equals the sum of its entries, and that `pockets_total <= balance`. It raises one ops alert per run that names ids only.
 
 ## Why
 Users want to set money aside for a goal (rent, school fees, a phone). Anchor has no savings product we can use on the API, so the plan chose option A: **a pocket is an earmark in our database, not an account at Anchor.** `wallets.balance` keeps meaning the whole Anchor account, so reconciliation, the tier balance cap and every Anchor call are untouched. What the user may spend becomes `balance - held - pockets_total` (P2).
@@ -93,6 +97,13 @@ Users want to set money aside for a goal (rent, school fees, a phone). Anchor ha
 - **Cashback** (#140, #144, not on develop yet) is keyed to purchase types, so pocket rows cannot earn it. Its owner should keep pocket types out of any future allow list.
 - **Not built:** the plan's alert-only AML rule for many pocket moves in an hour. AML rules (Task 7) do not exist yet; it belongs there.
 
+### P5 decisions
+- **A new router** (`admin_pockets.py`) rather than growing `admin.py` or 6b's `admin_tx_controls.py`, which another stream owns.
+- **No spendable figure in the admin view.** A spendable figure subtracts every wallet hold, and support (who has `users.view`) is not shown holds in 6b's timeline. Showing it would let support infer a silent hold. The view gives `balance`, `pockets_total` and the ledger flags.
+- **Alerts name ids only**, through AML's existing `ops_alert` (an ERROR log plus a best-effort ops email). Its contract is "ids and counts only, never amounts tied to a person", so the alert carries no kobo. The amounts are in the admin view. One alert per run, naming at most 20 mismatches; each mismatch also gets its own `pocket_ledger_mismatch` log line with ids.
+- **Read only.** The check never corrects anything: a drift means a bug, and a person must find its cause first.
+- The check's SQL (signed sum by entry kind, outer joins) is proven on Postgres as well as SQLite.
+
 ## What's involved
 | Area | Path |
 |---|---|
@@ -108,6 +119,8 @@ Users want to set money aside for a goal (rent, school fees, a phone). Anchor ha
 | FE guide (P3) | `docs/fe-integration-guide-pockets.md`, `docs/fe-integration-captures/pockets-local/` |
 | Integrations (P4) | `app/db/models/_enums.py` (`POCKET_TX_TYPES`), `app/services/statement_service.py`, `app/services/admin_service.py` (dashboard), `app/services/account_deletion_service.py`, `app/services/pocket_service.py` (`history_label`), `app/api/v1/endpoints/transactions.py` + `app/schemas/transaction.py` (`label`) |
 | Tests (P4) | `tests/services/test_pocket_integrations.py`, `tests/api/test_pockets.py` (`test_history_labels_saved_to_and_moved_from`); captures `docs/fe-integration-captures/pockets-local/captures-history/` |
+| Admin and nightly (P5) | `app/api/v1/endpoints/admin_pockets.py`, `app/api/v1/api.py`; `app/services/pocket_ledger_check.py` (`find_mismatches`); `app/workers/tasks/pocket_tasks.py`; `app/workers/celery_app.py` (include, beat entry) |
+| Tests (P5) | `tests/api/test_admin_pockets.py`, `tests/api/test_admin_permissions.py` (`GOLDEN` route pin), `tests/services/test_pocket_ledger_check.py`, `tests/workers/test_pocket_tasks.py`, `tests/pg/test_pocket_ledger_check_pg.py`; captures `docs/fe-integration-captures/pockets-local/captures-admin/` |
 | Tests (P2) | `tests/services/test_pocket_service.py`, `tests/services/test_available_balance_paths.py` (each outbound path plus a source sweep), `tests/pg/test_pocket_concurrency.py` |
 
 ### Schema
@@ -129,8 +142,11 @@ Users want to set money aside for a goal (rent, school fees, a phone). Anchor ha
 
 - P4 passes all six plan tests (`test_statement_excludes_pocket_rows`, `test_spent_this_week_excludes_pocket_rows`, `test_report_issue_refused_on_pocket_row`, `test_history_labels_saved_to_and_moved_from`, `test_deletion_closes_empty_pockets`, `test_facts_row_internal_direction`), plus the statement months, admin dashboard and label copy tests. The neighbouring statement, spend summary, transactions, transfer report, deletion and admin overview test files also pass locally: 160 passed in all. The one failure, `test_spend_summary.py::test_only_my_own_transactions`, also fails without P4. It depends on test order: `login_caller` hard codes account `9000000001`, which `make_user`'s counter also produces when that file runs alone; it passes in the full suite. A live History and statement capture was run (`capture_history.py`).
 
+- P5 passes the three plan tests (`test_admin_pockets_needs_users_view`, `test_admin_pockets_read_audited`, `test_nightly_check_alerts_on_mismatch_ids_only`), plus tests for a drifted ledger, a 404 that is not audited, a user without pockets, the beat entry and the Postgres SQL. Together with the admin permissions, audit log and holds files, 163 passed locally. In a live admin capture, support and compliance got 200, finance 403 and an unknown user 404; the audit table then held exactly the two reads.
+
 ## Operate / roll back
 - Nothing to operate yet: the flag is off and no code path uses the tables.
+- **A `pocket_ledger_mismatch` alert** names the check and the ids. Open `GET /admin/users/{user_id}/pockets` for each user it names; the flags there show which invariant broke. Correct only after the cause is found. Entries are append only, so a fix is a new entry or an adjustment of `balance` or `pockets_total` in an audited migration script, never an edit of an entry.
 - Roll back: revert the PR and run `alembic downgrade 202612200003`. The downgrade **refuses while any pocket holds money** (plan 9: empty and close every pocket first). The two `tx_type_enum` values stay (Postgres cannot drop an enum value); nothing references them once the code is reverted.
 
 ## Follow-ups
