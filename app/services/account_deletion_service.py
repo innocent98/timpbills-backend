@@ -11,7 +11,7 @@ from app.db.models._enums import UserAccessState
 from app.db.models.user import User
 from app.db.models.wallet import Wallet
 from app.services.biometric_revocation import delete_biometric_key
-from app.services.card_terminate_service import close_for_deletion
+from app.services.card_terminate_service import check_card_for_deletion, close_for_deletion
 from app.services.card_terminate_service import enqueue_step as enqueue_card_close
 from app.services.notification_service import NotificationEvent
 from app.services.pocket_service import close_empty_pockets
@@ -86,6 +86,25 @@ class AccountDeletionService:
         # AML Task 5a: a user an admin has limited cannot delete the account
         # (and its records) while that stands. Suspended or closed: the same 403
         # as sign-in; restricted: the same 423 as a payment.
+        ensure_can_sign_in(user)
+        if user.access_state != UserAccessState.active:
+            raise ValueError("ACCOUNT_RESTRICTED")
+
+        # Read the card at Anchor before taking any lock (an HTTP call). It
+        # commits, so everything above is re-checked under the user row lock.
+        await check_card_for_deletion(self._db, user.id)
+        user = (
+            self._db.query(User)
+            .filter(User.id == user.id)
+            .with_for_update()
+            .populate_existing()
+            .one()
+        )
+        if user.anonymized_at is not None:
+            raise ValueError("ALREADY_ANONYMIZED")
+        if user.deleted_at is not None:
+            self._db.rollback()
+            return _ensure_aware_utc(user.deleted_at) + timedelta(days=GRACE_DAYS)
         ensure_can_sign_in(user)
         if user.access_state != UserAccessState.active:
             raise ValueError("ACCOUNT_RESTRICTED")

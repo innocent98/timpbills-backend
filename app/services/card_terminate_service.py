@@ -44,6 +44,8 @@ from app.services.card_errors import (
     CardNotFound,
     CardUnavailable,
 )
+from app.services.card_service import naira_from_kobo
+from app.services.user_access_errors import NO_MONEY_OUT_STATES
 
 # The step for a card is claimed for this long (Anchor calls time out at 20 s).
 STEP_LEASE = timedelta(minutes=5)
@@ -129,6 +131,45 @@ def close_for_deletion(db: Session, user_id: UUID, now: datetime) -> UUID | None
     return card.id
 
 
+def _card_client() -> Any:
+    from app.integrations.anchor.factory import select_anchor_card_client  # noqa: PLC0415
+
+    return select_anchor_card_client()
+
+
+async def check_card_for_deletion(db: Session, user_id: UUID) -> None:
+    """Before account deletion takes its locks: read the live card at Anchor
+    (the cached balance misses refunds and voided holds since the last read).
+    Raises ``ValueError`` like ``close_for_deletion``: ``CARD_NOT_EMPTY`` when
+    money is available or held on it, ``CARD_BUSY`` when it is being made,
+    closing with money, or Anchor cannot tell us (never guess). Stores the
+    fresh balance, so the locked check that follows agrees."""
+    card = (
+        db.query(Card).filter(Card.user_id == user_id, Card.status.in_(LIVE_CARD_STATUSES)).first()
+    )
+    if card is None:
+        return
+    if card.status == "creating" or not card.anchor_card_id:
+        raise ValueError("CARD_BUSY")
+    card_id, closing = card.id, card.status == "terminating"
+    db.commit()  # end the read before the HTTP call
+    try:
+        ac = await _card_client().get_card(card.anchor_card_id)
+    except AnchorError as exc:
+        log.warning("card_deletion_check_failed card=%s err=%s", card_id, _error_code(exc))
+        raise ValueError("CARD_BUSY") from None
+    if ac is None:
+        return  # gone at Anchor: nothing on it
+    if ac.available_kobo is None or ac.ledger_kobo is None:
+        raise ValueError("CARD_BUSY")
+    db.query(Card).filter(Card.id == card_id).update(
+        {"balance_cached": naira_from_kobo(ac.available_kobo), "balance_checked_at": _now()}
+    )
+    db.commit()
+    if ac.available_kobo > 0 or ac.ledger_kobo > 0:
+        raise ValueError("CARD_BUSY" if closing else "CARD_NOT_EMPTY")
+
+
 def enqueue_step(card_id: Any) -> None:
     """Queue one close step now. Never raises: the sweeper picks it up anyway."""
     try:
@@ -169,6 +210,12 @@ class CardTerminateService:
             self._db.commit()
             return card
         if card.status == "compliance_frozen" or card.compliance_frozen_at is not None:
+            self._db.rollback()
+            raise CardUnavailable()
+        state = self._db.query(User.access_state).filter(User.id == user.id).scalar()
+        if state in NO_MONEY_OUT_STATES:
+            # Restricted, converge not run yet: closing would empty the card to
+            # the balance, which only an approved admin action may do (C15).
             self._db.rollback()
             raise CardUnavailable()
         if not begin_terminate(card, "user_request", self._clock()):
@@ -221,8 +268,12 @@ class CardTerminateService:
             # Not found at Anchor: nothing left to cancel.
             card_alert("card_missing_at_anchor", f"card={card_id} not found while closing")
             return self._finish(card_id)
-        available = int(ac.available_kobo or 0)
-        held = max(int(ac.ledger_kobo or 0) - available, 0)
+        if ac.available_kobo is None or ac.ledger_kobo is None:
+            # Never cancel on a balance we cannot read: money could be stranded.
+            self._later(card_id, SOON, "balance_unknown")
+            return "balance_unknown"
+        available = int(ac.available_kobo)
+        held = max(int(ac.ledger_kobo) - available, 0)
         if available > 0:
             return await self._move_back(card_id)
         if held > 0:

@@ -11,7 +11,9 @@ from app.core.security import hash_password
 from app.db.models._enums import UserAccessState
 from app.db.models.admin_user import AdminRole, AdminUser
 from app.db.models.card import Card
+from app.db.models.user import User
 from app.db.models.wallet import Wallet
+from app.integrations.anchor.errors import AnchorUnavailable
 from app.services import card_errors
 from app.services import card_freeze_service as cfz
 from app.services import card_terminate_service as cts
@@ -376,6 +378,7 @@ async def test_account_deletion_terminates_card(db_session, quiet, monkeypatch):
     from app.services import account_deletion_service as ads
 
     monkeypatch.setattr(ads, "dispatch_delay", lambda **kw: None)
+    monkeypatch.setattr(cts, "_card_client", lambda: e.fake)
     monkeypatch.setattr(ads, "enqueue_card_close", lambda cid: quiet.append(("step", cid)))
     await AccountDeletionService(db=db, token_store=_Tokens()).request_deletion(user=e.user)
     card = _card(db, e)
@@ -392,6 +395,7 @@ async def test_account_deletion_refuses_while_card_holds_money(db_session, monke
     from app.services import account_deletion_service as ads
 
     monkeypatch.setattr(ads, "dispatch_delay", lambda **kw: None)
+    monkeypatch.setattr(cts, "_card_client", lambda: e.fake)
     svc = AccountDeletionService(db=db, token_store=_Tokens())
     with pytest.raises(ValueError, match="CARD_NOT_EMPTY"):
         await svc.request_deletion(user=e.user)
@@ -422,3 +426,126 @@ def test_customer_text_has_no_aml_words():
     for text in texts:
         assert not _AML_WORDS.search(text), text
         assert "—" not in text and "–" not in text and " - " not in text, text
+
+
+# ── Opus review findings (C6) ───────────────────────────────────────────
+
+
+async def test_close_never_cancels_on_an_unknown_balance(db_session):
+    db = db_session
+    e = await _setup(db)
+    await e.funding.fund(e.user, e.card_id, "1000")
+    e.closer.request_close(e.user, e.card_id)
+    real_get = e.fake.get_card
+
+    async def no_balance(cid):
+        ac = await real_get(cid)
+        return ac.model_copy(update={"available_kobo": None, "ledger_kobo": None})
+
+    e.fake.get_card = no_balance
+    assert await e.closer.step(e.card_id) == "balance_unknown"
+    assert not [c for c in e.fake.card_calls if c[0] == "cancel_card"]
+    assert _card(db, e).status == "terminating"
+
+
+async def test_stale_converge_cannot_lift_a_current_restriction(db_session):
+    """The access state is read under the card lock, never before it."""
+    db = db_session
+    e = await _setup(db)
+    _set_state(db, e, UserAccessState.restricted)
+    await e.freezes.converge(e.user.id)
+    real_card_for = e.freezes._card_for
+
+    def card_for_then_restrict(user_id):
+        # A converge that started while the user was active reaches the lock
+        # only after a new restriction committed.
+        card = real_card_for(user_id)
+        db.execute(
+            User.__table__.update()
+            .where(User.id == user_id)
+            .values(access_state=UserAccessState.restricted)
+        )
+        return card
+
+    e.user.access_state = UserAccessState.active
+    db.commit()
+    e.freezes._card_for = card_for_then_restrict
+    assert await e.freezes.converge(e.user.id) == "unchanged"
+    assert _card(db, e).status == "compliance_frozen" and _anchor_status(e) == "INACTIVE"
+
+
+async def test_account_deletion_reads_the_card_at_anchor(db_session, monkeypatch):
+    db = db_session
+    e = await _setup(db)
+    _empty_wallet(db, e)
+    from app.services import account_deletion_service as ads
+
+    monkeypatch.setattr(ads, "dispatch_delay", lambda **kw: None)
+    monkeypatch.setattr(cts, "_card_client", lambda: e.fake)
+    svc = AccountDeletionService(db=db, token_store=_Tokens())
+    # A merchant refund landed at Anchor; our cached balance still says zero.
+    e.fake.set_card_balance(e.anchor_card_id, 50_000)
+    assert _card(db, e).balance_cached == 0
+    with pytest.raises(ValueError, match="CARD_NOT_EMPTY"):
+        await svc.request_deletion(user=e.user)
+    db.rollback()
+    # Anchor unreadable: refuse, never guess.
+    e.fake.set_card_balance(e.anchor_card_id, 0)
+    e.fake.card_fail_next(503)
+    with pytest.raises(ValueError, match="CARD_BUSY"):
+        await svc.request_deletion(user=e.user)
+    db.rollback()
+    db.expire_all()
+    assert e.user.deleted_at is None
+
+
+async def test_lost_unfreeze_answer_is_read_back(db_session):
+    db = db_session
+    e = await _setup(db)
+    await e.freezes.freeze(e.user, e.card_id)
+    real = e.fake.unfreeze_card
+
+    async def applied_then_timeout(cid):
+        await real(cid)
+        raise AnchorUnavailable(504, "timeout")
+
+    e.fake.unfreeze_card = applied_then_timeout
+    card = await e.freezes.unfreeze(e.user, e.card_id)
+    assert card.status == "active" and card.user_frozen_at is None
+
+
+async def test_restricted_user_cannot_close_before_the_converge(db_session):
+    db = db_session
+    e = await _setup(db)
+    await e.funding.fund(e.user, e.card_id, "1000")
+    _set_state(db, e, UserAccessState.restricted)
+    with pytest.raises(CardUnavailable):
+        e.closer.request_close(e.user, e.card_id)
+    assert _card(db, e).status == "active"
+
+
+async def test_deletion_rechecks_access_after_the_card_read(db_session, monkeypatch):
+    """A restriction that commits while the card is read at Anchor still wins."""
+    db = db_session
+    e = await _setup(db)
+    _empty_wallet(db, e)
+    from app.services import account_deletion_service as ads
+
+    monkeypatch.setattr(ads, "dispatch_delay", lambda **kw: None)
+    real_check = ads.check_card_for_deletion
+
+    async def restricted_meanwhile(sess, uid):
+        await real_check(sess, uid)
+        sess.execute(
+            User.__table__.update()
+            .where(User.id == uid)
+            .values(access_state=UserAccessState.restricted)
+        )
+        sess.commit()
+
+    monkeypatch.setattr(ads, "check_card_for_deletion", restricted_meanwhile)
+    monkeypatch.setattr(cts, "_card_client", lambda: e.fake)
+    with pytest.raises(ValueError, match="ACCOUNT_RESTRICTED"):
+        await AccountDeletionService(db=db, token_store=_Tokens()).request_deletion(user=e.user)
+    db.rollback()
+    assert _card(db, e).status == "active"

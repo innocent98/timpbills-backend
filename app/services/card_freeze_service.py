@@ -46,7 +46,7 @@ from app.core.logger import log
 from app.db.models._enums import UserAccessState
 from app.db.models.card import Card
 from app.db.models.user import User
-from app.integrations.anchor.errors import AnchorError
+from app.integrations.anchor.errors import AnchorError, AnchorUnavailable
 from app.services.card_alerts import card_alert
 from app.services.card_errors import (
     CardNotActive,
@@ -125,7 +125,7 @@ class CardFreezeService:
             ac = await self._cards.freeze_card(card.anchor_card_id)
         except AnchorError as exc:
             log.warning("card_freeze_failed card=%s err=%s", card_id, _error_code(exc))
-            self._refuse(CardProviderUnavailable())
+            ac = await self._read_back(card, exc, ANCHOR_FROZEN)
         if ac.status != ANCHOR_FROZEN:
             log.warning("card_freeze_unconfirmed card=%s anchor_status=%s", card_id, ac.status)
             self._refuse(CardProviderUnavailable())
@@ -153,7 +153,7 @@ class CardFreezeService:
             ac = await self._cards.unfreeze_card(card.anchor_card_id)
         except AnchorError as exc:
             log.warning("card_unfreeze_failed card=%s err=%s", card_id, _error_code(exc))
-            self._refuse(CardProviderUnavailable())
+            ac = await self._read_back(card, exc, ANCHOR_ACTIVE)
         if ac.status != ANCHOR_ACTIVE:
             # "Not every frozen card is eligible": it stays frozen, on both sides.
             self._db.rollback()
@@ -169,6 +169,21 @@ class CardFreezeService:
         log.info("card_unfrozen_by_user card=%s", card_id)
         return card
 
+    async def _read_back(self, card: Card, exc: AnchorError, want: str) -> Any:
+        """A lost answer (timeout, 5xx) may hide a change Anchor made: read the
+        card back so our columns follow Anchor. A refusal, or no answer to the
+        read either, or a card not in the state we asked for, changes nothing
+        (503 to the app)."""
+        if not isinstance(exc, AnchorUnavailable) and int(getattr(exc, "status", 0) or 0) < 500:
+            self._refuse(CardProviderUnavailable())
+        try:
+            ac = await self._cards.get_card(card.anchor_card_id)
+        except AnchorError:
+            ac = None
+        if ac is None or ac.status != want:
+            self._refuse(CardProviderUnavailable())
+        return ac
+
     # ── the compliance converge ──────────────────────────────────────────
 
     def _card_for(self, user_id: UUID) -> Card | None:
@@ -183,8 +198,10 @@ class CardFreezeService:
         """Make the card's compliance freeze match the user's access state.
         Commits; never raises for an Anchor failure. ``verify`` (the daily
         reconcile) also reads the card back from Anchor when we hold a freeze."""
-        user = self._db.query(User).filter(User.id == user_id).populate_existing().first()
+        # The card lock first, then the access state: a converge that waited on
+        # the lock acts on the state as it is now, never on an older read.
         card = self._card_for(user_id)
+        user = self._db.query(User).filter(User.id == user_id).populate_existing().first()
         if user is None or card is None:
             self._db.commit()
             return "no_card"
