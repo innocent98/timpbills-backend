@@ -75,6 +75,7 @@ from app.services.card_errors import (
     CardBalanceLimit,
     CardBalanceTooLow,
     CardBusy,
+    CardError,
     CardInsufficientBalance,
     CardMonthlyLimit,
     CardNotActive,
@@ -102,6 +103,9 @@ from app.services.wallet_service import (
 # The gate rail and the facts counterparty for money added to a card (plan 4.5).
 CARD_RAIL = "card_funding"
 OPEN = ("pending", "submitted")
+# Cards an approved admin unfund may empty (Task C8). A closing card is emptied
+# by the terminate step instead.
+ADMIN_UNFUNDABLE = ("active", "frozen", "compliance_frozen")
 # The request that wrote a row holds it this long (the HTTP timeout is 20 s).
 FUND_LEASE = timedelta(minutes=5)
 # A move Anchor has not finished (PENDING, or an answer we lost): look again.
@@ -492,6 +496,71 @@ class CardFundingService:
             self._db.commit()
             return None
         return self._write_row(card, "unfund", naira_from_kobo(on_card))
+
+    # ── an approved admin unfund (Task C8) ───────────────────────────────
+
+    async def unfund_for_admin(self, card_id: UUID) -> CardTransfer | None:
+        """Run an approved admin unfund (``admin_unfund_at`` set by the
+        ``card.unfund`` approval): move everything on the card back to the
+        balance. For a card held for compliance, the only way its money comes
+        home (C15). No access check, limit or gate, like the close path: the
+        user's own money returns to the balance, where any hold still applies.
+        None when there is nothing to do; the marker stays while a move is
+        open, so the sweep tries again after it settles."""
+        card = self._db.get(Card, card_id)
+        if card is None or card.admin_unfund_at is None:
+            return None
+        if card.status not in ADMIN_UNFUNDABLE or not card.anchor_card_id:
+            # Closing (terminate moves the money) or never active: nothing to run.
+            self._clear_admin_unfund(card_id)
+            return None
+        user_id = card.user_id
+
+        async def work() -> CardTransfer | None:
+            ac = await self._fresh_card(self._db.get(Card, card_id))
+            row_id = self._write_admin_unfund(card_id, ac)
+            if row_id is None:
+                return None
+            await self._send(row_id)
+            return self._row(row_id)
+
+        return await self._locked(user_id, work)
+
+    def _clear_admin_unfund(self, card_id: UUID) -> None:
+        card = self._lock_card(card_id)
+        card.admin_unfund_at = None
+        self._db.commit()
+
+    def _write_admin_unfund(self, card_id: UUID, ac: AnchorCard) -> UUID | None:
+        card = self._lock_card(card_id)
+        if card.admin_unfund_at is None:
+            self._db.commit()
+            return None
+        if card.status not in ADMIN_UNFUNDABLE:
+            card.admin_unfund_at = None
+            self._db.commit()
+            return None
+        if open_unfund_kobo(self._db, card_id) > 0:
+            # A move back is still open: keep the marker and look again later.
+            self._db.commit()
+            return None
+        on_card = int(ac.available_kobo or 0)
+        card.admin_unfund_at = None
+        if on_card <= 0:
+            self._db.commit()
+            return None
+        # One commit: the marker clears with the row it produced.
+        return self._write_row(card, "unfund", naira_from_kobo(on_card))
+
+    def admin_unfund_due(self, limit: int = 50) -> list[UUID]:
+        return [
+            cid
+            for (cid,) in self._db.query(Card.id)
+            .filter(Card.admin_unfund_at.isnot(None))
+            .order_by(Card.admin_unfund_at)
+            .limit(limit)
+            .all()
+        ]
 
     # ── the Anchor call ──────────────────────────────────────────────────
 
@@ -939,6 +1008,38 @@ class CardFundingService:
             f"row={row_id} direction={row.direction} not finished at Anchor after an hour",
             hint="The money stays set aside until Anchor answers. Check the transfer at Anchor.",
         )
+
+
+async def sweep_admin_unfunds(service: CardFundingService, limit: int = 50) -> dict[str, int]:
+    """Approved admin unfunds the queued task did not finish (lost task, card
+    busy, Anchor down). Runs with the transfer sweep, every minute."""
+    counts: dict[str, int] = {}
+    ids = service.admin_unfund_due(limit)
+    service._db.commit()
+    for card_id in ids:
+        try:
+            row = await service.unfund_for_admin(card_id)
+            outcome = "admin_unfund_started" if row is not None else "admin_unfund_nothing"
+        except CardError as exc:
+            service._db.rollback()
+            outcome = f"admin_unfund_{exc.code.lower()}"
+        except Exception as exc:  # noqa: BLE001 - one card never stops the sweep
+            service._db.rollback()
+            log.error("card_admin_unfund_failed card=%s err=%s", card_id, type(exc).__name__)
+            outcome = "admin_unfund_error"
+        counts[outcome] = counts.get(outcome, 0) + 1
+    return counts
+
+
+def enqueue_admin_unfund(card_id: Any) -> None:
+    """Queue an approved admin unfund. Never raises: the marker on the card
+    is durable and the transfer sweep picks it up within a minute."""
+    try:
+        from app.workers.tasks.card_tasks import admin_unfund_card  # noqa: PLC0415
+
+        admin_unfund_card.delay(str(card_id))
+    except Exception as exc:  # noqa: BLE001
+        log.warning("card admin unfund not queued card=%s err=%s", card_id, type(exc).__name__)
 
 
 def card_funding_service_for(db: Session, redis: Any) -> CardFundingService:

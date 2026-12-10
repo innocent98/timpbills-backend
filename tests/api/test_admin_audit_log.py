@@ -26,6 +26,7 @@ from tests.api.test_admin_anchor_book_transfers import _row as _book_row
 from tests.api.test_admin_anchor_book_transfers import _user as _book_user
 from tests.api.test_admin_anchor_drifts import _drift
 from tests.api.test_admin_anchor_drifts import _user as _drift_user
+from tests.api.test_admin_cards import seed_card, seed_report
 from tests.api.test_admin_refunds import _seed_failed_bill_tx, _seed_target_user
 from tests.api.test_admin_transfer_reports import _seed as _seed_reports
 
@@ -273,6 +274,25 @@ def _case_clear_business_name(db):
     return f"{API}/users/{u.id}/business-name", None
 
 
+def _case_card_hold(db):
+    return f"{API}/cards/{seed_card(db).id}/compliance-freeze", {"reason": "review"}
+
+
+def _case_card_unhold(db):
+    card = seed_card(db, admin_hold="review")
+    return f"{API}/cards/{card.id}/compliance-unfreeze", {"reason": "cleared"}
+
+
+def _case_card_unfund(db):
+    card = seed_card(db, held=True, anchor_id=f"c-{uuid.uuid4().hex[:6]}")
+    return f"{API}/cards/{card.id}/unfund", {"reason": "return the money"}
+
+
+def _case_card_report(db):
+    r = seed_report(db)
+    return f"{API}/card-payment-reports/{r.id}", {"status": "with_anchor"}
+
+
 WRITE_CASES = {
     ("POST", "/api/v1/admin/admins"): ("admin.create", _case_admin_create),
     ("PATCH", "/api/v1/admin/admins/{admin_id}"): ("approval.requested", _case_admin_update),
@@ -310,6 +330,13 @@ WRITE_CASES = {
     ("POST", "/api/v1/admin/notes"): ("note.add", _case_note),
     ("DELETE", "/api/v1/admin/users/{user_id}/business-name"): (
         "user.business_name_clear", _case_clear_business_name),
+    ("POST", "/api/v1/admin/cards/{card_id}/compliance-freeze"): (
+        "card.compliance_freeze", _case_card_hold),
+    ("POST", "/api/v1/admin/cards/{card_id}/compliance-unfreeze"): (
+        "card.compliance_unfreeze", _case_card_unhold),
+    ("POST", "/api/v1/admin/cards/{card_id}/unfund"): ("approval.requested", _case_card_unfund),
+    ("PATCH", "/api/v1/admin/card-payment-reports/{report_id}"): (
+        "card_report.update", _case_card_report),
 }
 
 # Auth routes audit themselves in dedicated tests (below and in test_admin_login_2fa.py).

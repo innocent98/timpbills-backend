@@ -130,6 +130,16 @@ class Card(Base, TimestampMixin):
     # retries the move back daily and alerts ops after 30 days.
     terminate_requested_at = Column(DateTime(timezone=True), nullable=True)
     terminate_reason = Column(String(40), nullable=True)
+    # Task C8: a compliance freeze placed by an admin. The converge holds the
+    # card while this is set, whatever the user's access state, so the daily
+    # reconcile never lifts it. The reason is shown only to ``cards.freeze``.
+    admin_hold_at = Column(DateTime(timezone=True), nullable=True)
+    admin_hold_reason = Column(String(500), nullable=True)
+    admin_hold_by = Column(
+        UUID(as_uuid=True), ForeignKey("admin_users.id", ondelete="RESTRICT"), nullable=True
+    )
+    # An approved admin unfund waiting for the worker (cleared when it ran).
+    admin_unfund_at = Column(DateTime(timezone=True), nullable=True)
 
     @property
     def anchor_description(self) -> str:
