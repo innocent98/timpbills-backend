@@ -870,3 +870,20 @@ async def test_guard_setting_match_ignores_a_row_issued_at_another_bank(env, mon
     env.db.commit()
     ben = BeneficiaryRef("000023", "5500000002", "PROVIDUS OWNER", "PROVIDUS BANK")
     assert (await _send(env, "100.00", ben=ben)).outcome is BankOutcome.processing
+
+
+async def test_bank_transfer_writes_out_facts_with_hashed_beneficiary(env):
+    """AML Task 6a: the beneficiary is keyed (hashed); fee and levy rows get facts too."""
+    from app.db.models.transaction_fact import TransactionFact
+    from app.services import transaction_facts_service as facts
+
+    await _send(env, "100.00")
+    tx = _txs(env, TransactionType.bank_transfer)[0]
+    f = env.db.query(TransactionFact).filter_by(transaction_id=tx.id).one()
+    assert f.direction == "out"
+    assert f.counterparty_key == facts.bank_key(ACCT_NO)
+    assert f.counterparty_name == ACCT_NAME
+    assert ACCT_NO not in f.counterparty_key
+    every = {t.id for t in env.db.query(Transaction).all()}
+    have = {row.transaction_id for row in env.db.query(TransactionFact).all()}
+    assert every <= have

@@ -1221,3 +1221,24 @@ async def test_normal_exit_of_money_lock_does_not_roll_back(env):
     async with env.svc._money_lock(env.a):
         env.db.query(Wallet).filter_by(user_id=env.a).one()
     assert seen == {"in_tx": True}
+
+
+async def test_p2p_writes_facts_for_both_rows(env):
+    """AML Task 6a: each side names the other user as the counterparty."""
+    from app.db.models.transaction_fact import TransactionFact
+
+    await _send(env, "100.00")
+    sent = _txs(env, TransactionType.p2p_sent)[0]
+    got = _txs(env, TransactionType.p2p_received)[0]
+    fs = env.db.query(TransactionFact).filter_by(transaction_id=sent.id).one()
+    fg = env.db.query(TransactionFact).filter_by(transaction_id=got.id).one()
+    assert (fs.direction, fs.counterparty_key, fs.counterparty_name) == (
+        "out",
+        f"user:{env.b}",
+        "Bola Ade",
+    )
+    assert (fg.direction, fg.counterparty_key, fg.counterparty_name) == (
+        "in",
+        f"user:{env.a}",
+        "Ada Obi",
+    )

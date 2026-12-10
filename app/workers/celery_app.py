@@ -25,6 +25,7 @@ celery_app = Celery(
         "app.workers.tasks.anchor_freeze_tasks",
         "app.workers.tasks.ops_tasks",
         "app.workers.tasks.admin_tasks",
+        "app.workers.tasks.aml_tasks",
     ],
 )
 
@@ -49,6 +50,12 @@ celery_app.conf.beat_schedule = {
     "reconcile-anchor-freezes-daily": {
         "task": "app.workers.tasks.anchor_freeze_tasks.reconcile_anchor_freezes",
         "schedule": crontab(hour=3, minute=17),
+    },
+    # AML Task 6a: transactions without a monitoring facts row (a creation path
+    # that skipped TransactionService). Counts only; ops alert until Task 7 (R14).
+    "check-transaction-facts-daily": {
+        "task": "app.workers.tasks.aml_tasks.check_transaction_facts",
+        "schedule": crontab(hour=4, minute=23),
     },
     # Two-person approvals older than 24 h are marked expired (and audited).
     "expire-admin-approvals-hourly": {

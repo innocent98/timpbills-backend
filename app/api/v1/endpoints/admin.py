@@ -13,8 +13,11 @@ the acting `AdminUser` from the `admin_users` table. No/expired session
 in `X-CSRF-Token`).
 """
 import enum
+import ipaddress
 import uuid
-from datetime import datetime
+from dataclasses import fields
+from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -53,8 +56,10 @@ from app.db.models.notification_log import (
 from app.db.models.user import KycLevel, User
 from app.integrations.paystack.base import PaymentProvider
 from app.integrations.vtpass.base import BillProvider
+from app.middleware.admin_contact_mask import STATE_SELF_MASKED_KEY
 from app.schemas.admin_user_update import AdminUserUpdateRequest
 from app.schemas.transfer_reports import ResolveReportRequest
+from app.services import transaction_facts_service as tx_facts
 from app.services.admin_approval_service import AdminApprovalError, AdminApprovalService
 from app.services.admin_audit_service import AdminAuditService
 from app.services.admin_manual_refund_service import (
@@ -63,11 +68,16 @@ from app.services.admin_manual_refund_service import (
     refund_threshold,
 )
 from app.services.admin_permissions import has_permission
-from app.services.admin_service import AdminService
+from app.services.admin_service import AdminService, TxSearch
 from app.services.auth_service import AuthService
 from app.services.bill_service import BillService
 from app.services.token_store import TokenStore
 from app.utils.responses import success
+
+# AML Task 6a: transaction search and export bounds.
+EXPORT_MAX_ROWS = 10_000
+_MAX_REFERENCES = 50
+_AMOUNT_FILTER_MAX = Decimal("1000000000000")
 
 # Maps the stable ValueError codes AdminService.update_user raises onto HTTP
 # status. Pydantic validation errors (bad email shape, extra key, name too
@@ -380,40 +390,196 @@ async def admin_overview(
     return success(data, request_id=getattr(request.state, "request_id", None))
 
 
-@router.get("/transactions", response_model=None)
-async def admin_list_transactions(
-    request: Request,
-    admin: Annotated[AdminUser, Depends(require_permission("tx.view"))],
-    db: Annotated[Session, Depends(get_db)],
-    limit: int = Query(default=20, ge=1, le=100),
-    offset: int = Query(default=0, ge=0),
+def _amount_or_400(raw: str | None, *, field: str) -> Decimal | None:
+    if raw is None or raw.strip() == "":
+        return None
+    try:
+        value = Decimal(raw.strip())
+    except InvalidOperation:
+        value = None
+    if (
+        value is None
+        or not value.is_finite()
+        or value < 0
+        or value > _AMOUNT_FILTER_MAX
+        or value.as_tuple().exponent < -2  # naira has kobo, nothing finer
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "INVALID_FILTER", "message": f"Invalid value for {field}"},
+        )
+    return value
+
+
+def _invalid_filter(field: str) -> HTTPException:
+    return HTTPException(
+        status_code=400,
+        detail={"code": "INVALID_FILTER", "message": f"Invalid value for {field}"},
+    )
+
+
+def tx_search_params(
     type: str | None = Query(default=None),
     exclude_type: str | None = Query(default=None),
     status: str | None = Query(default=None),
     date_from: datetime | None = Query(
         default=None, description="Inclusive lower bound (ISO 8601)"
     ),
-    date_to: datetime | None = Query(
-        default=None, description="Exclusive upper bound (ISO 8601)"
-    ),
+    date_to: datetime | None = Query(default=None, description="Exclusive upper bound (ISO 8601)"),
     user_id: str | None = Query(default=None),
     q: str | None = Query(default=None),
+    amount_min: str | None = Query(default=None, description="Naira, inclusive"),
+    amount_max: str | None = Query(default=None, description="Naira, inclusive"),
+    direction: str | None = Query(default=None, description="in, out or internal"),
+    counterparty: str | None = Query(
+        default=None,
+        description="A user id, an account number, or a counterparty_key from a detail",
+    ),
+    device_id: str | None = Query(default=None),
+    ip: str | None = Query(default=None),
+    references: str | None = Query(default=None, description="Comma separated, at most 50"),
+) -> TxSearch:
+    """Every transaction filter, validated once for the list and the export.
+    A bad value is a 400 ``INVALID_FILTER`` (client error), never a 500."""
+    if direction is not None and direction not in tx_facts.DIRECTIONS:
+        raise _invalid_filter("direction")
+    counterparty_key = None
+    if counterparty is not None and counterparty.strip():
+        counterparty_key = tx_facts.counterparty_query_key(counterparty)
+        if counterparty_key is None:
+            raise _invalid_filter("counterparty")
+    ip_address = None
+    if ip is not None and ip.strip():
+        try:
+            ip_address = str(ipaddress.ip_address(ip.strip()))
+        except ValueError:
+            raise _invalid_filter("ip") from None
+    refs: tuple[str, ...] = ()
+    if references:
+        refs = tuple(dict.fromkeys(r.strip() for r in references.split(",") if r.strip()))
+        if len(refs) > _MAX_REFERENCES or any(len(r) > 64 for r in refs):
+            raise _invalid_filter("references")
+    return TxSearch(
+        type_=parse_enum_or_400(TransactionType, type, field="type"),
+        exclude_type=parse_enum_or_400(TransactionType, exclude_type, field="exclude_type"),
+        status=parse_enum_or_400(TransactionStatus, status, field="status"),
+        date_from=date_from,
+        date_to=date_to,
+        user_id=user_id,
+        q=q,
+        amount_min=_amount_or_400(amount_min, field="amount_min"),
+        amount_max=_amount_or_400(amount_max, field="amount_max"),
+        direction=direction,
+        counterparty_key=counterparty_key,
+        device_id=(device_id or "").strip()[:64] or None,
+        ip_address=ip_address,
+        references=refs,
+    )
+
+
+@router.get("/transactions", response_model=None)
+async def admin_list_transactions(
+    request: Request,
+    admin: Annotated[AdminUser, Depends(require_permission("tx.view"))],
+    db: Annotated[Session, Depends(get_db)],
+    search: Annotated[TxSearch, Depends(tx_search_params)],
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
 ):
     """Filterable, paginated transaction list for the ops dashboard.
 
     ``limit`` is bounded 1..100 (422 on violation) so a runaway client
     can't pull the whole table in one page. ``date_from`` is inclusive,
-    ``date_to`` exclusive. Bad ``type``/``status`` values are a 400
-    ``INVALID_FILTER`` (client error), never a 500.
+    ``date_to`` exclusive. Bad filter values are a 400 ``INVALID_FILTER``
+    (client error), never a 500. AML Task 6a adds the facts filters
+    (direction, counterparty, device, ip), amount range and a reference list.
     """
-    type_enum = parse_enum_or_400(TransactionType, type, field="type")
-    exclude_type_enum = parse_enum_or_400(TransactionType, exclude_type, field="exclude_type")
-    status_enum = parse_enum_or_400(TransactionStatus, status, field="status")
-    data = AdminService(db=db).list_transactions(
-        limit=limit, offset=offset, type_=type_enum, exclude_type=exclude_type_enum,
-        status=status_enum, date_from=date_from, date_to=date_to, user_id=user_id, q=q,
-    )
+    _refuse_device_filters(admin, search)
+    data = AdminService(db=db).list_transactions(limit=limit, offset=offset, search=search)
     return success(data, request_id=getattr(request.state, "request_id", None))
+
+
+def _sees_device(admin: AdminUser) -> bool:
+    """Device id and ip are personal data: only roles that may see a customer's
+    details (``users.view``) get them, like contacts."""
+    return has_permission(admin.role, "users.view")
+
+
+def _refuse_device_filters(admin: AdminUser, search: TxSearch) -> None:
+    if (search.device_id or search.ip_address) and not _sees_device(admin):
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "FILTER_NOT_ALLOWED",
+                "message": "Your role cannot search by device or ip address.",
+            },
+        )
+
+
+def _search_for_audit(search: TxSearch) -> dict:
+    """The filters as stored in the audit row (the counterparty as its key,
+    never as typed, so a typed account number is not kept)."""
+    out: dict = {}
+    for f in fields(search):
+        value = getattr(search, f.name)
+        if value in (None, ()):
+            continue
+        if isinstance(value, enum.Enum):
+            value = value.value
+        elif isinstance(value, (Decimal, datetime)):
+            value = value.isoformat() if isinstance(value, datetime) else str(value)
+        elif isinstance(value, tuple):
+            value = list(value)
+        out[f.name] = value
+    return out
+
+
+@router.get("/transactions/export", response_model=None)
+async def admin_export_transactions(
+    request: Request,
+    admin: Annotated[AdminUser, Depends(require_permission("tx.export"))],
+    db: Annotated[Session, Depends(get_db)],
+    search: Annotated[TxSearch, Depends(tx_search_params)],
+):
+    """CSV of every transaction matching the list filters (AML Task 6a).
+
+    Audited (``tx.export``). Refused with 422 ``EXPORT_TOO_LARGE`` above
+    ``EXPORT_MAX_ROWS`` rows: narrow the filters. The file has no contact
+    columns, no device or ip and no full account numbers, so it is marked
+    self-masked for the contact-mask middleware (finance may download it).
+    """
+    _refuse_device_filters(admin, search)
+    total, body = AdminService(db=db).export_transactions(search, max_rows=EXPORT_MAX_ROWS)
+    if body is None:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "EXPORT_TOO_LARGE",
+                "message": f"{total} transactions match. Narrow the filters to "
+                f"{EXPORT_MAX_ROWS} or fewer.",
+                "details": {"total": total, "max_rows": EXPORT_MAX_ROWS},
+            },
+        )
+    AdminAuditService.record(
+        db,
+        actor=admin,
+        action="tx.export",
+        target_type="transactions",
+        target_id=None,
+        after={"filters": _search_for_audit(search), "row_count": total},
+        request=request,
+    )
+    db.commit()
+    setattr(request.state, STATE_SELF_MASKED_KEY, True)
+    stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+    return Response(
+        content=body,
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="transactions-{stamp}.csv"',
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @router.get("/transactions/{reference}", response_model=None)
@@ -425,7 +591,9 @@ async def admin_transaction_detail(
 ):
     """Full investigation payload for one transaction — tx + user summary
     + linked payment + ordered event timeline. 404 on unknown reference."""
-    data = AdminService(db=db).get_transaction_detail(reference=reference)
+    data = AdminService(db=db).get_transaction_detail(
+        reference=reference, show_device=_sees_device(admin)
+    )
     if data is None:
         raise HTTPException(
             status_code=404,
