@@ -39,6 +39,7 @@ Rejected:
 | Schema | `app/schemas/user_update.py` (`IdentityOut`, `UserResponse.identity`) |
 | BVN write-through | `app/services/kyc_service.py` (`_store_verified_id`) |
 | Counts report | `scripts/report_identity_name_mismatch.py` |
+| Backfill (one-off) | `scripts/backfill_identity_name.py`, `tests/scripts/test_backfill_identity_name.py` |
 | Tests | `tests/api/test_identity_lock.py`, `tests/services/test_kyc_service_bvn_capture.py` (2 added), `tests/scripts/test_report_identity_name_mismatch.py` |
 | Captures, FE guide | `scripts/capture_identity_lock.py`, `docs/captures/identity-lock/`, `docs/fe-integration-guide-identity-lock.md` |
 
@@ -48,28 +49,45 @@ Rejected:
 - 23 existing test files touching `/auth/me`, the DOB lock or KYC confirm (285 tests) pass with the change.
 - Live captures (10 calls) against local uvicorn, with PLACEHOLDER BVN names set in the scratch DB.
 - The report script ran against the same scratch DB.
+- Backfill: 6 tests (dry run writes nothing, apply per bucket, gender-only change, rerun is a no-op, one failing user does not stop the rest, output has no PII), on scratch Postgres.
 - Not live: the Dojah round trip that triggers the write-through (covered by the KYC tests).
 
-## Existing users (not migrated; decision pending with the lead)
-Users verified before this change keep their typed `full_name`, now locked, and `legal_name` shows the BVN name.
+## Existing users: one-off backfill (decided)
+Users verified before this change kept their typed `full_name`, now locked, and `legal_name` shows the BVN name.
 
-To size the gap, run the counts-only report where the data is:
+**Decision.** Adebayo approved overwriting names on **staging only** ("Yes, on staging", 2026-12-10, relayed by the lead). **Production is not approved**: do not run `--apply` there without his word.
+
+**Counts first** (read only, counts only):
 
     poetry run python scripts/report_identity_name_mismatch.py
 
-It prints `verified_users`, `name_matches`, `name_same_words` (same words, different order or case), `name_differs`, `no_bvn_name_stored` and `gender_differs`. No names or ids. Only the scratch DB has been counted so far; staging and production counts need someone with DB access to run it.
+Staging on 2026-12-10: verified 4, matches 0, same_words 0, differs 1, no_bvn_name 3, gender_differs 0.
 
-**Proposal:**
-1. One-off script, run once with the lead's word, **not** on sign-in. A sign-in side effect is slow, never reaches users who do not sign in, and is hard to audit.
-2. `name_same_words`: overwrite with the BVN name silently. It is the same person; only formatting changes.
-3. `name_differs`: overwrite with the BVN name **and** tell the user in the inbox ("Your profile name now matches your BVN"). Hand the count (not the list) to compliance; a different name can mean a nickname, or someone else's BVN.
-4. `no_bvn_name_stored`: nothing to overwrite. The name stays as typed and locked; changes go through support.
-5. `gender_differs`: overwrite with the BVN gender, together with step 3.
+**Backfill** (`scripts/backfill_identity_name.py`, branch `fix/identity-name-backfill`):
+
+    poetry run python scripts/backfill_identity_name.py            # dry run: counts, writes nothing
+    poetry run python scripts/backfill_identity_name.py --apply    # writes
+
+| Bucket | What `--apply` does |
+|---|---|
+| `name_matches` | nothing |
+| `name_same_words` | `full_name` set to the BVN name, silently (same person, formatting only) |
+| `name_differs` | `full_name` set to the BVN name, plus one inbox row: event `profile_name_updated`, title "Profile updated", body "Your profile name now matches your BVN". Hand the count (not the list) to compliance: a different name can be a nickname or someone else's BVN. |
+| `no_bvn_name_stored` | nothing: no BVN name to copy. The name stays as typed and locked; changes go through support. |
+| `gender_differs` | `gender` set to the BVN gender (lower case, as the profile stores it), in the same transaction as the name. A gender-only change is silent. |
+
+- **Scope:** verified users (tier 2 or above), not anonymised. The bucket rule is the report's `classify()`, imported, so the two cannot disagree.
+- **Name format:** the same `legal_name_from_parts` (title case) the BVN write-through uses, so a fixed user reads as `name_matches` afterwards.
+- **One transaction per user**, re-checked under a row lock (`SELECT ... FOR UPDATE`). A user anonymised or downgraded between the scan and the fix is skipped. A failing user is rolled back, counted in `failed`, and the run goes on; the exit code is 1 when `failed` is not 0.
+- **Idempotent:** a rerun writes nothing and sends no second inbox row (every fixed user now classifies as `name_matches` with a matching gender).
+- **Output:** `mode:` plus the counts `verified_users`, the five buckets, `names_set`, `genders_set`, `inbox_sent`, `failed`. No names, ids, BVNs or phone numbers; exceptions are counted, never printed.
+- **Inbox only, no push or email.** The app's inbox list shows the row. Its `reference` is null and the event is not in the app's deep-link map, so tapping it opens no screen (mobile `push_deep_link.dart`: unknown event or no reference gives no route).
+- **Rejected:** fixing names on sign-in (slow, never reaches users who do not sign in, hard to audit).
 
 ## Operate / roll back
-No settings. Roll back by reverting the PR: the name and gender become editable again, and `identity` disappears from `/auth/me`. Names written by the BVN write-through stay as they are, which is harmless.
+No settings. The backfill has no automatic undo: it overwrites `full_name` and `gender` (the old typed value is not kept), so take the dry-run counts first. Roll back the lock itself by reverting the PR: the name and gender become editable again, and `identity` disappears from `/auth/me`. Names written by the BVN write-through stay as they are, which is harmless.
 
 ## Follow-ups
-- Run the counts on staging and production, and decide the clean-up (above).
+- Staging: the lead merges, then runs the dry run and `--apply` there. Production: counts not yet run; `--apply` needs Adebayo's word.
 - A support tool to change a locked name with an audit row (today: a DB change by ops).
 - Users who reach an Anchor account through the L5 path get their BVN names from that path; check on staging that `legal_name` fills for them.
