@@ -260,6 +260,12 @@ class Settings(BaseSettings):
     # Given by Anchor when cards are enabled for us; unset means cards cannot
     # be created here (the service refuses, nothing is charged).
     ANCHOR_CARD_PRODUCT_NAME: str | None = None
+    # GET /card-transfers/by-reference is not documented (Task C11 confirms
+    # it). Until then a card transfer whose answer was lost and that the
+    # lookup cannot find is NEVER failed as "absent": the money stays set
+    # aside and ops is alerted (a broken lookup must not tell the user nothing
+    # moved while Anchor moved it). Turn on only after the sandbox proof.
+    ANCHOR_CARD_TRANSFER_LOOKUP_CONFIRMED: bool = False
     # Key ring for BVN/NIN encryption: "k1:<base64 32 bytes>,k2:<...>".
     PII_ENCRYPTION_KEYS: str | None = None
     PII_ACTIVE_KEY_ID: str = "k1"

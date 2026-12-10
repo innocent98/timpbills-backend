@@ -50,8 +50,9 @@ from uuid import UUID, uuid4
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.logger import log
-from app.db.models._enums import TransactionStatus, TransactionType
+from app.db.models._enums import SpendLockReason, TransactionStatus, TransactionType
 from app.db.models.card import Card, CardTransfer
 from app.db.models.transaction import Transaction
 from app.db.models.transaction_event import TransactionEvent
@@ -153,6 +154,11 @@ def _amount(row: CardTransfer) -> Decimal:
 
 def _error_code(exc: Exception) -> str:
     return f"{type(exc).__name__}:{getattr(exc, 'status', None)}"[:120]
+
+
+def _maybe_landed(exc: AnchorError) -> bool:
+    status = int(getattr(exc, "status", 0) or 0)
+    return status == 0 or status >= 500 or status in (408, 409)
 
 
 def transfer_reference(row_id: UUID) -> str:
@@ -493,10 +499,12 @@ class CardFundingService:
             self._mark_unknown(row_id, _error_code(exc))
             return "unknown"
         except AnchorError as exc:
-            if exc.status == 409:
+            if _maybe_landed(exc):
+                # A 500 or 408 may sit behind a committed transfer (the book
+                # path's rule, safe_send): unknown, never "nothing moved".
                 self._mark_unknown(row_id, _error_code(exc))
                 return "unknown"
-            # Refused: nothing moved.
+            # Refused (any other 4xx): nothing moved.
             log.warning("card_transfer_refused row=%s status=%s", row_id, exc.status)
             self._fail(row_id, f"refused_{exc.status}")
             return "failed"
@@ -546,9 +554,14 @@ class CardFundingService:
             return "already_applied", None
         card = self._db.get(Card, row.card_id)
         if not self._matches(row, card, r):
+            first = row.alerted_at is None
             row.alerted_at = row.alerted_at or self._clock()
             row.last_error = "mismatch"
+            # Fail closed: the row stays open (money set aside) for ops.
+            row.next_attempt_at = self._clock() + REVISIT_EVERY
             self._db.commit()
+            if not first:
+                return "mismatch", None
             card_alert(
                 "card_transfer_mismatch",
                 f"row={row_id} transfer={r.id} status={r.status} does not match our row",
@@ -557,7 +570,16 @@ class CardFundingService:
             return "mismatch", None
         if row.status == "failed":
             if row.failure_reason == ABSENT_REASON and r.status in ("PENDING", "COMPLETED"):
+                # Committed on its own, so a booking that cannot finish (mirror
+                # short) never undoes it: the row stays open and set aside.
                 self._reopen(row)
+                self._db.commit()
+                card_alert(
+                    "card_transfer_found_after_absent",
+                    f"row={row_id} transfer={r.id} status={r.status} reopened after absent",
+                    hint="The mirror now follows Anchor; the user was told it failed.",
+                )
+                return self._apply_locked(row_id, r)
             else:
                 self._db.rollback()
                 if r.status == "COMPLETED":
@@ -600,6 +622,9 @@ class CardFundingService:
             tx.status = TransactionStatus.pending
         row.status = "submitted"
         row.failure_reason = None
+        # A fresh count of absent lookups: a lagging lookup must not fail it again at once.
+        row.attempts = 1
+        row.next_attempt_at = self._clock() + POLL_EVERY
         # Flushed: the row and tx locks that follow reload with populate_existing.
         self._db.flush()
         log.error("card_transfer_found_after_absent row=%s", row.id)
@@ -627,6 +652,7 @@ class CardFundingService:
             except InsufficientBalance:
                 self._db.rollback()
                 self._note(row.id, "mirror_short", retry_in=POLL_EVERY)
+                self._lock_spending(user_id)
                 card_alert(
                     "card_funding_mirror_short",
                     f"row={row.id} kobo={row.amount_kobo} completed at Anchor, mirror too low",
@@ -694,6 +720,17 @@ class CardFundingService:
         if notify is not None:
             event, user_id, _card_id, ctx = notify
             _notify(self._db, user_id, event, ctx)
+
+    def _lock_spending(self, user_id: UUID) -> None:
+        """Anchor moved money the mirror cannot follow yet: stop the user
+        widening the gap (the NIP path's rule). A balance move in flight keeps
+        its own lock reason."""
+        w = self._db.query(Wallet).filter(Wallet.user_id == user_id).with_for_update().first()
+        if w is not None:
+            if not (w.spend_locked and w.spend_locked_reason == SpendLockReason.migrating):
+                w.spend_locked_reason = SpendLockReason.over_cap
+            w.spend_locked = True
+        self._db.commit()
 
     def _note(self, row_id: UUID, code: str, *, retry_in: timedelta) -> None:
         row = self._lock_row(row_id)
@@ -801,12 +838,33 @@ class CardFundingService:
         row.attempts += 1
         age = self._clock() - _aware(row.created_at)
         if row.attempts - 1 >= ABSENT_LOOKUPS and age >= ABSENT_AFTER:
+            if not settings.ANCHOR_CARD_TRANSFER_LOOKUP_CONFIRMED:
+                # The by reference lookup is not proven (C11): "not found" may
+                # be a broken route. Keep the money set aside; ops decides.
+                first = row.alerted_at is None
+                row.alerted_at = row.alerted_at or self._clock()
+                row.last_error = "absent_unconfirmed"
+                row.next_attempt_at = self._clock() + REVISIT_EVERY
+                self._db.commit()
+                if first:
+                    card_alert(
+                        "card_transfer_unresolved",
+                        f"row={row_id} direction={row.direction} answer lost and not found"
+                        " by reference",
+                        hint="Money stays set aside. Check the transfer at Anchor by reference.",
+                    )
+                return "unresolved"
             tx = self._lock_tx(row.transaction_id)
             _outcome, notify = self._fail_locked(row, tx, ABSENT_REASON)
             if notify is not None:
                 event, user_id, _card_id, ctx = notify
                 _notify(self._db, user_id, event, ctx)
             log.warning("card_transfer_absent_failed row=%s", row_id)
+            card_alert(
+                "card_transfer_absent_failed",
+                f"row={row_id} failed as absent after {ABSENT_LOOKUPS} lookups",
+                hint="Looked up again for 24 hours; reopened if Anchor shows it.",
+            )
             return "failed_absent"
         row.last_error = "absent"
         row.next_attempt_at = self._clock() + POLL_EVERY

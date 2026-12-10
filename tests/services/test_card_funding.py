@@ -451,7 +451,14 @@ async def test_unknown_outcome_resolved_by_reference(db_session, pushes):
     assert [c for c in e.fake.card_calls[calls:] if c[0] == "create_card_transfer"] == []
 
 
-async def test_lost_create_that_never_happened_fails_after_absent_lookups(db_session, pushes):
+@pytest.fixture
+def lookup_confirmed(monkeypatch):
+    monkeypatch.setattr(cfs.settings, "ANCHOR_CARD_TRANSFER_LOOKUP_CONFIRMED", True)
+
+
+async def test_lost_create_that_never_happened_fails_after_absent_lookups(
+    db_session, pushes, alerts, lookup_confirmed
+):
     db = db_session
     e = await _env_with_card(db)
     e.fake.card_transfer_fail_next(503)  # nothing recorded at Anchor
@@ -471,7 +478,9 @@ async def test_lost_create_that_never_happened_fails_after_absent_lookups(db_ses
     assert _spendable(db, e) == Decimal("20000.00")
 
 
-async def test_absent_then_found_completed_reopens_and_books(db_session, pushes, alerts):
+async def test_absent_then_found_completed_reopens_and_books(
+    db_session, pushes, alerts, lookup_confirmed
+):
     db = db_session
     e = await _env_with_card(db)
     e.fake.card_transfer_fail_next(503)
@@ -541,3 +550,95 @@ async def test_card_transfer_model_reference_is_ours(db_session, pushes):
     row = await e.funding.fund(e.user, e.card_id, "1000")
     assert row.reference == f"tbcard{row.id.hex}"
     assert DEP not in row.reference
+
+
+async def test_500_after_anchor_recorded_is_unknown_not_failed(db_session, pushes):
+    """A 500 may sit behind a committed transfer: never "nothing moved"."""
+    db = db_session
+    e = await _env_with_card(db)
+    e.fake.card_transfer_fail_next(500, after_record=True)
+    row = await e.funding.fund(e.user, e.card_id, "5000")
+    assert row.status == "submitted" and row.last_error == "AnchorError:500"
+    assert _spendable(db, e) == Decimal("15000.00")
+    e.clock.advance(minutes=6)
+    assert await sweep_card_transfers(e.funding) == {"completed": 1}
+    assert _wallet(db, e.user) == Decimal("15000.00")
+    assert not [p for p in pushes if p[0] == "card_funding_failed"]
+
+
+async def test_absent_is_never_failed_until_the_lookup_is_confirmed(db_session, pushes, alerts):
+    """GET by reference is not documented (C11): "not found" may be a broken
+    route, so the money stays set aside and ops is told, once."""
+    db = db_session
+    e = await _env_with_card(db)
+    e.fake.card_transfer_fail_next(503)
+    row = await e.funding.fund(e.user, e.card_id, "5000")
+    outcomes = []
+    for _ in range(8):
+        e.clock.advance(minutes=31)
+        outcomes.append(await sweep_card_transfers(e.funding))
+    assert {"failed_absent": 1} not in outcomes and {"unresolved": 1} in outcomes
+    db.expire_all()
+    assert db.get(CardTransfer, row.id).status == "submitted"
+    assert _tx(db, row).status == TransactionStatus.pending
+    assert _spendable(db, e) == Decimal("15000.00")  # still set aside
+    assert [a[0] for a in alerts].count("card_transfer_unresolved") == 1
+    assert not [p for p in pushes if p[0] == "card_funding_failed"]
+
+
+async def test_reopen_that_cannot_book_stays_open_and_locks_spending(
+    db_session, pushes, alerts, lookup_confirmed
+):
+    db = db_session
+    e = await _env_with_card(db)
+    e.fake.card_transfer_fail_next(503)
+    row = await e.funding.fund(e.user, e.card_id, "5000")
+    for _ in range(4):
+        e.clock.advance(minutes=6)
+        await sweep_card_transfers(e.funding)
+    db.expire_all()
+    assert db.get(CardTransfer, row.id).status == "failed"
+    # Meanwhile the user spent the money elsewhere; then Anchor shows the fund.
+    w = db.query(Wallet).filter_by(user_id=e.user.id).one()
+    w.balance = Decimal("1000.00")
+    db.commit()
+    from app.integrations.anchor.schemas import CardTransferResult
+
+    e.fake._store_transfer(
+        CardTransferResult(
+            id="late-2",
+            reference=row.reference,
+            status="COMPLETED",
+            direction="fund",
+            amount_kobo=500_000,
+            card_id=e.anchor_card_id,
+        )
+    )
+    e.clock.advance(minutes=31)
+    assert await sweep_card_transfers(e.funding) == {"mirror_short": 1}
+    db.expire_all()
+    reopened = db.get(CardTransfer, row.id)
+    assert reopened.status == "submitted" and reopened.attempts == 1
+    assert _spendable(db, e) < 0  # set aside again: nothing else can spend
+    assert db.query(Wallet).filter_by(user_id=e.user.id).one().spend_locked is True
+    assert "card_transfer_found_after_absent" in [a[0] for a in alerts]
+
+
+async def test_mismatch_alerts_once(db_session, pushes, alerts):
+    db = db_session
+    e = await _env_with_card(db)
+    e.fake.card_transfer_outcome("PENDING")
+    row = await e.funding.fund(e.user, e.card_id, "5000")
+    from app.integrations.anchor.schemas import CardTransferResult
+
+    wrong = CardTransferResult(
+        id=row.anchor_transfer_id,
+        reference=row.reference,
+        status="COMPLETED",
+        direction="fund",
+        amount_kobo=900_000,
+        card_id=e.anchor_card_id,
+    )
+    for _ in range(3):
+        assert await e.funding.apply(row.id, wrong) == "mismatch"
+    assert [a[0] for a in alerts] == ["card_transfer_mismatch"]
