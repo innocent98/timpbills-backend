@@ -1,0 +1,29 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor card client) by scripts/capture_cards.py. Not an Anchor sandbox or live capture. Tokens, PINs, signatures, seeded identity data, user ids and card ids are placeholders. The reveal token is a placeholder here (the fake client mints a random string; Anchor's is a JWT).",
+  "request": {
+    "method": "POST",
+    "path": "/cards/00000000-0000-0000-0000-c00000000014/reveal",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN",
+      "X-Pin-Token": "PLACEHOLDER-PIN-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "reveal_token": "PLACEHOLDER-REVEAL-TOKEN",
+        "expires_at": "2026-12-10T17:33:48.100912+00:00",
+        "expires_in_seconds": 300,
+        "details_url": "https://cards.fake-anchor.test/api/v1/cards/details"
+      },
+      "error": null,
+      "request_id": "62c2e920fd544c99be576e44560e32b7"
+    },
+    "headers": {
+      "cache-control": "no-store"
+    }
+  }
+}
