@@ -555,8 +555,8 @@ def test_debit_tx_failed_during_master_lookup_sends_nothing(
     HTTP call). A sweeper failing the tx in that window must win: no debit row,
     no book transfer, a clean ``failed``. ``committed``: the failer is done
     before the debit locks the tx. ``holds_lock``: the failer still holds the tx
-    row lock when the lookup returns, so the debit queues behind it and must
-    see the committed ``failed`` (populate_existing), not its stale ``pending``."""
+    row lock when the lookup returns and commits only after it, so the debit
+    queues behind the lock and must then see the committed ``failed``."""
     from app.services import anchor_money_service as mod
 
     s = pg.factory()
@@ -567,11 +567,13 @@ def test_debit_tx_failed_during_master_lookup_sends_nothing(
 
     in_lookup = threading.Event()
     failer_ready = threading.Event()  # committed: done; holds_lock: lock held
-    hold_for = 1.0
+    lookup_returned = threading.Event()
+    committed_at: list[float] = []
 
     async def slow_lookup(client, redis):
         in_lookup.set()
         assert failer_ready.wait(_WAIT)
+        lookup_returned.set()
         return MASTER
 
     monkeypatch.setattr(mod, "get_master_account_id", slow_lookup)
@@ -580,9 +582,8 @@ def test_debit_tx_failed_during_master_lookup_sends_nothing(
         tx = r.session.get(Transaction, tx_id)
         svc = AnchorMoneyService(r.session, fake_anchor, r.redis)
         r.sync()
-        began = time.monotonic()
         res = await svc.debit_for_purchase(tx)
-        return res, time.monotonic() - began
+        return res, time.monotonic()
 
     async def sweeper(r):
         r.sync()
@@ -592,19 +593,25 @@ def test_debit_tx_failed_during_master_lookup_sends_nothing(
         ).scalar_one()
         if failer == "holds_lock":
             failer_ready.set()
-            time.sleep(hold_for)  # the debit is now queued on the tx row lock
+            # The lookup has returned while this session still holds the lock:
+            # the debit is now on its way into (or queued on) the tx row lock.
+            assert lookup_returned.wait(_WAIT)
+            time.sleep(0.3)
         TransactionService(db=r.session).transition(
             tx, to_status=TransactionStatus.failed, reason="sweep_stale_pending"
         )
+        committed_at.append(time.monotonic())
         failer_ready.set()
 
     d, sw = race(debit, sweeper)
 
     assert d.error is None and sw.error is None, (d.error, sw.error)
-    res, waited = d.value
+    res, finished_at = d.value
     assert (res.outcome, res.code) == (DebitOutcome.failed, "payments_unavailable")
     if failer == "holds_lock":
-        assert waited >= hold_for * 0.5  # it really queued behind the lock
+        # The lookup returned before the sweeper committed, yet the debit only
+        # finished after that commit: it waited on the tx row lock.
+        assert finished_at >= committed_at[0]
     c = check(pg)
     assert count(c, AnchorBookTransfer, AnchorBookTransfer.transaction_id == tx_id) == 0
     assert fake_anchor._transfers == {}

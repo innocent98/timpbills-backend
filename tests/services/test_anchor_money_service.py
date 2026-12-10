@@ -1017,3 +1017,29 @@ async def test_debit_tx_failed_during_master_lookup_sends_nothing(env, monkeypat
     assert env.db.query(AnchorBookTransfer).count() == 0
     assert env.fake._transfers == {}
     assert _mirror(env) == Decimal("5000.00")
+
+
+async def test_debit_existing_row_returns_its_state_and_sends_nothing(env):
+    """A debit row already exists for the tx (a retried call): its state is
+    returned under the tx lock and no second transfer is sent."""
+    tx = _tx(env)
+    env.db.add(
+        AnchorBookTransfer(
+            id=uuid4(),
+            user_id=env.user.id,
+            transaction_id=tx.id,
+            direction=BookDirection.debit,
+            purpose=BookPurpose.purchase,
+            status=BookStatus.sending,
+            amount_kobo=100_000,
+            base_reference=book_reference(tx.reference, BookDirection.debit),
+            last_attempt=1,
+        )
+    )
+    env.db.commit()
+    res = await env.svc.debit_for_purchase(tx)
+    assert res.outcome is DebitOutcome.unknown
+    assert env.db.query(AnchorBookTransfer).count() == 1
+    assert env.fake._transfers == {}
+    env.db.refresh(tx)
+    assert tx.status == TransactionStatus.pending
