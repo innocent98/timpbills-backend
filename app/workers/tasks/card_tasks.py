@@ -1,0 +1,39 @@
+"""Virtual card background work (plan Task C3 onward).
+
+``sweep_card_creates`` (every 2 minutes) moves ``creating`` cards on: waits
+for an unknown fee debit, creates or finds the card at Anchor, activates it,
+or after 30 minutes fails it and refunds the fee once. Ids and counts only.
+"""
+
+from __future__ import annotations
+
+import asyncio
+
+from app.core.config import settings
+from app.core.logger import log
+from app.db.session import SessionLocal
+from app.workers.celery_app import celery_app
+
+
+async def _sweep_creates() -> dict[str, int]:
+    from redis.asyncio import Redis  # noqa: PLC0415
+
+    from app.integrations.anchor.client import shutdown_http  # noqa: PLC0415
+    from app.services.card_service import card_service_for, sweep_creating_cards  # noqa: PLC0415
+
+    db = SessionLocal()
+    redis = Redis.from_url(settings.REDIS_URL, decode_responses=True)
+    try:
+        return await sweep_creating_cards(card_service_for(db, redis))
+    finally:
+        db.close()
+        await redis.aclose()
+        await shutdown_http()
+
+
+@celery_app.task(name="app.workers.tasks.card_tasks.sweep_card_creates")
+def sweep_card_creates() -> dict[str, int]:
+    counts = asyncio.run(_sweep_creates())
+    if counts:
+        log.info("card_create_sweep %s", counts)
+    return counts

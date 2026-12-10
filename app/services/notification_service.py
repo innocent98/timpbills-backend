@@ -137,6 +137,9 @@ class NotificationEvent(str, Enum):
     account_restricted              = "account_restricted"
     account_suspended               = "account_suspended"
     account_reactivated             = "account_reactivated"
+    # Virtual cards (plan 2026-12-10-virtual-cards).
+    card_ready                      = "card_ready"
+    card_creation_failed            = "card_creation_failed"
     # AML Task 6b: payment holds and wallet holds. Same neutral rules.
     transfer_under_review           = "transfer_under_review"
     protection_weakening_scheduled  = "protection_weakening_scheduled"
@@ -219,6 +222,8 @@ EVENT_CATEGORY: dict[NotificationEvent, NotificationCategory] = {
     NotificationEvent.account_restricted:          NotificationCategory.security,
     NotificationEvent.account_suspended:           NotificationCategory.security,
     NotificationEvent.account_reactivated:         NotificationCategory.security,
+    NotificationEvent.card_ready:                  NotificationCategory.transaction_alerts,
+    NotificationEvent.card_creation_failed:        NotificationCategory.transaction_alerts,
     NotificationEvent.transfer_under_review: NotificationCategory.security,
     NotificationEvent.protection_weakening_scheduled: NotificationCategory.security,
     NotificationEvent.transfer_released: NotificationCategory.security,
@@ -391,6 +396,8 @@ _EMAIL_TEMPLATES: dict[NotificationEvent, str | None] = {
     NotificationEvent.account_restricted:          "account_restricted",
     NotificationEvent.account_suspended:           "account_suspended",
     NotificationEvent.account_reactivated:         "account_reactivated",
+    NotificationEvent.card_ready:                  None,
+    NotificationEvent.card_creation_failed:        None,
     NotificationEvent.transfer_under_review: "transfer_under_review",
     NotificationEvent.protection_weakening_scheduled: "protection_weakening_scheduled",
     NotificationEvent.transfer_released: "transfer_released",
@@ -677,6 +684,21 @@ def _push_copy(event: NotificationEvent, ctx: dict[str, Any]) -> _PushCopy | Non
         return _PushCopy(
             title="Request declined",
             body=f"{ctx['payee_name']} declined your request of ₦{ctx['amount']}.",
+        )
+    if event is NotificationEvent.card_ready:
+        return _PushCopy(
+            title="Your virtual card is ready",
+            body="Add money to your card from your balance to start paying online.",
+        )
+    if event is NotificationEvent.card_creation_failed:
+        if ctx.get("fee"):
+            return _PushCopy(
+                title="We could not create your card",
+                body=f"Your ₦{ctx['fee']} fee is on its way back to your balance.",
+            )
+        return _PushCopy(
+            title="We could not create your card",
+            body="No money left your balance. You can try again.",
         )
     if event is NotificationEvent.BIOMETRIC_ENABLED:
         return _PushCopy(

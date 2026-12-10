@@ -275,6 +275,15 @@ def _is_missing(exc: AnchorError) -> bool:
 # ── the real client ──────────────────────────────────────────────────────
 
 
+def _relationship_owner(item: dict) -> str | None:
+    """The customer id a listed card names, if it names one."""
+    rels = item.get("relationships")
+    rel = rels.get("customer") if isinstance(rels, dict) else None
+    inner = rel.get("data") if isinstance(rel, dict) else None
+    rid = inner.get("id") if isinstance(inner, dict) else None
+    return rid if isinstance(rid, str) and rid else None
+
+
 class AnchorCardClient(AnchorClient):
     """``AnchorClient`` plus the card endpoints. Same host, key and transport."""
 
@@ -332,12 +341,23 @@ class AnchorCardClient(AnchorClient):
         items = body.get("data")
         if not isinstance(items, list):
             raise _unreadable()
+        found = None
         for item in items:
             if not isinstance(item, dict):
                 continue
+            owner = _relationship_owner(item)
+            if owner is not None and owner != customer_id:
+                # The filter was ignored: this list cannot prove "no card".
+                raise AnchorUnavailable(200, "card_list_unfiltered")
             attrs = item.get("attributes")
             if isinstance(attrs, dict) and attrs.get("description") == description:
-                return parse_card({"data": item})
+                found = parse_card({"data": item})
+        if found is not None:
+            return found
+        links = body.get("links")
+        if isinstance(links, dict) and links.get("next"):
+            # Only one page was read: the card may be on the next one.
+            raise AnchorUnavailable(200, "card_list_partial")
         return None
 
     async def freeze_card(self, card_id: str) -> AnchorCard:

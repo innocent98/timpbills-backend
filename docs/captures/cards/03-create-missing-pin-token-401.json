@@ -1,0 +1,25 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor card client) by scripts/capture_cards.py. Not an Anchor sandbox or live capture. Tokens, PINs, signatures, seeded identity data, user ids and card ids are placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/cards",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN",
+      "Idempotency-Key": "d501ba8c-be86-4b70-b89d-1dba94574a50"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 401,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "PIN_TOKEN_REQUIRED",
+        "message": "Missing X-Pin-Token",
+        "details": null
+      },
+      "request_id": "b313796f7088411f8b9686e0b2a0c98e"
+    }
+  }
+}

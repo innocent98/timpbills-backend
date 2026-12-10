@@ -27,6 +27,7 @@ celery_app = Celery(
         "app.workers.tasks.admin_tasks",
         "app.workers.tasks.earn_tasks",
         "app.workers.tasks.aml_tasks",
+        "app.workers.tasks.card_tasks",
         "app.workers.tasks.pocket_tasks",
     ],
 )
@@ -69,6 +70,12 @@ celery_app.conf.beat_schedule = {
     "expire-admin-approvals-hourly": {
         "task": "app.workers.tasks.admin_tasks.expire_admin_approvals",
         "schedule": crontab(minute=7),
+    },
+    # Virtual cards: creating cards (unknown fee, card not yet active at Anchor,
+    # refund after 30 minutes). Does nothing while no card is creating.
+    "sweep-card-creates-every-2min": {
+        "task": "app.workers.tasks.card_tasks.sweep_card_creates",
+        "schedule": crontab(minute="*/2"),
     },
     "reconcile-pending-payments-every-2min": {
         "task": "app.workers.tasks.reconcile_tasks.reconcile_pending_payments",

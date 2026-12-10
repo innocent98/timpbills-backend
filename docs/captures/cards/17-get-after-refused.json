@@ -1,0 +1,41 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor card client) by scripts/capture_cards.py. Not an Anchor sandbox or live capture. Tokens, PINs, signatures, seeded identity data, user ids and card ids are placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/cards",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "eligible": true,
+        "reasons": [],
+        "fee": "1000.00",
+        "monthly_limit": "200000.00",
+        "min_funding": "100.00",
+        "card": {
+          "id": "00000000-0000-0000-0000-c00000000002",
+          "status": "failed",
+          "frozen_by_user": false,
+          "last4": null,
+          "masked_pan": null,
+          "currency": "NGN",
+          "balance": "0.00",
+          "spent_this_month": "0.00",
+          "monthly_limit": "200000.00",
+          "monthly_funding_left": "200000.00",
+          "created_at": "2026-12-10T09:38:40.678696+00:00",
+          "activated_at": null,
+          "message": "We could not create your card. Your fee is on its way back to your balance."
+        }
+      },
+      "error": null,
+      "request_id": "e3833ebdf8544246ab26385c32fc5b9b"
+    }
+  }
+}
