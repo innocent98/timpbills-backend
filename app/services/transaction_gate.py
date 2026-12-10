@@ -13,15 +13,19 @@ transaction row, no debit, no Anchor call). Order:
    active ``payment_reviews`` row holds the payment. A customer can never pass
    any of these with a step-up (``test_admin_hold_beats_customer_step_up``).
 2. **The customer's own step-up policy** (Night Shield, Large amount check,
-   N18): answers ``step_up`` with a one-time token bound to the fingerprint.
-   No policy is registered until that feature ships, so no payment is asked.
+   N18, ``customer_security_settings.CustomerStepUpPolicy``, always on): answers
+   ``step_up`` with a one-time challenge bound to the fingerprint (428), or
+   ``step_up_locked`` (423) while 5 failed face checks lock the customer out.
+   A user with no settings row has both protections off and is never asked.
 3. Platform limits: already checked by the caller.
 4. **AML rules whose action is ``hold``** (Task 7 registers them). Skipped for
    a released fingerprint: the reviewer already looked at this payment.
 
 Fail open for the rule gate, fail closed for stored restrictions (Global
-Constraints): a step-up policy or an AML rule that raises is skipped with an
-ops alert, so an AML bug can never take payments down. The admin stored facts
+Constraints): an AML rule (or a registered policy) that raises is skipped with
+an ops alert, so an AML bug can never take payments down. The customer's own
+protection (``fail_closed = True``, N18) is the exception: an error refuses the
+payment with 503 rather than skipping the face check the customer asked for. The admin stored facts
 (blocks, open holds, releases, payment reviews) fail CLOSED: if they cannot be
 read, the payment is refused with 503 ``PAYMENTS_UNAVAILABLE`` and nothing
 moves. Restrictions, suspensions and wallet holds are enforced elsewhere
@@ -36,6 +40,10 @@ gives it back. A payment that fails AFTER the caller's first commit (a bill
 whose debit then finds too little money, an Anchor transfer refused after the
 row is written) has used it, and the customer needs a new release. This fails
 safe: the release can never pay twice.
+
+The step-up token comes from ``enforce(step_up_token=...)`` or, when a caller
+passes none, from the request's ``X-Step-Up-Token`` header (set by
+``StepUpTokenMiddleware``), so every money rail reads it.
 
 Bank transfers pass a ``match_key`` that adds the bank code to the
 fingerprint while ``counterparty_key`` stays the Task 6a account key shown to
@@ -64,7 +72,10 @@ from app.services.wallet_service import WalletSpendLocked
 
 RELEASE_WINDOW = timedelta(hours=24)
 BLOCK_WINDOW = timedelta(hours=24)
-STEP_UP_TTL = timedelta(minutes=15)
+# A challenge (the 428's ``step_up_id``) must be checked within 10 minutes;
+# the token a passed check returns pays within 5 minutes of the check.
+STEP_UP_TTL = timedelta(minutes=10)
+STEP_UP_VERIFIED_TTL = timedelta(minutes=5)
 
 UNDER_REVIEW_CODE = "TRANSFER_UNDER_REVIEW"
 UNDER_REVIEW_MESSAGE = "This transfer is paused for a moment. Nothing has left your wallet. We will tell you when you can try again."
@@ -72,6 +83,8 @@ NOT_ALLOWED_CODE = "TRANSFER_NOT_ALLOWED"
 NOT_ALLOWED_MESSAGE = "This transfer cannot be completed. Please contact support."
 STEP_UP_CODE = "STEP_UP_REQUIRED"
 STEP_UP_MESSAGE = "Confirm it is you to continue with this transfer."
+STEP_UP_LOCKED_CODE = "STEP_UP_LOCKED"
+STEP_UP_LOCKED_MESSAGE = "Too many checks did not go through. Please try again in 30 minutes."
 # The same code and copy as the Anchor rail being off: nothing moved, try later.
 UNAVAILABLE_CODE = "PAYMENTS_UNAVAILABLE"
 UNAVAILABLE_MESSAGE = (
@@ -105,6 +118,10 @@ class StepUpRequired(GateRefusal):
     status, code, message = 428, STEP_UP_CODE, STEP_UP_MESSAGE
 
 
+class StepUpLockedRefusal(GateRefusal):
+    status, code, message = 423, STEP_UP_LOCKED_CODE, STEP_UP_LOCKED_MESSAGE
+
+
 class GateUnavailable(GateRefusal):
     """The admin stored facts could not be read: refuse (fail closed)."""
 
@@ -114,13 +131,27 @@ class GateUnavailable(GateRefusal):
 # ── extension points ──────────────────────────────────────────────────────
 
 
+@dataclass(frozen=True)
+class StepUpNeed:
+    """A policy's answer when the payment needs a check: the allowed methods
+    and which protection asked (``night_shield`` or ``large_amount``)."""
+
+    methods: list[str]
+    reason: str | None = None
+
+
+# When both protections ask, the 428 names Night Shield (one face check
+# satisfies both).
+_REASON_ORDER = ("night_shield", "large_amount")
+
+
 class StepUpPolicyProvider(Protocol):
-    """The customer's own protection (N18). Returns the allowed methods (for
-    example ``["face"]``) when this payment needs a step-up, else []."""
+    """The customer's own protection (N18). Returns a ``StepUpNeed`` (or a
+    plain list of methods) when this payment needs a step-up, else []."""
 
     def required(
         self, db: Session, user_id: UUID, rail: str, amount: Decimal, now: datetime
-    ) -> list[str]: ...
+    ) -> StepUpNeed | list[str]: ...
 
 
 class HoldRule(Protocol):
@@ -148,6 +179,14 @@ def register_step_up_policy(policy: StepUpPolicyProvider) -> None:
     _STEP_UP_POLICIES.append(policy)
 
 
+def _builtin_policies() -> list[StepUpPolicyProvider]:
+    from app.services.customer_security_settings import (  # noqa: PLC0415
+        CustomerStepUpPolicy,
+    )
+
+    return [CustomerStepUpPolicy()]
+
+
 def register_hold_rule(rule: HoldRule) -> None:
     _HOLD_RULES.append(rule)
 
@@ -157,12 +196,13 @@ def register_hold_rule(rule: HoldRule) -> None:
 
 @dataclass(frozen=True)
 class GateDecision:
-    outcome: str  # allow | hold | blocked | step_up
+    outcome: str  # allow | hold | blocked | step_up | step_up_locked | unavailable
     hold_id: UUID | None = None
     hold_reference: str | None = None
     methods: list[str] = field(default_factory=list)
     step_up_token: str | None = None
     expires_at: datetime | None = None
+    reason: str | None = None
 
 
 ALLOW = GateDecision("allow")
@@ -212,7 +252,11 @@ class TransactionGate:
     ) -> None:
         self._db = db
         self._now = now
-        self._policies = list(_STEP_UP_POLICIES if step_up_policies is None else step_up_policies)
+        self._policies = list(
+            [*_builtin_policies(), *_STEP_UP_POLICIES]
+            if step_up_policies is None
+            else step_up_policies
+        )
         self._rules = list(_HOLD_RULES if hold_rules is None else hold_rules)
         self._after_commit: list[tuple] = []
 
@@ -235,6 +279,10 @@ class TransactionGate:
         write. Call it before the money operation writes anything."""
         now = self._now or datetime.now(UTC)
         amount = Decimal(amount).quantize(Decimal("0.01"))
+        if step_up_token is None:
+            from app.core.step_up_context import current_step_up_token  # noqa: PLC0415
+
+            step_up_token = current_step_up_token.get()
         try:
             with self._db.begin_nested():
                 decision = self._decide(
@@ -280,13 +328,22 @@ class TransactionGate:
         if decision.outcome == "unavailable":
             raise GateUnavailable()
         if decision.outcome == "step_up":
+            now = self._now or datetime.now(UTC)
+            # The one 428 contract (N18 design note item 4 and the app's
+            # ``parseStepUpRequired``): the id is opaque; the app starts and
+            # completes the check with it, then resends the SAME request with
+            # ``X-Step-Up-Token`` and the same Idempotency-Key.
             raise StepUpRequired(
                 {
+                    "step_up_id": decision.step_up_token,
                     "methods": decision.methods,
-                    "step_up_token": decision.step_up_token,
-                    "expires_at": decision.expires_at.isoformat() if decision.expires_at else None,
+                    "reason": decision.reason,
+                    "expires_in": max(int((decision.expires_at - now).total_seconds()), 0),
+                    "expires_at": decision.expires_at.isoformat(),
                 }
             )
+        if decision.outcome == "step_up_locked":
+            raise StepUpLockedRefusal({"locked_until": decision.expires_at.isoformat()})
         hold = self._db.get(TransactionHold, decision.hold_id)
         if decision.outcome == "blocked":
             raise TransferNotAllowed()
@@ -359,18 +416,34 @@ class TransactionGate:
                 )
 
         # 2. the customer's own step-up policy
-        methods = sorted(
-            {
-                m
-                for p in self._policies
-                for m in self._fail_open(
+        methods: set[str] = set()
+        reasons: set[str] = set()
+        for p in self._policies:
+            if getattr(p, "fail_closed", False):
+                # The customer's own protection: an error refuses the payment
+                # (503) through the stored-facts handler, never skips the check.
+                need = p.required(self._db, user_id, rail, amount, now)
+            else:
+                need = self._fail_open(
                     p, lambda p=p: p.required(self._db, user_id, rail, amount, now), []
                 )
-            }
-        )
+            if isinstance(need, StepUpNeed):
+                methods.update(need.methods)
+                if need.reason:
+                    reasons.add(need.reason)
+            else:
+                methods.update(need or [])
         if methods:
             if not self._consume_step_up(user_id, fp, step_up_token, now):
-                return self._issue_step_up(user_id, fp, methods, now)
+                from app.services.step_up_lockout import lock_until  # noqa: PLC0415
+
+                until = lock_until(self._db, user_id, now)
+                if until is not None:
+                    return GateDecision("step_up_locked", expires_at=until)
+                reason = next((r for r in _REASON_ORDER if r in reasons), None) or (
+                    sorted(reasons)[0] if reasons else None
+                )
+                return self._issue_step_up(user_id, fp, sorted(methods), now, reason)
 
         # 4. AML rules with action ``hold`` (a released payment was reviewed)
         if released is None:
@@ -509,7 +582,7 @@ class TransactionGate:
         return used == 1
 
     def _issue_step_up(
-        self, user_id: UUID, fp: str, methods: list[str], now: datetime
+        self, user_id: UUID, fp: str, methods: list[str], now: datetime, reason: str | None
     ) -> GateDecision:
         token = secrets.token_urlsafe(32)
         expires = now + STEP_UP_TTL
@@ -520,31 +593,15 @@ class TransactionGate:
                 fingerprint=fp,
                 methods=",".join(methods),
                 status="issued",
+                reason=reason,
                 created_at=now,
                 expires_at=expires,
             )
         )
         self._db.flush()
-        return GateDecision("step_up", methods=methods, step_up_token=token, expires_at=expires)
-
-
-def verify_step_up_grant(
-    db: Session, *, user_id: UUID, token: str, now: datetime | None = None
-) -> bool:
-    """Mark a grant verified once the customer passed the check (called by the
-    face check feature, N18). Flushes; the caller commits."""
-    now = now or datetime.now(UTC)
-    done = db.execute(
-        update(StepUpGrant)
-        .where(
-            StepUpGrant.token_hash == _token_hash(token),
-            StepUpGrant.user_id == user_id,
-            StepUpGrant.status == "issued",
-            StepUpGrant.expires_at > now,
+        return GateDecision(
+            "step_up", methods=methods, step_up_token=token, expires_at=expires, reason=reason
         )
-        .values(status="verified", verified_at=now)
-    ).rowcount
-    return done == 1
 
 
 def _alert(kind: str, detail: str, **kw) -> None:

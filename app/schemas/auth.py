@@ -60,6 +60,11 @@ class RegisterResponse(BaseModel):
     # B8: phone-only-auth — register no longer issues tokens. Mobile
     # routes off ``next_action`` to the verify-email-and-phone step.
     next_action: Literal["verify_email_and_phone"] = "verify_email_and_phone"
+    # False only when a register retry resumed a half registered account
+    # inside the resend cooldown: a code went out moments ago and is still
+    # valid, so none was sent now (mobile shows the countdown). A failed
+    # send is never reported here; it answers 503 OTP_SEND_FAILED instead.
+    email_otp_sent: bool = True
 
 
 class VerifyOtpRequest(BaseModel):

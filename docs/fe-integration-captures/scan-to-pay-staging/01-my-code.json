@@ -1,0 +1,26 @@
+{
+  "_note": "Captured against STAGING (https://staging-api.timpbills.com) with staging test users by a harness outside the repo. Tokens, phones, emails, names, ids and account numbers are placeholders. 200 (not 503): QR_SIGNING_KEY is configured on staging.",
+  "request": {
+    "method": "GET",
+    "path": "/transfers/scan/my-code",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "kind": "personal",
+        "code": "AYHnJG62_w-17wb9CEr7dN7Tcgb_H1GzH67JlvIOErIlVQfV",
+        "qr_text": "https://timpbills.com/pay/AYHnJG62_w-17wb9CEr7dN7Tcgb_H1GzH67JlvIOErIlVQfV",
+        "name": "PLACEHOLDER_NAME",
+        "business_name": null
+      },
+      "error": null,
+      "request_id": "PLACEHOLDER_TRACE_ID"
+    }
+  }
+}

@@ -112,6 +112,21 @@ EDITABLE_SETTINGS: dict[str, SettingSpec] = {
         "enum", "tier_2", "Lowest KYC tier that may hold a virtual card",
         choices=("tier_2", "tier_3"),
     ),
+    # Savings pockets (plan 4.2, decisions P5 and P6). Defaults equal
+    # ``setting_bounds.POCKET_DEFAULTS``; the feature flag itself is the
+    # ``POCKETS_ENABLED`` env setting, not an app setting.
+    "pockets_max_open": SettingSpec(
+        "int", "10", "Most open savings pockets one user may have",
+        min=Decimal("1"), max=Decimal("50"),
+    ),
+    "pocket_min_deposit": SettingSpec(
+        "decimal", "100.00", "Smallest amount a user may add to a pocket at a time (NGN)",
+        min=Decimal("1"), max=Decimal("100000"),
+    ),
+    "pocket_min_target": SettingSpec(
+        "decimal", "1000.00", "Smallest target a pocket may have (NGN)",
+        min=Decimal("100"), max=Decimal("10000000"),
+    ),
 }
 # ``aml_sla_*`` keys are registered by the cases PR (Task 8), when their meaning
 # exists; registering them here now would be guessing.

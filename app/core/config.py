@@ -221,6 +221,12 @@ class Settings(BaseSettings):
     EPIN_MIN_ACCOUNT_AGE_HOURS: int = 24
     EPIN_STOCK_TTL_SECONDS: int = 60
 
+    # ── Savings pockets (plan 2026-12-10): earmarks inside the Anchor wallet ──
+    # Off until staging proves it. While off, the pocket routes answer 403
+    # FEATURE_DISABLED. Limits (count, smallest deposit, smallest target) are
+    # app settings, see ``app_setting_admin_service.EDITABLE_SETTINGS``.
+    POCKETS_ENABLED: bool = False
+
     # ── Anchor BaaS + PII encryption ─────────────────────────────────────
     ANCHOR_BASE_URL: str = "https://api.sandbox.getanchor.co"
     ANCHOR_API_KEY: str | None = None
@@ -262,6 +268,11 @@ class Settings(BaseSettings):
     # "k1:<base64 32 bytes>,k2:<...>". Separate from the PII ring on purpose.
     ITEM_ENCRYPTION_KEYS: str | None = None
     ITEM_ACTIVE_KEY_ID: str = "k1"
+    # Timpbills QR (scan to pay) sealing key: 64 random bytes, base64url. Own
+    # key so rotating SECRET_KEY never voids a printed code. Unset in dev/test
+    # falls back to a key derived from SECRET_KEY; unset anywhere else makes
+    # the QR routes answer 503 QR_UNAVAILABLE. Malformed refuses to boot.
+    QR_SIGNING_KEY: str | None = None
 
     # Resend Email
     RESEND_API_KEY: str | None = None
@@ -308,6 +319,10 @@ class Settings(BaseSettings):
     DOJAH_PUBLIC_KEY: str | None = None
     DOJAH_BVN_WIDGET_ID: str | None = None
     DOJAH_NIN_WIDGET_ID: str | None = None
+    # N18 customer step-up (Night Shield, Large amount check): a separate Dojah
+    # widget doing liveness + a selfie match to the user's BVN photo. Optional:
+    # unset means every step-up fails closed (the payment does not go).
+    DOJAH_STEP_UP_WIDGET_ID: str | None = None
     DOJAH_WEBHOOK_SECRET: str | None = None
     DOJAH_BASE_URL: str = "https://api.dojah.io"
     DOJAH_ENVIRONMENT: str = "sandbox"
@@ -511,6 +526,25 @@ class Settings(BaseSettings):
             raise ValueError(f"ITEM_ENCRYPTION_KEYS invalid: {exc}") from None
         if self.ITEM_ACTIVE_KEY_ID not in ring:
             raise ValueError("ITEM_ACTIVE_KEY_ID is not in ITEM_ENCRYPTION_KEYS")
+        return self
+
+    @model_validator(mode="after")
+    def _check_qr_signing_key(self) -> "Settings":
+        """A set QR_SIGNING_KEY must be 64 bytes of base64url. Never echoes it."""
+        raw = (self.QR_SIGNING_KEY or "").strip()
+        if not raw:
+            self.QR_SIGNING_KEY = None
+            return self
+        import base64  # noqa: PLC0415
+        import binascii  # noqa: PLC0415
+
+        try:
+            key = base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4))
+        except (binascii.Error, ValueError):
+            key = b""
+        if len(key) != 64:
+            raise ValueError("QR_SIGNING_KEY must be 64 random bytes, base64url encoded.")
+        self.QR_SIGNING_KEY = raw
         return self
 
     @model_validator(mode="after")

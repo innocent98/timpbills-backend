@@ -142,6 +142,7 @@ class NotificationEvent(str, Enum):
     card_creation_failed            = "card_creation_failed"
     # AML Task 6b: payment holds and wallet holds. Same neutral rules.
     transfer_under_review           = "transfer_under_review"
+    protection_weakening_scheduled  = "protection_weakening_scheduled"
     transfer_released               = "transfer_released"
     transfer_blocked                = "transfer_blocked"
     funds_on_hold                   = "funds_on_hold"
@@ -221,6 +222,7 @@ EVENT_CATEGORY: dict[NotificationEvent, NotificationCategory] = {
     NotificationEvent.card_ready:                  NotificationCategory.transaction_alerts,
     NotificationEvent.card_creation_failed:        NotificationCategory.transaction_alerts,
     NotificationEvent.transfer_under_review: NotificationCategory.security,
+    NotificationEvent.protection_weakening_scheduled: NotificationCategory.security,
     NotificationEvent.transfer_released: NotificationCategory.security,
     NotificationEvent.transfer_blocked: NotificationCategory.security,
     NotificationEvent.funds_on_hold: NotificationCategory.security,
@@ -275,6 +277,10 @@ ACCESS_COPY: dict[NotificationEvent, tuple[str, str]] = {
     NotificationEvent.account_reactivated: (
         "Your account is active again",
         "Your account is active again. Thank you for your patience.",
+    ),
+    NotificationEvent.protection_weakening_scheduled: (
+        "A protection on your account is changing",
+        "You asked to turn off or loosen Night Shield or Large amount check. It takes effect in 12 hours. If this was not you, turn it back on in the app now and contact support.",
     ),
     NotificationEvent.transfer_under_review: (
         "Your transfer is paused",
@@ -389,6 +395,7 @@ _EMAIL_TEMPLATES: dict[NotificationEvent, str | None] = {
     NotificationEvent.card_ready:                  None,
     NotificationEvent.card_creation_failed:        None,
     NotificationEvent.transfer_under_review: "transfer_under_review",
+    NotificationEvent.protection_weakening_scheduled: "protection_weakening_scheduled",
     NotificationEvent.transfer_released: "transfer_released",
     NotificationEvent.transfer_blocked: "transfer_blocked",
     NotificationEvent.funds_on_hold: "funds_on_hold",

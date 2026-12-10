@@ -73,6 +73,9 @@ DIRECTION_BY_TYPE: dict[TransactionType, str] = {
     TransactionType.card_fee: OUT,
     TransactionType.card_funding: OUT,
     TransactionType.card_unfunding: IN,
+    # Savings pockets: an earmark inside the same account; nothing leaves.
+    TransactionType.pocket_deposit: INTERNAL,
+    TransactionType.pocket_withdrawal: INTERNAL,
 }
 
 
