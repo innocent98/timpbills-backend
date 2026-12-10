@@ -10,8 +10,8 @@ commit, so a row is paid once or not at all.
 * Paystack wallet: a direct wallet credit, the reward tx is ``success`` at once.
 * Anchor wallet: the reward tx is ``processing`` with a staged Master -> user
   book transfer, exactly as referral rewards are paid (``pay_reward``). The
-  mirror is credited when Anchor confirms. If Anchor fails it, the sweep puts
-  the rows back in the pot (``revert_failed_moves``).
+  mirror is credited when Anchor confirms. An Anchor credit is retried until
+  it lands (``_reschedule_credit``), so a move never fails once committed.
 
 A bill refunded after its cashback accrued: the row is voided. Refunded after the
 cashback was moved: the row is marked ``clawback_status=pending`` and the sweep
@@ -30,7 +30,7 @@ from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func
+from sqlalchemy import Numeric, cast, func
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -204,7 +204,7 @@ class EarnService:
             "kind": MOVE_KIND,
             "title": MOVE_TITLE,
             "count": len(rows),
-            "by_bucket": {k: str(v) for k, v in by_bucket.items()},
+            "by_bucket": {k: f"{v:.2f}" for k, v in by_bucket.items()},
         }
         on_anchor = anchor.uses_anchor(user_id)
         if on_anchor:
@@ -250,64 +250,24 @@ class EarnService:
         )
         return MoveResult(tx=tx, amount=total, count=len(rows), by_bucket=by_bucket)
 
-    # sweep: failed moves --------------------------------------------------
-
-    def revert_failed_moves(self, limit: int = 500) -> int:
-        """Put rows back in the pot when their move transaction failed (Anchor
-        refused the credit). The money never reached the wallet."""
-        failed_ids = [
-            tx_id
-            for (tx_id,) in self._db.query(Earning.moved_tx_id)
-            .join(Transaction, Transaction.id == Earning.moved_tx_id)
-            .filter(
-                Earning.status == EarningStatus.moved.value,
-                Transaction.status == TransactionStatus.failed,
-            )
-            .distinct()
-            .limit(limit)
-            .all()
-        ]
-        reverted = 0
-        for tx_id in failed_ids:
-            tx = self._db.get(Transaction, tx_id)
-            if tx is None:
-                continue
-            self._wallet.lock_wallets([tx.user_id])
-            rows = (
-                self._db.query(Earning)
-                .filter(Earning.moved_tx_id == tx_id, Earning.status == EarningStatus.moved.value)
-                .with_for_update()
-                .all()
-            )
-            for r in rows:
-                r.status = EarningStatus.accrued.value
-                r.moved_at = None
-                r.moved_tx_id = None
-                if r.clawback_status == ClawbackStatus.pending.value:
-                    # Refunded meanwhile: it never reached the wallet, so void it.
-                    r.status = EarningStatus.void.value
-                    r.clawback_status = None
-                    r.void_reason = "bill_refunded"
-            self._db.commit()
-            reverted += len(rows)
-            log.warning(
-                "earn: move failed, rows back in pot tx=%s rows=%s", tx.reference, len(rows)
-            )
-        return reverted
-
     # sweep: missed accruals -----------------------------------------------
 
     def reaccrue_missed(self, days: int = 3, limit: int = 500) -> int:
         """Accrue cashback for recent successful bills the hook missed (a lock
-        timeout or a database fault after the bill committed). ``accrue`` is
-        idempotent, so a bill that earned nothing is simply re-quoted."""
+        timeout or a database fault after the bill committed). Every checked
+        bill has an earnings row (a zero ``void`` marker when it earned
+        nothing), so only truly missed bills are candidates, oldest first."""
         if not settings.CASHBACK_ENABLED:
             return 0
         since = datetime.now(UTC) - timedelta(days=days)
-        have = (
-            self._db.query(Earning.source_reference)
-            .filter(Earning.kind == EarningKind.cashback.value)
-            .subquery()
+        checked = (
+            self._db.query(Earning.id)
+            .filter(
+                Earning.user_id == Transaction.user_id,
+                Earning.kind == EarningKind.cashback.value,
+                Earning.source_reference == Transaction.reference,
+            )
+            .exists()
         )
         candidates = (
             self._db.query(Transaction)
@@ -315,16 +275,15 @@ class EarnService:
                 Transaction.type.in_(_CASHBACK_TYPES),
                 Transaction.status == TransactionStatus.success,
                 Transaction.created_at >= since,
-                ~Transaction.reference.in_(self._db.query(have.c.source_reference)),
+                ~checked,
             )
+            .order_by(Transaction.created_at.asc())
             .limit(limit)
             .all()
         )
         svc = CashbackService(self._db, self._wallet)
         made = 0
         for tx in candidates:
-            if "provider_commission" not in (tx.meta or {}):
-                continue  # pays nothing; skip the lock
             try:
                 if svc.accrue(tx) is not None:
                     made += 1
@@ -335,8 +294,11 @@ class EarnService:
 
     # sweep: clawbacks -----------------------------------------------------
 
-    def process_clawbacks(self, limit: int = 500) -> dict[str, int]:
-        report = {"done": 0, "staged": 0, "inflight": 0, "short": 0}
+    def process_clawbacks(self) -> dict[str, int]:
+        """Every pending clawback, oldest first. Ids only are loaded (pending
+        clawbacks are rare), so rows deferred as short never crowd out newer
+        ones."""
+        report = {"done": 0, "staged": 0, "inflight": 0, "short": 0, "waiting": 0}
         ids = [
             i
             for (i,) in self._db.query(Earning.id)
@@ -344,7 +306,7 @@ class EarnService:
                 Earning.status == EarningStatus.moved.value,
                 Earning.clawback_status == ClawbackStatus.pending.value,
             )
-            .limit(limit)
+            .order_by(Earning.created_at.asc())
             .all()
         ]
         anchor = AnchorMoneyService(self._db, None, None)
@@ -385,6 +347,12 @@ class EarnService:
         if row is None or row.clawback_status != ClawbackStatus.pending.value:
             self._db.rollback()
             return "done"
+        moved_tx = self._db.get(Transaction, row.moved_tx_id) if row.moved_tx_id else None
+        if moved_tx is None or moved_tx.status is not TransactionStatus.success:
+            # The move has not landed yet (Anchor still sending): never take
+            # back cashback the wallet has not received.
+            self._db.rollback()
+            return "waiting"
         last = self._find_clawback_tx(user_id, earning_id)
         if last is not None:
             if last.status is TransactionStatus.success:
@@ -463,30 +431,38 @@ class EarnService:
             Earning.created_at >= start,
             Earning.created_at < end,
         )
-        # Referral rewards paid straight to the wallet by the referral service.
-        referral_paid = _ZERO
-        commission = _ZERO
-        for t in (
-            self._db.query(Transaction)
-            .filter(
-                Transaction.created_at >= start,
-                Transaction.created_at < end,
-                Transaction.status == TransactionStatus.success,
-                Transaction.type.in_((TransactionType.reward, *_CASHBACK_TYPES)),
+        in_month = (
+            Transaction.created_at >= start,
+            Transaction.created_at < end,
+            Transaction.status == TransactionStatus.success,
+        )
+        # Commission summed in SQL from C1's stored figure (JSON on SQLite,
+        # JSONB on Postgres); bills without it add nothing.
+        commission_expr = func.sum(
+            cast(Transaction.meta["provider_commission"]["computed_amount"].as_string(), Numeric)
+        )
+        commission = Decimal(
+            str(
+                self._db.query(func.coalesce(commission_expr, 0))
+                .filter(*in_month, Transaction.type.in_(_CASHBACK_TYPES))
+                .scalar()
+                or 0
             )
-            .all()
-        ):
-            meta = t.meta or {}
-            if t.type is TransactionType.reward:
-                if meta.get("referral_id"):
-                    referral_paid += Decimal(t.amount)
-                continue
-            pc = meta.get("provider_commission")
-            if isinstance(pc, dict):
-                try:
-                    commission += Decimal(str(pc.get("computed_amount") or 0))
-                except ArithmeticError:
-                    continue
+        )
+        # Referral rewards paid straight to the wallet by the referral service
+        # (Earn moves are also reward rows; they carry no referral_id).
+        referral_paid = Decimal(
+            str(
+                self._db.query(func.coalesce(func.sum(Transaction.amount), 0))
+                .filter(
+                    *in_month,
+                    Transaction.type == TransactionType.reward,
+                    Transaction.meta["referral_id"].as_string().isnot(None),
+                )
+                .scalar()
+                or 0
+            )
+        )
         share = Decimal(str(settings.EARN_CASHBACK_ALARM_SHARE))
         budget = Decimal(str(settings.EARN_MARKETING_BUDGET_MONTHLY_NGN))
         marketing = marketing_earned + referral_paid

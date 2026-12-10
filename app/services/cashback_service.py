@@ -298,40 +298,39 @@ class CashbackService:
     def accrue(self, tx: Transaction) -> Earning | None:
         """Put this bill's cashback into the user's Earn pot. Idempotent.
 
-        Returns the row (new or already there), or None when nothing is earned.
-        Commits on its own. Must run after the bill's success has committed: it
-        takes the wallet row lock to serialise cap checks per user."""
+        Returns the earning row when the bill earned cashback (new or already
+        there), else None. A bill that earns nothing still gets one ``void`` row
+        of amount 0 with the outcome as ``void_reason``: it marks the bill as
+        checked, so the retry sweep never re-quotes it. Commits on its own. Must
+        run after the bill's success has committed: it takes the wallet row lock
+        to serialise cap checks per user, the same lock the refund path holds."""
         if not settings.CASHBACK_ENABLED:
             return None
         if tx.status != TransactionStatus.success or service_key_for(tx) is None:
             return None
         existing = self._existing(tx)
         if existing is not None:
-            return existing
-        if self._reversed(tx):
-            return None
+            return _earned(existing)
 
         self._wallet.lock_wallets([tx.user_id])
         existing = self._existing(tx)  # a concurrent accrue may have won the lock
         if existing is not None:
             self._db.commit()
-            return existing
-        q = self.compute(tx)
-        if q.amount <= 0:
-            self._db.commit()  # release the lock
-            log.info(
-                "cashback: nothing earned tx=%s service=%s outcome=%s",
-                tx.reference,
-                q.service_key,
-                q.outcome,
-            )
-            return None
+            return _earned(existing)
+        if self._reversed(tx):
+            # Checked under the lock the refund path takes, so a refund cannot
+            # commit between this check and the insert.
+            q = CashbackQuote(_ZERO, "bill_refunded", service_key_for(tx), bill_value(tx))
+        else:
+            q = self.compute(tx)
         rule = self.rule_for(q.service_key)
+        paid = q.amount > 0
         row = Earning(
             user_id=tx.user_id,
             kind=EarningKind.cashback.value,
-            amount=q.amount,
-            status=EarningStatus.accrued.value,
+            amount=q.amount if paid else _ZERO,
+            status=EarningStatus.accrued.value if paid else EarningStatus.void.value,
+            void_reason=None if paid else q.outcome,
             source_reference=tx.reference,
             period_key="",
             service_key=q.service_key,
@@ -346,13 +345,19 @@ class CashbackService:
             # The unique key caught a duplicate the lock should already have
             # stopped; the row that won is the answer.
             self._db.commit()
-            return self._existing(tx)
+            existing = self._existing(tx)
+            return _earned(existing) if existing is not None else None
         self._db.commit()
         log.info(
-            "cashback: accrued tx=%s service=%s amount=%s outcome=%s",
+            "cashback: tx=%s service=%s amount=%s outcome=%s",
             tx.reference,
             q.service_key,
             q.amount,
             q.outcome,
         )
-        return row
+        return row if paid else None
+
+
+def _earned(row: Earning) -> Earning | None:
+    """The row when it is (or was) real cashback; None for a void marker."""
+    return None if row.status == EarningStatus.void.value and not row.amount else row

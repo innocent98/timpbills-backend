@@ -81,7 +81,10 @@ class Earning(Base, TimestampMixin):
         UniqueConstraint(
             "user_id", "kind", "source_reference", "period_key", name="uq_earnings_source"
         ),
-        CheckConstraint("amount > 0", name="ck_earnings_amount_positive"),
+        # 0 only on a void marker: a bill checked for cashback that earned none.
+        CheckConstraint(
+            "amount > 0 or (amount = 0 and status = 'void')", name="ck_earnings_amount"
+        ),
         CheckConstraint(
             "kind in ('cashback', 'referral', 'milestone', 'task')", name="ck_earnings_kind"
         ),

@@ -1,5 +1,5 @@
 """Earn pot (C3): move to balance on both rails, removal on refund, clawback,
-failed-move revert, missed-accrual retry, month summary and alarms."""
+clawback waiting for the move, missed-accrual retry, month summary and alarms."""
 
 import uuid
 from datetime import date
@@ -218,7 +218,8 @@ def test_a_refunded_bill_never_accrues(db_session, cashback_on):
     tx = _bill(db_session, user)
     _refund(db_session, tx)
     assert CashbackService(db_session).accrue(tx) is None
-    assert db_session.query(Earning).count() == 0
+    row = db_session.query(Earning).one()  # the checked marker
+    assert (row.status, row.amount, row.void_reason) == ("void", D("0"), "bill_refunded")
 
 
 def test_partial_delivery_refund_still_accrues_on_the_delivered_part(db_session, cashback_on):
@@ -262,13 +263,26 @@ def test_refund_after_the_move_claws_back_from_a_paystack_wallet(db_session, cas
         "staged": 0,
         "inflight": 0,
         "short": 0,
+        "waiting": 0,
     }
+
+
+def _moved_then_refunded(db, user, amount="30"):
+    """A cashback row moved by a real move, then marked for clawback."""
+    e = _earning(db, user, amount)
+    out = EarnService(db).move(user.id)
+    db.expire_all()
+    e = db.get(Earning, e.id)
+    e.clawback_status = "pending"
+    db.commit()
+    return e, out.tx
 
 
 def test_clawback_waits_while_the_balance_is_short(db_session):
     user = _user(db_session, balance="0")
-    e = _earning(db_session, user, "30")
-    e.status, e.clawback_status = "moved", "pending"
+    _moved_then_refunded(db_session, user)
+    w = db_session.query(Wallet).filter(Wallet.user_id == user.id).one()
+    w.balance = D("0")  # spent meanwhile
     db_session.commit()
     assert EarnService(db_session).process_clawbacks()["short"] == 1
     db_session.expire_all()
@@ -276,10 +290,24 @@ def test_clawback_waits_while_the_balance_is_short(db_session):
     assert _balance(db_session, user) == D("0")
 
 
+def test_clawback_waits_until_an_anchor_move_has_landed(db_session):
+    user = _user(db_session, balance="100", anchor=True)
+    e, move_tx = _moved_then_refunded(db_session, user)
+    assert move_tx.status is TransactionStatus.processing
+    svc = EarnService(db_session)
+    assert svc.process_clawbacks()["waiting"] == 1
+    assert (
+        db_session.query(Transaction)
+        .filter(Transaction.type == TransactionType.reward_clawback)
+        .count()
+        == 0
+    )
+
+
 def test_anchor_clawback_is_staged_then_marked_done_once_settled(db_session):
     user = _user(db_session, balance="100", anchor=True)
-    e = _earning(db_session, user, "30")
-    e.status, e.clawback_status = "moved", "pending"
+    e, move_tx = _moved_then_refunded(db_session, user)
+    move_tx.status = TransactionStatus.success  # what settle does when Anchor confirms
     db_session.commit()
     svc = EarnService(db_session)
     assert svc.process_clawbacks()["staged"] == 1
@@ -295,27 +323,14 @@ def test_anchor_clawback_is_staged_then_marked_done_once_settled(db_session):
     )
     assert staged.purpose == BookPurpose.clawback
     assert svc.process_clawbacks()["inflight"] == 1
-    claw.status = TransactionStatus.success  # what settle does when Anchor confirms
+    claw.status = TransactionStatus.success
     db_session.commit()
     assert svc.process_clawbacks()["done"] == 1
     db_session.expire_all()
-    assert db_session.query(Earning).one().clawback_tx_id == claw.id
+    assert db_session.get(Earning, e.id).clawback_tx_id == claw.id
 
 
 # ── sweeps ───────────────────────────────────────────────────────────────
-
-
-def test_a_failed_anchor_move_puts_the_rows_back_in_the_pot(db_session):
-    user = _user(db_session, anchor=True)
-    _earning(db_session, user, "40")
-    out = EarnService(db_session).move(user.id)
-    out.tx.status = TransactionStatus.failed
-    db_session.commit()
-    assert earn_sweep_impl(db=db_session)["reverted"] == 1
-    db_session.expire_all()
-    row = db_session.query(Earning).one()
-    assert (row.status, row.moved_tx_id) == ("accrued", None)
-    assert EarnService(db_session).pot(user.id)["total"] == D("40")
 
 
 def test_the_sweep_accrues_a_bill_the_hook_missed(db_session, cashback_on):
@@ -325,6 +340,19 @@ def test_the_sweep_accrues_a_bill_the_hook_missed(db_session, cashback_on):
     assert earn_sweep_impl(db=db_session)["reaccrued"] == 1
     assert earn_sweep_impl(db=db_session)["reaccrued"] == 0
     assert db_session.query(Earning).one().amount == D("17.50")
+
+
+def test_a_bill_that_earned_nothing_is_marked_and_not_requoted(db_session, cashback_on):
+    _rule(db_session)
+    user = _user(db_session)
+    tx_svc = TransactionService(db=db_session)
+    t = tx_svc.create(user_id=user.id, type=TransactionType.airtime, amount=D("1000"), meta={})
+    tx_svc.transition(t, to_status=TransactionStatus.success, reason="t")
+    assert earn_sweep_impl(db=db_session)["reaccrued"] == 0
+    row = db_session.query(Earning).one()
+    assert (row.status, row.amount, row.void_reason) == ("void", D("0"), "no_commission")
+    earn_sweep_impl(db=db_session)
+    assert db_session.query(Earning).count() == 1
 
 
 # ── month summary, alarms, admin overview ────────────────────────────────

@@ -15,11 +15,15 @@ from app.workers.celery_app import celery_app
 
 def earn_sweep_impl(*, db: Session) -> dict[str, Any]:
     svc = EarnService(db)
-    report: dict[str, Any] = {
-        "reverted": svc.revert_failed_moves(),
-        "reaccrued": svc.reaccrue_missed(),
-        "clawbacks": svc.process_clawbacks(),
-    }
+    report: dict[str, Any] = {}
+    for name, step in (("reaccrued", svc.reaccrue_missed), ("clawbacks", svc.process_clawbacks)):
+        try:
+            report[name] = step()
+        except Exception as exc:  # noqa: BLE001
+            # One step's fault never stops the next.
+            db.rollback()
+            report[name] = f"error:{type(exc).__name__}"
+            log.error("earn sweep: step %s failed err=%s", name, type(exc).__name__)
     log.info("earn sweep: %s", report)
     return report
 

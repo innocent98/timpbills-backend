@@ -113,6 +113,8 @@ async def move_earnings(
             response_body=body_out,
         )
         return body_out
-    except HTTPException:
+    except Exception:
+        # Safe to release on any fault: a failed move wrote nothing, and a move
+        # that committed leaves an empty pot, so a retry gets EARN_NOTHING_TO_MOVE.
         await idem.release_in_flight(user_id=str(user.id), key=idem_key)
         raise
