@@ -454,6 +454,29 @@ class WalletService:
         available = balance - self.held_total(user_id=user_id, now=now) - pockets
         return max(available, Decimal("0.00"))
 
+    def shown_available_balance(self, *, user_id: UUID, now: datetime | None = None) -> Decimal:
+        """The spendable figure the customer is shown: balance minus the holds
+        they were told about minus pockets. A silent hold (notify off) is left
+        out so it cannot be inferred from ``balance - available`` (AML N5);
+        spending into it still gets the plain 402. Use ``available_balance``
+        for every spend check. The one check that uses this figure is the
+        savings pocket deposit: the money stays in the account, so a hold is
+        not weakened, and a free, reversible move must not reveal a silent
+        hold (``PocketService.deposit``)."""
+        w = (
+            self._db.query(Wallet.balance, Wallet.pockets_total)
+            .filter(Wallet.user_id == user_id)
+            .first()
+        )
+        if w is None:
+            return Decimal("0.00")
+        shown = (
+            Decimal(w[0])
+            - self.notified_held_total(user_id=user_id, now=now)
+            - Decimal(w[1] or 0)
+        )
+        return max(shown, Decimal("0.00"))
+
     def raise_if_spend_locked(self, *, user_id: UUID) -> None:
         """Guard for every outbound money-move. Raises ``AccountRestricted``
         when an admin has restricted, suspended or closed the user (checked

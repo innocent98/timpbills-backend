@@ -12,8 +12,12 @@ pocket deposit therefore cannot interleave, and the shortfall rule (which runs
 inside ``WalletService.debit`` with the wallet row already locked) takes pocket
 rows after the wallet row like everyone else.
 
-Holds come before pockets: a deposit needs ``available_balance`` (which already
-subtracts active holds) minus money still in flight to Anchor to cover it.
+Holds and deposits: a deposit is capped by what the customer is shown
+(balance minus the holds they were told about minus pockets) less money still
+in flight to Anchor. A silent hold is not counted there, so a free, reversible
+deposit cannot be used to measure it. Pocket money never leaves the account,
+and every spend checks the true ``available_balance`` (holds and pockets both
+subtracted), so a hold still stops exactly the held amount.
 
 Pocket names are user text. They go in the transaction ``meta`` (History shows
 "Saved to Rent") but never into logs or ops alerts; those carry ids and kobo.
@@ -154,17 +158,19 @@ def clean_name(raw: Any) -> str:
 
 
 def _money(raw: Any, code: str) -> Decimal:
-    """A positive naira amount with at most two decimal places. Floats are
-    refused (they cannot carry kobo exactly); the API sends strings or ints."""
-    if isinstance(raw, bool) or not isinstance(raw, Decimal | int | str):
+    """A positive naira amount with at most two decimal places. A JSON number
+    arrives as a float: ``str`` gives its shortest round trip text (1000.5 ->
+    "1000.5"), so it is read as the decimal the app sent, never as binary."""
+    if isinstance(raw, bool) or not isinstance(raw, Decimal | int | float | str):
         raise _err(code)
     try:
         value = Decimal(str(raw).strip())
+        # quantize raises InvalidOperation past the context precision (1e30).
+        if not value.is_finite() or value <= 0 or value != value.quantize(_CENT):
+            raise _err(code)
+        return value.quantize(_CENT)
     except InvalidOperation:
         raise _err(code) from None
-    if not value.is_finite() or value <= 0 or value != value.quantize(_CENT):
-        raise _err(code)
-    return value.quantize(_CENT)
 
 
 def clean_target(raw: Any, limits: PocketLimits) -> Decimal:
@@ -187,28 +193,53 @@ def clean_colour(raw: Any) -> str:
 
 _AFTER_COMMIT_KEY = "pocket_after_commit"
 _HOOKED_KEY = "pocket_after_commit_hooked"
+_SHORTFALL_KEY = "pocket_shortfall_pending"
 
 
 def _drain(session: Session) -> None:
+    session.info.pop(_SHORTFALL_KEY, None)
     for callback in session.info.pop(_AFTER_COMMIT_KEY, []):
         try:
             callback()
         except Exception as exc:  # noqa: BLE001 - a notice never undoes money
-            log.warning("pocket after commit callback failed err={}", type(exc).__name__)
+            log.warning("pocket after commit callback failed err=%s", type(exc).__name__)
 
 
 def _discard(session: Session, *_args: Any) -> None:
     session.info.pop(_AFTER_COMMIT_KEY, None)
+    session.info.pop(_SHORTFALL_KEY, None)
+
+
+def _end(session: Session, transaction: Any) -> None:
+    # Fires after ``after_commit`` (already drained) and also when a session
+    # is closed without commit or rollback, which fires no ``after_rollback``:
+    # a queued notice must never survive into the session's next transaction.
+    if transaction.parent is None:
+        _discard(session)
 
 
 def after_commit(db: Session, callback: Callable[[], None]) -> None:
     """Run ``callback`` once the current transaction commits; drop it if the
-    transaction rolls back (so a refused debit never sends a notice)."""
+    transaction rolls back or ends any other way (so a refused debit never
+    sends a notice)."""
     if not db.info.get(_HOOKED_KEY):
         event.listen(db, "after_commit", _drain)
         event.listen(db, "after_rollback", _discard)
+        event.listen(db, "after_transaction_end", _end)
         db.info[_HOOKED_KEY] = True
     db.info.setdefault(_AFTER_COMMIT_KEY, []).append(callback)
+
+
+def _queue_shortfall_notice(db: Session, user_id: UUID, amount: Decimal) -> None:
+    """One notice per user per transaction, with the amounts summed: a bank
+    transfer debits the amount and the stamp duty separately, and each debit
+    may run the shortfall rule."""
+    pending = db.info.setdefault(_SHORTFALL_KEY, {})
+    holder = pending.get(user_id)
+    if holder is None:
+        holder = pending[user_id] = [_ZERO]
+        after_commit(db, lambda: _send_shortfall_notice(user_id, holder[0]))
+    holder[0] += amount
 
 
 def _send_shortfall_notice(user_id: UUID, amount: Decimal) -> None:
@@ -282,25 +313,51 @@ def cover_shortfall(db: Session, wallet: Wallet, *, now: datetime | None = None)
     wallet.pockets_total = total - taken
     if wallet.pockets_total > balance:
         # pockets_total was above the sum of open pockets: the ledger is out
-        # of step. available_balance already floors at zero; the nightly check
-        # names it. Ids and kobo only.
+        # of step. available_balance already floors at zero, so nothing more
+        # can be spent; this line is the signal until the nightly ledger
+        # check (plan Task P5) lands. Ids and kobo only.
         log.error(
-            "pocket_shortfall_uncovered user={} pockets_total_kobo={} balance_kobo={}",
+            "pocket_shortfall_uncovered user=%s pockets_total_kobo=%s balance_kobo=%s",
             wallet.user_id,
             int(Decimal(wallet.pockets_total) * 100),
             int(balance * 100),
         )
     log.error(
-        "ops_alert kind=pocket_shortfall user={} moved_kobo={} pockets={}",
+        "ops_alert kind=pocket_shortfall user=%s moved_kobo=%s pockets=%s",
         wallet.user_id,
         int(taken * 100),
         touched,
     )
     db.flush()
     if taken > 0:
-        user_id = wallet.user_id
-        after_commit(db, lambda: _send_shortfall_notice(user_id, taken))
+        _queue_shortfall_notice(db, wallet.user_id, taken)
     return taken
+
+
+def _release_total(db: Session, wallet: Wallet, amount: Decimal, tx: Transaction | None) -> None:
+    """Lower ``pockets_total`` by money leaving a pocket. If the total is
+    already below that pocket's balance the ledger has drifted (the total
+    must equal the sum of open pockets): never clamp it quietly, because an
+    understated total overstates ``available_balance``. Clamp at zero so the
+    customer's money still comes back, and raise it to ops."""
+    total = Decimal(wallet.pockets_total or 0)
+    if total >= amount:
+        wallet.pockets_total = total - amount
+        return
+    wallet.pockets_total = _ZERO
+    log.error(
+        "ops_alert kind=pocket_ledger_drift user=%s pockets_total_kobo=%s moved_kobo=%s",
+        wallet.user_id,
+        int(total * 100),
+        int(amount * 100),
+    )
+    if tx is not None:
+        flag_tx_for_ops(
+            db,
+            tx,
+            OpsAlertKind.pocket_ledger_drift,
+            detail=f"user={wallet.user_id} total_kobo={int(total * 100)}",
+        )
 
 
 def _record_move(
@@ -402,7 +459,10 @@ class PocketService:
         )
 
     def available_balance(self, user_id: UUID) -> Decimal:
-        return self._wallet.available_balance(user_id=user_id)
+        """The spendable figure a pocket answer carries: the one the customer
+        is shown (``shown_available_balance``), never one that a silent hold
+        lowers."""
+        return self._wallet.shown_available_balance(user_id=user_id)
 
     # ── guards ───────────────────────────────────────────────────────────────
 
@@ -445,7 +505,7 @@ class PocketService:
         return pocket
 
     async def _locked(self, user_id: UUID, work: Callable[[], Any]) -> Any:
-        """Run ``work`` under the per user money lock. A refusal inside rolls
+        """Run ``work`` under the per user money lock. Any error inside rolls
         back the session so no row lock outlives the request."""
         from app.services.anchor_money_service import _LockBusy, _LockUnavailable  # noqa: PLC0415
 
@@ -453,7 +513,7 @@ class PocketService:
             async with self._money.money_lock(user_id):
                 try:
                     return work()
-                except PocketError:
+                except Exception:
                     self._db.rollback()
                     raise
         except _LockBusy:
@@ -519,20 +579,21 @@ class PocketService:
             )
             if open_count >= limits.max_open:
                 raise _limit_err("POCKET_LIMIT_REACHED", limits)
-        except PocketError:
+            pocket = SavingsPocket(
+                user_id=user_id,
+                name=clean,
+                target_amount=target,
+                colour=colour_value,
+                balance=_ZERO,
+                status=PocketStatus.open.value,
+            )
+            self._db.add(pocket)
+            self._db.commit()
+        except Exception:
+            # Never leave the wallet row lock held past the request.
             self._db.rollback()
             raise
-        pocket = SavingsPocket(
-            user_id=user_id,
-            name=clean,
-            target_amount=target,
-            colour=colour_value,
-            balance=_ZERO,
-            status=PocketStatus.open.value,
-        )
-        self._db.add(pocket)
-        self._db.commit()
-        log.info("pocket_created user={} pocket={}", user_id, pocket.id)
+        log.info("pocket_created user=%s pocket=%s", user_id, pocket.id)
         return pocket
 
     def update(
@@ -555,11 +616,11 @@ class PocketService:
                 pocket.target_amount = clean_target(target_amount, limits)
             if colour is not None:
                 pocket.colour = clean_colour(colour)
-        except PocketError:
+            self._mark_goal(pocket)
+            self._db.commit()
+        except Exception:
             self._db.rollback()
             raise
-        self._mark_goal(pocket)
-        self._db.commit()
         return pocket
 
     def _mark_goal(self, pocket: SavingsPocket) -> None:
@@ -582,18 +643,21 @@ class PocketService:
         if value < limits.min_deposit:
             raise _limit_err("POCKET_AMOUNT_TOO_LOW", limits)
 
-        def work() -> MoveResult:
-            replay = self._replay(user_id, key, pocket_id, (PocketEntryKind.deposit,), value)
-            if replay is not None:
-                return replay
+        def move() -> MoveResult:
             wallet = self._lock_wallet(user_id, anchor_only=True)
             pocket = self._lock_pocket(user_id, pocket_id)
-            # Holds first (available_balance subtracts them and every pocket),
-            # then anything already promised to Anchor but not yet in the mirror.
-            spendable = self._wallet.available_balance(user_id=user_id) - (
+            # The room is what the customer is shown (balance minus the holds
+            # they were told about minus pockets), less anything already
+            # promised to Anchor but not yet in the mirror. A silent hold is
+            # left out on purpose: the deposit is free and reversible, so
+            # refusing it at the silent hold would let a customer measure a
+            # hold they must not learn of (AML N5). The hold is not weakened:
+            # pocket money stays in the account, and every spend still checks
+            # the true available_balance, which subtracts holds and pockets.
+            room = self._wallet.shown_available_balance(user_id=user_id) - (
                 self._money.in_flight_outbound_total(user_id)
             )
-            if spendable < value:
+            if room < value:
                 raise _err("INSUFFICIENT_BALANCE")
             pocket.balance = Decimal(pocket.balance) + value
             wallet.pockets_total = Decimal(wallet.pockets_total) + value
@@ -609,7 +673,13 @@ class PocketService:
             )
             return self._commit_move(user_id, pocket, value, tx)
 
-        return await self._locked(user_id, work)
+        return await self._locked(
+            user_id,
+            lambda: self._once(
+                lambda: self._replay(user_id, key, pocket_id, (PocketEntryKind.deposit,), value),
+                move,
+            ),
+        )
 
     async def withdraw(
         self, user_id: UUID, pocket_id: UUID, amount: Any = None, *, key: str | None
@@ -620,10 +690,7 @@ class PocketService:
         self._require_user(user_id)
         value = None if amount is None else _money(amount, "POCKET_AMOUNT_INVALID")
 
-        def work() -> MoveResult:
-            replay = self._replay(user_id, key, pocket_id, (PocketEntryKind.withdrawal,), value)
-            if replay is not None:
-                return replay
+        def move() -> MoveResult:
             wallet = self._lock_wallet(user_id, anchor_only=False)
             pocket = self._lock_pocket(user_id, pocket_id)
             held = Decimal(pocket.balance)
@@ -633,7 +700,6 @@ class PocketService:
             if take > held:
                 raise _err("POCKET_AMOUNT_ABOVE_BALANCE")
             pocket.balance = held - take
-            wallet.pockets_total = max(Decimal(wallet.pockets_total) - take, _ZERO)
             tx = _record_move(
                 self._db,
                 self._tx,
@@ -643,9 +709,16 @@ class PocketService:
                 amount=take,
                 key=key,
             )
+            _release_total(self._db, wallet, take, tx)
             return self._commit_move(user_id, pocket, take, tx)
 
-        return await self._locked(user_id, work)
+        return await self._locked(
+            user_id,
+            lambda: self._once(
+                lambda: self._replay(user_id, key, pocket_id, (PocketEntryKind.withdrawal,), value),
+                move,
+            ),
+        )
 
     async def close(self, user_id: UUID, pocket_id: UUID) -> MoveResult:
         """Delete a pocket (decision P8): whatever is in it goes back to the
@@ -659,7 +732,6 @@ class PocketService:
             tx = None
             if held > 0:
                 pocket.balance = _ZERO
-                wallet.pockets_total = max(Decimal(wallet.pockets_total) - held, _ZERO)
                 tx = _record_move(
                     self._db,
                     self._tx,
@@ -670,22 +742,37 @@ class PocketService:
                     key=None,
                     extra_meta={"reason": "pocket_deleted"},
                 )
+                _release_total(self._db, wallet, held, tx)
             pocket.status = PocketStatus.closed.value
             pocket.closed_at = self._now()
             return self._commit_move(user_id, pocket, held, tx)
 
         return await self._locked(user_id, work)
 
+    def _once(
+        self, replay: Callable[[], MoveResult | None], move: Callable[[], MoveResult]
+    ) -> MoveResult:
+        """Replay a finished request, else move. The money lock keeps two
+        requests with the same key apart, but it can expire (180 s) or Redis
+        can be flushed: then the unique ``(user_id, idempotency_key)`` on the
+        entries is the last guard, and it fires at the flush inside ``move``.
+        The loser rolls back and answers as a replay of the winner."""
+        found = replay()
+        if found is not None:
+            return found
+        try:
+            return move()
+        except IntegrityError:
+            self._db.rollback()
+            found = replay()
+            if found is not None:
+                return found
+            raise _err("TX_IN_FLIGHT") from None
+
     def _commit_move(
         self, user_id: UUID, pocket: SavingsPocket, moved: Decimal, tx: Transaction | None
     ) -> MoveResult:
-        try:
-            self._db.commit()
-        except IntegrityError:
-            # Only the per user idempotency key can collide here, and the money
-            # lock makes even that a lost race of the same request.
-            self._db.rollback()
-            raise _err("TX_IN_FLIGHT") from None
+        self._db.commit()
         return MoveResult(
             pocket=pocket,
             moved=moved,
@@ -708,7 +795,7 @@ def close_empty_pockets(db: Session, user_id: UUID, *, now: datetime | None = No
         .all()
     ):
         if Decimal(pocket.balance) > 0:
-            log.error("pocket_not_empty_at_deletion user={} pocket={}", user_id, pocket.id)
+            log.error("pocket_not_empty_at_deletion user=%s pocket=%s", user_id, pocket.id)
             continue
         pocket.status = PocketStatus.closed.value
         pocket.closed_at = now

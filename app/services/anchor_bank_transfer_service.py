@@ -295,7 +295,7 @@ class AnchorBankTransferService:
         if quote.fee != expected_fee:
             raise FeeChanged(quote.as_preview())
         wallet = self._db.query(Wallet).filter(Wallet.user_id == user_id).first()
-        if wallet is None or m._wallet.available_balance(user_id=user_id) < quote.total:
+        if wallet is None or m.spendable_now(user_id) < quote.total:
             raise InsufficientBalance()
         # AML 6b: the last check before anything is written (held: nothing moves).
         TransactionGate(self._db, now=m._now()).enforce(
