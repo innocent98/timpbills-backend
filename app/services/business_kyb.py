@@ -59,6 +59,7 @@ from app.integrations.anchor.business_schemas import (
     OfficerInput,
 )
 from app.integrations.anchor.errors import AnchorError
+from app.services.business_review_reasons import PARTNER_CHANGE_REASON
 from app.services.business_state import KYB_IN_FLIGHT, can_move, transition
 
 _ANCHOR = BusinessActorType.anchor
@@ -480,6 +481,9 @@ class BusinessKybService:
         )
         if target == S.verified:
             b.verified_at = datetime.now(UTC)
+        elif target == S.changes_requested:
+            # Anchor's own text stays in the internal note (Task B5).
+            b.review_reason_codes = [PARTNER_CHANGE_REASON]
         elif target == S.kyb_rejected:
             # Compliance decides what happens next: fix it or reject it.
             transition(

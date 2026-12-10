@@ -117,6 +117,10 @@ class Business(TimestampMixin, Base):
     # heard back about, and nothing creates another until someone checks.
     anchor_create_attempted_at = Column(DateTime(timezone=True), nullable=True)
     next_review_at = Column(DateTime(timezone=True), nullable=True)
+    # Task B5. Why the customer is asked for changes: codes from the neutral
+    # list in ``business_review_reasons`` only (no screening or AML words).
+    # Set by compliance or Anchor's "re-enter information", cleared on submit.
+    review_reason_codes = Column(_JSON, nullable=False, default=list, server_default=text("'[]'"))
     # Bumped by a merchant QR reset (Task B8); old codes then resolve inactive.
     merchant_epoch = Column(SmallInteger, nullable=False, default=0, server_default="0")
 

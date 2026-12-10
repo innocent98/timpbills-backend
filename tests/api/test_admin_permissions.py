@@ -131,6 +131,18 @@ GOLDEN = {
     ("POST", "/api/v1/admin/users/{user_id}/reactivate"): "users.restrict",
     ("POST", "/api/v1/admin/users/{user_id}/close"): "users.reactivate.request",
     ("POST", "/api/v1/admin/users/{user_id}/revoke-sessions"): "users.restrict",
+    # Business customers (Task B5)
+    ("GET", "/api/v1/admin/businesses"): "business.view",
+    ("GET", "/api/v1/admin/businesses/reasons"): "business.review",
+    ("GET", "/api/v1/admin/businesses/{business_id}"): "business.view",
+    ("GET", "/api/v1/admin/businesses/{business_id}/documents/{document_id}"): "business.review",
+    ("POST", "/api/v1/admin/businesses/{business_id}/claim"): "business.review",
+    ("POST", "/api/v1/admin/businesses/{business_id}/request-changes"): "business.review",
+    ("POST", "/api/v1/admin/businesses/{business_id}/reject"): "business.review",
+    ("POST", "/api/v1/admin/businesses/{business_id}/approve"): "business.approve",
+    ("POST", "/api/v1/admin/businesses/{business_id}/officers/{officer_id}/screening"): (
+        "business.review"
+    ),
 }
 
 
@@ -175,6 +187,9 @@ REPRESENTATIVE = {
     "settings.view": ("GET", f"{API}/settings", None),
     "users.restrict": ("GET", f"{API}/users/{U}/access", None),
     "users.reactivate.request": ("POST", f"{API}/users/{U}/close", {"note": "abc"}),
+    "business.view": ("GET", f"{API}/businesses?status=bogus", None),
+    "business.review": ("POST", f"{API}/businesses/{U}/claim", None),
+    "business.approve": ("POST", f"{API}/businesses/{U}/approve", {"note": "abc"}),
 }
 
 

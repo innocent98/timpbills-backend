@@ -8,6 +8,7 @@ from app.api.v1.endpoints import (
     admin_approvals,
     admin_audit,
     admin_auth,
+    admin_businesses,
     admin_security,
     admin_settings,
     admin_user_access,
@@ -66,4 +67,5 @@ api_router.include_router(admin_security.router)
 api_router.include_router(admin_approvals.router)
 api_router.include_router(admin_settings.router)
 api_router.include_router(admin_user_access.router)
+api_router.include_router(admin_businesses.router)
 api_router.include_router(kyc.router)

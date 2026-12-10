@@ -228,6 +228,69 @@ _reactivate_validate, _reactivate_execute = _user_action("reactivate")
 _close_validate, _close_execute = _user_action("close")
 
 
+# ----- business.approve_pep (business plan 4.4, Task B5) ---------------------
+def _business_pep(db: Session, raw: Any) -> tuple[Any, Any, UUID]:
+    from app.services.business_admin_service import (  # noqa: PLC0415
+        BusinessAdminError,
+        BusinessAdminService,
+    )
+
+    try:
+        business_id = UUID(str(raw))
+    except ValueError:
+        raise AdminApprovalError(
+            "APPROVAL_PAYLOAD_INVALID", 422, "business_id is not valid."
+        ) from None
+    return BusinessAdminService(db), BusinessAdminError, business_id
+
+
+def _as_approval(exc: Any) -> AdminApprovalError:
+    return AdminApprovalError(exc.code, exc.status, exc.message, exc.details)
+
+
+def _business_pep_validate(db: Session, payload: dict, actor: AdminUser) -> dict:
+    _only(payload, {"business_id", "note"})
+    svc, error, business_id = _business_pep(db, payload["business_id"])
+    note = str(payload["note"] or "").strip()
+    try:
+        from app.db.models.business import Business  # noqa: PLC0415
+
+        b = db.get(Business, business_id)
+        if b is None:
+            raise AdminApprovalError("BUSINESS_NOT_FOUND", 404, "Business not found.")
+        officers = svc.check_approvable(b)
+    except error as exc:
+        raise _as_approval(exc) from None
+    if not any(o.is_pep for o in officers):
+        raise AdminApprovalError(
+            "BUSINESS_NO_PEP_OFFICER", 409, "This business has no PEP officer. Approve it directly."
+        )
+    return {"business_id": str(business_id), "note": note}
+
+
+def _business_pep_execute(
+    db: Session, approval: AdminApproval, approver: AdminUser, ctx: ExecContext
+) -> None:
+    """Runs as the APPROVER inside the approval's transaction: the same checks
+    as a direct approve, then the send is queued after the commit."""
+    from app.services import business_settings  # noqa: PLC0415
+    from app.services.business_admin_service import enqueue_kyb_send  # noqa: PLC0415
+
+    svc, error, business_id = _business_pep(db, approval.payload["business_id"])
+    if not business_settings.business_enabled(db):
+        raise AdminApprovalError("FEATURE_DISABLED", 409, "Business customers are switched off here.")
+    try:
+        b = svc._lock(business_id)  # noqa: SLF001 (same service, short local lock)
+        officers = svc.check_approvable(b)
+        svc.record_approval(
+            approver, b, note=approval.payload["note"], pep=any(o.is_pep for o in officers),
+            request=ctx.request, approval_id=approval.id,
+        )
+    except error as exc:
+        raise _as_approval(exc) from None
+    ctx.after_commit.append(lambda: enqueue_kyb_send(business_id, approver.id))
+
+
 def _p(permission: str):
     return lambda payload: permission
 
@@ -282,6 +345,16 @@ ACTIONS: dict[str, ActionSpec] = {
                              "close_reason": p.get("close_reason")},
         target=lambda p: ("user", p["user_id"]),
         view_permission="users.restrict",
+        allow_break_glass=False,
+    ),
+    "business.approve_pep": ActionSpec(
+        request_permission=_p("business.approve_pep.request"),
+        approve_permission=_p("business.approve_pep.approve"),
+        validate=_business_pep_validate, execute=_business_pep_execute,
+        summarize=lambda p: {"business_id": p["business_id"]},
+        target=lambda p: ("business", p["business_id"]),
+        view_permission="business.review",
+        # A PEP business always needs two people (B6).
         allow_break_glass=False,
     ),
     "admin.reset_2fa": ActionSpec(
