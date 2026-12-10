@@ -520,7 +520,7 @@ class CardService:
         await self.apply_anchor_card(card_id, anchor_card)
 
     async def _cancel_earlier_create(self, card_id: UUID, customer: str, description: str) -> None:
-        """After a refused retry: a card an earlier timed-out create made must not
+        """After a refused retry: a card an earlier timed out create made must not
         stay live for a refunded fee. Best effort; the webhook path also cancels."""
         try:
             found = await self._cards.find_card_by_description(customer, description)
@@ -532,7 +532,11 @@ class CardService:
             )
             return
         if found is not None:
-            await self._cancel_orphan(card_id, found.id)
+            # Through apply_anchor_card, never a blind cancel: it cancels only
+            # when our card is failed or terminated (or this is a duplicate of
+            # the card we hold), and adopts the card if ours is still creating
+            # (a webhook or another worker may have moved it meanwhile).
+            await self.apply_anchor_card(card_id, found)
 
     def _note_error(self, card_id: UUID, code: str, *, retry_in: timedelta) -> None:
         card = self._lock(card_id)
