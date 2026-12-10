@@ -10,6 +10,11 @@ from app.db.models.anchor_counterparty import AnchorCounterparty  # noqa: F401
 from app.db.models.anchor_nip_transfer import AnchorNipTransfer  # noqa: F401
 from app.db.models.anchor_notice_send import AnchorNoticeSend  # noqa: F401
 from app.db.models.anchor_wallet_migration import AnchorWalletMigration  # noqa: F401
+from app.db.models.customer_security import (  # noqa: F401
+    SecurityEvent,
+    StepUpAttempt,
+    UserSecuritySettings,
+)
 from app.db.models.epin_pack import EpinPack  # noqa: F401
 from app.db.models.favourite import Favourite  # noqa: F401
 from app.db.models.inbox_notification import InboxNotification  # noqa: F401
@@ -17,6 +22,7 @@ from app.db.models.kyc_record import KycRecord  # noqa: F401
 from app.db.models.money_request import MoneyRequest  # noqa: F401
 from app.db.models.notification_log import NotificationLog  # noqa: F401
 from app.db.models.notification_preference import NotificationPreference  # noqa: F401
+from app.db.models.qr_pay import QrBusinessNameEvent, QrPaymentRequest, QrProfile  # noqa: F401
 from app.db.models.savings_pocket import SavingsPocket  # noqa: F401
 from app.db.models.savings_pocket_entry import SavingsPocketEntry  # noqa: F401
 from app.db.models.transaction_fact import TransactionFact  # noqa: F401

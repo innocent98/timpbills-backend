@@ -1,7 +1,7 @@
 import re
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, SecretStr
 
 _LONG_DIGITS = re.compile(r"\d{10,}")
 
@@ -184,3 +184,71 @@ class AnchorPayment(BaseModel):
     counter_party_bank: str | None = None
     settlement_ids: list[str] = []
     settlements: list[PaymentSettlement] = []
+
+
+# ── Cards (plan 2026-12-10-virtual-cards, Task C1) ─────────────────────────
+# Shapes follow Anchor's card pages (create-card, manage-cards, card-transfers,
+# card-payments-2), re-read 2026-12-10. No card sandbox capture exists yet
+# (question A2), so every parser reads defensively and Task C11 pins them.
+
+CardTransferStatus = Literal["PENDING", "COMPLETED", "FAILED"]
+CardTransferDirection = Literal["fund", "unfund"]
+
+
+class AnchorCard(BaseModel):
+    """A card as Anchor reports it. Never holds a PAN, CVV, expiry or PIN:
+    only Anchor's id, ``last4`` and the masked PAN (decision C7)."""
+
+    id: str
+    # Upper case. Create answers ``status``, manage answers ``cardStatus``
+    # (PENDING, ACTIVE, INACTIVE; the value after cancel is question A6).
+    status: str
+    description: str | None = None
+    currency: str | None = None
+    product_name: str | None = None
+    last4: str | None = None
+    masked_pan: str | None = None
+    # Card balance in minor units, when the answer carries one.
+    available_kobo: int | None = None
+    ledger_kobo: int | None = None
+    customer_id: str | None = None
+    account_id: str | None = None
+
+
+class CardTransferResult(BaseModel):
+    id: str
+    reference: str
+    status: CardTransferStatus
+    direction: CardTransferDirection | None = None
+    amount_kobo: int
+    failure_reason: str | None = None
+    card_id: str | None = None
+
+
+class CardPayment(BaseModel):
+    """One card payment (read model). Amounts are minor units as Anchor sends
+    them ("10000 means USD 100.00"); the service converts to naira once."""
+
+    id: str
+    card_id: str | None = None
+    # AUTHORIZED, SETTLED, VOIDED, REVERSED, REFUND_REQUESTED, REFUNDED, DECLINED
+    status: str
+    currency: str | None = None
+    amount_kobo: int
+    settled_kobo: int | None = None
+    refunded_kobo: int | None = None
+    reversed_kobo: int | None = None
+    merchant_name: str | None = None
+    merchant_category_code: str | None = None
+    merchant_country: str | None = None
+    decline_reason: str | None = None
+    transaction_date: str | None = None
+
+
+class RevealToken(BaseModel):
+    """A short lived pass the app uses to fetch card details straight from
+    Anchor. Held in memory only: never stored, logged or sent to Sentry."""
+
+    token: SecretStr
+    expires_at: str | None = None
+    expires_in_seconds: int | None = None
