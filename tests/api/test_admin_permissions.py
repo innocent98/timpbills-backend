@@ -131,6 +131,21 @@ GOLDEN = {
     ("POST", "/api/v1/admin/users/{user_id}/reactivate"): "users.restrict",
     ("POST", "/api/v1/admin/users/{user_id}/close"): "users.reactivate.request",
     ("POST", "/api/v1/admin/users/{user_id}/revoke-sessions"): "users.restrict",
+    # AML Task 6b: holds, flags, notes, timeline
+    ("GET", "/api/v1/admin/holds"): "payments.hold",
+    ("POST", "/api/v1/admin/holds"): "payments.hold",
+    ("GET", "/api/v1/admin/holds/{hold_ref}"): "payments.hold",
+    ("POST", "/api/v1/admin/holds/{hold_ref}/release"): "payments.hold",
+    ("POST", "/api/v1/admin/holds/{hold_ref}/block"): "payments.hold",
+    ("GET", "/api/v1/admin/payment-reviews"): "payments.hold",
+    ("POST", "/api/v1/admin/payment-reviews/{review_id}/end"): "payments.hold",
+    ("GET", "/api/v1/admin/wallet-holds"): "funds.hold",
+    ("POST", "/api/v1/admin/wallet-holds"): "funds.hold",
+    ("DELETE", "/api/v1/admin/wallet-holds/{hold_id}"): "funds.hold",
+    ("POST", "/api/v1/admin/transactions/{reference}/flag"): "payments.hold",
+    ("POST", "/api/v1/admin/notes"): "tx.view",
+    ("GET", "/api/v1/admin/notes"): "tx.view",
+    ("GET", "/api/v1/admin/users/{user_id}/timeline"): "users.view",
 }
 
 
@@ -175,6 +190,8 @@ REPRESENTATIVE = {
     "settings.view": ("GET", f"{API}/settings", None),
     "users.restrict": ("GET", f"{API}/users/{U}/access", None),
     "users.reactivate.request": ("POST", f"{API}/users/{U}/close", {"note": "abc"}),
+    "payments.hold": ("GET", f"{API}/holds", None),
+    "funds.hold": ("GET", f"{API}/wallet-holds", None),
 }
 
 

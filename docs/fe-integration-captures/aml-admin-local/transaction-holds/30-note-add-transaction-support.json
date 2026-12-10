@@ -1,0 +1,30 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/notes",
+    "headers": {
+      "X-CSRF-Token": "<csrf-token>"
+    },
+    "body": {
+      "target_type": "transaction",
+      "target_id": "202612100948TMP97c274C0W5Q49FCQ",
+      "body": "Customer called about this"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "a753d19d-9dff-4c67-bc91-7d612e4f8419",
+        "target_type": "transaction",
+        "target_id": "202612100948TMP97c274C0W5Q49FCQ",
+        "author_id": "c29dacff-b83e-4501-ae42-8b27c5eb3c8a",
+        "body": "Customer called about this",
+        "created_at": "2026-12-10T08:48:42.700138+00:00"
+      },
+      "error": null,
+      "request_id": "3d443a1225874d0d8cd81a197d7c5133"
+    }
+  }
+}
