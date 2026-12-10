@@ -459,6 +459,33 @@ async def test_held_purchase_leaves_no_row_no_debit_no_provider_call(db_session,
 
 
 @pytest.mark.asyncio
+async def test_released_purchase_covers_only_that_phone(db_session, monkeypatch):
+    """Opus review: a release for airtime to phone A must not let the same
+    amount through to phone B."""
+    from app.services import transaction_gate as gate_mod
+    from app.services.payment_hold_service import PaymentHoldService
+    from app.services.transaction_gate import TransferUnderReview
+
+    monkeypatch.setattr(gate_mod, "_alert", lambda *a, **k: None)
+    monkeypatch.setattr(gate_mod, "_notify_user", lambda *a, **k: None)
+    e = _env(db_session)
+    comp = _admin(db_session)
+    PaymentHoldService.place_review(db_session, actor=comp, user_id=e.user.id,
+                                    min_amount=None, reason_code="fraud_suspected", note=None)
+    db_session.commit()
+    with pytest.raises(TransferUnderReview) as exc:
+        await _airtime(e, "1000.00")
+    PaymentHoldService.release(db_session, actor=comp, ref=exc.value.details["reference"],
+                               reason="customer confirmed")
+    db_session.commit()
+    with pytest.raises(TransferUnderReview):
+        await e.svc.purchase_airtime(user_id=e.user.id, network="MTN", phone="08099999999",
+                                     amount_ngn=Decimal("1000.00"))
+    result = await _airtime(e, "1000.00")
+    assert result.tx.status == TransactionStatus.success
+
+
+@pytest.mark.asyncio
 async def test_wallet_hold_refuses_purchase_on_both_rails(db_session, _no_public_switch):
     from app.services.wallet_hold_service import WalletHoldService
     from app.services.wallet_service import InsufficientBalance

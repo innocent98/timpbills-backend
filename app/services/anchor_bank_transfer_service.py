@@ -302,6 +302,8 @@ class AnchorBankTransferService:
             user_id=user_id, rail="bank", amount=amount,
             counterparty_key=facts.bank_key(beneficiary.account_number),
             counterparty_name=beneficiary.account_name,
+            # The release matches the bank too, not only the 10 digits.
+            match_key=f"{facts.bank_key(beneficiary.account_number)}@{beneficiary.bank_code}",
         )
         src_id = m._deposit_account_id(user_id)
         if src_id is None:

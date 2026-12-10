@@ -20,16 +20,27 @@ transaction row, no debit, no Anchor call). Order:
    a released fingerprint: the reviewer already looked at this payment.
 
 Fail open for the rule gate, fail closed for stored restrictions (Global
-Constraints): an unexpected error inside the gate allows the payment and raises
-an ops alert, so an AML bug can never take payments down. Restrictions,
-suspensions and wallet holds are enforced elsewhere (``raise_if_spend_locked``,
-``available_balance``) and always fail closed.
+Constraints): a step-up policy or an AML rule that raises is skipped with an
+ops alert, so an AML bug can never take payments down. The admin stored facts
+(blocks, open holds, releases, payment reviews) fail CLOSED: if they cannot be
+read, the payment is refused with 503 ``PAYMENTS_UNAVAILABLE`` and nothing
+moves. Restrictions, suspensions and wallet holds are enforced elsewhere
+(``raise_if_spend_locked``, ``available_balance``) and also fail closed.
 
 Fingerprint = sha256(user, rail, amount, counterparty key). A release and a
 step-up grant are bound to it server side; neither depends on the idempotency
 key, so a resend after a PIN re-entry reuses them (backend-gaps 20.3), and
-each is single use (consumed in the same database transaction as the money
-write; a payment that fails before it commits gives it back).
+each is single use. The consumption is flushed, not committed, so it commits
+with the caller's first commit: a payment refused before that (a rollback)
+gives it back. A payment that fails AFTER the caller's first commit (a bill
+whose debit then finds too little money, an Anchor transfer refused after the
+row is written) has used it, and the customer needs a new release. This fails
+safe: the release can never pay twice.
+
+Bank transfers pass a ``match_key`` that adds the bank code to the
+fingerprint while ``counterparty_key`` stays the Task 6a account key shown to
+staff; purchases pass ``transaction_facts_service.bill_key`` (recipient and
+product).
 """
 
 from __future__ import annotations
@@ -61,6 +72,11 @@ NOT_ALLOWED_CODE = "TRANSFER_NOT_ALLOWED"
 NOT_ALLOWED_MESSAGE = "This transfer cannot be completed. Please contact support."
 STEP_UP_CODE = "STEP_UP_REQUIRED"
 STEP_UP_MESSAGE = "Confirm it is you to continue with this transfer."
+# The same code and copy as the Anchor rail being off: nothing moved, try later.
+UNAVAILABLE_CODE = "PAYMENTS_UNAVAILABLE"
+UNAVAILABLE_MESSAGE = (
+    "Payments are paused for a moment. No money left your account. Please try again shortly."
+)
 
 
 # ── refusals: subclasses of WalletSpendLocked, so every money endpoint that
@@ -87,6 +103,12 @@ class TransferNotAllowed(GateRefusal):
 
 class StepUpRequired(GateRefusal):
     status, code, message = 428, STEP_UP_CODE, STEP_UP_MESSAGE
+
+
+class GateUnavailable(GateRefusal):
+    """The admin stored facts could not be read: refuse (fail closed)."""
+
+    status, code, message = 503, UNAVAILABLE_CODE, UNAVAILABLE_MESSAGE
 
 
 # ── extension points ──────────────────────────────────────────────────────
@@ -144,6 +166,7 @@ class GateDecision:
 
 
 ALLOW = GateDecision("allow")
+UNAVAILABLE = GateDecision("unavailable")
 
 
 def fingerprint(user_id: UUID, rail: str, amount: Decimal, counterparty_key: str | None) -> str:
@@ -204,6 +227,7 @@ class TransactionGate:
         counterparty_key: str | None = None,
         counterparty_name: str | None = None,
         step_up_token: str | None = None,
+        match_key: str | None = None,
     ) -> GateDecision:
         """Decide. Writes a hold or a step-up grant and COMMITS it (the caller
         then raises, which rolls its own work back); an ``allow`` only flushes
@@ -217,12 +241,16 @@ class TransactionGate:
                     user_id=user_id, rail=rail, amount=amount,
                     counterparty_key=counterparty_key, counterparty_name=counterparty_name,
                     step_up_token=step_up_token, now=now,
+                    match_key=match_key or counterparty_key,
                 )
-        except Exception as exc:  # noqa: BLE001 - fail open (Global Constraints)
+        except Exception as exc:  # noqa: BLE001 - stored facts fail CLOSED
+            # Policies and rules already fail open inside ``_decide_once``; an
+            # error here means blocks, holds or reviews could not be read.
             self._after_commit.clear()
-            log.error("transaction_gate_error rail=%s err=%s", rail, type(exc).__name__)
-            _alert("transaction_gate_error", f"rail={rail} err={type(exc).__name__}")
-            return ALLOW
+            log.error("transaction_gate_unavailable rail=%s err=%s", rail, type(exc).__name__)
+            _alert("transaction_gate_unavailable", f"rail={rail} err={type(exc).__name__}",
+                   hint="Payments for this user are refused until the gate can read holds.")
+            return UNAVAILABLE
         if decision.outcome in ("hold", "step_up"):
             self._db.commit()
             # Only a hold this request created alerts and notifies, and only
@@ -238,6 +266,8 @@ class TransactionGate:
         decision = self.check(**kwargs)
         if decision.outcome == "allow":
             return
+        if decision.outcome == "unavailable":
+            raise GateUnavailable()
         if decision.outcome == "step_up":
             raise StepUpRequired({
                 "methods": decision.methods,
@@ -262,9 +292,9 @@ class TransactionGate:
 
     def _decide_once(
         self, *, user_id, rail, amount, counterparty_key, counterparty_name,
-        step_up_token, now, allow_release: bool = True,
+        step_up_token, now, match_key, allow_release: bool = True,
     ) -> GateDecision | None:
-        fp = fingerprint(user_id, rail, amount, counterparty_key)
+        fp = fingerprint(user_id, rail, amount, match_key)
         q = self._db.query(TransactionHold).filter(TransactionHold.fingerprint == fp)
 
         # 1. admin stored facts (never skippable by the customer)
@@ -296,7 +326,10 @@ class TransactionGate:
                 )
 
         # 2. the customer's own step-up policy
-        methods = sorted({m for p in self._policies for m in p.required(self._db, user_id, rail, amount, now)})
+        methods = sorted({
+            m for p in self._policies
+            for m in self._fail_open(p, lambda p=p: p.required(self._db, user_id, rail, amount, now), [])
+        })
         if methods:
             if not self._consume_step_up(user_id, fp, step_up_token, now):
                 return self._issue_step_up(user_id, fp, methods, now)
@@ -304,8 +337,10 @@ class TransactionGate:
         # 4. AML rules with action ``hold`` (a released payment was reviewed)
         if released is None:
             for rule in self._rules:
-                if rule.should_hold(self._db, user_id=user_id, rail=rail, amount=amount,
-                                    counterparty_key=counterparty_key, now=now):
+                if self._fail_open(rule, lambda r=rule: r.should_hold(
+                    self._db, user_id=user_id, rail=rail, amount=amount,
+                    counterparty_key=counterparty_key, now=now,
+                ), False):
                     return self._hold(
                         user_id=user_id, rail=rail, amount=amount, fp=fp,
                         counterparty_key=counterparty_key, counterparty_name=counterparty_name,
@@ -324,6 +359,19 @@ class TransactionGate:
         return ALLOW
 
     # ── helpers ───────────────────────────────────────────────────────────
+
+    def _fail_open(self, owner, fn, default):
+        """Run one policy or rule; an error skips it (fail open) with an
+        alert. Its own savepoint keeps a failed query from poisoning the
+        stored-facts work around it."""
+        try:
+            with self._db.begin_nested():
+                return fn()
+        except Exception as exc:  # noqa: BLE001 - fail open (Global Constraints)
+            name = getattr(owner, "code", None) or type(owner).__name__
+            log.error("transaction_gate_error part=%s err=%s", name, type(exc).__name__)
+            _alert("transaction_gate_error", f"part={name} err={type(exc).__name__}")
+            return default
 
     def _active_review(self, user_id: UUID, amount: Decimal, now: datetime) -> PaymentReview | None:
         rows = (
@@ -359,8 +407,10 @@ class TransactionGate:
             existing = (
                 self._db.query(TransactionHold)
                 .filter(TransactionHold.fingerprint == fp, TransactionHold.status == "pending")
-                .one()
+                .first()
             )
+            if existing is None:
+                return None  # decided in between: decide again
             return GateDecision("hold", hold_id=existing.id, hold_reference=existing.reference)
         log.info("payment_held hold=%s rail=%s source=%s", hold.reference, rail, source)
         self._after_commit.append((

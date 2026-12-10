@@ -61,13 +61,13 @@ def test_concurrent_spend_and_hold_never_overdraws(pg, race):
         uid = _user(s)
         admin_id = _admin(s).id
 
-        async def spend(r):
+        async def spend(r, uid=uid):
             r.sync()
             WalletService(db=r.session).debit(user_id=uid, amount=Decimal("800.00"),
                                               respect_holds=True)
             return "spent"
 
-        async def hold(r):
+        async def hold(r, uid=uid, admin_id=admin_id):
             actor = r.session.get(AdminUser, admin_id)
             r.sync()
             WalletHoldService.place(r.session, actor=actor, user_id=uid, amount="500.00",

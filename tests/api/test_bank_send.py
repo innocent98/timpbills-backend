@@ -505,8 +505,10 @@ async def test_wallet_shows_available_balance_and_neutral_hold(client, db_sessio
     r = await client.get("/api/v1/wallet", headers=headers)
     data = r.json()["data"]
     assert data["balance"] == "100000.00"
-    assert data["available_balance"] == "97000.00"
-    assert data["amount_on_hold"] == "2500.00"  # the silent hold is never named
+    # the silent hold is in neither field (it must not be inferable, N5) ...
+    assert data["available_balance"] == "97500.00"
+    assert data["amount_on_hold"] == "2500.00"
+    # ... but it is still enforced: spending into it gets the plain 402
     preview = await client.post(PREVIEW_URL, json=_body(_ben(db_session, client, sender),
                                                        amount="97000.01"), headers=headers)
     assert preview.status_code == 402 and _err(preview)["code"] == "INSUFFICIENT_BALANCE"

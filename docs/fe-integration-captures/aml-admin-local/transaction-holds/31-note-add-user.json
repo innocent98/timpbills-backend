@@ -1,0 +1,30 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/notes",
+    "headers": {
+      "X-CSRF-Token": "<csrf-token>"
+    },
+    "body": {
+      "target_type": "user",
+      "target_id": "97c274f1-435f-411b-a09e-a32e04b06988",
+      "body": "Called the customer"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "722868da-6d66-4b0d-aef5-44c08c1f3d15",
+        "target_type": "user",
+        "target_id": "97c274f1-435f-411b-a09e-a32e04b06988",
+        "author_id": "2888b88b-badb-40fa-a411-702105bb345b",
+        "body": "Called the customer",
+        "created_at": "2026-12-10T08:48:42.815648+00:00"
+      },
+      "error": null,
+      "request_id": "3efb9cab5a424db49ea0dfa343d1e6de"
+    }
+  }
+}

@@ -19,6 +19,7 @@ from app.services.notification_service import ACCESS_COPY, NotificationEvent
 from app.services.p2p_errors import p2p_money_http_error
 from app.services.payment_hold_service import PaymentHoldService
 from app.services.transaction_gate import (
+    GateUnavailable,
     NOT_ALLOWED_MESSAGE,
     STEP_UP_MESSAGE,
     UNDER_REVIEW_MESSAGE,
@@ -226,22 +227,85 @@ def test_decisions_are_audited(db_session, comp, user):
     assert actions == ["payment.review.place", "payment.release"]
 
 
-# ── fail open ───────────────────────────────────────────────────────────────
+# ── fail open for rules and policies, fail closed for stored facts ─────────
 
 
-def test_gate_error_allows_payment_and_alerts(db_session, comp, user, monkeypatch, _quiet):
+def test_stored_facts_error_refuses_the_payment(db_session, comp, user, monkeypatch, _quiet):
+    """Opus review: a block or a review that cannot be read must not let the
+    payment through. Refused with 503, nothing written, session usable."""
     _review(db_session, comp, user)
 
     def boom(*a, **k):
-        raise RuntimeError("rule bug")
+        raise RuntimeError("db hiccup")
 
     monkeypatch.setattr(TransactionGate, "_active_review", boom)
-    assert _check(db_session, user).outcome == "allow"
-    assert _quiet[-1][0] == "transaction_gate_error"
-    assert "rule bug" not in _quiet[-1][1]
+    assert _check(db_session, user).outcome == "unavailable"
+    with pytest.raises(GateUnavailable) as exc:
+        _enforce(db_session, user)
+    assert spend_locked_error(exc.value)[:2] == (503, "PAYMENTS_UNAVAILABLE")
+    assert _quiet[-1][0] == "transaction_gate_unavailable"
+    assert "db hiccup" not in _quiet[-1][1]
     assert _held(db_session) == []
-    # the session is still usable for the money write
     assert db_session.query(User).filter_by(id=user.id).one()
+
+
+class _BrokenRule:
+    code = "R99"
+
+    def should_hold(self, db, **kw):
+        raise RuntimeError("rule bug")
+
+
+class _BrokenPolicy:
+    def required(self, db, user_id, rail, amount, now):
+        raise RuntimeError("policy bug")
+
+
+def test_broken_rule_or_policy_is_skipped_and_alerted(db_session, user, _quiet):
+    d = _check(db_session, user, hold_rules=[_BrokenRule()], step_up_policies=[_BrokenPolicy()])
+    assert d.outcome == "allow"
+    kinds = [k for k, _ in _quiet]
+    assert kinds.count("transaction_gate_error") == 2
+    assert all("bug" not in detail for _, detail in _quiet)
+    # a working rule after the broken one still holds
+    d = _check(db_session, user, hold_rules=[_BrokenRule(), _Rule()])
+    assert d.outcome == "hold"
+
+
+def test_release_of_a_bank_payment_is_bound_to_the_bank_code(db_session, comp, user):
+    _review(db_session, comp, user)
+    gate = lambda code: TransactionGate(db_session, now=T0)  # noqa: E731
+    with pytest.raises(TransferUnderReview) as exc:
+        gate("A").enforce(user_id=user.id, rail="bank", amount=Decimal("1000.00"),
+                          counterparty_key="bank:" + "a" * 32, match_key="bank:" + "a" * 32 + "@000014")
+    PaymentHoldService.release(db_session, actor=comp, ref=exc.value.details["reference"],
+                               reason="checked with customer", now=T0)
+    db_session.commit()
+    other_bank = gate("B").check(user_id=user.id, rail="bank", amount=Decimal("1000.00"),
+                                 counterparty_key="bank:" + "a" * 32,
+                                 match_key="bank:" + "a" * 32 + "@000016")
+    assert other_bank.outcome == "hold"
+    same = gate("A").check(user_id=user.id, rail="bank", amount=Decimal("1000.00"),
+                           counterparty_key="bank:" + "a" * 32,
+                           match_key="bank:" + "a" * 32 + "@000014")
+    assert same.outcome == "allow"
+
+
+def test_bill_key_separates_recipient_and_product():
+    from app.db.models._enums import TransactionType
+    from app.services.transaction_facts_service import bill_key
+
+    a = bill_key(TransactionType.airtime, {"network": "MTN", "phone": "08000000001"})
+    assert a.startswith("bill:") and len(a) == 37 and "08000000001" not in a
+    assert a == bill_key(TransactionType.airtime, {"network": "mtn", "phone": " 08000000001"})
+    assert a != bill_key(TransactionType.airtime, {"network": "MTN", "phone": "08000000002"})
+    assert a != bill_key(TransactionType.data, {"network": "MTN", "phone": "08000000001"})
+    m = {"service_id": "ikeja-electric", "meter_number": "1234", "meter_type": "prepaid"}
+    assert bill_key(TransactionType.electricity, m) != bill_key(
+        TransactionType.electricity, {**m, "meter_number": "1235"})
+    # receipt-only fields never change the key
+    assert bill_key(TransactionType.electricity, m) == bill_key(
+        TransactionType.electricity, {**m, "customer_name": "X"})
 
 
 # ── customer step-up (N18 extension point) ──────────────────────────────────

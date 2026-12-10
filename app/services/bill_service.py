@@ -90,6 +90,7 @@ from app.integrations.vtpass.schemas import (
     ServiceCatalog,
     SmartcardValidation,
 )
+from app.services import transaction_facts_service as facts
 from app.services.anchor_money_errors import (
     AccountFrozen,
     BalanceMoving,
@@ -1744,6 +1745,7 @@ class BillService:
         # available-balance checks of the debit itself.
         TransactionGate(self._db).enforce(
             user_id=user_id, rail=tx_type.value, amount=amount,
+            counterparty_key=facts.bill_key(tx_type, meta),
         )
 
         # 1. Create the tx (pending). Commits immediately. ``amount`` is the

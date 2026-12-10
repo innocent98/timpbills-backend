@@ -1,4 +1,5 @@
 """Wallet holds and the gate on the real money paths (AML plan Task 6b)."""
+# ruff: noqa: F811  (pytest fixtures imported from the P2P test module)
 
 from datetime import timedelta
 from decimal import Decimal
