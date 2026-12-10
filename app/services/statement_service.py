@@ -54,8 +54,19 @@ _LABELS = {
     T.bank_transfer: "Bank transfer",
     T.transfer_fee: "Transfer fee",
     T.levy: "Levy",
+    T.card_fee: "Card fee",
+    T.card_fee_refund: "Card fee refund",
+    T.card_funding: "Added to card",
+    T.card_unfunding: "Moved from card",
 }
-_CREDITS = {T.wallet_funding, T.p2p_received, T.reward, T.refund}
+_CREDITS = {
+    T.wallet_funding,
+    T.p2p_received,
+    T.reward,
+    T.refund,
+    T.card_fee_refund,
+    T.card_unfunding,
+}
 # Totals: what the app calls money in / out. Refund credits and failed or
 # refunded originals are listed but left out of the totals (they cancel out).
 _TOTAL_CREDITS = {T.wallet_funding, T.p2p_received, T.reward}

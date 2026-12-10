@@ -9,6 +9,7 @@ from app.db.models.anchor_counterparty import AnchorCounterparty  # noqa: F401
 from app.db.models.anchor_nip_transfer import AnchorNipTransfer  # noqa: F401
 from app.db.models.anchor_notice_send import AnchorNoticeSend  # noqa: F401
 from app.db.models.anchor_wallet_migration import AnchorWalletMigration  # noqa: F401
+from app.db.models.card import Card, CardPayment, CardPaymentReport, CardTransfer  # noqa: F401
 from app.db.models.epin_pack import EpinPack  # noqa: F401
 from app.db.models.favourite import Favourite  # noqa: F401
 from app.db.models.inbox_notification import InboxNotification  # noqa: F401

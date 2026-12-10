@@ -57,6 +57,9 @@ COUNTED_TYPES: tuple[TransactionType, ...] = (
     TransactionType.p2p_sent,
     TransactionType.bank_transfer,
     TransactionType.betting_funding,
+    # Adding money to a virtual card is money leaving the wallet (decision C8).
+    # Moving it back (card_unfunding) uses no limit.
+    TransactionType.card_funding,
 )
 COUNTED_STATUSES = (
     TransactionStatus.pending,

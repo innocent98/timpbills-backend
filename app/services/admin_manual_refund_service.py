@@ -75,6 +75,26 @@ def check_refundable(
             },
         )
 
+    # Card money is settled only by the card services: the fee is refunded once
+    # by the create flow, funding and unfunding by Anchor's card transfer
+    # outcome. A manual refund would pay the user twice.
+    if tx.type in (
+        TransactionType.card_fee,
+        TransactionType.card_fee_refund,
+        TransactionType.card_funding,
+        TransactionType.card_unfunding,
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "SETTLED_BY_CARD_SERVICE",
+                "message": (
+                    "Card fees and money moved to or from a card are settled only by "
+                    "the card service. Check the card instead."
+                ),
+            },
+        )
+
     # Bank transfers settle only through Anchor (settle_nip, the NIP sweep and
     # the orphan-fee sweep own every refund of the amount, the fee and the
     # stamp duty). A manual refund would stack on Anchor's own outcome: a

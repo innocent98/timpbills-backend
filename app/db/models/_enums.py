@@ -33,6 +33,12 @@ class TransactionType(str, enum.Enum):
     transfer_fee   = "transfer_fee"
     levy           = "levy"
     migration      = "migration"
+    # Virtual cards (plan 2026-12-10-virtual-cards, 4.2). Card payments are
+    # not transactions: they spend the card balance, not the wallet.
+    card_fee        = "card_fee"
+    card_fee_refund = "card_fee_refund"
+    card_funding    = "card_funding"
+    card_unfunding  = "card_unfunding"
 
 
 class VirtualAccountStatus(str, enum.Enum):

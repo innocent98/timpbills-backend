@@ -90,6 +90,28 @@ EDITABLE_SETTINGS: dict[str, SettingSpec] = {
         choices=("off", "shadow", "live"),
         request_permission="aml.rules.request", approve_permission="aml.rules.approve",
     ),
+    # Virtual cards (plan 2026-12-10-virtual-cards, decisions C3, C5, C6). Read
+    # through ``card_settings``; a bad stored value falls back to the default.
+    "cards_enabled": SettingSpec(
+        "bool", "false", "Virtual cards are open to users (create, fund, reveal)",
+    ),
+    "card_creation_fee": SettingSpec(
+        "decimal", "1000.00", "One time fee to create a virtual card (NGN)",
+        min=Decimal("0"), max=Decimal("10000"),
+    ),
+    "card_monthly_funding_limit": SettingSpec(
+        "decimal", "200000.00", "Most a user can add to their card in a calendar month (NGN)",
+        min=Decimal("1000"), max=Decimal("5000000"),
+    ),
+    "card_min_funding": SettingSpec(
+        "decimal", "100.00", "Smallest amount a user can add to their card (NGN)",
+        min=Decimal("100"), max=Decimal("10000"),
+        ordered=(("card_monthly_funding_limit", "le"),),
+    ),
+    "card_min_tier": SettingSpec(
+        "enum", "tier_2", "Lowest KYC tier that may hold a virtual card",
+        choices=("tier_2", "tier_3"),
+    ),
 }
 # ``aml_sla_*`` keys are registered by the cases PR (Task 8), when their meaning
 # exists; registering them here now would be guessing.
