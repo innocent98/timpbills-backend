@@ -6,7 +6,7 @@ The contract for the app's Earn tab (C5). It grows with each backend step; each 
 |---|---|---|
 | C2 | Cashback accrues on successful bills into the user's Earn pot | Shipped, **no endpoint yet** |
 | C3 | `POST /earn/move`, cashback removed when a bill is refunded | Shipped, verified on the local app (staging below when deployed) |
-| C4 | `GET /earn`, `POST /earn/tasks/{id}/claim`, referral milestones | Not shipped |
+| C4 | `GET /earn`, `POST /earn/tasks/{id}/claim`, referral milestones, referral transfer rule | Shipped, verified on the local app (staging below when deployed) |
 
 ## C2: what changes for the app
 
@@ -28,7 +28,7 @@ Success, 200 (`captures/05-move-success.json`, verbatim):
 {
   "success": true,
   "data": {
-    "reference": "202612100948TMPd0d718Y76SMAED28",
+    "reference": "202612100957TMPd0d718ABND96ERE8",
     "status": "success",
     "amount": "1117.50",
     "count": 3,
@@ -39,7 +39,7 @@ Success, 200 (`captures/05-move-success.json`, verbatim):
     }
   },
   "error": null,
-  "request_id": "34209858460e4f2f8d2e39d5168da3c5"
+  "request_id": "a3ab3d6e2bef4635808f8910ea8dd193"
 }
 ```
 - `amount` and every `moved` value are strings with two decimals. `moved` always has all three keys, `"0.00"` when empty.
@@ -88,7 +88,7 @@ One `reward` transaction appears in the history (`08-transaction-detail-earnings
 "meta": {
   "kind": "cashback",
   "title": "Cashback reversed",
-  "earning_id": "7e657b05-b92e-443b-b496-c12343f0da7c"
+  "earning_id": "f11d9739-2784-473b-b96c-87f9dcdd3abd"
 }
 ```
 **UX the app must surface:** show this row as a debit titled from `meta.title`, near the refund it belongs to. Without that title users read it as an unexplained charge. The refund itself is the usual `type: "refund"` row with `meta.original_reference`.
@@ -102,8 +102,8 @@ In the local capture the refund and the clawback step ran in process (`09-refund
   "month": "2026-12",
   "cashback_given_ngn": "17.50",
   "cashback_moved_ngn": "17.50",
-  "commission_earned_ngn": "70.00",
-  "cashback_share_of_commission": 0.25,
+  "commission_earned_ngn": "175.00",
+  "cashback_share_of_commission": 0.1,
   "cashback_alarm_share": 0.5,
   "marketing_paid_ngn": "1100.00",
   "marketing_budget_ngn": "500000.00",
@@ -111,6 +111,267 @@ In the local capture the refund and the clawback step ran in process (`09-refund
 }
 ```
 The line to draw is "cashback paid vs commission earned": `cashback_given_ngn` against `commission_earned_ngn`. `cashback_share_of_commission` is `null` when no commission was earned this month. `alarms` holds `"cashback_over_commission_share"` and/or `"marketing_over_budget"` when raised; show them as warnings. Amounts are strings, the two shares are numbers.
+
+## C4: the Earn tab (`GET /earn`) and weekly tasks
+
+### `GET /earn`: the whole screen in one call
+
+**When:** the user opens the Earn tab, comes back to it (focus), pulls to refresh, and after every move or claim. There is no need to poll: nothing on this screen changes faster than the hourly Earn sweep, except through the user's own actions.
+
+`GET /api/v1/earn`. Auth: bearer token (full auth gates). No body. Rate limit 60 a minute per user.
+
+200 before any task is done (`captures/13-earn-view-before-tasks.json`, verbatim):
+```json
+{
+  "success": true,
+  "data": {
+    "totals": {
+      "cashback": "0.00",
+      "referral": "0.00",
+      "bonus": "0.00",
+      "total": "0.00"
+    },
+    "can_move": false,
+    "cashback_enabled": true,
+    "cashback_lines": [
+      {
+        "service": "airtime_data",
+        "text": "Airtime and data: up to 2% of what you pay, up to ₦200 a day."
+      },
+      {
+        "service": "electricity",
+        "text": "Electricity: up to ₦50 on each token of ₦5,000 or more."
+      },
+      {
+        "service": "cable",
+        "text": "Cable TV: up to 1% on each renewal."
+      },
+      {
+        "service": "all",
+        "text": "Paid into Earn when the payment succeeds. Removed if it is reversed or refunded."
+      }
+    ],
+    "referral": {
+      "enabled": true,
+      "code": "WQNFSS",
+      "invited": 0,
+      "joined": 0,
+      "per_friend": "100.00",
+      "friend_gets": "50.00",
+      "earned_total": "0.00",
+      "milestones": [
+        {
+          "count": 1,
+          "reward": "100.00",
+          "reached": false,
+          "bonus": false,
+          "paid": false
+        },
+        {
+          "count": 3,
+          "reward": "3000.00",
+          "reached": false,
+          "bonus": true,
+          "paid": false
+        },
+        {
+          "count": 5,
+          "reward": "5000.00",
+          "reached": false,
+          "bonus": true,
+          "paid": false
+        },
+        {
+          "count": 10,
+          "reward": "15000.00",
+          "reached": false,
+          "bonus": true,
+          "paid": false
+        }
+      ],
+      "next_text": "1 more friend to reach ₦100",
+      "rules": [
+        "You get ₦100 when a friend signs up with your code and pays a bill of ₦1,000 or more.",
+        "Your friend gets ₦50 at the same time.",
+        "Milestone bonuses go into Earn when you reach 3, 5 and 10 friends who qualify.",
+        "Each person can only be referred once."
+      ]
+    },
+    "tasks_enabled": true,
+    "tasks": [
+      {
+        "id": "first_transfer",
+        "title": "Make your first transfer",
+        "reward": "50.00",
+        "state": "start"
+      }
+    ],
+    "tasks_progress": "0/1",
+    "week": "2026-W50",
+    "tasks_reset_at": "2026-12-13T23:00:00Z"
+  },
+  "error": null,
+  "request_id": "e7abbdffd751481ba5f399f906d323ce"
+}
+```
+
+How to draw it:
+
+| Field | Meaning | App action |
+|---|---|---|
+| `totals` | What is in the pot now, by header bucket, plus `total`. Strings, two decimals | Header amounts. Bonus money (task rewards and milestone bonuses) is in `bonus` |
+| `can_move` | `total > 0` | Enable **Move to balance** only when true |
+| `cashback_enabled` | `CASHBACK_ENABLED` for this environment | When false, `cashback_lines` is `[]`: hide the cashback card |
+| `cashback_lines[]` | One line per cashback group, generated from the live cashback rules, then one closing line (`service: "all"`) | Render each `text` as is, in order. Never build or hardcode a rate in the app |
+| `referral` | The referral card (below) | |
+| `tasks_enabled` | `TASKS_ENABLED` for this environment | When false, `tasks` is `[]` and milestone bonuses are not shown: hide the tasks card |
+| `tasks[]`, `tasks_progress` | This week's tasks, and `"claimed/listed"` as a string, e.g. `"0/1"` | Progress label |
+| `week`, `tasks_reset_at` | ISO week of the Lagos week, and when it ends (Monday 00:00 Lagos, as UTC with `Z`) | "Resets Monday"; refresh after this instant |
+
+**Deliberate gap from the design handoff (flag to design):** the handoff's Earn tab shows fixed cashback rates as promises. The backend sends **"up to"** lines instead, because each bill's cashback is also capped at half of what our provider pays us on that bill (C2), so a fixed rate would sometimes be a promise the engine does not keep. The lines are generated from the same rules the engine pays from, so the screen can never promise more than is paid. Use `cashback_lines[].text` verbatim; do not copy rate text from the handoff. Card cashback is off and has no line.
+
+**Field traps:**
+- `totals.referral` is `"0.00"` today. The reward for each friend still goes **straight to the balance** through the existing referral flow (a `reward` history row with `meta.referral_id`), not into the pot. The lifetime total of those rewards is `referral.earned_total`. Do not add the two together.
+- `tasks[].locked_text` is **present only when `state` is `"locked"`**, and absent otherwise (not `null`).
+- `referral.milestones[0]` (`count: 1`, `bonus: false`) is the per friend reward paid to the balance. The others (`bonus: true`) are milestone bonuses paid into the pot. Every item has the same keys.
+- `referral.invited` counts everyone who signed up with the code (except voided referrals); `joined` counts only friends who qualified and were paid for. `joined` drives the milestones.
+
+### The referral card
+
+After three friends qualified and the milestone step ran (`captures/20-earn-view-after-milestone.json`, `data.referral`, verbatim; the friends were seeded referral rows, so `earned_total` is `"0.00"`):
+```json
+{
+  "enabled": true,
+  "code": "WQNFSS",
+  "invited": 3,
+  "joined": 3,
+  "per_friend": "100.00",
+  "friend_gets": "50.00",
+  "earned_total": "0.00",
+  "milestones": [
+    {
+      "count": 1,
+      "reward": "100.00",
+      "reached": true,
+      "bonus": false,
+      "paid": true
+    },
+    {
+      "count": 3,
+      "reward": "3000.00",
+      "reached": true,
+      "bonus": true,
+      "paid": true
+    },
+    {
+      "count": 5,
+      "reward": "5000.00",
+      "reached": false,
+      "bonus": true,
+      "paid": false
+    },
+    {
+      "count": 10,
+      "reward": "15000.00",
+      "reached": false,
+      "bonus": true,
+      "paid": false
+    }
+  ],
+  "next_text": "2 more friends to reach ₦5,000",
+  "rules": [
+    "You get ₦100 when a friend signs up with your code and pays a bill of ₦1,000 or more.",
+    "Your friend gets ₦50 at the same time.",
+    "Milestone bonuses go into Earn when you reach 3, 5 and 10 friends who qualify.",
+    "Each person can only be referred once."
+  ]
+}
+```
+and in the same response the 3 friend bonus is in the pot:
+```json
+"totals": {
+  "cashback": "0.00",
+  "referral": "0.00",
+  "bonus": "3050.00",
+  "total": "3050.00"
+}
+```
+
+- `code`: the user's referral code for the share sheet.
+- `milestones[]`: the strip. `reached` is true once `joined >= count`; `paid` is true once the bonus is in the pot.
+- `next_text` and `rules[]`: render verbatim. They are generated from the live settings, so they always match what is paid.
+
+**UX the app must surface:** milestone bonuses are added by the hourly Earn sweep, so a milestone can show `reached: true, paid: false` for up to an hour. Show it as "on its way", not as missing. The same delay applies to the friend's reward when the referral rule is the transfer rule (below).
+
+**Which action qualifies a friend** is a backend setting (`REFERRAL_TRIGGER`), and `rules[0]` always states the active rule:
+- `bill` (default, today's rule): the friend's first bill of ₦1,000 or more. Paid at once.
+- `transfer` (the handoff's rule): the friend's first transfer of ₦5,000 or more **to someone else**, within 30 days of signing up. Paid by the hourly sweep, so up to an hour later.
+- `both`: whichever comes first.
+
+### Weekly tasks
+
+Each task can be claimed once per Lagos week. Only tasks whose feature exists are listed: today that is **Make your first transfer** (₦50). The handoff's Night Shield and savings pocket tasks are not listed until those features ship, so lay the card out for a variable number of tasks.
+
+| `state` | Meaning | App action |
+|---|---|---|
+| `start` | Not done this week | Button "Start": open Send money |
+| `claim` | Done this week, not claimed | Button "Claim ₦50" (amount from `reward`): `POST .../claim` |
+| `claimed` | Reward is in the pot this week | Done tick, no button |
+| `locked` | Done, but the account cannot earn task rewards yet | Show `locked_text`, no button |
+
+"Make your first transfer" counts a successful transfer this week **to someone else**: another Timpbills user, or a bank account whose name is not the user's own. Sending money to the user's own bank account does not count, so the task stays on `start`; say "Send money to someone else" in the task's helper text.
+
+A done task on an account with no verified BVN, or opened less than 24 hours ago (`captures/21-earn-view-task-locked.json`, `data.tasks`, verbatim):
+```json
+[
+  {
+    "id": "first_transfer",
+    "title": "Make your first transfer",
+    "reward": "50.00",
+    "state": "locked",
+    "locked_text": "Verify your BVN to earn task rewards."
+  }
+]
+```
+
+### `POST /earn/tasks/{task_id}/claim`
+
+`POST /api/v1/earn/tasks/first_transfer/claim`. Auth: bearer token (full auth gates). No body, **no `Idempotency-Key`**: a claim can only succeed once per task per week (the database enforces it), so a retry after a lost response returns `EARN_TASK_ALREADY_CLAIMED`; treat that as done and refresh `GET /earn`. Rate limit 20 a minute.
+
+Success, 200 (`captures/16-claim-success.json`, verbatim):
+```json
+{
+  "success": true,
+  "data": {
+    "task_id": "first_transfer",
+    "reward": "50.00",
+    "state": "claimed",
+    "week": "2026-W50",
+    "totals": {
+      "cashback": "0.00",
+      "referral": "0.00",
+      "bonus": "50.00",
+      "total": "50.00"
+    }
+  },
+  "error": null,
+  "request_id": "2de68f8530634e20bc08ee2c17995a0d"
+}
+```
+`totals` is the pot after the claim, so the header can update without waiting for `GET /earn`.
+
+| Status | `error.code` | `error.message` | When | App action |
+|---|---|---|---|---|
+| 422 | `EARN_TASK_NOT_DONE` | `Complete this task first.` | the task is not done this week (`14`) | refresh; the state should be `start` |
+| 422 | `EARN_TASK_NOT_ELIGIBLE` | `Verify your BVN to earn task rewards.` | no verified BVN (`22`) | show the message; offer BVN verification |
+| 422 | `EARN_TASK_NOT_ELIGIBLE` | `Task rewards start 24 hours after you open your account.` | account under 24 hours old | show the message. **Not captured live**; string from `app/services/earn_program.py`, covered by tests |
+| 409 | `EARN_TASK_ALREADY_CLAIMED` | `You have claimed this task this week.` | already claimed this week, including a retried claim (`17`) | treat as done; refresh |
+| 404 | `EARN_TASK_NOT_FOUND` | `This task is not available.` | unknown task, or a task whose feature is not live (`18`) | bug or stale screen: refresh |
+| 409 | `EARN_TASKS_OFF` | `Weekly tasks are not available right now.` | tasks are switched off for this environment | hide the tasks card. **Not captured live** (the capture run had tasks on); string from the service, covered by an API test |
+
+Captures that were not live API calls, each with a `note` in the file:
+- `19-milestone-bonus-in-process.json`: the milestone step of the sweep, run twice in process (one bonus, then none).
+- The customer's verified BVN and account age were set in the DB, and the transfer that completes the task was written in process as a successful `bank_transfer` row (outbound transfers need the Anchor sandbox). Every `GET /earn` and claim call is a live API answer.
 
 ## Verification
 
@@ -124,3 +385,11 @@ The line to draw is "cashback paid vs commission earned": `cashback_given_ngn` a
 | Cashback removed on refund, clawback row | Partly | Refund and sweep ran in process; the clawback row is a live API answer (`10`) |
 | Admin overview `earn` line | Yes, local app | `12` |
 | Cashback amounts from real VTPass commission | No (local fake has none) | Staging capture once deployed with `CASHBACK_ENABLED` |
+| `GET /earn`: totals, cashback lines, referral card, tasks | Yes, local app | `13`, `15`, `20`, `21` |
+| Cashback lines from the seeded rules | Yes, local app | `13`; also pinned by a test against the migration seed |
+| `GET /earn` with the flags off | No | The run had both flags on; shape from `tests/api/test_earn_view.py` (`cashback_lines: []`, `tasks: []`) |
+| Task claim: success, already claimed, not done, unknown, not eligible (BVN) | Yes, local app | `14`, `16` to `18`, `22` |
+| `EARN_TASKS_OFF`, the 24 hour lock message | No | Strings from the service; covered by tests |
+| Task done by a real outbound transfer | Partly | The transfer row was written in process; the claim on it is live |
+| Milestone bonus | Partly | Sweep step ran in process (`19`); its effect on `GET /earn` is live (`20`) |
+| Referral credited on the friend's transfer (`REFERRAL_TRIGGER=transfer`) | No | Runs in the hourly sweep through the existing referral credit; covered by tests. Staging capture pending |

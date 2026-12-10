@@ -3,7 +3,7 @@
     "method": "POST",
     "path": "/api/v1/earn/move",
     "headers": {
-      "Idempotency-Key": "28bffb33-635b-40bf-8f53-b3a87c855107"
+      "Idempotency-Key": "39499fa4-f993-4aad-9f4a-795e96acf7f5"
     },
     "body": null
   },
@@ -12,7 +12,7 @@
     "body": {
       "success": true,
       "data": {
-        "reference": "202612100948TMPd0d718Y76SMAED28",
+        "reference": "202612100957TMPd0d718ABND96ERE8",
         "status": "success",
         "amount": "1117.50",
         "count": 3,
@@ -23,7 +23,7 @@
         }
       },
       "error": null,
-      "request_id": "34209858460e4f2f8d2e39d5168da3c5"
+      "request_id": "a3ab3d6e2bef4635808f8910ea8dd193"
     }
   }
 }

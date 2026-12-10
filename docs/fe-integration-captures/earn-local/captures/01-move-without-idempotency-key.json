@@ -10,7 +10,7 @@
     "body": {
       "success": false,
       "data": null,
-      "request_id": "39d18cc2280444738e5431a80c4f59cc",
+      "request_id": "517b55ac83bc49129eea1b2824807344",
       "error": {
         "code": "IDEMPOTENCY_KEY_REQUIRED",
         "message": "Idempotency-Key header required for this endpoint",

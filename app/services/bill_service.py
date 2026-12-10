@@ -2315,6 +2315,11 @@ def _maybe_credit_referral(
             return
 
         settings_svc = AppSettingService(db=db, ttl_seconds=0)
+        # Earn C4: with the handoff's transfer rule only, a bill no longer
+        # qualifies a referral (the hourly Earn sweep credits on the transfer).
+        trigger = (settings_svc.get_str("REFERRAL_TRIGGER", default="bill") or "bill").lower()
+        if trigger == "transfer":
+            return
         # Spec default is 1000; missing → assume the canonical default
         # rather than raising. ops can override mid-flight without redeploy.
         min_naira = settings_svc.get_decimal(

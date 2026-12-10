@@ -1,0 +1,103 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/earn",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "totals": {
+          "cashback": "0.00",
+          "referral": "0.00",
+          "bonus": "0.00",
+          "total": "0.00"
+        },
+        "can_move": false,
+        "cashback_enabled": true,
+        "cashback_lines": [
+          {
+            "service": "airtime_data",
+            "text": "Airtime and data: up to 2% of what you pay, up to \u20a6200 a day."
+          },
+          {
+            "service": "electricity",
+            "text": "Electricity: up to \u20a650 on each token of \u20a65,000 or more."
+          },
+          {
+            "service": "cable",
+            "text": "Cable TV: up to 1% on each renewal."
+          },
+          {
+            "service": "all",
+            "text": "Paid into Earn when the payment succeeds. Removed if it is reversed or refunded."
+          }
+        ],
+        "referral": {
+          "enabled": true,
+          "code": "WQNFSS",
+          "invited": 0,
+          "joined": 0,
+          "per_friend": "100.00",
+          "friend_gets": "50.00",
+          "earned_total": "0.00",
+          "milestones": [
+            {
+              "count": 1,
+              "reward": "100.00",
+              "reached": false,
+              "bonus": false,
+              "paid": false
+            },
+            {
+              "count": 3,
+              "reward": "3000.00",
+              "reached": false,
+              "bonus": true,
+              "paid": false
+            },
+            {
+              "count": 5,
+              "reward": "5000.00",
+              "reached": false,
+              "bonus": true,
+              "paid": false
+            },
+            {
+              "count": 10,
+              "reward": "15000.00",
+              "reached": false,
+              "bonus": true,
+              "paid": false
+            }
+          ],
+          "next_text": "1 more friend to reach \u20a6100",
+          "rules": [
+            "You get \u20a6100 when a friend signs up with your code and pays a bill of \u20a61,000 or more.",
+            "Your friend gets \u20a650 at the same time.",
+            "Milestone bonuses go into Earn when you reach 3, 5 and 10 friends who qualify.",
+            "Each person can only be referred once."
+          ]
+        },
+        "tasks_enabled": true,
+        "tasks": [
+          {
+            "id": "first_transfer",
+            "title": "Make your first transfer",
+            "reward": "50.00",
+            "state": "claim"
+          }
+        ],
+        "tasks_progress": "0/1",
+        "week": "2026-W50",
+        "tasks_reset_at": "2026-12-13T23:00:00Z"
+      },
+      "error": null,
+      "request_id": "03078db42db04f418e600b1dcc517d75"
+    }
+  },
+  "note": "A successful \u20a62,000 bank transfer to another person's account this week was written in process just before this call (outbound transfers need the Anchor sandbox)."
+}

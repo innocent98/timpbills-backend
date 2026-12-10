@@ -17,6 +17,13 @@ What is NOT a live API call, and why (each is printed in the capture's "note"):
 * The refund after the move is made in process with ``credit_refund_ex``, the
   exact function the admin refund endpoint calls (that endpoint needs a TOTP
   step up this script does not drive). The clawback sweep then runs in process.
+* C4: the customer's verified BVN and a 3 day old account are set in the DB
+  (the KYC journey needs the live identity provider). The bank transfer that
+  completes "Make your first transfer" is written in process as a successful
+  ``bank_transfer`` row, because outbound transfers need the Anchor sandbox.
+  The friends behind the milestone bonus are seeded referral rows, and the
+  milestone step of the hourly Earn sweep runs in process. Every GET /earn and
+  claim call is live. TASKS_ENABLED=true for the run.
 """
 
 import json
@@ -24,6 +31,7 @@ import pathlib
 import secrets
 import sys
 import uuid
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import httpx
@@ -31,13 +39,17 @@ import pyotp
 
 from app.core.security import hash_password, hash_pin
 from app.db.models.admin_user import AdminRole, AdminUser
+from app.db.models._enums import TransactionStatus, TransactionType
 from app.db.models.earning import CashbackRule, Earning
+from app.db.models.referral import Referral, ReferralStatus
 from app.db.models.transaction import Transaction
 from app.db.models.user import KycLevel, User
 from app.db.models.wallet import Wallet
 from app.db.session import SessionLocal
+from app.services.earn_program import EarnProgram
 from app.services.earn_service import EarnService
 from app.services.refund_router import credit_refund_ex
+from app.services.transaction_service import TransactionService
 
 ROOT = sys.argv[1].rstrip("/") + "/api/v1"
 OUT = pathlib.Path(__file__).parent / "captures"
@@ -244,3 +256,84 @@ cust.req("transactions-list-latest", "GET", "/transactions?limit=4")
 # ── C3: admin overview earn line ───────────────────────────────────────
 boss = Admin("boss@earn.example.com", AdminRole.superadmin)
 boss.req("admin-overview-earn-line", "GET", "/overview?days=7")
+
+
+# ── C4: GET /earn, weekly tasks, referral milestones ───────────────────
+
+
+def make_ready(user_id, *, verified=True, age_days=3):
+    """Verified BVN and account age, set in the DB (see the module notes)."""
+    db = SessionLocal()
+    u = db.get(User, user_id)
+    u.bvn_bidx = uuid.uuid4().hex if verified else None
+    u.created_at = datetime.now(UTC) - timedelta(days=age_days)
+    # Earlier runs' capture transfers would count for this week: age them out.
+    db.query(Transaction).filter(
+        Transaction.user_id == user_id, Transaction.type == TransactionType.bank_transfer
+    ).update({"created_at": datetime.now(UTC) - timedelta(days=30)})
+    db.commit()
+    db.close()
+
+
+def transfer_this_week(user_id, name="Chidi Eze"):
+    db = SessionLocal()
+    svc = TransactionService(db=db)
+    t = svc.create(user_id=user_id, type=TransactionType.bank_transfer, amount=Decimal("2000.00"),
+                   meta={"account_name": name, "bank_name": "Example Bank"})
+    svc.transition(t, to_status=TransactionStatus.processing, reason="capture")
+    svc.transition(t, to_status=TransactionStatus.success, reason="capture")
+    db.commit()
+    db.close()
+
+
+make_ready(cust.id)
+db = SessionLocal()
+db.query(Referral).filter(Referral.referrer_user_id == cust.id).delete()
+db.commit()
+db.close()
+cust.req("earn-view-before-tasks", "GET", "/earn")
+cust.req("claim-before-the-transfer", "POST", "/earn/tasks/first_transfer/claim")
+transfer_this_week(cust.id)
+cust.req("earn-view-task-ready", "GET", "/earn",
+         note="A successful ₦2,000 bank transfer to another person's account this week was "
+              "written in process just before this call (outbound transfers need the Anchor "
+              "sandbox).")
+cust.req("claim-success", "POST", "/earn/tasks/first_transfer/claim")
+cust.req("claim-again-same-week", "POST", "/earn/tasks/first_transfer/claim")
+cust.req("claim-unknown-task", "POST", "/earn/tasks/night_shield/claim")
+
+# Three friends who qualified: the 3 friend milestone bonus.
+db = SessionLocal()
+for i in range(3):
+    email = f"friend{i}@earn.example.com"
+    old = db.query(User).filter(User.email == email).first()
+    if old is not None:
+        db.query(Referral).filter(Referral.referee_user_id == old.id).delete()
+        db.delete(old)
+        db.commit()
+    f = User(email=email, phone=f"+23480000004{i:02d}", full_name=f"Friend {i}",
+             password_hash=hash_password(PW), referred_by_user_id=cust.id)
+    db.add(f)
+    db.commit()
+    db.add(Referral(referrer_user_id=cust.id, referee_user_id=f.id,
+                    code_used=db.get(User, cust.id).referral_code, status=ReferralStatus.credited))
+    db.commit()
+made = EarnProgram(db).award_milestones(cust.id)
+again = EarnProgram(db).award_milestones(cust.id)
+note_only(
+    "milestone-bonus-in-process",
+    "Three referral rows in status credited were seeded for the customer, then the milestone "
+    "step of the hourly Earn sweep ran twice in process: one bonus, then nothing (idempotent).",
+    {"first_run_accrued": made, "second_run_accrued": again},
+)
+db.close()
+cust.req("earn-view-after-milestone", "GET", "/earn",
+         note="The referral rows were seeded, so earned_total (paid referral rewards) is 0.00.")
+
+# A brand new account without a verified BVN: the task shows locked.
+fresh = Customer("earn.fresh@earn.example.com", "+2348000000302")
+make_ready(fresh.id, verified=False, age_days=0)
+transfer_this_week(fresh.id)
+fresh.req("earn-view-task-locked", "GET", "/earn",
+          note="Account with no verified BVN, opened today, with a transfer this week.")
+fresh.req("claim-not-eligible", "POST", "/earn/tasks/first_transfer/claim")

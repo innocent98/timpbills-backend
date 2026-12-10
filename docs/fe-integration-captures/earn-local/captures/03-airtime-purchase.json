@@ -3,7 +3,7 @@
     "method": "POST",
     "path": "/api/v1/bills/airtime",
     "headers": {
-      "Idempotency-Key": "17616895-c440-4433-9113-e498c3ecfcd0"
+      "Idempotency-Key": "05c57477-58f8-465b-8903-ddb8ca62a0f7"
     },
     "body": {
       "network": "MTN",
@@ -16,14 +16,14 @@
     "body": {
       "success": true,
       "data": {
-        "reference": "202612100948TMPd0d718GSSTD0XES6",
+        "reference": "202612100957TMPd0d718JYFGT10H8D",
         "status": "success",
         "delivered_amount": "1000.00",
         "requested_amount": "1000.00",
         "partial": false
       },
       "error": null,
-      "request_id": "1192aea31064429183d73d67190d6c3e"
+      "request_id": "5cc0f92a77334ac6a121eef6d308c524"
     }
   }
 }

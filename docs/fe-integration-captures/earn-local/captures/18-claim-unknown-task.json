@@ -1,0 +1,21 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/earn/tasks/night_shield/claim",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 404,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "6faefe73dc7e4abab653d37529ba5555",
+      "error": {
+        "code": "EARN_TASK_NOT_FOUND",
+        "message": "This task is not available.",
+        "details": null
+      }
+    }
+  }
+}

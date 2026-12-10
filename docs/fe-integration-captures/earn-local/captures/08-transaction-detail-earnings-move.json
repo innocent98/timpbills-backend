@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "GET",
-    "path": "/api/v1/transactions/202612100948TMPd0d718Y76SMAED28",
+    "path": "/api/v1/transactions/202612100957TMPd0d718ABND96ERE8",
     "headers": {},
     "body": null
   },
@@ -10,13 +10,13 @@
     "body": {
       "success": true,
       "data": {
-        "reference": "202612100948TMPd0d718Y76SMAED28",
+        "reference": "202612100957TMPd0d718ABND96ERE8",
         "type": "reward",
         "status": "success",
         "amount": "1117.50",
         "fee": "0.00",
         "currency": "NGN",
-        "created_at": "2026-12-10T08:48:17.138551Z",
+        "created_at": "2026-12-10T08:57:32.382955Z",
         "category": null,
         "meta": {
           "kind": "earnings_move",
@@ -30,7 +30,7 @@
         }
       },
       "error": null,
-      "request_id": "16aa09a156f349c39c44fcad1d78ce72"
+      "request_id": "e9af3f2dce0745d5943f2d4d709b9cc0"
     }
   }
 }

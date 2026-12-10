@@ -1,0 +1,21 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/earn/tasks/first_transfer/claim",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "b0b699bf694e4cce80d92187f28bc4ef",
+      "error": {
+        "code": "EARN_TASK_NOT_DONE",
+        "message": "Complete this task first.",
+        "details": null
+      }
+    }
+  }
+}
