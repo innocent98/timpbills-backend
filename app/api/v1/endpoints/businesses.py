@@ -74,7 +74,7 @@ async def create_business(
     user: User = Depends(require_full_auth_gates),
     svc: BusinessService = Depends(_service),
     db: Session = Depends(get_db),
-):
+) -> dict:
     try:
         b = svc.create(user, body)
     except BusinessError as exc:
@@ -91,7 +91,7 @@ async def my_business(
     user: User = Depends(require_full_auth_gates),
     svc: BusinessService = Depends(_service),
     db: Session = Depends(get_db),
-):
+) -> dict:
     b = svc.current(user)
     data = svc.view(b, await _required_types(db, b)) if b is not None else None
     return success({"business": data}, request_id=_rid(request))
@@ -106,7 +106,7 @@ async def update_business(
     user: User = Depends(require_full_auth_gates),
     svc: BusinessService = Depends(_service),
     db: Session = Depends(get_db),
-):
+) -> dict:
     try:
         b = svc.update(user, business_id, body)
     except BusinessError as exc:
@@ -124,7 +124,7 @@ async def add_officer(
     body: OfficerCreate,
     user: User = Depends(require_full_auth_gates),
     svc: BusinessService = Depends(_service),
-):
+) -> dict:
     try:
         o = svc.add_officer(user, business_id, body)
     except BusinessError as exc:
@@ -141,7 +141,7 @@ async def update_officer(
     body: OfficerUpdate,
     user: User = Depends(require_full_auth_gates),
     svc: BusinessService = Depends(_service),
-):
+) -> dict:
     try:
         o = svc.update_officer(user, business_id, officer_id, body)
     except BusinessError as exc:
@@ -157,7 +157,7 @@ async def remove_officer(
     officer_id: uuid.UUID,
     user: User = Depends(require_full_auth_gates),
     svc: BusinessService = Depends(_service),
-):
+) -> dict:
     try:
         svc.remove_officer(user, business_id, officer_id)
     except BusinessError as exc:
@@ -173,7 +173,7 @@ async def required_documents(
     user: User = Depends(require_full_auth_gates),
     svc: BusinessService = Depends(_service),
     db: Session = Depends(get_db),
-):
+) -> dict:
     try:
         b = svc.owned(user, business_id)
     except BusinessError as exc:
@@ -213,7 +213,7 @@ async def upload_document(
     user: User = Depends(require_full_auth_gates),
     svc: BusinessService = Depends(_service),
     db: Session = Depends(get_db),
-):
+) -> dict:
     """Multipart: ``doc_type`` plus either ``file`` (PDF, PNG or JPG, 10 MB at
     most) or ``text_value`` (RC, BN and TIN numbers)."""
     content: bytes | None = None
@@ -245,7 +245,7 @@ async def submit_business(
     user: User = Depends(require_full_auth_gates),
     svc: BusinessService = Depends(_service),
     db: Session = Depends(get_db),
-):
+) -> dict:
     try:
         b = svc.owned(user, business_id)
         required = await _required_types(db, b)

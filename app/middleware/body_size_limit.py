@@ -10,6 +10,9 @@ from __future__ import annotations
 
 import json
 import re
+from typing import Any
+
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.db.models.business_document import MAX_DOCUMENT_BYTES
 
@@ -27,7 +30,7 @@ def _limit_for(path: str) -> int | None:
     return None
 
 
-async def _send_413(send) -> None:
+async def _send_413(send: Send) -> None:
     body = json.dumps(
         {
             "success": False,
@@ -54,10 +57,10 @@ async def _send_413(send) -> None:
 
 
 class BodySizeLimitMiddleware:
-    def __init__(self, app) -> None:
+    def __init__(self, app: ASGIApp) -> None:
         self.app = app
 
-    async def __call__(self, scope, receive, send):
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http" or scope.get("method") not in ("POST", "PUT", "PATCH"):
             return await self.app(scope, receive, send)
         limit = _limit_for(scope.get("path", ""))
@@ -69,9 +72,9 @@ class BodySizeLimitMiddleware:
                 return await _send_413(send)
             return await self.app(scope, receive, send)
 
-        state = {"received": 0, "over": False, "started": False}
+        state: dict[str, Any] = {"received": 0, "over": False, "started": False}
 
-        async def limited_receive():
+        async def limited_receive() -> Message:
             if state["over"]:
                 return {"type": "http.disconnect"}
             message = await receive()
@@ -85,7 +88,7 @@ class BodySizeLimitMiddleware:
                     return {"type": "http.disconnect"}
             return message
 
-        async def guarded_send(message):
+        async def guarded_send(message: Message) -> None:
             if state["over"]:
                 return  # the 413 has been sent; drop whatever the app answers
             if message["type"] == "http.response.start":

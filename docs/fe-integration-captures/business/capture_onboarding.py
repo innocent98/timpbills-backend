@@ -75,7 +75,9 @@ def _flag(value: str) -> None:
 
 class Recorder:
     def __init__(self, token: str) -> None:
-        self.c = httpx.Client(base_url=BASE, headers={"Authorization": f"Bearer {token}"}, timeout=30)
+        self.c = httpx.Client(
+            base_url=BASE, headers={"Authorization": f"Bearer {token}"}, timeout=30
+        )
         self.n = 0
 
     def call(self, name: str, method: str, path: str, *, json_body=None, data=None, files=None):
@@ -87,7 +89,10 @@ class Recorder:
         if data is not None:
             request["form"] = data
         if files:
-            request["files"] = {k: {"filename": v[0], "bytes": len(v[1]), "content_type": v[2]} for k, v in files.items()}
+            request["files"] = {
+                k: {"filename": v[0], "bytes": len(v[1]), "content_type": v[2]}
+                for k, v in files.items()
+            }
         body = r.json()
         body.pop("request_id", None)
         record = {"request": request, "response": {"status": r.status_code, "body": body}}
@@ -142,49 +147,128 @@ def main() -> None:
     owner.call("me-flag-off", "GET", "/businesses/me")
     _flag("true")
     tier1.call("create-not-eligible", "POST", "/businesses", json_body=_business())
-    owner.call("create-registration-type-not-allowed", "POST", "/businesses", json_body=_business(registration_type="Gov"))
+    owner.call(
+        "create-registration-type-not-allowed",
+        "POST",
+        "/businesses",
+        json_body=_business(registration_type="Gov"),
+    )
     owner.call("me-none-yet", "GET", "/businesses/me")
     biz = owner.call("create", "POST", "/businesses", json_body=_business())["data"]["business"]
     bid = biz["id"]
     owner.call("create-again-exists", "POST", "/businesses", json_body=_business())
     owner.call("required-documents", "GET", f"/businesses/{bid}/required-documents")
-    owner.call("officer-self-wrong-bvn", "POST", f"/businesses/{bid}/officers",
-               json_body=_officer(DIRECTOR_BVN, is_self=True, is_owner=True, percentage_owned="60"))
-    owner.call("officer-bvn-malformed-422", "POST", f"/businesses/{bid}/officers",
-               json_body=_officer("2220000001X"))
-    me = owner.call("officer-add-self-owner", "POST", f"/businesses/{bid}/officers",
-                    json_body=_officer(OWNER_BVN, is_self=True, is_owner=True, percentage_owned="60"))
+    owner.call(
+        "officer-self-wrong-bvn",
+        "POST",
+        f"/businesses/{bid}/officers",
+        json_body=_officer(DIRECTOR_BVN, is_self=True, is_owner=True, percentage_owned="60"),
+    )
+    owner.call(
+        "officer-bvn-malformed-422",
+        "POST",
+        f"/businesses/{bid}/officers",
+        json_body=_officer("2220000001X"),
+    )
+    me = owner.call(
+        "officer-add-self-owner",
+        "POST",
+        f"/businesses/{bid}/officers",
+        json_body=_officer(OWNER_BVN, is_self=True, is_owner=True, percentage_owned="60"),
+    )
     self_id = me["data"]["officer"]["id"]
     owner.call("officer-remove-self-refused", "DELETE", f"/businesses/{bid}/officers/{self_id}")
-    d = owner.call("officer-add-director", "POST", f"/businesses/{bid}/officers",
-                   json_body=_officer(DIRECTOR_BVN, nin="70000000099", title="Director"))
-    owner.call("officer-add-duplicate", "POST", f"/businesses/{bid}/officers", json_body=_officer(DIRECTOR_BVN))
-    owner.call("officer-update", "PATCH", f"/businesses/{bid}/officers/{d['data']['officer']['id']}",
-               json_body={"title": "Managing Director", "email": "bola@placeholder.example"})
+    d = owner.call(
+        "officer-add-director",
+        "POST",
+        f"/businesses/{bid}/officers",
+        json_body=_officer(DIRECTOR_BVN, nin="70000000099", title="Director"),
+    )
+    owner.call(
+        "officer-add-duplicate",
+        "POST",
+        f"/businesses/{bid}/officers",
+        json_body=_officer(DIRECTOR_BVN),
+    )
+    owner.call(
+        "officer-update",
+        "PATCH",
+        f"/businesses/{bid}/officers/{d['data']['officer']['id']}",
+        json_body={"title": "Managing Director", "email": "bola@placeholder.example"},
+    )
     owner.call("submit-incomplete", "POST", f"/businesses/{bid}/submit")
-    owner.call("document-wrong-type-415", "POST", f"/businesses/{bid}/documents",
-               data={"doc_type": "FORM_CAC_2"}, files={"file": ("cac2.pdf", b"MZ\x90\x00 not a pdf", "application/pdf")})
-    owner.call("document-not-needed-422", "POST", f"/businesses/{bid}/documents",
-               data={"doc_type": "BANK_STATEMENT"}, files={"file": ("x.pdf", PDF, "application/pdf")})
-    owner.call("document-text-rc-number", "POST", f"/businesses/{bid}/documents",
-               data={"doc_type": "RC_NUMBER", "text_value": "RC1234567"})
-    owner.call("document-text-tin", "POST", f"/businesses/{bid}/documents",
-               data={"doc_type": "TIN", "text_value": "12345678"})
+    owner.call(
+        "document-wrong-type-415",
+        "POST",
+        f"/businesses/{bid}/documents",
+        data={"doc_type": "FORM_CAC_2"},
+        files={"file": ("cac2.pdf", b"MZ\x90\x00 not a pdf", "application/pdf")},
+    )
+    owner.call(
+        "document-not-needed-422",
+        "POST",
+        f"/businesses/{bid}/documents",
+        data={"doc_type": "BANK_STATEMENT"},
+        files={"file": ("x.pdf", PDF, "application/pdf")},
+    )
+    owner.call(
+        "document-text-rc-number",
+        "POST",
+        f"/businesses/{bid}/documents",
+        data={"doc_type": "RC_NUMBER", "text_value": "RC1234567"},
+    )
+    owner.call(
+        "document-text-tin",
+        "POST",
+        f"/businesses/{bid}/documents",
+        data={"doc_type": "TIN", "text_value": "12345678"},
+    )
     first = True
-    for doc_type in ("CERTIFICATE_OF_INCORPORATION", "FORM_CAC_2", "FORM_CAC_3", "FORM_CAC_7",
-                     "MEMORANDUM_OF_ASSOCIATION", "PROOF_OF_ADDRESS"):
+    for doc_type in (
+        "CERTIFICATE_OF_INCORPORATION",
+        "FORM_CAC_2",
+        "FORM_CAC_3",
+        "FORM_CAC_7",
+        "MEMORANDUM_OF_ASSOCIATION",
+        "PROOF_OF_ADDRESS",
+    ):
         name = "document-file-upload" if first else f"document-file-{doc_type.lower()}"
-        owner.call(name, "POST", f"/businesses/{bid}/documents",
-                   data={"doc_type": doc_type}, files={"file": (f"{doc_type.lower()}.pdf", PDF, "application/pdf")})
+        owner.call(
+            name,
+            "POST",
+            f"/businesses/{bid}/documents",
+            data={"doc_type": doc_type},
+            files={"file": (f"{doc_type.lower()}.pdf", PDF, "application/pdf")},
+        )
         first = False
     owner.call("submit-ownership-incomplete", "POST", f"/businesses/{bid}/submit")
-    owner.call("officer-add-second-owner", "POST", f"/businesses/{bid}/officers",
-               json_body=_officer(OWNER2_BVN, is_director=False, is_owner=True, percentage_owned="40",
-                                  first_name="Chidi", last_name="Placeholder"))
-    owner.call("update-business", "PATCH", f"/businesses/{bid}", json_body={"trading_name": "Placeholder Mart"})
+    owner.call(
+        "officer-add-second-owner",
+        "POST",
+        f"/businesses/{bid}/officers",
+        json_body=_officer(
+            OWNER2_BVN,
+            is_director=False,
+            is_owner=True,
+            percentage_owned="40",
+            first_name="Chidi",
+            last_name="Placeholder",
+        ),
+    )
+    owner.call(
+        "update-business",
+        "PATCH",
+        f"/businesses/{bid}",
+        json_body={"trading_name": "Placeholder Mart"},
+    )
     owner.call("me-ready", "GET", "/businesses/me")
     owner.call("submit", "POST", f"/businesses/{bid}/submit")
-    owner.call("update-after-submit-409", "PATCH", f"/businesses/{bid}", json_body={"trading_name": "Other"})
+    owner.call(
+        "update-after-submit-409",
+        "PATCH",
+        f"/businesses/{bid}",
+        json_body={"trading_name": "Other"},
+    )
     owner.call("other-business-id-404", "GET", f"/businesses/{uuid.uuid4()}/required-documents")
 
 

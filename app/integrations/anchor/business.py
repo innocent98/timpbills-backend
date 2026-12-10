@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable
 from datetime import date
+from decimal import Decimal
 from typing import Any, Literal, Protocol, TypeVar
 from urllib.parse import quote, urlparse
 
@@ -118,7 +119,8 @@ def _parse_officer(item: Any, *, fallback_id: Any = None) -> AnchorOfficer:
         role=_str(attrs.get("role")),
         first_name=_str(name.get("firstName")),
         last_name=_str(name.get("lastName")),
-        percent_owned=share
+        # str() first: a float straight into Decimal keeps its binary error.
+        percent_owned=Decimal(str(share))
         if isinstance(share, int | float) and not isinstance(share, bool)
         else None,
         verification_status=_str(_dict(attrs.get("verification")).get("status")),
