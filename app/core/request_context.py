@@ -17,6 +17,7 @@ and the device id is a random per-install id with no personal data (N14).
 
 from __future__ import annotations
 
+import ipaddress
 import re
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
@@ -24,6 +25,8 @@ from uuid import UUID
 
 DEVICE_ID_MAX = 64
 IP_MAX = 45
+# Postgres int4: a larger client-chosen build would fail the insert it rides on.
+BUILD_MAX = 2**31 - 1
 _DEVICE_ID_RE = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 
 
@@ -66,9 +69,20 @@ def clean_device_id(raw: str | None) -> str | None:
 
 
 def clean_ip(raw: str | None) -> str | None:
+    """Canonical form (IPv4-mapped IPv6 as IPv4), so the admin filter matches."""
     if not raw:
         return None
-    return str(raw)[:IP_MAX]
+    try:
+        ip = ipaddress.ip_address(str(raw).strip())
+    except ValueError:
+        return None
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return str(ip)[:IP_MAX]
+
+
+def clean_build(build: int | None) -> int | None:
+    return build if isinstance(build, int) and 0 <= build <= BUILD_MAX else None
 
 
 def for_owner(user_id: UUID | None) -> RequestContext | None:

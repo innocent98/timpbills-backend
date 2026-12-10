@@ -88,7 +88,15 @@ def _seed(db):
     )
     bill = _tx(db, a, TransactionType.airtime, {"phone": "+2348030000000"})
     db.commit()
-    return {"a": a, "b": b, "bank": bank, "sent": sent, "got": got, "inbound": inbound, "bill": bill}
+    return {
+        "a": a,
+        "b": b,
+        "bank": bank,
+        "sent": sent,
+        "got": got,
+        "inbound": inbound,
+        "bill": bill,
+    }
 
 
 def _fact(db, tx):

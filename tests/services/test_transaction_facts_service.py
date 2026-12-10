@@ -192,7 +192,10 @@ def test_long_names_are_cut_to_the_column():
 
 def _ctx(user_id=None, **kw):
     base = {
-        "device_id": "dev-1234abcd", "ip_address": "203.0.113.9", "app_build": 11, "app_platform": "ios"
+        "device_id": "dev-1234abcd",
+        "ip_address": "203.0.113.9",
+        "app_build": 11,
+        "app_platform": "ios",
     }
     base.update(kw)
     return request_context.RequestContext(user_id=user_id, **base)
@@ -355,3 +358,61 @@ def test_counterparty_query_maps_to_a_key():
     assert facts.counterparty_query_key(f"user:{uid}") == f"user:{uid}"
     assert facts.counterparty_query_key(ACCT) == facts.bank_key(ACCT)
     assert facts.counterparty_query_key("not a key") is None
+
+
+# ── review fixes (Opus review of the first commit) ───────────────────────────
+
+
+def test_oversized_build_header_never_fails_a_money_row(db_session):
+    """Postgres app_build is an int4: a client-chosen huge build is dropped."""
+    from app.middleware.request_context import context_from_scope
+
+    scope = {
+        "type": "http",
+        "client": ("203.0.113.9", 1),
+        "headers": [(b"x-app-version", b"1.0.0+99999999999")],
+    }
+    assert context_from_scope(scope).app_build is None
+    u = _user(db_session)
+    token = request_context.bind(_ctx(user_id=u.id, app_build=2**40))
+    try:
+        tx = TransactionService(db=db_session).create(
+            user_id=u.id, type=TransactionType.airtime, amount=Decimal("1.00")
+        )
+    finally:
+        request_context.reset(token)
+    assert _fact(db_session, tx).app_build is None
+
+
+def test_ip_is_normalised_on_write():
+    assert request_context.clean_ip("::ffff:203.0.113.9") == "203.0.113.9"
+    assert request_context.clean_ip("2001:DB8:0:0:0:0:0:1") == "2001:db8::1"
+    assert request_context.clean_ip("not an ip") is None
+
+
+def test_device_fields_only_on_rows_the_customer_started(db_session):
+    """A refund or a bank credit applied during the owner's own request (a
+    status poll) must not look as if their phone started it."""
+    u = _user(db_session)
+    svc = TransactionService(db=db_session)
+    token = request_context.bind(_ctx(user_id=u.id))
+    try:
+        topup = svc.create(
+            user_id=u.id, type=TransactionType.wallet_funding, amount=Decimal("1.00")
+        )
+        inbound = svc.create(
+            user_id=u.id,
+            type=TransactionType.wallet_funding,
+            amount=Decimal("1.00"),
+            meta={"funding_channel": "anchor_nip"},
+        )
+        bill = svc.create(user_id=u.id, type=TransactionType.airtime, amount=Decimal("1.00"))
+        svc.transition(bill, to_status=TransactionStatus.failed)
+        refund, _ = svc.create_refund(original_tx=bill, amount=Decimal("1.00"), reason="t")
+        db_session.commit()
+    finally:
+        request_context.reset(token)
+    assert _fact(db_session, topup).device_id == "dev-1234abcd"
+    assert _fact(db_session, bill).device_id == "dev-1234abcd"
+    assert _fact(db_session, inbound).device_id is None
+    assert _fact(db_session, refund).device_id is None

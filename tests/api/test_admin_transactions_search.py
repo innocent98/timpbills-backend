@@ -309,3 +309,28 @@ async def test_export_too_large_is_refused(admin_ctx, login_admin, seeded, monke
     r = await client.get(f"{URL}/export")
     assert r.status_code == 422
     assert r.json()["error"]["code"] == "EXPORT_TOO_LARGE"
+
+
+@pytest.mark.asyncio
+async def test_device_and_ip_hidden_from_roles_without_users_view(admin_ctx, login_admin, seeded):
+    """Finance has tx.view but not users.view: no device id or ip on the detail,
+    and the device and ip filters are refused (they would reveal the same)."""
+    client, _db, _r = admin_ctx
+    await login_admin(role=AdminRole.finance)
+    r = await client.get(f"{URL}/{seeded['bank'].reference}")
+    f = r.json()["data"]["facts"]
+    assert f["device_id"] is None and f["ip_address"] is None
+    assert f["counterparty_key"] == facts.bank_key(ACCT)
+    for params in ({"device_id": "dev-aaaa1111"}, {"ip": "203.0.113.9"}):
+        r = await client.get(URL, params=params)
+        assert r.status_code == 403
+        assert r.json()["error"]["code"] == "FILTER_NOT_ALLOWED"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad", ["1E-1000000", "1.001"])
+async def test_amount_with_more_than_two_decimals_is_400(admin_ctx, login_admin, bad):
+    client, _db, _r = admin_ctx
+    await login_admin()
+    r = await client.get(URL, params={"amount_max": bad})
+    assert r.status_code == 400

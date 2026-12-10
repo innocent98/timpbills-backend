@@ -19,6 +19,9 @@ from app.core.request_context import RequestContext
 from app.db.models.user_device import UserDevice
 
 RECORD_INTERVAL = timedelta(hours=1)
+# X-Device-Id is client chosen: a user rotating it cannot grow the table (or
+# the device-sharing signal) without bound. Known installs keep updating.
+MAX_DEVICES_PER_USER = 20
 _CACHE_MAX = 10_000
 _cache: dict[tuple[str, str], datetime] = {}
 
@@ -55,6 +58,10 @@ def record_device(
             _remember(key, _aware(row.last_seen_at))
             return False
         if row is None:
+            known = db.query(UserDevice.id).filter(UserDevice.user_id == user_id).count()
+            if known >= MAX_DEVICES_PER_USER:
+                _remember(key, now)
+                return False
             db.add(
                 UserDevice(
                     user_id=user_id,

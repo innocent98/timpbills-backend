@@ -121,3 +121,12 @@ def test_write_error_is_swallowed_and_session_usable(db_session, monkeypatch):
     assert uds.record_device(db_session, u.id, _ctx()) is False
     monkeypatch.undo()
     assert db_session.query(User).filter_by(id=u.id).one() is not None
+
+
+def test_rotating_device_ids_are_capped_per_user(db_session, monkeypatch):
+    """X-Device-Id is client chosen: a user cannot grow the table without bound."""
+    monkeypatch.setattr(uds, "MAX_DEVICES_PER_USER", 3)
+    u = _user(db_session)
+    for i in range(6):
+        uds.record_device(db_session, u.id, _ctx(device_id=f"rotating-{i:04d}"))
+    assert db_session.query(UserDevice).filter_by(user_id=u.id).count() == 3

@@ -136,6 +136,17 @@ def derive_counterparty(tx_type: TransactionType, meta: dict | None) -> Counterp
     return None
 
 
+def _customer_started(tx: Transaction, direction: str) -> bool:
+    """Rows the customer started from the app: money out, and a card top up
+    (wallet funding with no ``funding_channel``; bank credits carry one). A
+    refund or a credit applied during the owner's own request (a status poll)
+    must not look as if their phone started it."""
+    if direction == OUT:
+        return True
+    meta = tx.meta if isinstance(tx.meta, dict) else {}
+    return tx.type is TransactionType.wallet_funding and not meta.get("funding_channel")
+
+
 def build_fact(
     tx: Transaction,
     *,
@@ -152,7 +163,11 @@ def build_fact(
             type(exc).__name__,
         )
         cp = Counterparty()
-    ctx = request_context.for_owner(tx.user_id) if source == "live" else None
+    ctx = (
+        request_context.for_owner(tx.user_id)
+        if source == "live" and _customer_started(tx, direction)
+        else None
+    )
     return TransactionFact(
         transaction_id=tx.id,
         user_id=tx.user_id,
@@ -163,7 +178,8 @@ def build_fact(
         counterparty_mask=cp.mask,
         device_id=ctx.device_id if ctx else None,
         ip_address=ctx.ip_address if ctx else None,
-        app_build=ctx.app_build if ctx else None,
+        # Re-checked here too: request metadata must never fail a money row.
+        app_build=request_context.clean_build(ctx.app_build) if ctx else None,
         app_platform=ctx.app_platform if ctx else None,
         source=source,
     )

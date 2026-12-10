@@ -1,0 +1,56 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/transactions?direction=in&amount_min=1000&amount_max=45000",
+    "headers": null,
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "reference": "202612100912TMPa89d49V9HRH9DFXH",
+            "type": "wallet_funding",
+            "status": "processing",
+            "amount": "5000.00",
+            "customer_name": "Ada Demo",
+            "created_at": "2026-12-10T08:12:01.212751+00:00",
+            "direction": "in",
+            "counterparty_name": null,
+            "counterparty_mask": null
+          },
+          {
+            "reference": "202612100912TMPa89d49SSJYTY5S7A",
+            "type": "wallet_funding",
+            "status": "pending",
+            "amount": "40000.00",
+            "customer_name": "Ada Demo",
+            "created_at": "2026-12-10T08:12:00.990696+00:00",
+            "direction": "in",
+            "counterparty_name": "DAYO DEMO",
+            "counterparty_mask": "******3210"
+          },
+          {
+            "reference": "202612100912TMPI3a4a285P9QBEMWFR",
+            "type": "p2p_received",
+            "status": "success",
+            "amount": "1500.00",
+            "customer_name": "Bola Demo",
+            "created_at": "2026-12-10T08:12:00.987379+00:00",
+            "direction": "in",
+            "counterparty_name": "Ada Demo",
+            "counterparty_mask": null
+          }
+        ],
+        "total": 3,
+        "limit": 20,
+        "offset": 0
+      },
+      "error": null,
+      "request_id": "7c032652c2a94cc4ab6e25317e8d819a"
+    }
+  }
+}

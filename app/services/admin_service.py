@@ -513,7 +513,7 @@ class AdminService:
         ]
         return {"items": items, "total": total, "limit": limit, "offset": offset}
 
-    def get_transaction_detail(self, *, reference: str) -> dict | None:
+    def get_transaction_detail(self, *, reference: str, show_device: bool = True) -> dict | None:
         """Full investigation payload for one transaction.
 
         Returns None when the reference is unknown so the endpoint can map
@@ -567,8 +567,9 @@ class AdminService:
                 "counterparty_key": fact.counterparty_key,
                 "counterparty_name": fact.counterparty_name,
                 "counterparty_mask": fact.counterparty_mask,
-                "device_id": fact.device_id,
-                "ip_address": fact.ip_address,
+                # Personal data: null for a role without users.view.
+                "device_id": fact.device_id if show_device else None,
+                "ip_address": fact.ip_address if show_device else None,
                 "app_build": fact.app_build,
                 "app_platform": fact.app_platform,
                 "source": fact.source,

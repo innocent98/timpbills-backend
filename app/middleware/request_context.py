@@ -24,7 +24,7 @@ def context_from_scope(scope) -> request_context.RequestContext:
     return request_context.RequestContext(
         device_id=request_context.clean_device_id(_header(scope, b"x-device-id")),
         ip_address=request_context.clean_ip(client[0] if client else None),
-        app_build=parse_build(_header(scope, b"x-app-version")),
+        app_build=request_context.clean_build(parse_build(_header(scope, b"x-app-version"))),
         app_platform=platform if platform in MIN_BUILD_KEYS else None,
     )
 

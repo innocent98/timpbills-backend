@@ -348,7 +348,13 @@ def _amount_or_400(raw: str | None, *, field: str) -> Decimal | None:
         value = Decimal(raw.strip())
     except InvalidOperation:
         value = None
-    if value is None or not value.is_finite() or value < 0 or value > _AMOUNT_FILTER_MAX:
+    if (
+        value is None
+        or not value.is_finite()
+        or value < 0
+        or value > _AMOUNT_FILTER_MAX
+        or value.as_tuple().exponent < -2  # naira has kobo, nothing finer
+    ):
         raise HTTPException(
             status_code=400,
             detail={"code": "INVALID_FILTER", "message": f"Invalid value for {field}"},
@@ -439,8 +445,26 @@ async def admin_list_transactions(
     (client error), never a 500. AML Task 6a adds the facts filters
     (direction, counterparty, device, ip), amount range and a reference list.
     """
+    _refuse_device_filters(admin, search)
     data = AdminService(db=db).list_transactions(limit=limit, offset=offset, search=search)
     return success(data, request_id=getattr(request.state, "request_id", None))
+
+
+def _sees_device(admin: AdminUser) -> bool:
+    """Device id and ip are personal data: only roles that may see a customer's
+    details (``users.view``) get them, like contacts."""
+    return has_permission(admin.role, "users.view")
+
+
+def _refuse_device_filters(admin: AdminUser, search: TxSearch) -> None:
+    if (search.device_id or search.ip_address) and not _sees_device(admin):
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "FILTER_NOT_ALLOWED",
+                "message": "Your role cannot search by device or ip address.",
+            },
+        )
 
 
 def _search_for_audit(search: TxSearch) -> dict:
@@ -475,6 +499,7 @@ async def admin_export_transactions(
     columns, no device or ip and no full account numbers, so it is marked
     self-masked for the contact-mask middleware (finance may download it).
     """
+    _refuse_device_filters(admin, search)
     total, body = AdminService(db=db).export_transactions(search, max_rows=EXPORT_MAX_ROWS)
     if body is None:
         raise HTTPException(
@@ -517,7 +542,9 @@ async def admin_transaction_detail(
 ):
     """Full investigation payload for one transaction — tx + user summary
     + linked payment + ordered event timeline. 404 on unknown reference."""
-    data = AdminService(db=db).get_transaction_detail(reference=reference)
+    data = AdminService(db=db).get_transaction_detail(
+        reference=reference, show_device=_sees_device(admin)
+    )
     if data is None:
         raise HTTPException(
             status_code=404,
