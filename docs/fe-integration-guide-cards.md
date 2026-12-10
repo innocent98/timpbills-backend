@@ -35,6 +35,9 @@ All need `Authorization: Bearer <access token>`. All return the usual envelope
 | POST | `/api/v1/cards/{id}/fund` | Add money from the balance to the card (C4) | `X-Pin-Token`, `Idempotency-Key`; `X-Step-Up-Token` on a resend after 428 |
 | POST | `/api/v1/cards/{id}/unfund` | Move money from the card back to the balance (C4) | `Idempotency-Key` only (no PIN) |
 | GET | `/api/v1/cards/{id}/payments` | The card's payments, newest first (C5). Query `limit` (1 to 50, default 20), `cursor` | none |
+| POST | `/api/v1/cards/{id}/freeze` | Freeze the card (C6) | none (no PIN) |
+| POST | `/api/v1/cards/{id}/unfreeze` | Unfreeze a card the user froze (C6) | `X-Pin-Token` |
+| DELETE | `/api/v1/cards/{id}` | Close the card: money on it comes back to the balance first (C6) | `X-Pin-Token` |
 
 ### GET /api/v1/cards
 
@@ -444,6 +447,79 @@ settled then ₦500 refunded, ₦9,000 declined):
 "spent_this_month": "4000.00",
 ```
 
+### POST /api/v1/cards/{id}/freeze and /unfreeze (Task C6)
+
+No body. Both answer **200 with the card as `data`** (like `GET /cards/{id}`), and both
+work while `cards_enabled` is off (plan section 9). Freeze needs **no PIN** (stopping a
+card is one tap) [54]; a second freeze is a no op and answers the same card [56]:
+
+```json
+"data": {
+  "id": "00000000-0000-0000-0000-c00000000010",
+  "status": "frozen",
+  "frozen_by_user": true,
+  "last4": "4901",
+  "masked_pan": "506099******4901",
+  "currency": "NGN",
+  "balance": "3000.00",
+  "spent_this_month": "0.00",
+  "monthly_limit": "200000.00",
+  "monthly_funding_left": "197000.00",
+  "created_at": "2026-12-10T17:18:30.587106+00:00",
+  "activated_at": "2026-12-10T17:18:30.628915+00:00",
+  "message": null
+}
+```
+
+Adding money to a frozen card answers 409 `CARD_NOT_ACTIVE` [55]; moving money back
+still works (C4). Unfreeze lets money move again, so it needs the PIN token: without it
+401 `PIN_TOKEN_REQUIRED` [57], with it 200 and `"status": "active"`, `"frozen_by_user":
+false` [58].
+
+**A card we hold** (`status: "unavailable"`, the user's account is limited) answers every
+action with 423 and the neutral text, freeze [65], unfreeze [64] and close [66] alike:
+
+```json
+"error": {
+  "code": "CARD_UNAVAILABLE",
+  "message": "Your card is not available right now. Please contact support.",
+  "details": null
+}
+```
+
+`GET /cards/{id}` shows it as `"status": "unavailable"` with that sentence in `message`
+[63]; `GET /cards` also lists `account_restricted` in `reasons` and `eligible: false` [67].
+
+### DELETE /api/v1/cards/{id} (Task C6)
+
+Headers: `X-Pin-Token`. No body. **202 with the card as `data`, `"status": "closing"`**
+[59]. Closing is a background job: money on the card comes back to the balance first (a
+`card_unfunding` row in `/transactions` and the `card_unfunded` push), then the card is
+cancelled at Anchor. Repeating the call while closing answers 202 again. Any other action
+on a closing card answers 409 `CARD_NOT_ACTIVE` [60].
+
+After the close, `GET /cards/{id}` answers `"status": "closed"`, `"balance": "0.00"` [61],
+and `GET /cards` answers `"card": null` with `eligible: true` [62]: the user can create a
+new card (with a new fee).
+
+### Account deletion with a card (Task C6)
+
+`DELETE /api/v1/users/me` (and the web deletion form) now also refuses while the card
+holds money [68]:
+
+```json
+"error": {
+  "code": "CARD_NOT_EMPTY",
+  "message": "Move the money on your virtual card to your balance before deleting your account.",
+  "details": null
+}
+```
+
+With an empty card it answers 204 as before and the card starts closing at once [69].
+`CARD_BUSY` (409, `Your virtual card is busy. Please try again in a few minutes.`) is
+answered while the card is being created, closing with money still on it, or when we
+cannot read the card at Anchor (unit tests only).
+
 ## The payment object (Task C5)
 
 | Field | Type | Notes |
@@ -551,6 +627,25 @@ live on `/bills/airtime` in `docs/fe-integration-guide-anchor-money-out.md`.
 | 503 | `PAYMENTS_UNAVAILABLE` | `Payments are paused for a moment. No money left your account. Please try again shortly.` | Anchor money out paused |
 | 423 | `ACCOUNT_RESTRICTED` and the other spend lock answers | as on every send | Shared with P2P |
 
+**Freeze, unfreeze, close and account deletion (Task C6), captured:**
+
+| Status | `code` | Exact `message` | When | Capture |
+|---|---|---|---|---|
+| 409 | `CARD_NOT_ACTIVE` | `This card cannot be used right now.` | Add money to a frozen card; freeze or unfreeze a closing card | [55] [60] |
+| 401 | `PIN_TOKEN_REQUIRED` | `Missing X-Pin-Token` | Unfreeze or close without a PIN token | [57] |
+| 423 | `CARD_UNAVAILABLE` | `Your card is not available right now. Please contact support.` | Freeze, unfreeze or close a card we hold | [64] [65] [66] |
+| 409 | `CARD_NOT_EMPTY` | `Move the money on your virtual card to your balance before deleting your account.` | Account deletion while the card holds money | [68] |
+
+**Not captured** (unit tests; strings from `app/services/card_errors.py` and
+`account_deletion_service.CARD_DELETION_ERRORS`):
+
+| Status | `code` | Exact `message` | When |
+|---|---|---|---|
+| 409 | `UNFREEZE_REFUSED` | `We could not unfreeze your card right now. Please contact support.` | Anchor kept the card frozen. The card stays frozen |
+| 503 | `CARD_PROVIDER_UNAVAILABLE` | `Cards are not available right now. Please try again later.` | Anchor did not answer a freeze or unfreeze; nothing changed |
+| 409 | `CARD_BUSY` (account deletion) | `Your virtual card is busy. Please try again in a few minutes.` | Card being created, closing with money on it, or unreadable at Anchor |
+| 423 | `CARD_UNAVAILABLE` | as above | Close or unfreeze by a user whose account was limited a moment ago (before the card shows `unavailable`) |
+
 **Card payments (Task C5), captured:**
 
 | Status | `code` | Exact `message` | When | Capture |
@@ -594,8 +689,9 @@ the scratch Anchor rollout was still `staff`); the run in the folder is the corr
 | `active` | The card | Stop polling |
 | `failed` | `message`, plus "Try again" | Stop polling. "Try again" is a new create with a new key |
 | `unavailable` | `message` (`Your card is not available right now. Please contact support.`) | No actions on the card (C6) |
-| `frozen` | The card, frozen by the user (C6) | Not reachable in C3 |
-| `closing`, `closed` | Card closing / closed (C6) | Not reachable in C3 |
+| `frozen` | The card with a "Frozen" badge and "Unfreeze" | Stop polling [54] |
+| `closing` | "Closing your card" | Poll `GET /cards/{id}` every 5 s for a minute, then every 30 s, until `closed` [59] |
+| `closed` | Card gone; "Get a virtual card" again (`GET /cards` has `card: null`) | Stop polling [61] [62] |
 
 Polling while `creating`: every 3 s for the first 30 s, then every 15 s, stop after 35
 minutes (the backend gives up at 30 minutes and refunds; its sweeper runs every 2
@@ -628,7 +724,8 @@ an hour), so the app must not tell the user it failed on its own.
    "failed": the card can take minutes. Leave the screen and come back later is fine.
 4. **Never show or log a full card number.** The API never sends one; the full details
    come only through Anchor's secure view (C7).
-5. **Account on hold:** `unavailable` copy is neutral on purpose. Do not add reasons.
+5. **Account on hold:** `unavailable` copy is neutral on purpose. Do not add reasons, and
+   hide Freeze, Unfreeze, Add money, Move to balance and Close for an `unavailable` card.
 6. **Adding money counts toward the daily sending limit and the monthly card limit;
    moving it back counts toward neither.** Show `monthly_funding_left` in the add money
    sheet ("You can add up to ₦X more this month.").
@@ -642,8 +739,29 @@ an hour), so the app must not tell the user it failed on its own.
     refund ("₦500 refunded"); do not add a second line.
 11. **A `declined` payment cost nothing.** Show it greyed with `decline_reason`, `spent`
     is `0.00`.
+12. **Freeze is instant and free; tell the user what it does.** "Frozen: payments with this
+    card will not go through. You can still move its money to your balance."
+13. **Closing is final.** Before `DELETE /cards/{id}` say: "We will move ₦{balance} back to
+    your balance and close this card. A new card costs ₦{fee}." Use `balance` and `fee`
+    from the API.
+14. **Account deletion with a card:** on `CARD_NOT_EMPTY` take the user to the card screen
+    ("Move to balance"), not to a dead end.
 
 ## Verification table
+
+**Task C6 rows first:**
+
+| Behaviour | Status |
+|---|---|
+| Freeze 200 without a PIN, idempotent; fund a frozen card 409 | verified live [54] [55] [56] |
+| Unfreeze needs a PIN token, then 200 `active` | verified live [57] [58] |
+| Close 202 `closing`, then `closed`, balance back, `GET /cards` `card: null` | verified live [59] to [62]; the close step ran inside the capture server (Celery does not run in the harness); the wallet credit itself is unit tested |
+| Card we hold: `unavailable` + neutral `message`, freeze/unfreeze/close 423 | verified live [63] to [67]; the hold itself was set in the scratch DB, the converge that sets it in real life is unit tested only |
+| Account deletion refused `CARD_NOT_EMPTY`; empty card closes on deletion | verified live [68] [69] |
+| Compliance converge on restrict, suspend, close, reactivate; user freeze kept; failures stored and retried | unit tests only (Celery task after an admin action) |
+| `UNFREEZE_REFUSED`, `CARD_BUSY` on deletion, freeze or unfreeze 503 | unit tests only |
+| Waiting for held payments, 30 day ops alert, never cancelling on an unknown balance | unit tests only (timers) |
+| Freeze, unfreeze and cancel at real Anchor | **not verified**: fake client only (no card sandbox, question A2; cancel with money on the card, question A11) |
 
 | Behaviour | Status |
 |---|---|

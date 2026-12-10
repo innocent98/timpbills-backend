@@ -1,0 +1,15 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor card client) by scripts/capture_cards.py. Not an Anchor sandbox or live capture. Tokens, PINs, signatures, seeded identity data, user ids and card ids are placeholders. Balance \u20a60 after the \u20a61,000 fee, card empty: the account deletion starts closing the card in the same commit.",
+  "request": {
+    "method": "DELETE",
+    "path": "/users/me",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 204,
+    "body": ""
+  }
+}
