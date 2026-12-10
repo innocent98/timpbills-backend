@@ -1,15 +1,19 @@
 """/cards: virtual cards (plan 2026-12-10-virtual-cards, section 4.4).
 
-Every route answers 403 ``FEATURE_DISABLED`` while ``cards_enabled`` is off.
+While ``cards_enabled`` is off, creating a card and adding money answer 403
+``FEATURE_DISABLED``. Reading cards and moving money back stay open, so a
+user who already holds a card can always see it and empty it (plan section 9).
 Answers never carry a card number, CVV, expiry or PIN (decision C7): only
 ``last4`` and the masked number.
 """
 
 from __future__ import annotations
 
+from decimal import Decimal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
 from redis.asyncio import Redis
 from sqlalchemy.orm import Session
 
@@ -29,17 +33,33 @@ from app.api.v1.endpoints.bills import (
     spend_locked_http_error,
 )
 from app.core.limiter import limiter, per_user_or_ip
+from app.db.models.card import Card
+from app.db.models.transaction import Transaction
 from app.db.models.user import User
 from app.services import card_settings
-from app.services.card_errors import CardError, CardsDisabled
+from app.services.anchor_money_errors import PaymentsUnavailable
+from app.services.card_errors import (
+    CardError,
+    CardFundingFailed,
+    CardsDisabled,
+    CardUnfundingFailed,
+)
+from app.services.card_funding_service import (
+    CardFundingService,
+    card_funding_service_for,
+    transfer_view,
+)
 from app.services.card_service import (
     CardService,
     card_for_display,
     card_service_for,
     card_view,
     eligibility,
+    live_card,
 )
 from app.services.idempotency_service import IdempotencyConflict, IdempotencyService
+from app.services.outbound_limit_service import LimitExceeded
+from app.services.p2p_errors import p2p_money_http_error
 from app.services.wallet_service import WalletSpendLocked
 from app.utils.responses import success
 
@@ -64,25 +84,38 @@ def get_card_service(
     return card_service_for(db, redis)
 
 
+def get_card_funding_service(
+    db: Session = Depends(get_db), redis: Redis = Depends(get_redis)
+) -> CardFundingService:
+    return card_funding_service_for(db, redis)
+
+
 def _rid(request: Request) -> str | None:
     return getattr(request.state, "request_id", None)
 
 
-@router.get("", response_model=None, dependencies=[Depends(require_cards_enabled)])
+@router.get("", response_model=None)
 async def get_cards(
     request: Request,
     user: User = Depends(require_full_auth_gates),
     db: Session = Depends(get_db),
 ):
     """The Cards tab: eligibility, the fee and limit for the empty state, and
-    the card (live, or the latest one that failed) when there is one."""
+    the card (live, or the latest one that failed) when there is one.
+
+    With the flag off it stays open: ``enabled`` is false, nobody is
+    eligible (reason ``cards_disabled``), and only a live card is shown, so a
+    holder can still see and empty it. No card means ``card`` is null."""
     cfg = card_settings.load(db)
+    enabled = card_settings.cards_enabled(db)
     elig = eligibility(db, user, cfg)
-    card = card_for_display(db, user.id)
+    reasons = list(elig.reasons) if enabled else ["cards_disabled", *elig.reasons]
+    card = card_for_display(db, user.id) if enabled else live_card(db, user.id)
     return success(
         {
-            "eligible": elig.eligible,
-            "reasons": elig.reasons,
+            "enabled": enabled,
+            "eligible": enabled and elig.eligible,
+            "reasons": reasons,
             "fee": str(cfg.creation_fee),
             "monthly_limit": str(cfg.monthly_funding_limit),
             "min_funding": str(cfg.min_funding),
@@ -152,7 +185,7 @@ async def create_card(
         raise
 
 
-@router.get("/{card_id}", response_model=None, dependencies=[Depends(require_cards_enabled)])
+@router.get("/{card_id}", response_model=None)
 async def get_card(
     card_id: UUID,
     request: Request,
@@ -165,3 +198,148 @@ async def get_card(
     except CardError as exc:
         raise card_http_error(exc)
     return success(card_view(db, card, card_settings.load(db)), request_id=_rid(request))
+
+
+# ── money between the balance and the card (Task C4) ────────────────────────
+
+
+class CardAmountRequest(BaseModel):
+    amount: Decimal = Field(gt=0, max_digits=14, decimal_places=2)
+
+
+# Raised before anything is written: the idempotency slot is released.
+_MONEY_ERRORS = (LimitExceeded, WalletSpendLocked, PaymentsUnavailable)
+
+
+async def _move(
+    *,
+    direction: str,
+    card_id: UUID,
+    body: CardAmountRequest,
+    request: Request,
+    idem_key: str,
+    user: User,
+    db: Session,
+    funding: CardFundingService,
+    idem: IdempotencyService,
+):
+    amount = body.amount.quantize(Decimal("0.01"))
+    endpoint = f"/cards/{card_id}/{direction}"
+    req_hash = idem.hash_body(user_id=str(user.id), endpoint=endpoint, body={"amount": str(amount)})
+    try:
+        state, cached = await idem.lookup_or_acquire(
+            user_id=str(user.id), key=idem_key, request_hash=req_hash
+        )
+    except IdempotencyConflict:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "IDEMPOTENCY_CONFLICT",
+                "message": "Idempotency key reused with different request",
+            },
+        ) from None
+    if state == "hit":
+        assert cached is not None
+        return cached[1]
+    if state == "in_flight":
+        raise await _tx_in_flight(idem, user, idem_key)
+    try:
+        try:
+            if direction == "fund":
+                row = await funding.fund(user, card_id, amount)
+            else:
+                row = await funding.unfund(user, card_id, amount)
+        except CardError as exc:
+            raise card_http_error(exc) from None
+        except _MONEY_ERRORS as exc:
+            raise p2p_money_http_error(exc) from None
+        if row.status == "failed":
+            failed = CardFundingFailed() if direction == "fund" else CardUnfundingFailed()
+            raise card_http_error(failed)
+        tx = db.get(Transaction, row.transaction_id)
+        card_row = db.get(Card, row.card_id)
+        out = success(
+            {
+                "transfer": transfer_view(row, tx),
+                "card": card_view(db, card_row, card_settings.load(db)),
+            },
+            request_id=_rid(request),
+        )
+        await idem.store(
+            user_id=str(user.id),
+            key=idem_key,
+            request_hash=req_hash,
+            response_status=202,
+            response_body=out,
+        )
+        return out
+    except HTTPException:
+        await idem.release_in_flight(user_id=str(user.id), key=idem_key)
+        raise
+
+
+@router.post(
+    "/{card_id}/fund",
+    response_model=None,
+    status_code=202,
+    dependencies=[Depends(require_cards_enabled), Depends(require_supported_app)],
+)
+@limiter.limit("10/minute", key_func=per_user_or_ip)
+async def fund_card(
+    card_id: UUID,
+    body: CardAmountRequest,
+    request: Request,
+    idem_key: str = Depends(require_idempotency_key),
+    user: User = Depends(require_full_auth_gates),
+    _pin_token: str = Depends(require_pin_token),
+    db: Session = Depends(get_db),
+    funding: CardFundingService = Depends(get_card_funding_service),
+    idem: IdempotencyService = Depends(get_idempotency_service),
+):
+    """Add money from the balance to the card (202: ``completed`` or
+    ``pending``). The gate's 428 step up and 423 review answers apply; resend
+    the same request with ``X-Step-Up-Token`` and the same Idempotency-Key."""
+    return await _move(
+        direction="fund",
+        card_id=card_id,
+        body=body,
+        request=request,
+        idem_key=idem_key,
+        user=user,
+        db=db,
+        funding=funding,
+        idem=idem,
+    )
+
+
+@router.post(
+    "/{card_id}/unfund",
+    response_model=None,
+    status_code=202,
+    dependencies=[Depends(require_supported_app)],
+)
+@limiter.limit("10/minute", key_func=per_user_or_ip)
+async def unfund_card(
+    card_id: UUID,
+    body: CardAmountRequest,
+    request: Request,
+    idem_key: str = Depends(require_idempotency_key),
+    user: User = Depends(require_full_auth_gates),
+    db: Session = Depends(get_db),
+    funding: CardFundingService = Depends(get_card_funding_service),
+    idem: IdempotencyService = Depends(get_idempotency_service),
+):
+    """Move money from the card back to the balance. No PIN, no limit, no
+    gate: the money comes home. Works while the cards flag is off (plan 9:
+    emptying a card never stops)."""
+    return await _move(
+        direction="unfund",
+        card_id=card_id,
+        body=body,
+        request=request,
+        idem_key=idem_key,
+        user=user,
+        db=db,
+        funding=funding,
+        idem=idem,
+    )

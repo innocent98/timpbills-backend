@@ -13,6 +13,7 @@
     "body": {
       "success": true,
       "data": {
+        "enabled": true,
         "eligible": true,
         "reasons": [],
         "fee": "1000.00",
@@ -22,20 +23,20 @@
           "id": "00000000-0000-0000-0000-c00000000001",
           "status": "active",
           "frozen_by_user": false,
-          "last4": "5501",
-          "masked_pan": "506099******5501",
+          "last4": "7601",
+          "masked_pan": "506099******7601",
           "currency": "NGN",
           "balance": "0.00",
           "spent_this_month": "0.00",
           "monthly_limit": "200000.00",
           "monthly_funding_left": "200000.00",
-          "created_at": "2026-12-10T09:38:36.189850+00:00",
-          "activated_at": "2026-12-10T09:38:36.254992+00:00",
+          "created_at": "2026-12-10T16:48:56.660179+00:00",
+          "activated_at": "2026-12-10T16:48:56.761381+00:00",
           "message": null
         }
       },
       "error": null,
-      "request_id": "716000522b1041c4b84fa34b7ca600c9"
+      "request_id": "2861a9187dfd41698edc4897c4d6b6bd"
     }
   }
 }

@@ -9,16 +9,22 @@
     "body": null
   },
   "response": {
-    "status": 403,
+    "status": 200,
     "body": {
-      "success": false,
-      "data": null,
-      "error": {
-        "code": "FEATURE_DISABLED",
-        "message": "Virtual cards are not available yet.",
-        "details": null
+      "success": true,
+      "data": {
+        "enabled": false,
+        "eligible": false,
+        "reasons": [
+          "cards_disabled"
+        ],
+        "fee": "1000.00",
+        "monthly_limit": "200000.00",
+        "min_funding": "100.00",
+        "card": null
       },
-      "request_id": "a43d0af77e35401db039582435cef763"
+      "error": null,
+      "request_id": "b65ae270cb254e6a8905823c5a108f18"
     }
   }
 }

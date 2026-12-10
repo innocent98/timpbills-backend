@@ -1,0 +1,39 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor card client) by scripts/capture_cards.py. Not an Anchor sandbox or live capture. Tokens, PINs, signatures, seeded identity data, user ids and card ids are placeholders. Body shaped like Anchor's documented event (JSON:API pointer); the relationship name is not documented (question A6). The handler confirms with a GET; the fake then reports COMPLETED.",
+  "request": {
+    "method": "POST",
+    "path": "/webhooks/anchor",
+    "headers": {
+      "x-anchor-signature": "PLACEHOLDER-BASE64-HMAC",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "data": {
+        "id": "capture-evt-2da3c674",
+        "type": "cardTransfer.completed",
+        "attributes": {
+          "createdAt": "2026-12-10T10:00:00Z"
+        },
+        "relationships": {
+          "cardTransfer": {
+            "data": {
+              "id": "fake-ctrf-2103202",
+              "type": "CardTransfer"
+            }
+          }
+        }
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "ok": true
+      },
+      "error": null,
+      "request_id": null
+    }
+  }
+}

@@ -160,6 +160,13 @@ def user_counterparty(user_id: UUID | str, *, name: str | None = None) -> Counte
     return Counterparty(key=f"user:{UUID(str(user_id))}", name=_text(name, NAME_MAX))
 
 
+def card_counterparty(card_id: UUID | str) -> Counterparty:
+    """The user's own virtual card (``card:<uuid>``): money added to it leaves
+    the wallet (direction out), money moved back comes in (virtual cards plan
+    4.5). The name is fixed text; never a card number."""
+    return Counterparty(key=f"card:{UUID(str(card_id))}", name="Virtual card")
+
+
 def bank_counterparty(account_number: str | None, *, name: str | None = None) -> Counterparty:
     digits = _digits(account_number)
     return Counterparty(

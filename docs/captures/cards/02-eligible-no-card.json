@@ -13,6 +13,7 @@
     "body": {
       "success": true,
       "data": {
+        "enabled": true,
         "eligible": true,
         "reasons": [],
         "fee": "1000.00",
@@ -21,7 +22,7 @@
         "card": null
       },
       "error": null,
-      "request_id": "c3df07f7002844e987730928ea107160"
+      "request_id": "a13e209197bd4d1599efd82b0811b21e"
     }
   }
 }

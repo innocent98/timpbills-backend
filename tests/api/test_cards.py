@@ -2,7 +2,7 @@
 
 import json
 from decimal import Decimal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 import pytest_asyncio
@@ -146,12 +146,36 @@ def _no_card_data(body):
 
 
 @pytest.mark.asyncio
-async def test_flag_off_is_403_feature_disabled(client, db_session):
+async def test_flag_off_without_a_card_shows_none_and_creates_none(client, db_session):
     _, headers = await _seed_logged_in_user(client)
     _anchor_user(db_session)
     r = await client.get(URL, headers=headers)
-    assert r.status_code == 403
-    assert r.json()["error"]["code"] == "FEATURE_DISABLED"
+    assert r.status_code == 200, r.text
+    d = r.json()["data"]
+    assert d["enabled"] is False and d["eligible"] is False
+    assert d["reasons"][0] == "cards_disabled"
+    assert d["card"] is None
+    pin = await _pin(client, headers)
+    r = await client.post(
+        URL, headers={**headers, "X-Pin-Token": pin, "Idempotency-Key": str(uuid4())}
+    )
+    assert r.status_code == 403 and r.json()["error"]["code"] == "FEATURE_DISABLED"
+    assert db_session.query(Card).count() == 0
+
+
+@pytest.mark.asyncio
+async def test_flag_off_with_a_card_still_lists_and_reads_it(client, db_session):
+    _, h, card_id = await _card(client, db_session)
+    db_session.query(AppSetting).filter_by(key="cards_enabled").update({"value": "false"})
+    db_session.commit()
+    r = await client.get(URL, headers=h)
+    assert r.status_code == 200, r.text
+    d = r.json()["data"]
+    assert d["enabled"] is False and d["eligible"] is False
+    assert d["card"]["id"] == card_id and d["card"]["status"] == "active"
+    r = await client.get(f"{URL}/{card_id}", headers=h)
+    assert r.status_code == 200 and r.json()["data"]["balance"] == "0.00"
+    _no_card_data(r.json())
 
 
 @pytest.mark.asyncio
@@ -241,3 +265,176 @@ async def test_card_view_has_no_card_data(client, db_session):
     card = body["data"]["card"]
     assert card["masked_pan"].startswith("506099******")
     assert card["balance"] == "0.00" and card["monthly_funding_left"] == "200000.00"
+
+
+# ── Task C4: add money and move it back ─────────────────────────────────────
+
+
+async def _card(client, db, balance="20000.00"):
+    """A logged in tier 2 user with an active card. Returns (user, headers, card id)."""
+    _, headers = await _seed_logged_in_user(client)
+    user = _anchor_user(db, balance=balance)
+    _enable(db)
+    pin = await _pin(client, headers)
+    headers = {**headers, "X-Pin-Token": pin}
+    r = await client.post(URL, headers={**headers, "Idempotency-Key": str(uuid4())})
+    assert r.status_code == 202, r.text
+    return user, headers, r.json()["data"]["id"]
+
+
+@pytest.fixture
+def _quiet(monkeypatch):
+    from app.services import card_funding_service as cfs
+
+    monkeypatch.setattr(cfs, "_notify", lambda *a, **k: None)
+
+
+@pytest.mark.asyncio
+async def test_fund_is_202_completed_and_idempotent(client, db_session, _quiet):
+    user, h, card_id = await _card(client, db_session)
+    h = {**h, "Idempotency-Key": str(uuid4())}
+    r1 = await client.post(f"{URL}/{card_id}/fund", json={"amount": "5000"}, headers=h)
+    assert r1.status_code == 202, r1.text
+    data = r1.json()["data"]
+    assert data["transfer"]["status"] == "completed"
+    assert data["transfer"]["direction"] == "fund" and data["transfer"]["amount"] == "5000.00"
+    assert data["card"]["balance"] == "5000.00"
+    assert data["card"]["monthly_funding_left"] == "195000.00"
+    _no_card_data(r1.json())
+    r2 = await client.post(f"{URL}/{card_id}/fund", json={"amount": "5000"}, headers=h)
+    assert r2.status_code == 202 and r2.json()["data"] == data
+    db_session.expire_all()
+    w = db_session.query(Wallet).filter_by(user_id=user.id).one()
+    assert w.balance == Decimal("14000.00")  # 20,000 less the fee less 5,000, once
+
+
+@pytest.mark.asyncio
+async def test_fund_needs_pin_token(client, db_session, _quiet):
+    _, h, card_id = await _card(client, db_session)
+    h = {k: v for k, v in h.items() if k != "X-Pin-Token"}
+    r = await client.post(
+        f"{URL}/{card_id}/fund",
+        json={"amount": "5000"},
+        headers={**h, "Idempotency-Key": str(uuid4())},
+    )
+    assert r.status_code in (401, 403)
+
+
+@pytest.mark.asyncio
+async def test_fund_failed_is_422_and_moves_nothing(client, db_session, _quiet):
+    user, h, card_id = await _card(client, db_session)
+    get_fake_anchor().card_transfer_outcome("FAILED", "SYSTEM_ERROR")
+    r = await client.post(
+        f"{URL}/{card_id}/fund",
+        json={"amount": "5000"},
+        headers={**h, "Idempotency-Key": str(uuid4())},
+    )
+    assert r.status_code == 422 and r.json()["error"]["code"] == "CARD_FUNDING_FAILED"
+    assert r.json()["error"]["message"] == (
+        "We could not add money to your card. Nothing left your balance."
+    )
+    db_session.expire_all()
+    assert db_session.query(Wallet).filter_by(user_id=user.id).one().balance == Decimal("19000.00")
+
+
+@pytest.mark.asyncio
+async def test_fund_errors_have_codes(client, db_session, _quiet):
+    _, h, card_id = await _card(client, db_session)
+
+    async def post(amount):
+        return await client.post(
+            f"{URL}/{card_id}/fund",
+            json={"amount": amount},
+            headers={**h, "Idempotency-Key": str(uuid4())},
+        )
+
+    r = await post("50")
+    assert r.status_code == 422 and r.json()["error"]["code"] == "AMOUNT_TOO_LOW"
+    r = await post("19000.01")
+    assert r.status_code == 402 and r.json()["error"]["code"] == "INSUFFICIENT_BALANCE"
+    db_session.add(AppSetting(key="card_monthly_funding_limit", value="1000.00"))
+    db_session.commit()
+    r = await post("1500")
+    assert r.status_code == 422 and r.json()["error"]["code"] == "CARD_MONTHLY_LIMIT"
+    assert r.json()["error"]["details"] == {"monthly_funding_left": "1000.00"}
+    r = await post("0")
+    assert r.status_code == 422  # validation
+
+
+@pytest.mark.asyncio
+async def test_fund_step_up_is_428(client, db_session, _quiet, monkeypatch):
+    from app.services import card_funding_service as cfs
+    from app.services.transaction_gate import StepUpRequired
+
+    _, h, card_id = await _card(client, db_session)
+
+    class Gate:
+        def __init__(self, *a, **k):
+            pass
+
+        def enforce(self, **kw):
+            raise StepUpRequired({"step_up_id": "opaque", "methods": ["face"]})
+
+    monkeypatch.setattr(cfs, "TransactionGate", Gate)
+    r = await client.post(
+        f"{URL}/{card_id}/fund",
+        json={"amount": "5000"},
+        headers={**h, "Idempotency-Key": str(uuid4())},
+    )
+    assert r.status_code == 428, r.text
+    assert r.json()["error"]["code"] == "STEP_UP_REQUIRED"
+    assert r.json()["error"]["details"]["step_up_id"] == "opaque"
+
+
+@pytest.mark.asyncio
+async def test_unfund_is_202_and_works_with_the_flag_off(client, db_session, _quiet):
+    user, h, card_id = await _card(client, db_session)
+    fake = get_fake_anchor()
+    anchor_card_id = db_session.get(Card, UUID(card_id)).anchor_card_id
+    fake.set_card_balance(anchor_card_id, 300_000)
+    db_session.query(AppSetting).filter_by(key="cards_enabled").update({"value": "false"})
+    db_session.commit()
+    body_h = {k: v for k, v in h.items() if k != "X-Pin-Token"}  # no PIN to move money home
+    r = await client.post(
+        f"{URL}/{card_id}/unfund",
+        json={"amount": "2500"},
+        headers={**body_h, "Idempotency-Key": str(uuid4())},
+    )
+    assert r.status_code == 202, r.text
+    t = r.json()["data"]["transfer"]
+    assert t["status"] == "completed" and t["direction"] == "unfund"
+    db_session.expire_all()
+    assert db_session.query(Wallet).filter_by(user_id=user.id).one().balance == Decimal("21500.00")
+    # Funding stays off with the flag.
+    r = await client.post(
+        f"{URL}/{card_id}/fund",
+        json={"amount": "1000"},
+        headers={**h, "Idempotency-Key": str(uuid4())},
+    )
+    assert r.status_code == 403 and r.json()["error"]["code"] == "FEATURE_DISABLED"
+
+
+@pytest.mark.asyncio
+async def test_unfund_more_than_the_card_holds(client, db_session, _quiet):
+    _, h, card_id = await _card(client, db_session)
+    r = await client.post(
+        f"{URL}/{card_id}/unfund",
+        json={"amount": "100"},
+        headers={**h, "Idempotency-Key": str(uuid4())},
+    )
+    assert r.status_code == 402 and r.json()["error"]["code"] == "INSUFFICIENT_BALANCE"
+    assert r.json()["error"]["details"] == {"card_balance": "0.00"}
+
+
+@pytest.mark.asyncio
+async def test_other_users_card_cannot_be_funded(client, db_session, _quiet):
+    _, _h1, card_id = await _card(client, db_session)
+    _, h2 = await _seed_logged_in_user(client, email="g@g.co", phone="+2348000010003")
+    _anchor_user(db_session, "g@g.co", dep="dep-card-api-3")
+    pin = await _pin(client, h2)
+    r = await client.post(
+        f"{URL}/{card_id}/fund",
+        json={"amount": "1000"},
+        headers={**h2, "X-Pin-Token": pin, "Idempotency-Key": str(uuid4())},
+    )
+    assert r.status_code == 404 and r.json()["error"]["code"] == "CARD_NOT_FOUND"

@@ -63,3 +63,42 @@ class CardProviderUnavailable(CardError):
 class CardBusy(CardError):
     status, code = 409, "CARD_BUSY"
     message = "Another card request is in progress. Please try again in a moment."
+
+
+# ── money between the wallet and the card (Task C4) ─────────────────────────
+
+
+class CardAmountTooLow(CardError):
+    status, code = 422, "AMOUNT_TOO_LOW"
+    message = "This amount is below the smallest amount you can add to your card."
+
+
+class CardMonthlyLimit(CardError):
+    """Decision C6: at most ``card_monthly_funding_limit`` added per month."""
+
+    status, code = 422, "CARD_MONTHLY_LIMIT"
+    message = "This is more than you can add to your card this month."
+
+
+class CardBalanceLimit(CardError):
+    """Decision C9: balance plus card stay within the tier balance limit."""
+
+    status, code = 422, "BALANCE_LIMIT"
+    message = "Your balance and card together are above your account limit. Upgrade your account to add more."
+
+
+class CardBalanceTooLow(CardError):
+    """Moving money back: more than the card holds."""
+
+    status, code = 402, "INSUFFICIENT_BALANCE"
+    message = "Your card balance is not enough for this."
+
+
+class CardFundingFailed(CardError):
+    status, code = 422, "CARD_FUNDING_FAILED"
+    message = "We could not add money to your card. Nothing left your balance."
+
+
+class CardUnfundingFailed(CardError):
+    status, code = 422, "CARD_UNFUNDING_FAILED"
+    message = "We could not move money back to your balance. Your card balance has not changed."
