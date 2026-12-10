@@ -68,6 +68,11 @@ DIRECTION_BY_TYPE: dict[TransactionType, str] = {
     TransactionType.levy: OUT,
     # Moving a balance from the Paystack wallet to Anchor: no money in or out.
     TransactionType.migration: INTERNAL,
+    # Virtual cards: the fee and money added leave the wallet; money moved
+    # back comes in. Card payments are not transactions.
+    TransactionType.card_fee: OUT,
+    TransactionType.card_funding: OUT,
+    TransactionType.card_unfunding: IN,
     # Savings pockets: an earmark inside the same account; nothing leaves.
     TransactionType.pocket_deposit: INTERNAL,
     TransactionType.pocket_withdrawal: INTERNAL,

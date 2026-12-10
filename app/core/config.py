@@ -266,6 +266,10 @@ class Settings(BaseSettings):
     # runs (staging proof before Anchor opens a card sandbox, question A2).
     # Refused in production at startup.
     ANCHOR_CARDS_FAKE: bool = False
+    # Anchor's card product for this environment (``productName`` on create).
+    # Given by Anchor when cards are enabled for us; unset means cards cannot
+    # be created here (the service refuses, nothing is charged).
+    ANCHOR_CARD_PRODUCT_NAME: str | None = None
     # Key ring for BVN/NIN encryption: "k1:<base64 32 bytes>,k2:<...>".
     PII_ENCRYPTION_KEYS: str | None = None
     PII_ACTIVE_KEY_ID: str = "k1"

@@ -56,11 +56,20 @@ _LABELS = {
     T.bank_transfer: "Bank transfer",
     T.transfer_fee: "Transfer fee",
     T.levy: "Levy",
+    T.card_fee: "Card fee",
+    T.card_funding: "Added to card",
+    T.card_unfunding: "Moved from card",
+}
+_CREDITS = {
+    T.wallet_funding,
+    T.p2p_received,
+    T.reward,
+    T.refund,
+    T.card_unfunding,
 }
 # Never listed: the balance migration (internal) and savings pocket moves (no
 # money entered or left the account; decision P15).
 _NOT_LISTED = (T.migration, *sorted(POCKET_TX_TYPES, key=lambda t: t.value))
-_CREDITS = {T.wallet_funding, T.p2p_received, T.reward, T.refund}
 # Totals: what the app calls money in / out. Refund credits and failed or
 # refunded originals are listed but left out of the totals (they cancel out).
 _TOTAL_CREDITS = {T.wallet_funding, T.p2p_received, T.reward}
