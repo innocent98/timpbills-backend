@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/me",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "admin": {
+          "id": "b6c0c3ea-da25-4c27-8915-c1a975eca460",
+          "email": "finance@masking.example.com",
+          "full_name": "Finance Capture",
+          "role": "finance"
+        },
+        "permissions": [
+          "anchor.retry",
+          "anchor.view",
+          "approvals.view",
+          "audit.view_own",
+          "refund.large.approve",
+          "refund.large.request",
+          "refund.trigger",
+          "settings.limits.request",
+          "settings.view",
+          "tx.export",
+          "tx.requery",
+          "tx.view"
+        ],
+        "mfa_enrolled": true
+      },
+      "error": null,
+      "request_id": "5c376a94e6884736aec9b81031921cda"
+    }
+  }
+}

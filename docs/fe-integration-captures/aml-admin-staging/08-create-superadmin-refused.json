@@ -1,0 +1,26 @@
+{
+  "captured_on": "staging",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/admins",
+    "body": {
+      "email": "aml.capture.extra@example.com",
+      "full_name": "Extra Super",
+      "role": "superadmin",
+      "password": "<password>"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "SUPERADMIN_NEEDS_APPROVAL",
+        "message": "Making someone a super admin needs a second person's approval.",
+        "details": null
+      },
+      "request_id": "3858168e4129478fa0466d47bbf822ee"
+    }
+  }
+}

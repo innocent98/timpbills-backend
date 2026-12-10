@@ -1,0 +1,30 @@
+{
+  "captured_on": "staging",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/admins",
+    "body": {
+      "email": "aml.capture.compliance@example.com",
+      "full_name": "AML Capture Compliance",
+      "role": "compliance",
+      "password": "<password>"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "85f07e04-28ef-4fa4-9b92-befb74a1da64",
+        "email": "aml.capture.compliance@example.com",
+        "full_name": "AML Capture Compliance",
+        "role": "compliance",
+        "is_active": true,
+        "last_login_at": null,
+        "created_at": "2026-12-09T21:07:05.108989+00:00"
+      },
+      "error": null,
+      "request_id": "d5537a671e314e8584d19ae4e2fc54d5"
+    }
+  }
+}

@@ -21,7 +21,7 @@ from app.core.limiter import limiter, per_user_or_ip, pin_login_bucket, pin_logi
 from app.core.redis_keys import bsid_from_claims
 from app.core.security import decode_token, hash_password_async, verify_password_async
 from app.db.models.biometric_key import BiometricKey
-from app.db.models.user import KycLevel, User
+from app.db.models.user import User
 from app.schemas.auth import (
     AuthTokens,
     ForgotPasswordRequest,
@@ -43,9 +43,10 @@ from app.schemas.password_change import PasswordChangeRequest
 from app.schemas.phone_change import PhoneChangeConfirm, PhoneChangeRequest
 from app.schemas.pin import VerifyPinRequest, VerifyPinResponse
 from app.schemas.pin_change import PinChangeRequest
-from app.schemas.user_update import GenderEnum, UserResponse, UserUpdateRequest
+from app.schemas.user_update import GenderEnum, IdentityOut, UserResponse, UserUpdateRequest
 from app.services.auth_service import AuthService
 from app.services.biometric_revocation import delete_biometric_key
+from app.services.identity_lock import FieldLocked, check_update, identity
 from app.services.pin_service import (
     AccountDisabled,
     InvalidPin,
@@ -95,6 +96,7 @@ def _build_me_response(user: User, db: Session) -> UserResponse:
             settings.AUTH_BIOMETRIC_ENABLED and settings.AUTH_BIOMETRIC_LOGIN_ENABLED
         ),
         access_state=user.access_state.value if user.access_state else "active",
+        identity=IdentityOut(**identity(user)),
     )
 
 _ERROR_MAP: dict[str, tuple[int, str]] = {
@@ -716,22 +718,16 @@ async def patch_me(
     if "gender" in update_dict and isinstance(update_dict["gender"], GenderEnum):
         update_dict["gender"] = update_dict["gender"].value
 
-    # Once identity is verified the date of birth is fixed: betting's 18+ rule
-    # reads it, so it must not be editable to get around the age gate.
-    new_dob = update_dict.get("date_of_birth")
-    if (
-        "date_of_birth" in update_dict
-        and user.date_of_birth is not None
-        and new_dob != user.date_of_birth
-        and user.kyc_level != KycLevel.tier_0
-    ):
+    # Identity-verified fields are fixed (gap 19; rule in identity_lock): the
+    # BVN name and gender, and the date of birth (betting's 18+ rule reads it).
+    # The whole request is refused, nothing is applied.
+    try:
+        check_update(user, update_dict)
+    except FieldLocked as locked:
         raise HTTPException(
             status_code=409,
-            detail={
-                "code": "DATE_OF_BIRTH_LOCKED",
-                "message": "Your date of birth cannot be changed after verification. Contact support.",
-            },
-        )
+            detail={"code": locked.code, "message": locked.message},
+        ) from None
 
     for key, value in update_dict.items():
         setattr(user, key, value)

@@ -10,6 +10,7 @@ from app.core.config import settings
 from app.core.limiter import limiter
 from app.core.logger import log
 from app.core.sentry_setup import setup_sentry
+from app.middleware.admin_contact_mask import AdminContactMaskMiddleware
 from app.middleware.error_handler import install_error_handlers
 from app.middleware.request_id import RequestIdMiddleware
 
@@ -55,6 +56,9 @@ install_error_handlers(app)
 # RequestIdMiddleware must run before error handlers can read request_id
 app.add_middleware(LoggingMiddleware)
 app.add_middleware(RequestIdMiddleware)
+# Masks customer contact details in admin responses for roles without
+# users.view (reads the role require_admin records in request.state).
+app.add_middleware(AdminContactMaskMiddleware)
 
 # CORS middleware
 app.add_middleware(

@@ -565,3 +565,31 @@ async def test_bvn_outside_gate_still_checks_dojah_id_in_use(db_session, enqueue
     _provider(monkeypatch, _result(id_number=BVN))
     rec = await KycService(db=db_session).confirm_verification(reference_id=ref)
     assert (rec.status, rec.failure_reason) == ("failed", "bvn_in_use")
+
+
+async def test_bvn_pass_sets_full_name_and_gender_from_the_bvn_record(
+    db_session, flag_on, enqueued, monkeypatch
+):
+    """Gap 19 (Adebayo: "Lock it (A)"): after a BVN pass the profile name is the
+    BVN legal name (first, middle, last, title case) and gender is the BVN's."""
+    user = _user(db_session, gender="male")  # typed earlier, BVN says Female
+    ref = _start(db_session, user, address=ADDR)
+    _provider(monkeypatch, _result(id_number=BVN, identity_first_name="ADA",
+                                   identity_middle_name="grace", identity_last_name="OBI"))
+    await KycService(db=db_session).confirm_verification(reference_id=ref)
+    db_session.refresh(user)
+    assert user.full_name == "Ada Grace Obi"
+    assert user.gender == "female"
+
+
+async def test_bvn_pass_without_names_keeps_the_typed_name(
+    db_session, flag_on, enqueued, monkeypatch
+):
+    user = _user(db_session)
+    ref = _start(db_session, user, address=ADDR)
+    _provider(monkeypatch, _result(id_number=BVN, identity_first_name=None,
+                                   identity_last_name=None, identity_middle_name=None,
+                                   identity_gender=None))
+    await KycService(db=db_session).confirm_verification(reference_id=ref)
+    db_session.refresh(user)
+    assert user.full_name == "Ada Obi" and user.gender == "female"
