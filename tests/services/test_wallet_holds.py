@@ -39,16 +39,27 @@ def _quiet(monkeypatch):
 
 @pytest.fixture
 def comp(env):
-    a = AdminUser(email="comp@example.com", password_hash=hash_password("pw"),
-                  full_name="Comp", role=AdminRole.compliance)
+    a = AdminUser(
+        email="comp@example.com",
+        password_hash=hash_password("pw"),
+        full_name="Comp",
+        role=AdminRole.compliance,
+    )
     env.db.add(a)
     env.db.commit()
     return a
 
 
 def _hold(env, comp, amount, **kw):
-    h = WalletHoldService.place(env.db, actor=comp, user_id=env.a, amount=amount,
-                                reason_code="transfer_recall", note="disputed", **kw)
+    h = WalletHoldService.place(
+        env.db,
+        actor=comp,
+        user_id=env.a,
+        amount=amount,
+        reason_code="transfer_recall",
+        note="disputed",
+        **kw,
+    )
     env.db.commit()
     return h
 
@@ -57,8 +68,9 @@ def _hold(env, comp, amount, **kw):
 
 
 async def test_hold_creates_no_transaction_and_no_debit(env, comp):
-    PaymentHoldService.place_review(env.db, actor=comp, user_id=env.a, min_amount=None,
-                                    reason_code="fraud_suspected", note=None)
+    PaymentHoldService.place_review(
+        env.db, actor=comp, user_id=env.a, min_amount=None, reason_code="fraud_suspected", note=None
+    )
     env.db.commit()
     with pytest.raises(TransferUnderReview) as exc:
         await _send(env, "100.00")
@@ -71,20 +83,27 @@ async def test_hold_creates_no_transaction_and_no_debit(env, comp):
 
 
 async def test_released_p2p_goes_through_once(env, comp):
-    PaymentHoldService.place_review(env.db, actor=comp, user_id=env.a, min_amount=None,
-                                    reason_code="fraud_suspected", note=None)
+    PaymentHoldService.place_review(
+        env.db, actor=comp, user_id=env.a, min_amount=None, reason_code="fraud_suspected", note=None
+    )
     env.db.commit()
     with pytest.raises(TransferUnderReview) as exc:
         await _send(env, "100.00")
-    PaymentHoldService.release(env.db, actor=comp, ref=exc.value.details["reference"],
-                               reason="customer confirmed")
+    PaymentHoldService.release(
+        env.db, actor=comp, ref=exc.value.details["reference"], reason="customer confirmed"
+    )
     env.db.commit()
     await _send(env, "100.00")
     assert len(_txs(env, TransactionType.p2p_sent)) == 1
     assert _bal(env, env.a) == Decimal("4900.00")
     with pytest.raises(TransferUnderReview):  # the release was single use
-        await env.svc.send_p2p(sender_id=env.a, recipient_id=env.b, amount=Decimal("100.00"),
-                               narration=None, idem_key="k2")
+        await env.svc.send_p2p(
+            sender_id=env.a,
+            recipient_id=env.b,
+            amount=Decimal("100.00"),
+            narration=None,
+            idem_key="k2",
+        )
 
 
 # ── wallet holds ────────────────────────────────────────────────────────────
@@ -109,7 +128,8 @@ async def test_wallet_hold_reduces_available_balance_on_every_rail(env, comp):
     with pytest.raises(InsufficientBalance):
         await _send(env, "100.00")
     tx = TransactionService(db=env.db).create(
-        user_id=env.a, type=TransactionType.airtime, amount=Decimal("100.00"), meta={})
+        user_id=env.a, type=TransactionType.airtime, amount=Decimal("100.00"), meta={}
+    )
     result = await env.svc.debit_for_purchase(tx)
     assert (result.outcome, result.code) == (DebitOutcome.failed, CODE_INSUFFICIENT)
     ws = WalletService(db=env.db)
@@ -133,12 +153,20 @@ def test_hold_cannot_exceed_balance(env, comp):
 
 def test_hold_counts_anchor_money_already_leaving(env, comp):
     tx = TransactionService(db=env.db).create(
-        user_id=env.a, type=TransactionType.airtime, amount=Decimal("1500.00"), meta={})
-    env.db.add(AnchorBookTransfer(
-        user_id=env.a, transaction_id=tx.id, direction=BookDirection.debit,
-        purpose=BookPurpose.purchase,
-        status=BookStatus.sending, amount_kobo=150_000, base_reference="r1", last_attempt=1,
-    ))
+        user_id=env.a, type=TransactionType.airtime, amount=Decimal("1500.00"), meta={}
+    )
+    env.db.add(
+        AnchorBookTransfer(
+            user_id=env.a,
+            transaction_id=tx.id,
+            direction=BookDirection.debit,
+            purpose=BookPurpose.purchase,
+            status=BookStatus.sending,
+            amount_kobo=150_000,
+            base_reference="r1",
+            last_attempt=1,
+        )
+    )
     env.db.commit()
     with pytest.raises(WalletHoldError) as exc:
         _hold(env, comp, "4000.00")
@@ -166,16 +194,21 @@ def test_wallet_hold_validation_and_audit(env, comp):
             _hold(env, comp, amount)
         assert exc.value.code == "HOLD_AMOUNT_INVALID"
     with pytest.raises(WalletHoldError) as exc:
-        WalletHoldService.place(env.db, actor=comp, user_id=env.a, amount="10",
-                                reason_code="because", note=None)
+        WalletHoldService.place(
+            env.db, actor=comp, user_id=env.a, amount="10", reason_code="because", note=None
+        )
     assert exc.value.code == "HOLD_REASON_INVALID"
     with pytest.raises(WalletHoldError) as exc:
         _hold(env, comp, "10", notify=False)
     assert exc.value.code == "NOTIFY_OFF_REASON_REQUIRED"
     h = _hold(env, comp, "10", notify=False, notify_off_reason="recipient under police order")
     assert h.notify is False
-    row = env.db.query(AdminAuditLog).filter_by(action="funds.hold").order_by(
-        AdminAuditLog.id.desc()).first()
+    row = (
+        env.db.query(AdminAuditLog)
+        .filter_by(action="funds.hold")
+        .order_by(AdminAuditLog.id.desc())
+        .first()
+    )
     assert row.after["amount"] == "10.00" and row.after["notify"] is False
 
 

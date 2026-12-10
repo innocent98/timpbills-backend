@@ -63,13 +63,11 @@ def _amount(raw: Any) -> Decimal:
     except (InvalidOperation, ValueError):
         value = Decimal("NaN")
     if (
-        not value.is_finite()
-        or value <= 0
-        or value > AMOUNT_MAX
-        or value.as_tuple().exponent < -2  # type: ignore[operator]
+        not value.is_finite() or value <= 0 or value > AMOUNT_MAX or value.as_tuple().exponent < -2  # type: ignore[operator]
     ):
         raise WalletHoldError(
-            "HOLD_AMOUNT_INVALID", 422,
+            "HOLD_AMOUNT_INVALID",
+            422,
             "Enter an amount above zero with at most two decimal places.",
         )
     return value.quantize(Decimal("0.01"))
@@ -78,9 +76,13 @@ def _amount(raw: Any) -> Decimal:
 def _note(note: str | None, *, required: bool) -> str | None:
     note = (note or "").strip() or None
     if note is not None and len(note) > NOTE_MAX:
-        raise WalletHoldError("HOLD_NOTE_TOO_LONG", 422, f"Keep the note under {NOTE_MAX} characters.")
+        raise WalletHoldError(
+            "HOLD_NOTE_TOO_LONG", 422, f"Keep the note under {NOTE_MAX} characters."
+        )
     if required and (note is None or len(note) < 3):
-        raise WalletHoldError("HOLD_NOTE_REQUIRED", 422, "A note of at least 3 characters is required.")
+        raise WalletHoldError(
+            "HOLD_NOTE_REQUIRED", 422, "A note of at least 3 characters is required."
+        )
     return note
 
 
@@ -106,9 +108,9 @@ def hold_dict(hold: WalletHold, now: datetime | None = None) -> dict:
         "note": hold.note,
         "case_id": str(hold.case_id) if hold.case_id else None,
         "notify": bool(hold.notify),
-        "status": "active" if is_active(hold, now) else (
-            "released" if hold.released_at is not None else "expired"
-        ),
+        "status": "active"
+        if is_active(hold, now)
+        else ("released" if hold.released_at is not None else "expired"),
         "placed_by": str(hold.placed_by),
         "created_at": _aware(hold.created_at).isoformat() if hold.created_at else None,
         "expires_at": _aware(hold.expires_at).isoformat() if hold.expires_at else None,
@@ -168,7 +170,9 @@ class WalletHoldService:
         value = _amount(amount)
         if reason_code not in HOLD_REASON_CODES:
             raise WalletHoldError(
-                "HOLD_REASON_INVALID", 422, "Pick a reason from the list.",
+                "HOLD_REASON_INVALID",
+                422,
+                "Pick a reason from the list.",
                 {"allowed": list(HOLD_REASON_CODES)},
             )
         note = _note(note, required=(reason_code == "other"))
@@ -176,7 +180,8 @@ class WalletHoldService:
             off = (notify_off_reason or "").strip()
             if len(off) < NOTIFY_OFF_REASON_MIN:
                 raise WalletHoldError(
-                    "NOTIFY_OFF_REASON_REQUIRED", 422,
+                    "NOTIFY_OFF_REASON_REQUIRED",
+                    422,
                     f"Say why the customer is not told (at least {NOTIFY_OFF_REASON_MIN} characters).",
                 )
             note = f"{note or ''}\n[customer not told: {off[:NOTE_MAX]}]".strip()
@@ -195,26 +200,46 @@ class WalletHoldService:
             .first()
         )
         balance = Decimal(wallet.balance) if wallet is not None else Decimal("0.00")
-        room = balance - wallets.held_total(user_id=user_id, now=now) - unmirrored_outbound(db, user_id)
+        room = (
+            balance
+            - wallets.held_total(user_id=user_id, now=now)
+            - unmirrored_outbound(db, user_id)
+        )
         if value > room:
             raise WalletHoldError(
-                "HOLD_EXCEEDS_BALANCE", 409,
+                "HOLD_EXCEEDS_BALANCE",
+                409,
                 "The hold is more than the money left to hold in this wallet.",
                 {"holdable": str(max(room, Decimal("0.00")).quantize(Decimal("0.01")))},
             )
         hold = WalletHold(
-            user_id=user_id, amount=value, reason_code=reason_code, note=note,
-            case_id=case_id, notify=notify, placed_by=actor.id, created_at=now,
+            user_id=user_id,
+            amount=value,
+            reason_code=reason_code,
+            note=note,
+            case_id=case_id,
+            notify=notify,
+            placed_by=actor.id,
+            created_at=now,
             expires_at=expires_at,
         )
         db.add(hold)
         db.flush()
         AdminAuditService.record(
-            db, actor=actor, action="funds.hold", target_type="user", target_id=str(user_id),
-            after={"hold_id": str(hold.id), "amount": str(value), "reason_code": reason_code,
-                   "notify": notify,
-                   "expires_at": expires_at.isoformat() if expires_at else None},
-            reason=f"{reason_code}: {note}" if note else reason_code, request=request,
+            db,
+            actor=actor,
+            action="funds.hold",
+            target_type="user",
+            target_id=str(user_id),
+            after={
+                "hold_id": str(hold.id),
+                "amount": str(value),
+                "reason_code": reason_code,
+                "notify": notify,
+                "expires_at": expires_at.isoformat() if expires_at else None,
+            },
+            reason=f"{reason_code}: {note}" if note else reason_code,
+            request=request,
         )
         return hold
 
@@ -231,7 +256,9 @@ class WalletHoldService:
         now = now or datetime.now(UTC)
         reason = (reason or "").strip()
         if len(reason) < 3 or len(reason) > NOTE_MAX:
-            raise WalletHoldError("HOLD_NOTE_REQUIRED", 422, "A reason of 3 to 1000 characters is required.")
+            raise WalletHoldError(
+                "HOLD_NOTE_REQUIRED", 422, "A reason of 3 to 1000 characters is required."
+            )
         hold = (
             db.query(WalletHold)
             .filter(WalletHold.id == hold_id)
@@ -243,7 +270,9 @@ class WalletHoldService:
             raise WalletHoldError("HOLD_NOT_FOUND", 404, "Hold not found")
         if not is_active(hold, now):
             raise WalletHoldError(
-                "HOLD_NOT_ACTIVE", 409, "This hold is no longer active.",
+                "HOLD_NOT_ACTIVE",
+                409,
+                "This hold is no longer active.",
                 {"status": hold_dict(hold, now)["status"]},
             )
         hold.released_at = now
@@ -251,11 +280,15 @@ class WalletHoldService:
         hold.release_reason = reason
         db.flush()
         AdminAuditService.record(
-            db, actor=actor, action="funds.release", target_type="user",
+            db,
+            actor=actor,
+            action="funds.release",
+            target_type="user",
             target_id=str(hold.user_id),
             before={"hold_id": str(hold.id), "amount": str(hold.amount), "status": "active"},
             after={"hold_id": str(hold.id), "status": "released"},
-            reason=reason, request=request,
+            reason=reason,
+            request=request,
         )
         return hold
 

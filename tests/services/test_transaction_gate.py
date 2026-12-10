@@ -39,15 +39,21 @@ CP = "user:00000000-0000-0000-0000-0000000000bb"
 @pytest.fixture(autouse=True)
 def _quiet(monkeypatch):
     alerts: list[tuple[str, str]] = []
-    monkeypatch.setattr(gate_mod, "_alert", lambda kind, detail, **kw: alerts.append((kind, detail)))
+    monkeypatch.setattr(
+        gate_mod, "_alert", lambda kind, detail, **kw: alerts.append((kind, detail))
+    )
     monkeypatch.setattr(gate_mod, "_notify_user", lambda db, uid, ev: alerts.append(("notify", ev)))
     return alerts
 
 
 @pytest.fixture
 def comp(db_session):
-    a = AdminUser(email="comp@example.com", password_hash=hash_password("pw"),
-                  full_name="Comp", role=AdminRole.compliance)
+    a = AdminUser(
+        email="comp@example.com",
+        password_hash=hash_password("pw"),
+        full_name="Comp",
+        role=AdminRole.compliance,
+    )
     db_session.add(a)
     db_session.commit()
     return a
@@ -55,8 +61,13 @@ def comp(db_session):
 
 @pytest.fixture
 def user(db_session):
-    u = User(email=f"{uuid4().hex[:6]}@example.com", phone=f"+23480{uuid4().int % 10**8:08d}",
-             full_name="Gate User", password_hash="x", kyc_level=KycLevel.tier_2)
+    u = User(
+        email=f"{uuid4().hex[:6]}@example.com",
+        phone=f"+23480{uuid4().int % 10**8:08d}",
+        full_name="Gate User",
+        password_hash="x",
+        kyc_level=KycLevel.tier_2,
+    )
     db_session.add(u)
     db_session.commit()
     return u
@@ -64,8 +75,13 @@ def user(db_session):
 
 def _review(db, comp, user, min_amount="0"):
     r = PaymentHoldService.place_review(
-        db, actor=comp, user_id=user.id, min_amount=min_amount,
-        reason_code="fraud_suspected", note=None, now=T0 - timedelta(minutes=1),
+        db,
+        actor=comp,
+        user_id=user.id,
+        min_amount=min_amount,
+        reason_code="fraud_suspected",
+        note=None,
+        now=T0 - timedelta(minutes=1),
     )
     db.commit()
     return r
@@ -79,7 +95,10 @@ def _check(db, user, amount="1000.00", cp=CP, now=T0, **kw):
 
 def _enforce(db, user, amount="1000.00", cp=CP, now=T0, token=None, **kw):
     TransactionGate(db, now=now, **kw).enforce(
-        user_id=user.id, rail="p2p", amount=Decimal(amount), counterparty_key=cp,
+        user_id=user.id,
+        rail="p2p",
+        amount=Decimal(amount),
+        counterparty_key=cp,
         step_up_token=token,
     )
 
@@ -167,8 +186,9 @@ def test_hold_rule_extension_point(db_session, user):
 def _release(db, comp, user, now=T0):
     with pytest.raises(TransferUnderReview) as exc:
         _enforce(db, user, now=now)
-    PaymentHoldService.release(db, actor=comp, ref=exc.value.details["reference"],
-                               reason="checked with customer", now=now)
+    PaymentHoldService.release(
+        db, actor=comp, ref=exc.value.details["reference"], reason="checked with customer", now=now
+    )
     db.commit()
     return exc.value.details["reference"]
 
@@ -179,7 +199,8 @@ def test_release_key_only_for_same_fingerprint(db_session, comp, user):
     assert _check(db_session, user, amount="1000.01").outcome == "hold"
     assert _check(db_session, user, cp="user:" + str(uuid4())).outcome == "hold"
     other = TransactionGate(db_session, now=T0).check(
-        user_id=user.id, rail="bank", amount=Decimal("1000.00"), counterparty_key=CP)
+        user_id=user.id, rail="bank", amount=Decimal("1000.00"), counterparty_key=CP
+    )
     assert other.outcome == "hold"
     assert _check(db_session, user).outcome == "allow"
 
@@ -204,8 +225,9 @@ def test_block_refuses_the_same_payment_for_24_hours(db_session, comp, user):
     _review(db_session, comp, user)
     with pytest.raises(TransferUnderReview) as exc:
         _enforce(db_session, user)
-    PaymentHoldService.block(db_session, actor=comp, ref=exc.value.details["reference"],
-                             reason="mule pattern", now=T0)
+    PaymentHoldService.block(
+        db_session, actor=comp, ref=exc.value.details["reference"], reason="mule pattern", now=T0
+    )
     db_session.commit()
     with pytest.raises(TransferNotAllowed):
         _enforce(db_session, user, now=T0 + timedelta(hours=23))
@@ -276,18 +298,36 @@ def test_release_of_a_bank_payment_is_bound_to_the_bank_code(db_session, comp, u
     _review(db_session, comp, user)
     gate = lambda code: TransactionGate(db_session, now=T0)  # noqa: E731
     with pytest.raises(TransferUnderReview) as exc:
-        gate("A").enforce(user_id=user.id, rail="bank", amount=Decimal("1000.00"),
-                          counterparty_key="bank:" + "a" * 32, match_key="bank:" + "a" * 32 + "@000014")
-    PaymentHoldService.release(db_session, actor=comp, ref=exc.value.details["reference"],
-                               reason="checked with customer", now=T0)
+        gate("A").enforce(
+            user_id=user.id,
+            rail="bank",
+            amount=Decimal("1000.00"),
+            counterparty_key="bank:" + "a" * 32,
+            match_key="bank:" + "a" * 32 + "@000014",
+        )
+    PaymentHoldService.release(
+        db_session,
+        actor=comp,
+        ref=exc.value.details["reference"],
+        reason="checked with customer",
+        now=T0,
+    )
     db_session.commit()
-    other_bank = gate("B").check(user_id=user.id, rail="bank", amount=Decimal("1000.00"),
-                                 counterparty_key="bank:" + "a" * 32,
-                                 match_key="bank:" + "a" * 32 + "@000016")
+    other_bank = gate("B").check(
+        user_id=user.id,
+        rail="bank",
+        amount=Decimal("1000.00"),
+        counterparty_key="bank:" + "a" * 32,
+        match_key="bank:" + "a" * 32 + "@000016",
+    )
     assert other_bank.outcome == "hold"
-    same = gate("A").check(user_id=user.id, rail="bank", amount=Decimal("1000.00"),
-                           counterparty_key="bank:" + "a" * 32,
-                           match_key="bank:" + "a" * 32 + "@000014")
+    same = gate("A").check(
+        user_id=user.id,
+        rail="bank",
+        amount=Decimal("1000.00"),
+        counterparty_key="bank:" + "a" * 32,
+        match_key="bank:" + "a" * 32 + "@000014",
+    )
     assert same.outcome == "allow"
 
 
@@ -302,10 +342,12 @@ def test_bill_key_separates_recipient_and_product():
     assert a != bill_key(TransactionType.data, {"network": "MTN", "phone": "08000000001"})
     m = {"service_id": "ikeja-electric", "meter_number": "1234", "meter_type": "prepaid"}
     assert bill_key(TransactionType.electricity, m) != bill_key(
-        TransactionType.electricity, {**m, "meter_number": "1235"})
+        TransactionType.electricity, {**m, "meter_number": "1235"}
+    )
     # receipt-only fields never change the key
     assert bill_key(TransactionType.electricity, m) == bill_key(
-        TransactionType.electricity, {**m, "customer_name": "X"})
+        TransactionType.electricity, {**m, "customer_name": "X"}
+    )
 
 
 # ── customer step-up (N18 extension point) ──────────────────────────────────
@@ -319,7 +361,8 @@ def test_no_policy_registered_means_no_step_up(db_session, user):
 def test_step_up_token_bound_to_fingerprint_single_use(db_session, user):
     pol = [_Policy()]
     first = TransactionGate(db_session, now=T0, step_up_policies=pol).check(
-        user_id=user.id, rail="p2p", amount=Decimal("1000.00"), counterparty_key=CP)
+        user_id=user.id, rail="p2p", amount=Decimal("1000.00"), counterparty_key=CP
+    )
     assert first.outcome == "step_up" and first.methods == ["face"]
     assert first.expires_at.utcoffset() == timedelta(0)
     token = first.step_up_token
@@ -349,8 +392,13 @@ def test_step_up_token_expires(db_session, user):
 
 
 def test_step_up_token_of_another_user_is_useless(db_session, user):
-    other = User(email="o@example.com", phone="+2348000000777", full_name="O",
-                 password_hash="x", kyc_level=KycLevel.tier_2)
+    other = User(
+        email="o@example.com",
+        phone="+2348000000777",
+        full_name="O",
+        password_hash="x",
+        kyc_level=KycLevel.tier_2,
+    )
     db_session.add(other)
     db_session.commit()
     pol = [_Policy()]
@@ -384,7 +432,10 @@ def test_released_payment_still_asks_the_customer_step_up(db_session, comp, user
 
 def _gate_with(db, user, pol, token, amount="1000.00", now=T0):
     return TransactionGate(db, now=now, step_up_policies=pol).check(
-        user_id=user.id, rail="p2p", amount=Decimal(amount), counterparty_key=CP,
+        user_id=user.id,
+        rail="p2p",
+        amount=Decimal(amount),
+        counterparty_key=CP,
         step_up_token=token,
     )
 
@@ -399,7 +450,10 @@ def test_refusals_map_through_the_spend_lock_helpers():
     assert http.status_code == 423
     assert http.detail["details"] == {"reference": "HLD0", "status": "under_review"}
     assert spend_locked_error(TransferNotAllowed()) == (
-        422, "TRANSFER_NOT_ALLOWED", NOT_ALLOWED_MESSAGE)
+        422,
+        "TRANSFER_NOT_ALLOWED",
+        NOT_ALLOWED_MESSAGE,
+    )
     assert "details" not in p2p_money_http_error(TransferNotAllowed()).detail
     step = p2p_money_http_error(StepUpRequired({"methods": ["face"]}))
     assert (step.status_code, step.detail["code"]) == (428, "STEP_UP_REQUIRED")
@@ -417,8 +471,13 @@ _FORBIDDEN = re.compile(
     r"compliance|sanction\w*|mule)\b|[–—]",
     re.IGNORECASE,
 )
-_NEW = ("transfer_under_review", "transfer_released", "transfer_blocked",
-        "funds_on_hold", "funds_hold_released")
+_NEW = (
+    "transfer_under_review",
+    "transfer_released",
+    "transfer_blocked",
+    "funds_on_hold",
+    "funds_hold_released",
+)
 
 
 def test_customer_copy_has_no_tipping_off_words():
@@ -435,5 +494,9 @@ def test_customer_copy_has_no_tipping_off_words():
 
 def test_fingerprint_ignores_amount_formatting():
     uid = uuid4()
-    assert fingerprint(uid, "p2p", Decimal("10"), CP) == fingerprint(uid, "p2p", Decimal("10.00"), CP)
-    assert fingerprint(uid, "p2p", Decimal("10"), None) != fingerprint(uid, "p2p", Decimal("10"), CP)
+    assert fingerprint(uid, "p2p", Decimal("10"), CP) == fingerprint(
+        uid, "p2p", Decimal("10.00"), CP
+    )
+    assert fingerprint(uid, "p2p", Decimal("10"), None) != fingerprint(
+        uid, "p2p", Decimal("10"), CP
+    )

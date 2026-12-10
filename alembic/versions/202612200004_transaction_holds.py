@@ -73,8 +73,10 @@ def upgrade() -> None:
         sa.Column("source", sa.String(length=16), nullable=False),
         sa.Column("rule_code", sa.String(length=16), nullable=True),
         sa.Column(
-            "payment_review_id", _UUID,
-            sa.ForeignKey("payment_reviews.id", ondelete="RESTRICT"), nullable=True,
+            "payment_review_id",
+            _UUID,
+            sa.ForeignKey("payment_reviews.id", ondelete="RESTRICT"),
+            nullable=True,
         ),
         sa.Column("status", sa.String(length=16), nullable=False, server_default="pending"),
         _ts("created_at", False),
@@ -84,15 +86,20 @@ def upgrade() -> None:
         sa.Column("notify", sa.Boolean(), nullable=True),
         _ts("release_expires_at"),
         _ts("release_used_at"),
-        sa.CheckConstraint("status IN ('pending', 'released', 'blocked')", name="ck_tx_holds_status"),
+        sa.CheckConstraint(
+            "status IN ('pending', 'released', 'blocked')", name="ck_tx_holds_status"
+        ),
         sa.CheckConstraint(
             "source IN ('payment_review', 'rule', 'watchlist')", name="ck_tx_holds_source"
         ),
         sa.CheckConstraint("amount > 0", name="ck_tx_holds_amount_positive"),
     )
     op.create_index(
-        "uq_tx_holds_pending_fingerprint", "transaction_holds", ["fingerprint"],
-        unique=True, postgresql_where=sa.text("status = 'pending'"),
+        "uq_tx_holds_pending_fingerprint",
+        "transaction_holds",
+        ["fingerprint"],
+        unique=True,
+        postgresql_where=sa.text("status = 'pending'"),
     )
     op.create_index("ix_tx_holds_status_created", "transaction_holds", ["status", "created_at"])
     op.create_index("ix_tx_holds_user_created", "transaction_holds", ["user_id", "created_at"])
@@ -142,8 +149,10 @@ def upgrade() -> None:
         "transaction_flags",
         sa.Column("id", _UUID, primary_key=True),
         sa.Column(
-            "transaction_id", _UUID,
-            sa.ForeignKey("transactions.id", ondelete="CASCADE"), nullable=False,
+            "transaction_id",
+            _UUID,
+            sa.ForeignKey("transactions.id", ondelete="CASCADE"),
+            nullable=False,
         ),
         sa.Column("flag_type", sa.String(length=24), nullable=False),
         sa.Column("reason", sa.Text(), nullable=False),

@@ -238,9 +238,13 @@ class TransactionGate:
         try:
             with self._db.begin_nested():
                 decision = self._decide(
-                    user_id=user_id, rail=rail, amount=amount,
-                    counterparty_key=counterparty_key, counterparty_name=counterparty_name,
-                    step_up_token=step_up_token, now=now,
+                    user_id=user_id,
+                    rail=rail,
+                    amount=amount,
+                    counterparty_key=counterparty_key,
+                    counterparty_name=counterparty_name,
+                    step_up_token=step_up_token,
+                    now=now,
                     match_key=match_key or counterparty_key,
                 )
         except Exception as exc:  # noqa: BLE001 - stored facts fail CLOSED
@@ -248,15 +252,22 @@ class TransactionGate:
             # error here means blocks, holds or reviews could not be read.
             self._after_commit.clear()
             log.error("transaction_gate_unavailable rail=%s err=%s", rail, type(exc).__name__)
-            _alert("transaction_gate_unavailable", f"rail={rail} err={type(exc).__name__}",
-                   hint="Payments for this user are refused until the gate can read holds.")
+            _alert(
+                "transaction_gate_unavailable",
+                f"rail={rail} err={type(exc).__name__}",
+                hint="Payments for this user are refused until the gate can read holds.",
+            )
             return UNAVAILABLE
         if decision.outcome in ("hold", "step_up"):
             self._db.commit()
             # Only a hold this request created alerts and notifies, and only
             # once it is committed (a resend of an open hold does neither).
             for kind, detail, uid in self._after_commit:
-                _alert(kind, detail, hint="Review it in the admin console under Holds: release or block.")
+                _alert(
+                    kind,
+                    detail,
+                    hint="Review it in the admin console under Holds: release or block.",
+                )
                 _notify_user(self._db, uid, "transfer_under_review")
         self._after_commit.clear()
         return decision
@@ -269,11 +280,13 @@ class TransactionGate:
         if decision.outcome == "unavailable":
             raise GateUnavailable()
         if decision.outcome == "step_up":
-            raise StepUpRequired({
-                "methods": decision.methods,
-                "step_up_token": decision.step_up_token,
-                "expires_at": decision.expires_at.isoformat() if decision.expires_at else None,
-            })
+            raise StepUpRequired(
+                {
+                    "methods": decision.methods,
+                    "step_up_token": decision.step_up_token,
+                    "expires_at": decision.expires_at.isoformat() if decision.expires_at else None,
+                }
+            )
         hold = self._db.get(TransactionHold, decision.hold_id)
         if decision.outcome == "blocked":
             raise TransferNotAllowed()
@@ -291,17 +304,28 @@ class TransactionGate:
         return self._decide_once(**kw, allow_release=False) or ALLOW
 
     def _decide_once(
-        self, *, user_id, rail, amount, counterparty_key, counterparty_name,
-        step_up_token, now, match_key, allow_release: bool = True,
+        self,
+        *,
+        user_id,
+        rail,
+        amount,
+        counterparty_key,
+        counterparty_name,
+        step_up_token,
+        now,
+        match_key,
+        allow_release: bool = True,
     ) -> GateDecision | None:
         fp = fingerprint(user_id, rail, amount, match_key)
         q = self._db.query(TransactionHold).filter(TransactionHold.fingerprint == fp)
 
         # 1. admin stored facts (never skippable by the customer)
         blocked = (
-            q.filter(TransactionHold.status == "blocked",
-                     TransactionHold.decided_at > now - BLOCK_WINDOW)
-            .order_by(TransactionHold.decided_at.desc()).first()
+            q.filter(
+                TransactionHold.status == "blocked", TransactionHold.decided_at > now - BLOCK_WINDOW
+            )
+            .order_by(TransactionHold.decided_at.desc())
+            .first()
         )
         if blocked is not None:
             return GateDecision("blocked", hold_id=blocked.id, hold_reference=blocked.reference)
@@ -311,25 +335,39 @@ class TransactionGate:
         released = None
         if allow_release:
             released = (
-                q.filter(TransactionHold.status == "released",
-                         TransactionHold.release_used_at.is_(None),
-                         TransactionHold.release_expires_at > now)
-                .order_by(TransactionHold.decided_at.desc()).first()
+                q.filter(
+                    TransactionHold.status == "released",
+                    TransactionHold.release_used_at.is_(None),
+                    TransactionHold.release_expires_at > now,
+                )
+                .order_by(TransactionHold.decided_at.desc())
+                .first()
             )
         if released is None:
             review = self._active_review(user_id, amount, now)
             if review is not None:
                 return self._hold(
-                    user_id=user_id, rail=rail, amount=amount, fp=fp,
-                    counterparty_key=counterparty_key, counterparty_name=counterparty_name,
-                    source="payment_review", review_id=review.id, now=now,
+                    user_id=user_id,
+                    rail=rail,
+                    amount=amount,
+                    fp=fp,
+                    counterparty_key=counterparty_key,
+                    counterparty_name=counterparty_name,
+                    source="payment_review",
+                    review_id=review.id,
+                    now=now,
                 )
 
         # 2. the customer's own step-up policy
-        methods = sorted({
-            m for p in self._policies
-            for m in self._fail_open(p, lambda p=p: p.required(self._db, user_id, rail, amount, now), [])
-        })
+        methods = sorted(
+            {
+                m
+                for p in self._policies
+                for m in self._fail_open(
+                    p, lambda p=p: p.required(self._db, user_id, rail, amount, now), []
+                )
+            }
+        )
         if methods:
             if not self._consume_step_up(user_id, fp, step_up_token, now):
                 return self._issue_step_up(user_id, fp, methods, now)
@@ -337,21 +375,34 @@ class TransactionGate:
         # 4. AML rules with action ``hold`` (a released payment was reviewed)
         if released is None:
             for rule in self._rules:
-                if self._fail_open(rule, lambda r=rule: r.should_hold(
-                    self._db, user_id=user_id, rail=rail, amount=amount,
-                    counterparty_key=counterparty_key, now=now,
-                ), False):
+                if self._fail_open(
+                    rule,
+                    lambda r=rule: r.should_hold(
+                        self._db,
+                        user_id=user_id,
+                        rail=rail,
+                        amount=amount,
+                        counterparty_key=counterparty_key,
+                        now=now,
+                    ),
+                    False,
+                ):
                     return self._hold(
-                        user_id=user_id, rail=rail, amount=amount, fp=fp,
-                        counterparty_key=counterparty_key, counterparty_name=counterparty_name,
-                        source="rule", rule_code=rule.code, now=now,
+                        user_id=user_id,
+                        rail=rail,
+                        amount=amount,
+                        fp=fp,
+                        counterparty_key=counterparty_key,
+                        counterparty_name=counterparty_name,
+                        source="rule",
+                        rule_code=rule.code,
+                        now=now,
                     )
 
         if released is not None:
             used = self._db.execute(
                 update(TransactionHold)
-                .where(TransactionHold.id == released.id,
-                       TransactionHold.release_used_at.is_(None))
+                .where(TransactionHold.id == released.id, TransactionHold.release_used_at.is_(None))
                 .values(release_used_at=now)
             ).rowcount
             if used != 1:
@@ -389,14 +440,32 @@ class TransactionGate:
         return None
 
     def _hold(
-        self, *, user_id, rail, amount, fp, counterparty_key, counterparty_name, source, now,
-        review_id=None, rule_code=None,
+        self,
+        *,
+        user_id,
+        rail,
+        amount,
+        fp,
+        counterparty_key,
+        counterparty_name,
+        source,
+        now,
+        review_id=None,
+        rule_code=None,
     ) -> GateDecision:
         hold = TransactionHold(
-            reference=new_hold_reference(), user_id=user_id, rail=rail, amount=amount,
-            counterparty_key=counterparty_key, counterparty_name=(counterparty_name or None),
-            fingerprint=fp, source=source, rule_code=rule_code,
-            payment_review_id=review_id, status="pending", created_at=now,
+            reference=new_hold_reference(),
+            user_id=user_id,
+            rail=rail,
+            amount=amount,
+            counterparty_key=counterparty_key,
+            counterparty_name=(counterparty_name or None),
+            fingerprint=fp,
+            source=source,
+            rule_code=rule_code,
+            payment_review_id=review_id,
+            status="pending",
+            created_at=now,
         )
         try:
             with self._db.begin_nested():
@@ -413,12 +482,14 @@ class TransactionGate:
                 return None  # decided in between: decide again
             return GateDecision("hold", hold_id=existing.id, hold_reference=existing.reference)
         log.info("payment_held hold=%s rail=%s source=%s", hold.reference, rail, source)
-        self._after_commit.append((
-            "payment_held",
-            f"hold={hold.reference} rail={rail} source={source}"
-            + (f" rule={rule_code}" if rule_code else ""),
-            user_id,
-        ))
+        self._after_commit.append(
+            (
+                "payment_held",
+                f"hold={hold.reference} rail={rail} source={source}"
+                + (f" rule={rule_code}" if rule_code else ""),
+                user_id,
+            )
+        )
         return GateDecision("hold", hold_id=hold.id, hold_reference=hold.reference)
 
     def _consume_step_up(self, user_id: UUID, fp: str, token: str | None, now: datetime) -> bool:
@@ -426,36 +497,51 @@ class TransactionGate:
             return False
         used = self._db.execute(
             update(StepUpGrant)
-            .where(StepUpGrant.token_hash == _token_hash(token),
-                   StepUpGrant.user_id == user_id,
-                   StepUpGrant.fingerprint == fp,
-                   StepUpGrant.status == "verified",
-                   StepUpGrant.expires_at > now)
+            .where(
+                StepUpGrant.token_hash == _token_hash(token),
+                StepUpGrant.user_id == user_id,
+                StepUpGrant.fingerprint == fp,
+                StepUpGrant.status == "verified",
+                StepUpGrant.expires_at > now,
+            )
             .values(status="used", used_at=now)
         ).rowcount
         return used == 1
 
-    def _issue_step_up(self, user_id: UUID, fp: str, methods: list[str], now: datetime) -> GateDecision:
+    def _issue_step_up(
+        self, user_id: UUID, fp: str, methods: list[str], now: datetime
+    ) -> GateDecision:
         token = secrets.token_urlsafe(32)
         expires = now + STEP_UP_TTL
-        self._db.add(StepUpGrant(
-            user_id=user_id, token_hash=_token_hash(token), fingerprint=fp,
-            methods=",".join(methods), status="issued", created_at=now, expires_at=expires,
-        ))
+        self._db.add(
+            StepUpGrant(
+                user_id=user_id,
+                token_hash=_token_hash(token),
+                fingerprint=fp,
+                methods=",".join(methods),
+                status="issued",
+                created_at=now,
+                expires_at=expires,
+            )
+        )
         self._db.flush()
         return GateDecision("step_up", methods=methods, step_up_token=token, expires_at=expires)
 
 
-def verify_step_up_grant(db: Session, *, user_id: UUID, token: str, now: datetime | None = None) -> bool:
+def verify_step_up_grant(
+    db: Session, *, user_id: UUID, token: str, now: datetime | None = None
+) -> bool:
     """Mark a grant verified once the customer passed the check (called by the
     face check feature, N18). Flushes; the caller commits."""
     now = now or datetime.now(UTC)
     done = db.execute(
         update(StepUpGrant)
-        .where(StepUpGrant.token_hash == _token_hash(token),
-               StepUpGrant.user_id == user_id,
-               StepUpGrant.status == "issued",
-               StepUpGrant.expires_at > now)
+        .where(
+            StepUpGrant.token_hash == _token_hash(token),
+            StepUpGrant.user_id == user_id,
+            StepUpGrant.status == "issued",
+            StepUpGrant.expires_at > now,
+        )
         .values(status="verified", verified_at=now)
     ).rowcount
     return done == 1
@@ -468,7 +554,9 @@ def _alert(kind: str, detail: str, **kw) -> None:
         if kw:
             ops_alert(kind, detail, **kw)
         else:
-            ops_alert(kind, detail, hint="The transaction gate errored and let the payment through.")
+            ops_alert(
+                kind, detail, hint="The transaction gate errored and let the payment through."
+            )
     except Exception as exc:  # noqa: BLE001 - an alert never fails a payment
         log.warning("gate alert not sent kind=%s err=%s", kind, type(exc).__name__)
 

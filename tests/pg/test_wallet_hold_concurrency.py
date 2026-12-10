@@ -40,16 +40,21 @@ def _user(s):
 
 
 def _admin(s) -> AdminUser:
-    a = AdminUser(email=f"{uuid4().hex[:6]}@example.com", password_hash=hash_password("pw"),
-                  full_name="Comp", role=AdminRole.compliance)
+    a = AdminUser(
+        email=f"{uuid4().hex[:6]}@example.com",
+        password_hash=hash_password("pw"),
+        full_name="Comp",
+        role=AdminRole.compliance,
+    )
     s.add(a)
     s.commit()
     return a
 
 
 def _gate(s, uid, amount="1000.00"):
-    return TransactionGate(s).check(user_id=uid, rail="p2p", amount=Decimal(amount),
-                                    counterparty_key=CP)
+    return TransactionGate(s).check(
+        user_id=uid, rail="p2p", amount=Decimal(amount), counterparty_key=CP
+    )
 
 
 def test_concurrent_spend_and_hold_never_overdraws(pg, race):
@@ -63,15 +68,22 @@ def test_concurrent_spend_and_hold_never_overdraws(pg, race):
 
         async def spend(r, uid=uid):
             r.sync()
-            WalletService(db=r.session).debit(user_id=uid, amount=Decimal("800.00"),
-                                              respect_holds=True)
+            WalletService(db=r.session).debit(
+                user_id=uid, amount=Decimal("800.00"), respect_holds=True
+            )
             return "spent"
 
         async def hold(r, uid=uid, admin_id=admin_id):
             actor = r.session.get(AdminUser, admin_id)
             r.sync()
-            WalletHoldService.place(r.session, actor=actor, user_id=uid, amount="500.00",
-                                    reason_code="transfer_recall", note="disputed")
+            WalletHoldService.place(
+                r.session,
+                actor=actor,
+                user_id=uid,
+                amount="500.00",
+                reason_code="transfer_recall",
+                note="disputed",
+            )
             r.session.commit()
             return "held"
 
@@ -95,8 +107,9 @@ def test_concurrent_resends_open_one_hold(pg, race):
     pending hold per fingerprint exist; both resends get its reference."""
     s = pg.factory()
     uid = _user(s)
-    PaymentHoldService.place_review(s, actor=_admin(s), user_id=uid, min_amount=None,
-                                    reason_code="fraud_suspected", note=None)
+    PaymentHoldService.place_review(
+        s, actor=_admin(s), user_id=uid, min_amount=None, reason_code="fraud_suspected", note=None
+    )
     s.commit()
 
     async def resend(r):
@@ -116,8 +129,9 @@ def test_release_used_once_under_race(pg, race):
     s = pg.factory()
     uid = _user(s)
     admin = _admin(s)
-    PaymentHoldService.place_review(s, actor=admin, user_id=uid, min_amount=None,
-                                    reason_code="fraud_suspected", note=None)
+    PaymentHoldService.place_review(
+        s, actor=admin, user_id=uid, min_amount=None, reason_code="fraud_suspected", note=None
+    )
     s.commit()
     ref = _gate(s, uid).hold_reference
     PaymentHoldService.release(s, actor=admin, ref=ref, reason="customer confirmed")
@@ -139,8 +153,9 @@ def test_release_comes_back_when_the_payment_fails_before_commit(pg):
     s = pg.factory()
     uid = _user(s)
     admin = _admin(s)
-    PaymentHoldService.place_review(s, actor=admin, user_id=uid, min_amount=None,
-                                    reason_code="fraud_suspected", note=None)
+    PaymentHoldService.place_review(
+        s, actor=admin, user_id=uid, min_amount=None, reason_code="fraud_suspected", note=None
+    )
     s.commit()
     ref = _gate(s, uid).hold_reference
     PaymentHoldService.release(s, actor=admin, ref=ref, reason="customer confirmed")

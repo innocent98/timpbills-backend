@@ -817,7 +817,9 @@ class AnchorMoneyService:
             raise InsufficientBalance()
         # AML 6b: the last check before anything is written (held: nothing moves).
         TransactionGate(self._db, now=self._now()).enforce(
-            user_id=sender_id, rail="p2p", amount=amount,
+            user_id=sender_id,
+            rail="p2p",
+            amount=amount,
             counterparty_key=facts.user_counterparty(recipient_id).key,
             counterparty_name=recipient_name,
         )

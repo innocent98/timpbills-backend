@@ -428,8 +428,12 @@ def _admin(db):
     from app.core.security import hash_password
     from app.db.models.admin_user import AdminRole, AdminUser
 
-    a = AdminUser(email="comp@example.com", password_hash=hash_password("pw"),
-                  full_name="Comp", role=AdminRole.compliance)
+    a = AdminUser(
+        email="comp@example.com",
+        password_hash=hash_password("pw"),
+        full_name="Comp",
+        role=AdminRole.compliance,
+    )
     db.add(a)
     db.commit()
     return a
@@ -444,8 +448,14 @@ async def test_held_purchase_leaves_no_row_no_debit_no_provider_call(db_session,
     monkeypatch.setattr(gate_mod, "_alert", lambda *a, **k: None)
     monkeypatch.setattr(gate_mod, "_notify_user", lambda *a, **k: None)
     e = _env(db_session)
-    PaymentHoldService.place_review(db_session, actor=_admin(db_session), user_id=e.user.id,
-                                    min_amount="500", reason_code="fraud_suspected", note=None)
+    PaymentHoldService.place_review(
+        db_session,
+        actor=_admin(db_session),
+        user_id=e.user.id,
+        min_amount="500",
+        reason_code="fraud_suspected",
+        note=None,
+    )
     db_session.commit()
     with pytest.raises(TransferUnderReview) as exc:
         await _airtime(e, "1000.00")
@@ -470,17 +480,25 @@ async def test_released_purchase_covers_only_that_phone(db_session, monkeypatch)
     monkeypatch.setattr(gate_mod, "_notify_user", lambda *a, **k: None)
     e = _env(db_session)
     comp = _admin(db_session)
-    PaymentHoldService.place_review(db_session, actor=comp, user_id=e.user.id,
-                                    min_amount=None, reason_code="fraud_suspected", note=None)
+    PaymentHoldService.place_review(
+        db_session,
+        actor=comp,
+        user_id=e.user.id,
+        min_amount=None,
+        reason_code="fraud_suspected",
+        note=None,
+    )
     db_session.commit()
     with pytest.raises(TransferUnderReview) as exc:
         await _airtime(e, "1000.00")
-    PaymentHoldService.release(db_session, actor=comp, ref=exc.value.details["reference"],
-                               reason="customer confirmed")
+    PaymentHoldService.release(
+        db_session, actor=comp, ref=exc.value.details["reference"], reason="customer confirmed"
+    )
     db_session.commit()
     with pytest.raises(TransferUnderReview):
-        await e.svc.purchase_airtime(user_id=e.user.id, network="MTN", phone="08099999999",
-                                     amount_ngn=Decimal("1000.00"))
+        await e.svc.purchase_airtime(
+            user_id=e.user.id, network="MTN", phone="08099999999", amount_ngn=Decimal("1000.00")
+        )
     result = await _airtime(e, "1000.00")
     assert result.tx.status == TransactionStatus.success
 
@@ -493,8 +511,14 @@ async def test_wallet_hold_refuses_purchase_on_both_rails(db_session, _no_public
     comp = _admin(db_session)
     for provider in (WalletProvider.anchor, WalletProvider.paystack):
         e = _env(db_session, provider=provider)
-        WalletHoldService.place(db_session, actor=comp, user_id=e.user.id, amount="4500.00",
-                                reason_code="transfer_recall", note="disputed")
+        WalletHoldService.place(
+            db_session,
+            actor=comp,
+            user_id=e.user.id,
+            amount="4500.00",
+            reason_code="transfer_recall",
+            note="disputed",
+        )
         db_session.commit()
         with pytest.raises(InsufficientBalance):
             await _airtime(e, "600.00")

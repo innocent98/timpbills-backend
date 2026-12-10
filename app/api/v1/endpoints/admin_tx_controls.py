@@ -110,9 +110,11 @@ async def flag_transaction(
         raise _err(404, "TRANSACTION_NOT_FOUND", "Transaction not found")
     active = (
         db.query(TransactionFlag)
-        .filter(TransactionFlag.transaction_id == tx.id,
-                TransactionFlag.flag_type == body.flag_type,
-                TransactionFlag.cleared_at.is_(None))
+        .filter(
+            TransactionFlag.transaction_id == tx.id,
+            TransactionFlag.flag_type == body.flag_type,
+            TransactionFlag.cleared_at.is_(None),
+        )
         .with_for_update()
         .first()
     )
@@ -124,23 +126,40 @@ async def flag_transaction(
         action, after = "tx.unflag", {"flag_id": str(active.id), "flag_type": body.flag_type}
     else:
         if active is not None:
-            raise _err(409, "FLAG_ALREADY_ACTIVE", "This flag is already set.",
-                       {"flag_id": str(active.id)})
-        active = TransactionFlag(transaction_id=tx.id, flag_type=body.flag_type,
-                                 reason=body.reason, set_by=admin.id, created_at=now)
+            raise _err(
+                409, "FLAG_ALREADY_ACTIVE", "This flag is already set.", {"flag_id": str(active.id)}
+            )
+        active = TransactionFlag(
+            transaction_id=tx.id,
+            flag_type=body.flag_type,
+            reason=body.reason,
+            set_by=admin.id,
+            created_at=now,
+        )
         db.add(active)
         db.flush()
         action, after = "tx.flag", {"flag_id": str(active.id), "flag_type": body.flag_type}
-    AdminAuditService.record(db, actor=admin, action=action, target_type="transaction",
-                             target_id=tx.reference, after=after, reason=body.reason,
-                             request=request)
+    AdminAuditService.record(
+        db,
+        actor=admin,
+        action=action,
+        target_type="transaction",
+        target_id=tx.reference,
+        after=after,
+        reason=body.reason,
+        request=request,
+    )
     db.commit()
     flags = (
-        db.query(TransactionFlag).filter(TransactionFlag.transaction_id == tx.id)
-        .order_by(TransactionFlag.created_at.desc()).all()
+        db.query(TransactionFlag)
+        .filter(TransactionFlag.transaction_id == tx.id)
+        .order_by(TransactionFlag.created_at.desc())
+        .all()
     )
-    return success({"reference": tx.reference, "flags": [flag_dict(f) for f in flags]},
-                   request_id=_rid(request))
+    return success(
+        {"reference": tx.reference, "flags": [flag_dict(f) for f in flags]},
+        request_id=_rid(request),
+    )
 
 
 # ── notes ─────────────────────────────────────────────────────────────────
@@ -159,8 +178,9 @@ def _check_target(db: Session, admin: AdminUser, target_type: str, target_id: st
     canonical id (uuid string, or the transaction reference)."""
     perm = _TARGET_PERMISSION[target_type]
     if not has_permission(admin.role, perm):
-        raise _err(403, "ADMIN_FORBIDDEN", "Your role does not allow this action",
-                   {"permission": perm})
+        raise _err(
+            403, "ADMIN_FORBIDDEN", "Your role does not allow this action", {"permission": perm}
+        )
     if target_type == "transaction":
         if db.query(Transaction.id).filter(Transaction.reference == target_id).first() is None:
             raise _err(404, "TARGET_NOT_FOUND", "Note target not found")
@@ -187,13 +207,24 @@ async def add_note(
     if not text:
         raise _err(422, "NOTE_EMPTY", "Write a note.")
     target_id = _check_target(db, admin, body.target_type, body.target_id)
-    note = AdminNote(target_type=body.target_type, target_id=target_id, author_id=admin.id,
-                     body=text, created_at=datetime.now(UTC))
+    note = AdminNote(
+        target_type=body.target_type,
+        target_id=target_id,
+        author_id=admin.id,
+        body=text,
+        created_at=datetime.now(UTC),
+    )
     db.add(note)
     db.flush()
-    AdminAuditService.record(db, actor=admin, action="note.add", target_type=body.target_type,
-                             target_id=target_id, after={"note_id": str(note.id)},
-                             request=request)
+    AdminAuditService.record(
+        db,
+        actor=admin,
+        action="note.add",
+        target_type=body.target_type,
+        target_id=target_id,
+        after={"note_id": str(note.id)},
+        request=request,
+    )
     db.commit()
     return success(note_dict(note), request_id=_rid(request))
 
@@ -211,7 +242,9 @@ async def list_notes(
     rows = (
         db.query(AdminNote)
         .filter(AdminNote.target_type == target_type, AdminNote.target_id == target_id)
-        .order_by(AdminNote.created_at.desc()).limit(limit).all()
+        .order_by(AdminNote.created_at.desc())
+        .limit(limit)
+        .all()
     )
     return success({"items": [note_dict(n) for n in rows]}, request_id=_rid(request))
 
@@ -244,58 +277,153 @@ async def user_timeline(
     now = datetime.now(UTC)
     items: list[dict] = []
 
-    for t in (db.query(Transaction).filter(Transaction.user_id == uid)
-              .order_by(Transaction.created_at.desc()).limit(limit)):
-        items.append({"at": _iso(t.created_at), "kind": "transaction", "reference": t.reference,
-                      "type": t.type.value, "status": t.status.value, "amount": _amount(t.amount)})
-    for e in (db.query(UserAccessEvent).filter(UserAccessEvent.user_id == uid)
-              .order_by(UserAccessEvent.created_at.desc()).limit(limit)):
-        item = {"at": _iso(e.created_at), "kind": "access_change",
-                "from_state": e.from_state.value, "to_state": e.to_state.value}
+    for t in (
+        db.query(Transaction)
+        .filter(Transaction.user_id == uid)
+        .order_by(Transaction.created_at.desc())
+        .limit(limit)
+    ):
+        items.append(
+            {
+                "at": _iso(t.created_at),
+                "kind": "transaction",
+                "reference": t.reference,
+                "type": t.type.value,
+                "status": t.status.value,
+                "amount": _amount(t.amount),
+            }
+        )
+    for e in (
+        db.query(UserAccessEvent)
+        .filter(UserAccessEvent.user_id == uid)
+        .order_by(UserAccessEvent.created_at.desc())
+        .limit(limit)
+    ):
+        item = {
+            "at": _iso(e.created_at),
+            "kind": "access_change",
+            "from_state": e.from_state.value,
+            "to_state": e.to_state.value,
+        }
         if has_permission(admin.role, "users.restrict"):
             item["reason_code"] = e.reason_code
         items.append(item)
     if has_permission(admin.role, "payments.hold"):
-        for h in (db.query(TransactionHold).filter(TransactionHold.user_id == uid)
-                  .order_by(TransactionHold.created_at.desc()).limit(limit)):
+        for h in (
+            db.query(TransactionHold)
+            .filter(TransactionHold.user_id == uid)
+            .order_by(TransactionHold.created_at.desc())
+            .limit(limit)
+        ):
             d = payment_hold_dict(h, now=now)
-            items.append({"at": d["created_at"], "kind": "payment_hold", "reference": d["reference"],
-                          "rail": d["rail"], "amount": d["amount"], "status": d["status"],
-                          "source": d["source"]})
-        for r in (db.query(PaymentReview).filter(PaymentReview.user_id == uid)
-                  .order_by(PaymentReview.created_at.desc()).limit(limit)):
+            items.append(
+                {
+                    "at": d["created_at"],
+                    "kind": "payment_hold",
+                    "reference": d["reference"],
+                    "rail": d["rail"],
+                    "amount": d["amount"],
+                    "status": d["status"],
+                    "source": d["source"],
+                }
+            )
+        for r in (
+            db.query(PaymentReview)
+            .filter(PaymentReview.user_id == uid)
+            .order_by(PaymentReview.created_at.desc())
+            .limit(limit)
+        ):
             d = review_dict(r, now=now)
-            items.append({"at": d["created_at"], "kind": "payment_review", "id": d["id"],
-                          "min_amount": d["min_amount"], "status": d["status"],
-                          "reason_code": d["reason_code"]})
+            items.append(
+                {
+                    "at": d["created_at"],
+                    "kind": "payment_review",
+                    "id": d["id"],
+                    "min_amount": d["min_amount"],
+                    "status": d["status"],
+                    "reason_code": d["reason_code"],
+                }
+            )
     if has_permission(admin.role, "funds.hold"):
-        for w in (db.query(WalletHold).filter(WalletHold.user_id == uid)
-                  .order_by(WalletHold.created_at.desc()).limit(limit)):
+        for w in (
+            db.query(WalletHold)
+            .filter(WalletHold.user_id == uid)
+            .order_by(WalletHold.created_at.desc())
+            .limit(limit)
+        ):
             d = hold_dict(w, now=now)
-            items.append({"at": d["created_at"], "kind": "wallet_hold", "id": d["id"],
-                          "amount": d["amount"], "status": d["status"],
-                          "reason_code": d["reason_code"]})
-    for n in (db.query(AdminNote).filter(AdminNote.target_type == "user",
-                                         AdminNote.target_id == str(uid))
-              .order_by(AdminNote.created_at.desc()).limit(limit)):
-        items.append({"at": _iso(n.created_at), "kind": "note", "id": str(n.id),
-                      "author_id": str(n.author_id), "body": n.body})
+            items.append(
+                {
+                    "at": d["created_at"],
+                    "kind": "wallet_hold",
+                    "id": d["id"],
+                    "amount": d["amount"],
+                    "status": d["status"],
+                    "reason_code": d["reason_code"],
+                }
+            )
+    for n in (
+        db.query(AdminNote)
+        .filter(AdminNote.target_type == "user", AdminNote.target_id == str(uid))
+        .order_by(AdminNote.created_at.desc())
+        .limit(limit)
+    ):
+        items.append(
+            {
+                "at": _iso(n.created_at),
+                "kind": "note",
+                "id": str(n.id),
+                "author_id": str(n.author_id),
+                "body": n.body,
+            }
+        )
     if has_permission(admin.role, "reports.view"):
-        for rep in (db.query(TransferReport).filter(TransferReport.reporter_user_id == uid)
-                    .order_by(TransferReport.created_at.desc()).limit(limit)):
-            items.append({"at": _iso(rep.created_at), "kind": "transfer_report",
-                          "id": str(rep.id), "reason": rep.reason.value,
-                          "status": rep.status.value if hasattr(rep.status, "value") else rep.status})
-    for k in (db.query(KycRecord).filter(KycRecord.user_id == uid)
-              .order_by(KycRecord.created_at.desc()).limit(limit)):
-        items.append({"at": _iso(k.created_at), "kind": "kyc_attempt",
-                      "verification_type": k.verification_type, "status": k.status,
-                      "tier_before": k.tier_before, "tier_after": k.tier_after})
-    for dev in (db.query(UserDevice).filter(UserDevice.user_id == uid)
-                .order_by(UserDevice.first_seen_at.desc()).limit(limit)):
-        items.append({"at": _iso(dev.first_seen_at), "kind": "new_device",
-                      "device_id": dev.device_id, "app_platform": dev.app_platform,
-                      "app_build": dev.app_build})
+        for rep in (
+            db.query(TransferReport)
+            .filter(TransferReport.reporter_user_id == uid)
+            .order_by(TransferReport.created_at.desc())
+            .limit(limit)
+        ):
+            items.append(
+                {
+                    "at": _iso(rep.created_at),
+                    "kind": "transfer_report",
+                    "id": str(rep.id),
+                    "reason": rep.reason.value,
+                    "status": rep.status.value if hasattr(rep.status, "value") else rep.status,
+                }
+            )
+    for k in (
+        db.query(KycRecord)
+        .filter(KycRecord.user_id == uid)
+        .order_by(KycRecord.created_at.desc())
+        .limit(limit)
+    ):
+        items.append(
+            {
+                "at": _iso(k.created_at),
+                "kind": "kyc_attempt",
+                "verification_type": k.verification_type,
+                "status": k.status,
+                "tier_before": k.tier_before,
+                "tier_after": k.tier_after,
+            }
+        )
+    for dev in (
+        db.query(UserDevice)
+        .filter(UserDevice.user_id == uid)
+        .order_by(UserDevice.first_seen_at.desc())
+        .limit(limit)
+    ):
+        items.append(
+            {
+                "at": _iso(dev.first_seen_at),
+                "kind": "new_device",
+                "device_id": dev.device_id,
+                "app_platform": dev.app_platform,
+                "app_build": dev.app_build,
+            }
+        )
 
     items.sort(key=lambda i: i["at"] or "", reverse=True)
     return success({"user_id": str(uid), "items": items[:limit]}, request_id=_rid(request))

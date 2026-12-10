@@ -104,7 +104,9 @@ def review_dict(r: PaymentReview, *, now: datetime | None = None) -> dict:
 def _reason(reason: str | None) -> str:
     reason = (reason or "").strip()
     if not 3 <= len(reason) <= NOTE_MAX:
-        raise WalletHoldError("HOLD_NOTE_REQUIRED", 422, "A reason of 3 to 1000 characters is required.")
+        raise WalletHoldError(
+            "HOLD_NOTE_REQUIRED", 422, "A reason of 3 to 1000 characters is required."
+        )
     return reason
 
 
@@ -128,15 +130,24 @@ def find_hold(db: Session, ref: str, *, lock: bool = False) -> TransactionHold:
 class PaymentHoldService:
     @staticmethod
     def _decide(
-        db: Session, *, actor: AdminUser, ref: str, to_status: str, reason: str | None,
-        notify: bool, request: Any, now: datetime | None,
+        db: Session,
+        *,
+        actor: AdminUser,
+        ref: str,
+        to_status: str,
+        reason: str | None,
+        notify: bool,
+        request: Any,
+        now: datetime | None,
     ) -> TransactionHold:
         now = now or datetime.now(UTC)
         reason = _reason(reason)
         hold = find_hold(db, ref, lock=True)
         if hold.status != "pending":
             raise WalletHoldError(
-                "HOLD_NOT_PENDING", 409, "This hold has already been decided.",
+                "HOLD_NOT_PENDING",
+                409,
+                "This hold has already been decided.",
                 {"status": hold.status},
             )
         hold.status = to_status
@@ -148,58 +159,106 @@ class PaymentHoldService:
             hold.release_expires_at = now + RELEASE_WINDOW
         db.flush()
         AdminAuditService.record(
-            db, actor=actor,
+            db,
+            actor=actor,
             action="payment.release" if to_status == "released" else "payment.block",
-            target_type="payment_hold", target_id=hold.reference,
+            target_type="payment_hold",
+            target_id=hold.reference,
             before={"status": "pending"},
-            after={"status": to_status, "user_id": str(hold.user_id), "rail": hold.rail,
-                   "amount": str(hold.amount), "notify": notify,
-                   "release_expires_at": _iso(hold.release_expires_at)},
-            reason=reason, request=request,
+            after={
+                "status": to_status,
+                "user_id": str(hold.user_id),
+                "rail": hold.rail,
+                "amount": str(hold.amount),
+                "notify": notify,
+                "release_expires_at": _iso(hold.release_expires_at),
+            },
+            reason=reason,
+            request=request,
         )
         return hold
 
     @staticmethod
-    def release(db: Session, *, actor: AdminUser, ref: str, reason: str | None,
-                notify: bool = True, request: Any = None,
-                now: datetime | None = None) -> TransactionHold:
+    def release(
+        db: Session,
+        *,
+        actor: AdminUser,
+        ref: str,
+        reason: str | None,
+        notify: bool = True,
+        request: Any = None,
+        now: datetime | None = None,
+    ) -> TransactionHold:
         return PaymentHoldService._decide(
-            db, actor=actor, ref=ref, to_status="released", reason=reason, notify=notify,
-            request=request, now=now,
+            db,
+            actor=actor,
+            ref=ref,
+            to_status="released",
+            reason=reason,
+            notify=notify,
+            request=request,
+            now=now,
         )
 
     @staticmethod
-    def block(db: Session, *, actor: AdminUser, ref: str, reason: str | None,
-              notify: bool = True, request: Any = None,
-              now: datetime | None = None) -> TransactionHold:
+    def block(
+        db: Session,
+        *,
+        actor: AdminUser,
+        ref: str,
+        reason: str | None,
+        notify: bool = True,
+        request: Any = None,
+        now: datetime | None = None,
+    ) -> TransactionHold:
         return PaymentHoldService._decide(
-            db, actor=actor, ref=ref, to_status="blocked", reason=reason, notify=notify,
-            request=request, now=now,
+            db,
+            actor=actor,
+            ref=ref,
+            to_status="blocked",
+            reason=reason,
+            notify=notify,
+            request=request,
+            now=now,
         )
 
     @staticmethod
     def place_review(
-        db: Session, *, actor: AdminUser, user_id: UUID, min_amount: Any, reason_code: str,
-        note: str | None, ends_at: datetime | None = None, case_id: UUID | None = None,
-        request: Any = None, now: datetime | None = None,
+        db: Session,
+        *,
+        actor: AdminUser,
+        user_id: UUID,
+        min_amount: Any,
+        reason_code: str,
+        note: str | None,
+        ends_at: datetime | None = None,
+        case_id: UUID | None = None,
+        request: Any = None,
+        now: datetime | None = None,
     ) -> PaymentReview:
         now = now or datetime.now(UTC)
         floor = Decimal("0.00") if min_amount in (None, "", 0, "0") else _amount(min_amount)
         if reason_code not in HOLD_REASON_CODES:
             raise WalletHoldError(
-                "HOLD_REASON_INVALID", 422, "Pick a reason from the list.",
+                "HOLD_REASON_INVALID",
+                422,
+                "Pick a reason from the list.",
                 {"allowed": list(HOLD_REASON_CODES)},
             )
         note = _note(note, required=(reason_code == "other"))
         ends_at = _aware(ends_at)
         if ends_at is not None and not now < ends_at <= now + timedelta(days=REVIEW_MAX_DAYS):
             raise WalletHoldError(
-                "HOLD_EXPIRY_INVALID", 422,
+                "HOLD_EXPIRY_INVALID",
+                422,
                 f"The end must be in the future and within {REVIEW_MAX_DAYS} days.",
             )
         user = (
-            db.query(User).filter(User.id == user_id).with_for_update()
-            .execution_options(populate_existing=True).first()
+            db.query(User)
+            .filter(User.id == user_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+            .first()
         )
         if user is None:
             raise WalletHoldError("USER_NOT_FOUND", 404, "User not found")
@@ -208,35 +267,58 @@ class PaymentHoldService:
         ):
             if review_dict(r, now=now)["status"] == "active":
                 raise WalletHoldError(
-                    "REVIEW_ALREADY_ACTIVE", 409,
+                    "REVIEW_ALREADY_ACTIVE",
+                    409,
                     "This user's payments are already held for review. End that first.",
                     {"review_id": str(r.id)},
                 )
         review = PaymentReview(
-            user_id=user_id, min_amount=floor, reason_code=reason_code, note=note,
-            case_id=case_id, placed_by=actor.id, created_at=now, ends_at=ends_at,
+            user_id=user_id,
+            min_amount=floor,
+            reason_code=reason_code,
+            note=note,
+            case_id=case_id,
+            placed_by=actor.id,
+            created_at=now,
+            ends_at=ends_at,
         )
         db.add(review)
         db.flush()
         AdminAuditService.record(
-            db, actor=actor, action="payment.review.place", target_type="user",
+            db,
+            actor=actor,
+            action="payment.review.place",
+            target_type="user",
             target_id=str(user_id),
-            after={"review_id": str(review.id), "min_amount": str(floor),
-                   "reason_code": reason_code, "ends_at": _iso(ends_at)},
-            reason=f"{reason_code}: {note}" if note else reason_code, request=request,
+            after={
+                "review_id": str(review.id),
+                "min_amount": str(floor),
+                "reason_code": reason_code,
+                "ends_at": _iso(ends_at),
+            },
+            reason=f"{reason_code}: {note}" if note else reason_code,
+            request=request,
         )
         return review
 
     @staticmethod
     def end_review(
-        db: Session, *, actor: AdminUser, review_id: UUID, reason: str | None,
-        request: Any = None, now: datetime | None = None,
+        db: Session,
+        *,
+        actor: AdminUser,
+        review_id: UUID,
+        reason: str | None,
+        request: Any = None,
+        now: datetime | None = None,
     ) -> PaymentReview:
         now = now or datetime.now(UTC)
         reason = _reason(reason)
         review = (
-            db.query(PaymentReview).filter(PaymentReview.id == review_id).with_for_update()
-            .execution_options(populate_existing=True).first()
+            db.query(PaymentReview)
+            .filter(PaymentReview.id == review_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+            .first()
         )
         if review is None:
             raise WalletHoldError("REVIEW_NOT_FOUND", 404, "Payment review not found")
@@ -247,10 +329,14 @@ class PaymentHoldService:
         review.end_reason = reason
         db.flush()
         AdminAuditService.record(
-            db, actor=actor, action="payment.review.end", target_type="user",
+            db,
+            actor=actor,
+            action="payment.review.end",
+            target_type="user",
             target_id=str(review.user_id),
             before={"review_id": str(review.id), "status": "active"},
             after={"review_id": str(review.id), "status": "ended"},
-            reason=reason, request=request,
+            reason=reason,
+            request=request,
         )
         return review

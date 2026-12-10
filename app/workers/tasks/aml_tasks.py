@@ -31,10 +31,7 @@ def ops_alert(kind: str, detail: str, *, hint: str = _FACTS_HINT) -> None:
 
         send_ops_email.delay(
             subject=f"[Timpbills ops] AML check: {kind}",
-            body=(
-                "An AML data check needs attention.\n\n"
-                f"kind: {kind}\n{detail}\n\n{hint}"
-            ),
+            body=("An AML data check needs attention.\n\n" f"kind: {kind}\n{detail}\n\n{hint}"),
         )
     except Exception as exc:  # noqa: BLE001 - the alert must never fail the caller
         log.warning("aml ops email not queued: %s", type(exc).__name__)

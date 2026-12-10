@@ -111,12 +111,26 @@ def bank_key(account_number: str | None) -> str | None:
 # held purchase must cover only that exact purchase (Task 6b review finding),
 # so the gate fingerprints a keyed hash of these, never the raw values.
 _BILL_TARGET_KEYS = (
-    "meter_number", "smartcard_number", "account_id", "profile_id", "phone",
+    "meter_number",
+    "smartcard_number",
+    "account_id",
+    "profile_id",
+    "phone",
 )
 _BILL_PRODUCT_KEYS = (
-    "service_id", "network", "variation_code", "plan_code", "meter_type", "mode",
-    "product_id", "face_amount", "quantity", "denomination", "country_code",
-    "operator_id", "bet_provider",
+    "service_id",
+    "network",
+    "variation_code",
+    "plan_code",
+    "meter_type",
+    "mode",
+    "product_id",
+    "face_amount",
+    "quantity",
+    "denomination",
+    "country_code",
+    "operator_id",
+    "bet_provider",
 )
 
 

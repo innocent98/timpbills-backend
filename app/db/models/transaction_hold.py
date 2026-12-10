@@ -46,9 +46,7 @@ def _now() -> datetime:
 class TransactionHold(Base):
     __tablename__ = "transaction_holds"
     __table_args__ = (
-        CheckConstraint(
-            "status IN ('pending', 'released', 'blocked')", name="ck_tx_holds_status"
-        ),
+        CheckConstraint("status IN ('pending', 'released', 'blocked')", name="ck_tx_holds_status"),
         CheckConstraint(
             "source IN ('payment_review', 'rule', 'watchlist')", name="ck_tx_holds_source"
         ),

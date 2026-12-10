@@ -148,7 +148,11 @@ async def list_holds(
     now = datetime.now(UTC)
     items: list[dict] = []
     if kind in ("payment", "all"):
-        if status is not None and status not in ("pending", "released", "blocked") and kind == "payment":
+        if (
+            status is not None
+            and status not in ("pending", "released", "blocked")
+            and kind == "payment"
+        ):
             raise _bad_filter("status")
         q = db.query(TransactionHold)
         if uid:
@@ -157,10 +161,16 @@ async def list_holds(
             q = q.filter(TransactionHold.status == status)
         elif status is not None:
             q = q.filter(false())
-        items += [payment_hold_dict(h, now=now) for h in
-                  q.order_by(TransactionHold.created_at.desc()).limit(limit).all()]
+        items += [
+            payment_hold_dict(h, now=now)
+            for h in q.order_by(TransactionHold.created_at.desc()).limit(limit).all()
+        ]
     if kind in ("wallet", "all") and has_permission(admin.role, "funds.hold"):
-        if status is not None and status not in ("active", "released", "expired") and kind == "wallet":
+        if (
+            status is not None
+            and status not in ("active", "released", "expired")
+            and kind == "wallet"
+        ):
             raise _bad_filter("status")
         q = db.query(WalletHold)
         if uid:
@@ -195,19 +205,32 @@ async def get_hold(
     return success(payment_hold_dict(hold), request_id=_rid(request))
 
 
-async def _decide(action: str, hold_ref: str, body: DecisionRequest, request: Request,
-                  admin: AdminUser, db: Session):
+async def _decide(
+    action: str,
+    hold_ref: str,
+    body: DecisionRequest,
+    request: Request,
+    admin: AdminUser,
+    db: Session,
+):
     fn = PaymentHoldService.release if action == "release" else PaymentHoldService.block
     try:
-        hold = fn(db, actor=admin, ref=hold_ref[:40], reason=body.reason, notify=body.notify,
-                  request=request)
+        hold = fn(
+            db,
+            actor=admin,
+            ref=hold_ref[:40],
+            reason=body.reason,
+            notify=body.notify,
+            request=request,
+        )
         db.commit()
     except WalletHoldError as exc:
         db.rollback()
         raise _http(exc) from exc
     if body.notify:
-        notify_user(db, hold.user_id,
-                    "transfer_released" if action == "release" else "transfer_blocked")
+        notify_user(
+            db, hold.user_id, "transfer_released" if action == "release" else "transfer_blocked"
+        )
     return success(payment_hold_dict(hold), request_id=_rid(request))
 
 
@@ -256,9 +279,15 @@ async def place_payment_review(
     ended. Each payment the gate pauses appears in the queue."""
     try:
         review = PaymentHoldService.place_review(
-            db, actor=admin, user_id=body.user_id, min_amount=body.min_amount,
-            reason_code=body.reason_code, note=body.note, ends_at=body.ends_at,
-            case_id=body.case_id, request=request,
+            db,
+            actor=admin,
+            user_id=body.user_id,
+            min_amount=body.min_amount,
+            reason_code=body.reason_code,
+            note=body.note,
+            ends_at=body.ends_at,
+            case_id=body.case_id,
+            request=request,
         )
         db.commit()
     except WalletHoldError as exc:
@@ -301,7 +330,11 @@ async def end_payment_review(
     rid = _uuid_or_404(review_id, "REVIEW_NOT_FOUND", "Payment review not found")
     try:
         review = PaymentHoldService.end_review(
-            db, actor=admin, review_id=rid, reason=body.reason, request=request,
+            db,
+            actor=admin,
+            review_id=rid,
+            reason=body.reason,
+            request=request,
         )
         db.commit()
     except WalletHoldError as exc:
@@ -330,10 +363,17 @@ async def list_wallet_holds(
     now = datetime.now(UTC)
     rows = q.order_by(WalletHold.created_at.desc()).limit(limit).all()
     return success(
-        {"items": [hold_dict(h, now=now) for h in rows],
-         "active_total": str(sum((Decimal(h.amount) for h in rows if is_active(h, now)),
-                                 Decimal("0.00")).quantize(Decimal("0.01"))) if user_id else None,
-         "reason_codes": list(HOLD_REASON_CODES)},
+        {
+            "items": [hold_dict(h, now=now) for h in rows],
+            "active_total": str(
+                sum(
+                    (Decimal(h.amount) for h in rows if is_active(h, now)), Decimal("0.00")
+                ).quantize(Decimal("0.01"))
+            )
+            if user_id
+            else None,
+            "reason_codes": list(HOLD_REASON_CODES),
+        },
         request_id=_rid(request),
     )
 
@@ -354,24 +394,38 @@ async def place_wallet_hold(
     try:
         async with money.money_lock(body.user_id):
             hold = WalletHoldService.place(
-                db, actor=admin, user_id=body.user_id, amount=body.amount,
-                reason_code=body.reason_code, note=body.note, notify=body.notify,
-                notify_off_reason=body.notify_off_reason, expires_at=body.expires_at,
-                case_id=body.case_id, request=request,
+                db,
+                actor=admin,
+                user_id=body.user_id,
+                amount=body.amount,
+                reason_code=body.reason_code,
+                note=body.note,
+                notify=body.notify,
+                notify_off_reason=body.notify_off_reason,
+                expires_at=body.expires_at,
+                case_id=body.case_id,
+                request=request,
             )
             db.commit()
     except WalletHoldError as exc:
         db.rollback()
         raise _http(exc) from exc
     except _LockBusy:
-        raise HTTPException(status_code=409, detail={
-            "code": "PAYMENT_IN_PROGRESS",
-            "message": "A payment by this user is in progress. Try again in a moment.",
-        }) from None
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "PAYMENT_IN_PROGRESS",
+                "message": "A payment by this user is in progress. Try again in a moment.",
+            },
+        ) from None
     except _LockUnavailable:
-        raise HTTPException(status_code=503, detail={
-            "code": "HOLD_UNAVAILABLE", "message": "Holds are unavailable for a moment. Try again.",
-        }) from None
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "HOLD_UNAVAILABLE",
+                "message": "Holds are unavailable for a moment. Try again.",
+            },
+        ) from None
     if hold.notify:
         notify_user(db, hold.user_id, "funds_on_hold")
     return success(hold_dict(hold), request_id=_rid(request))
@@ -390,8 +444,9 @@ async def release_wallet_hold(
     ``reason``."""
     hid = _uuid_or_404(hold_id, "HOLD_NOT_FOUND", "Hold not found")
     try:
-        hold = WalletHoldService.release(db, actor=admin, hold_id=hid, reason=body.reason,
-                                         request=request)
+        hold = WalletHoldService.release(
+            db, actor=admin, hold_id=hid, reason=body.reason, request=request
+        )
         db.commit()
     except WalletHoldError as exc:
         db.rollback()
