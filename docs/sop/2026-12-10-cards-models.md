@@ -3,7 +3,7 @@
 > Status: **PR open to `develop`, not merged** (branch `feature/cards-models`, stacked on `feature/cards-anchor-client`). Migration `202612230001` (off `202612200003`, the develop head on 2026-12-10). The flag `cards_enabled` defaults to off; nothing creates a card yet. Production untouched.
 
 ## What shipped
-The storage and settings for virtual cards: four tables, four transaction types, five editable settings with bounds, an env setting for Anchor's card product, and a reader (`card_settings`) whose flag fails closed.
+The storage and settings for virtual cards: four tables, three transaction types, five editable settings with bounds, an env setting for Anchor's card product, and a reader (`card_settings`) whose flag fails closed.
 
 ## Why
 Tasks C3 to C8 need somewhere to record a card, the money moving between the wallet and the card, Anchor's card payments and the "Report a problem" cases. The plan (section 4.2) fixes the shape; the limits come from decisions C3, C5, C6 and C8.
@@ -16,11 +16,11 @@ Tasks C3 to C8 need somewhere to record a card, the money moving between the wal
 - **`card_transfers` is an outbox like `anchor_book_transfers`**: `amount_kobo` as an integer (the plan said naira; kobo matches the existing outbox and the Anchor edge), our `reference` unique (Anchor's idempotency key), one row per transaction.
 - **`card_payments` is a read model** in naira (`NUMERIC(14,2)`), keyed by `anchor_payment_id` for upserts. `status` is not constrained: a status Anchor adds later must be recorded, not rejected. Card payments never become `transactions` rows (they spend the card, not the wallet).
 - **`card_payment_reports`**: one open case per payment (partial unique index on `open` and `with_anchor`).
-- **Transaction types** `card_fee`, `card_fee_refund`, `card_funding`, `card_unfunding`, added to `tx_type_enum` with four literal `ALTER TYPE` statements (Semgrep Guardian flagged an f-string version).
+- **Transaction types** `card_fee`, `card_funding`, `card_unfunding`, added to `tx_type_enum` with literal `ALTER TYPE` statements (Semgrep Guardian flagged an f-string version). A fee refund is an ordinary `refund` row made by `refund_router.credit_refund` (idempotent per original, the refund data model every other refund uses), so it needs no type of its own.
   - `card_funding` joins `outbound_limit_service.COUNTED_TYPES` (C8); unfunding and the fee use no limit.
-  - AML facts directions: fee and funding `out`, fee refund and unfunding `in` (`DIRECTION_BY_TYPE` must cover every type).
-  - Statement labels "Card fee", "Card fee refund", "Added to card", "Moved from card"; the refund and unfunding are credits.
-  - Manual admin refunds refuse all four (409 `SETTLED_BY_CARD_SERVICE`): only the card services settle card money, so a manual refund would pay twice.
+  - AML facts directions: fee and funding `out`, unfunding `in` (`DIRECTION_BY_TYPE` must cover every type).
+  - Statement labels "Card fee", "Added to card", "Moved from card"; unfunding is a credit.
+  - Manual admin refunds refuse all three (409 `SETTLED_BY_CARD_SERVICE`): only the card services settle card money, so a manual refund would pay twice.
 - **Settings** (`EDITABLE_SETTINGS`, changed through the existing approval flow):
 
 | Key | Default | Bounds |
@@ -39,7 +39,7 @@ Tasks C3 to C8 need somewhere to record a card, the money moving between the wal
 |---|---|
 | `app/db/models/card.py` | new: `Card`, `CardTransfer`, `CardPayment`, `CardPaymentReport` |
 | `alembic/versions/202612230001_virtual_cards.py` | new migration |
-| `app/db/models/_enums.py`, `app/db/models/__init__.py` | four transaction types; model import |
+| `app/db/models/_enums.py`, `app/db/models/__init__.py` | three transaction types; model import |
 | `app/services/card_settings.py` | new: `load()`, `cards_enabled()`, `CardSettings.tier_allows()` |
 | `app/services/app_setting_admin_service.py` | five settings |
 | `app/core/config.py` | `ANCHOR_CARD_PRODUCT_NAME` |

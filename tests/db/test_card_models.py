@@ -98,7 +98,7 @@ def test_other_users_cards_do_not_clash(db):
 def test_fee_refunded_at_most_once(db):
     """A refund transaction can belong to one card only (Review Focus 4)."""
     user = _user(db)
-    refund = _tx(db, user, TransactionType.card_fee_refund)
+    refund = _tx(db, user, TransactionType.refund)
     _card(db, user, status="failed", fee_refund_transaction_id=refund.id)
     with pytest.raises(IntegrityError):
         _card(db, user, status="failed", fee_refund_transaction_id=refund.id)
@@ -211,14 +211,11 @@ def test_card_types_have_fact_direction_and_statement_label():
     assert facts.DIRECTION_BY_TYPE[TransactionType.card_funding] == facts.OUT
     assert facts.DIRECTION_BY_TYPE[TransactionType.card_fee] == facts.OUT
     assert facts.DIRECTION_BY_TYPE[TransactionType.card_unfunding] == facts.IN
-    assert facts.DIRECTION_BY_TYPE[TransactionType.card_fee_refund] == facts.IN
     for t in (
         TransactionType.card_fee,
-        TransactionType.card_fee_refund,
         TransactionType.card_funding,
         TransactionType.card_unfunding,
     ):
         assert "-" not in _LABELS[t] and "–" not in _LABELS[t] and "—" not in _LABELS[t]
     assert TransactionType.card_unfunding in _CREDITS
-    assert TransactionType.card_fee_refund in _CREDITS
     assert TransactionType.card_funding not in _CREDITS

@@ -76,11 +76,10 @@ def check_refundable(
         )
 
     # Card money is settled only by the card services: the fee is refunded once
-    # by the create flow, funding and unfunding by Anchor's card transfer
+    # by the create flow (an ordinary refund row), funding and unfunding by Anchor's card transfer
     # outcome. A manual refund would pay the user twice.
     if tx.type in (
         TransactionType.card_fee,
-        TransactionType.card_fee_refund,
         TransactionType.card_funding,
         TransactionType.card_unfunding,
     ):

@@ -1,8 +1,8 @@
 """virtual cards: cards, card_transfers, card_payments, card_payment_reports
 
-Virtual cards plan Task C2 (section 4.2). Four new tables and four new
-transaction types (``card_fee``, ``card_fee_refund``, ``card_funding``,
-``card_unfunding``). No column for a card number, CVV, expiry or PIN.
+Virtual cards plan Task C2 (section 4.2). Four new tables and three new
+transaction types (``card_fee``, ``card_funding``, ``card_unfunding``; a fee
+refund is an ordinary ``refund`` row). No column for a card number, CVV, expiry or PIN.
 A user holds at most one live card (partial unique index).
 
 Downgrade drops the tables. Run it only after every card is terminated
@@ -57,7 +57,6 @@ def upgrade() -> None:
     # ADD VALUE cannot run inside a transaction block on older Postgres.
     with op.get_context().autocommit_block():
         op.execute("ALTER TYPE tx_type_enum ADD VALUE IF NOT EXISTS 'card_fee'")
-        op.execute("ALTER TYPE tx_type_enum ADD VALUE IF NOT EXISTS 'card_fee_refund'")
         op.execute("ALTER TYPE tx_type_enum ADD VALUE IF NOT EXISTS 'card_funding'")
         op.execute("ALTER TYPE tx_type_enum ADD VALUE IF NOT EXISTS 'card_unfunding'")
 

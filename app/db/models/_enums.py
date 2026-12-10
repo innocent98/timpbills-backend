@@ -34,9 +34,9 @@ class TransactionType(str, enum.Enum):
     levy           = "levy"
     migration      = "migration"
     # Virtual cards (plan 2026-12-10-virtual-cards, 4.2). Card payments are
-    # not transactions: they spend the card balance, not the wallet.
+    # not transactions: they spend the card balance, not the wallet. A fee
+    # refund is an ordinary ``refund`` row (refund_router), like every refund.
     card_fee        = "card_fee"
-    card_fee_refund = "card_fee_refund"
     card_funding    = "card_funding"
     card_unfunding  = "card_unfunding"
 
