@@ -10,7 +10,7 @@
 | B2 Anchor business client and fake | `feature/business-anchor-client` | #155 | PR open, not merged (stacked on #153) |
 | B3 Onboarding API | `feature/business-onboarding-api` | #159 | PR open, not merged (stacked on #155) |
 | B4 KYB with Anchor, webhooks, sweeper | `feature/business-kyb-state` | #161 | PR open, not merged (stacked on #159) |
-| B5 Admin review API and permissions | `feature/business-admin-review` | (PR pending) | stacked on #161 |
+| B5 Admin review API and permissions | `feature/business-admin-review` | #165 | PR open, not merged (stacked on #161) |
 
 ---
 
