@@ -389,6 +389,7 @@ def tx_search_params(
     device_id: str | None = Query(default=None),
     ip: str | None = Query(default=None),
     references: str | None = Query(default=None, description="Comma separated, at most 50"),
+    flagged: bool | None = Query(default=None, description="Has an active admin flag"),
 ) -> TxSearch:
     """Every transaction filter, validated once for the list and the export.
     A bad value is a 400 ``INVALID_FILTER`` (client error), never a 500."""
@@ -425,6 +426,7 @@ def tx_search_params(
         device_id=(device_id or "").strip()[:64] or None,
         ip_address=ip_address,
         references=refs,
+        flagged=flagged,
     )
 
 

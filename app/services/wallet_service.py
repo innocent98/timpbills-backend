@@ -5,9 +5,11 @@ Balance invariants enforced here AND at the DB level (CHECK constraints
 on wallets table). Never bypass this service to mutate a wallet.
 """
 import enum
+from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID
 
+from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -15,6 +17,7 @@ from app.db.models._enums import SpendLockReason, WalletProvider
 from app.db.models.user import KycLevel, User
 from app.db.models.wallet import Wallet
 from app.db.models.wallet_credit_key import WalletCreditKey
+from app.db.models.wallet_hold import WalletHold
 from app.services.user_access_errors import NO_MONEY_OUT_STATES
 
 # Naira max balance per KYC tier. Tier table decided by Adebayo on 2026-12-09
@@ -254,8 +257,16 @@ class WalletService:
         commit: bool = True,
         paystack_rail_only: bool = False,
         expected_provider: WalletProvider | None = None,
+        respect_holds: bool = False,
     ) -> Decimal:
         """Debit atomically. Raises InsufficientBalance.
+
+        ``respect_holds`` (AML Task 6b): a customer-started spend checks the
+        AVAILABLE balance (balance minus active wallet holds) under the same row
+        lock the hold placement takes, so a spend and a hold can never both
+        pass. Leave it False where money has already left elsewhere (the Anchor
+        mirror debit after a completed book transfer): refusing there would
+        only hide a debit that happened.
 
         ``expected_provider``: as in ``credit``, re-checked after the row lock;
         a mismatch raises ``WalletProviderChanged`` and nothing is written.
@@ -304,6 +315,8 @@ class WalletService:
         ):
             raise WalletKeyAlreadyApplied(idempotency_key)
         if w is None or w.balance < amount:
+            raise InsufficientBalance()
+        if respect_holds and w.balance - self.held_total(user_id=user_id) < amount:
             raise InsufficientBalance()
         if idempotency_key is not None:
             self._db.add(
@@ -382,6 +395,47 @@ class WalletService:
             .all()
         )
         return cap - balance - Decimal(owed_kobo) / 100
+
+    def held_total(self, *, user_id: UUID, now: datetime | None = None) -> Decimal:
+        """Sum of the user's active wallet holds (AML Task 6b): not released
+        and not past an expiry the placer set."""
+        now = now or datetime.now(UTC)
+        total = (
+            self._db.query(func.coalesce(func.sum(WalletHold.amount), 0))
+            .filter(
+                WalletHold.user_id == user_id,
+                WalletHold.released_at.is_(None),
+                or_(WalletHold.expires_at.is_(None), WalletHold.expires_at > now),
+            )
+            .scalar()
+        )
+        return Decimal(total or 0).quantize(Decimal("0.01"))
+
+    def notified_held_total(self, *, user_id: UUID, now: datetime | None = None) -> Decimal:
+        """The active holds the customer was told about (``notify`` on): the
+        neutral "amount on hold" line. A hold placed with notify off still
+        lowers available balance but is never named to the customer."""
+        now = now or datetime.now(UTC)
+        total = (
+            self._db.query(func.coalesce(func.sum(WalletHold.amount), 0))
+            .filter(
+                WalletHold.user_id == user_id,
+                WalletHold.notify.is_(True),
+                WalletHold.released_at.is_(None),
+                or_(WalletHold.expires_at.is_(None), WalletHold.expires_at > now),
+            )
+            .scalar()
+        )
+        return Decimal(total or 0).quantize(Decimal("0.01"))
+
+    def available_balance(self, *, user_id: UUID, now: datetime | None = None) -> Decimal:
+        """Balance minus active wallet holds, never below zero. The one helper
+        every outbound pre-check uses (plan 4.2), so a partial hold stops
+        exactly the held amount on every rail and leaves the rest spendable."""
+        w = self._db.query(Wallet.balance).filter(Wallet.user_id == user_id).first()
+        balance = Decimal(w[0]) if w is not None else Decimal("0.00")
+        available = balance - self.held_total(user_id=user_id, now=now)
+        return max(available, Decimal("0.00"))
 
     def raise_if_spend_locked(self, *, user_id: UUID) -> None:
         """Guard for every outbound money-move. Raises ``AccountRestricted``

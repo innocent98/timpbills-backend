@@ -89,6 +89,8 @@ async def get_wallet(
         spend_locked_reason=(
             w.spend_locked_reason.value if w.spend_locked and w.spend_locked_reason else None
         ),
+        available_balance=svc.available_balance(user_id=user.id),
+        amount_on_hold=svc.notified_held_total(user_id=user.id),
     )
     return success(
         body.model_dump(mode="json"),

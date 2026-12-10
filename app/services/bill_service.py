@@ -140,6 +140,7 @@ from app.services.notification_service import (
     build_bill_context,
 )
 from app.services.refund_router import credit_refund_ex
+from app.services.transaction_gate import TransactionGate
 from app.services.transaction_service import TransactionService
 from app.services.wallet_service import (
     InsufficientBalance,
@@ -1737,6 +1738,14 @@ class BillService:
                 raise PaymentsUnavailable("unknown user")
             anchor.guard_enabled(owner)
 
+        # AML 6b: the transaction gate runs before the tx row exists, so a
+        # held purchase leaves nothing behind (no row, no debit). Stored
+        # restrictions and wallet holds stay with the spend lock and the
+        # available-balance checks of the debit itself.
+        TransactionGate(self._db).enforce(
+            user_id=user_id, rail=tx_type.value, amount=amount,
+        )
+
         # 1. Create the tx (pending). Commits immediately. ``amount`` is the
         # full debit; ``fee`` is the part of it the provider never sees.
         tx = self._tx.create(
@@ -1771,7 +1780,9 @@ class BillService:
 
             # 2. Debit wallet. Atomic + row-locked. Raises InsufficientBalance.
             try:
-                self._wallet.debit(user_id=user_id, amount=amount, paystack_rail_only=True)
+                self._wallet.debit(
+                    user_id=user_id, amount=amount, paystack_rail_only=True, respect_holds=True
+                )
             except WalletSpendLocked:
                 # Lost a race with the balance migration after the gate above.
                 self._tx.transition(

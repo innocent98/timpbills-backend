@@ -419,3 +419,59 @@ async def test_paystack_path_refuses_debit_when_migration_flips_between_read_and
     tx = db_session.query(Transaction).filter_by(user_id=e.user.id).one()
     assert tx.status == TransactionStatus.failed
     assert db_session.query(Payment).filter_by(transaction_id=tx.id).count() == 0
+
+
+# ── AML Task 6b: the transaction gate and wallet holds on purchases ──────────
+
+
+def _admin(db):
+    from app.core.security import hash_password
+    from app.db.models.admin_user import AdminRole, AdminUser
+
+    a = AdminUser(email="comp@example.com", password_hash=hash_password("pw"),
+                  full_name="Comp", role=AdminRole.compliance)
+    db.add(a)
+    db.commit()
+    return a
+
+
+@pytest.mark.asyncio
+async def test_held_purchase_leaves_no_row_no_debit_no_provider_call(db_session, monkeypatch):
+    from app.services import transaction_gate as gate_mod
+    from app.services.payment_hold_service import PaymentHoldService
+    from app.services.transaction_gate import TransferUnderReview
+
+    monkeypatch.setattr(gate_mod, "_alert", lambda *a, **k: None)
+    monkeypatch.setattr(gate_mod, "_notify_user", lambda *a, **k: None)
+    e = _env(db_session)
+    PaymentHoldService.place_review(db_session, actor=_admin(db_session), user_id=e.user.id,
+                                    min_amount="500", reason_code="fraud_suspected", note=None)
+    db_session.commit()
+    with pytest.raises(TransferUnderReview) as exc:
+        await _airtime(e, "1000.00")
+    assert exc.value.details["reference"].startswith("HLD")
+    assert db_session.query(Transaction).filter_by(user_id=e.user.id).count() == 0
+    assert e.fake._transfers == {} and e.vt.airtime_calls == 0
+    assert _mirror(e) == Decimal("5000.00")
+    # under the review floor: goes through
+    result = await _airtime(e, "400.00")
+    assert result.tx.status == TransactionStatus.success
+
+
+@pytest.mark.asyncio
+async def test_wallet_hold_refuses_purchase_on_both_rails(db_session, _no_public_switch):
+    from app.services.wallet_hold_service import WalletHoldService
+    from app.services.wallet_service import InsufficientBalance
+
+    comp = _admin(db_session)
+    for provider in (WalletProvider.anchor, WalletProvider.paystack):
+        e = _env(db_session, provider=provider)
+        WalletHoldService.place(db_session, actor=comp, user_id=e.user.id, amount="4500.00",
+                                reason_code="transfer_recall", note="disputed")
+        db_session.commit()
+        with pytest.raises(InsufficientBalance):
+            await _airtime(e, "600.00")
+        assert _mirror(e) == Decimal("5000.00") and e.vt.airtime_calls == 0
+        result = await _airtime(e, "500.00")
+        assert result.tx.status == TransactionStatus.success
+        assert _mirror(e) == Decimal("4500.00")

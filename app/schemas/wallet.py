@@ -13,6 +13,10 @@ class WalletResponse(BaseModel):
     bank_transfers_enabled: bool = False
     spend_locked: bool = False
     spend_locked_reason: str | None = None
+    # AML Task 6b: what can be spent now (balance minus wallet holds), and the
+    # part on hold the customer may be told about (a neutral line, no reason).
+    available_balance: Decimal | None = None
+    amount_on_hold: Decimal = Decimal("0.00")
 
 
 class FundWalletRequest(BaseModel):

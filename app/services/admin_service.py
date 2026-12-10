@@ -44,6 +44,7 @@ from app.db.models.payment import Payment
 from app.db.models.transaction import Transaction
 from app.db.models.transaction_event import TransactionEvent
 from app.db.models.transaction_fact import TransactionFact
+from app.db.models.transaction_flag import TransactionFlag
 from app.db.models.user import KycLevel, User
 from app.db.models.wallet import Wallet
 from app.services.admin_audit_service import AdminAuditService
@@ -87,6 +88,36 @@ class TxSearch:
     device_id: str | None = None
     ip_address: str | None = None
     references: tuple[str, ...] = ()
+    flagged: bool | None = None  # AML Task 6b: has (True) or lacks (False) an active flag
+
+
+def _active_flag_exists():
+    return (
+        select(TransactionFlag.id)
+        .where(TransactionFlag.transaction_id == Transaction.id,
+               TransactionFlag.cleared_at.is_(None))
+        .exists()
+    )
+
+
+def _flag_iso(dt: datetime | None) -> str | None:
+    if dt is None:
+        return None
+    return (dt if dt.tzinfo else dt.replace(tzinfo=UTC)).isoformat()
+
+
+def flag_dict(f: TransactionFlag) -> dict:
+    return {
+        "id": str(f.id),
+        "flag_type": f.flag_type,
+        "reason": f.reason,
+        "set_by": str(f.set_by),
+        "created_at": _flag_iso(f.created_at),
+        "cleared_at": _flag_iso(f.cleared_at),
+        "cleared_by": str(f.cleared_by) if f.cleared_by else None,
+        "clear_reason": f.clear_reason,
+    }
+
 
 
 class AdminService:
@@ -269,7 +300,22 @@ class AdminService:
             query = query.filter(TransactionFact.device_id == search.device_id)
         if search.ip_address:
             query = query.filter(TransactionFact.ip_address == search.ip_address)
+        if search.flagged is True:
+            query = query.filter(_active_flag_exists())
+        elif search.flagged is False:
+            query = query.filter(~_active_flag_exists())
         return query
+
+    def _flagged_ids(self, tx_ids: list) -> set:
+        if not tx_ids:
+            return set()
+        return {
+            r[0]
+            for r in self._db.query(TransactionFlag.transaction_id)
+            .filter(TransactionFlag.transaction_id.in_(tx_ids),
+                    TransactionFlag.cleared_at.is_(None))
+            .all()
+        }
 
     def list_transactions(
         self,
@@ -309,6 +355,7 @@ class AdminService:
         query = self._transactions_query(search)
         total = query.count()
         rows = query.order_by(Transaction.created_at.desc()).limit(limit).offset(offset).all()
+        flagged = self._flagged_ids([tx.id for tx, _u, _f in rows])
         items = [
             {
                 "reference": tx.reference,
@@ -321,6 +368,8 @@ class AdminService:
                 "direction": fact.direction if fact else None,
                 "counterparty_name": fact.counterparty_name if fact else None,
                 "counterparty_mask": fact.counterparty_mask if fact else None,
+                # AML Task 6b: an admin flag is active on the row.
+                "flagged": tx.id in flagged,
             }
             for tx, user, fact in rows
         ]
@@ -513,6 +562,15 @@ class AdminService:
         ]
         return {"items": items, "total": total, "limit": limit, "offset": offset}
 
+    def _flags(self, tx_id) -> list[dict]:
+        rows = (
+            self._db.query(TransactionFlag)
+            .filter(TransactionFlag.transaction_id == tx_id)
+            .order_by(TransactionFlag.created_at.desc())
+            .all()
+        )
+        return [flag_dict(f) for f in rows]
+
     def get_transaction_detail(self, *, reference: str, show_device: bool = True) -> dict | None:
         """Full investigation payload for one transaction.
 
@@ -574,6 +632,8 @@ class AdminService:
                 "app_platform": fact.app_platform,
                 "source": fact.source,
             },
+            # AML Task 6b: admin flags, newest first (cleared ones included).
+            "flags": self._flags(tx.id),
             "created_at": tx.created_at.isoformat(),
             "user": None
             if user is None

@@ -54,6 +54,7 @@ from app.db.models.wallet import Wallet
 from app.integrations.anchor.errors import AnchorError, AnchorSendUnknown, AnchorUnavailable
 from app.integrations.anchor.safe_send import send_nip_transfer_safely
 from app.integrations.anchor.schemas import TransferResult
+from app.services import transaction_facts_service as facts
 from app.services.anchor_money_errors import (
     AccountFrozen,
     AmountTooLow,
@@ -90,6 +91,7 @@ from app.services.p2p_errors import (
     p2p_failed_error,
 )
 from app.services.p2p_recipient_service import P2PRecipientService
+from app.services.transaction_gate import TransactionGate
 from app.services.wallet_service import (
     InsufficientBalance,
     OverCapPolicy,
@@ -293,8 +295,14 @@ class AnchorBankTransferService:
         if quote.fee != expected_fee:
             raise FeeChanged(quote.as_preview())
         wallet = self._db.query(Wallet).filter(Wallet.user_id == user_id).first()
-        if wallet is None or wallet.balance < quote.total:
+        if wallet is None or m._wallet.available_balance(user_id=user_id) < quote.total:
             raise InsufficientBalance()
+        # AML 6b: the last check before anything is written (held: nothing moves).
+        TransactionGate(self._db, now=m._now()).enforce(
+            user_id=user_id, rail="bank", amount=amount,
+            counterparty_key=facts.bank_key(beneficiary.account_number),
+            counterparty_name=beneficiary.account_name,
+        )
         src_id = m._deposit_account_id(user_id)
         if src_id is None:
             raise AccountNotReady()

@@ -15,9 +15,16 @@ from app.db.session import SessionLocal
 from app.services import transaction_facts_service as facts
 from app.workers.celery_app import celery_app
 
+_FACTS_HINT = (
+    "Transactions were created without a monitoring facts row. Find the "
+    "creation path that skipped TransactionService, then run "
+    "scripts/backfill_transaction_facts.py --apply."
+)
 
-def ops_alert(kind: str, detail: str) -> None:
-    """ERROR log (Sentry) plus a best-effort ops email. Counts only."""
+
+def ops_alert(kind: str, detail: str, *, hint: str = _FACTS_HINT) -> None:
+    """ERROR log (Sentry) plus a best-effort ops email. Ids and counts only,
+    never names, account numbers or amounts tied to a person."""
     log.error("ops_alert kind=%s detail=%s", kind, detail)
     try:
         from app.workers.tasks.ops_tasks import send_ops_email  # noqa: PLC0415
@@ -26,10 +33,7 @@ def ops_alert(kind: str, detail: str) -> None:
             subject=f"[Timpbills ops] AML check: {kind}",
             body=(
                 "An AML data check needs attention.\n\n"
-                f"kind: {kind}\n{detail}\n\n"
-                "Transactions were created without a monitoring facts row. Find the "
-                "creation path that skipped TransactionService, then run "
-                "scripts/backfill_transaction_facts.py --apply."
+                f"kind: {kind}\n{detail}\n\n{hint}"
             ),
         )
     except Exception as exc:  # noqa: BLE001 - the alert must never fail the caller
