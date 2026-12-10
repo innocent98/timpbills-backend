@@ -556,7 +556,7 @@ The file has no email, phone, device id, ip or full account number, for every ro
 6. When `facts` is `null` or `source` is `backfill`, show "No device data for this transaction" rather than empty cells.
 
 ### 13.6 For the mobile app: send `X-Device-Id` (plan N14)
-Send `X-Device-Id: <random UUID generated once per install, kept in secure storage>` on **every** request, next to the existing `X-App-Version` and `X-App-Platform`. It carries no personal data and is never used to sign in. The backend accepts 8 to 64 letters, digits and hyphens and silently drops anything else. No new error codes, and nothing changes for an app that does not send it (its facts just have `device_id: null`). Captured live, request `01` (headers as sent, secrets as placeholders):
+Send `X-Device-Id: <random UUID generated once per install, kept in secure storage>` on **every** request, next to the existing `X-App-Version` and `X-App-Platform`. It carries no personal data and is never used to sign in. The backend accepts 8 to 64 letters, digits, hyphens and underscores and silently drops anything else (underscores accepted since 2026-12-10, so the app's URL-safe ids pass unchanged; covered by a unit test, not by a new live capture). No new error codes, and nothing changes for an app that does not send it (its facts just have `device_id: null`). Captured live, request `01` (headers as sent, secrets as placeholders):
 ```json
 {
   "Authorization": "Bearer <access-token>",

@@ -242,6 +242,14 @@ class Settings(BaseSettings):
     # against the proxy-resolved client address, before the signature).
     # Default is Anchor's published webhook egress IP.
     ANCHOR_WEBHOOK_ALLOWED_IPS: str = "18.133.55.102"
+    # Virtual cards (plan 2026-12-10-virtual-cards). The host the app fetches
+    # card details from with a reveal token (decision C7; the docs show a
+    # second host, ``apiv2``). Unset falls back to ANCHOR_BASE_URL.
+    ANCHOR_CARDS_BASE_URL: str | None = None
+    # Use the in-memory fake card client even where the real Anchor client
+    # runs (staging proof before Anchor opens a card sandbox, question A2).
+    # Refused in production at startup.
+    ANCHOR_CARDS_FAKE: bool = False
     # Key ring for BVN/NIN encryption: "k1:<base64 32 bytes>,k2:<...>".
     PII_ENCRYPTION_KEYS: str | None = None
     PII_ACTIVE_KEY_ID: str = "k1"
@@ -545,6 +553,19 @@ class Settings(BaseSettings):
                 "accounts could leave over NIP."
             )
         self.ANCHOR_OWN_BANK_CODE = raw or None
+        return self
+
+    @model_validator(mode="after")
+    def _refuse_fake_cards_outside_staging(self) -> "Settings":
+        """The fake card client moves no real money. Allow-listed like the
+        sandbox BVN alias: dev, test and staging only, so a production deploy
+        under any name refuses to start with it on."""
+        env = self.ENVIRONMENT.strip().lower()
+        if self.ANCHOR_CARDS_FAKE and env not in SANDBOX_ALIAS_ENVS:
+            raise ValueError(
+                f"ANCHOR_CARDS_FAKE=true is not allowed in ENVIRONMENT={env!r}; "
+                f"the fake card client is only usable in {sorted(SANDBOX_ALIAS_ENVS)}."
+            )
         return self
 
     @model_validator(mode="after")
