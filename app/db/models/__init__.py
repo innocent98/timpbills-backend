@@ -22,6 +22,7 @@ from app.db.models.kyc_record import KycRecord  # noqa: F401
 from app.db.models.money_request import MoneyRequest  # noqa: F401
 from app.db.models.notification_log import NotificationLog  # noqa: F401
 from app.db.models.notification_preference import NotificationPreference  # noqa: F401
+from app.db.models.qr_pay import QrBusinessNameEvent, QrPaymentRequest, QrProfile  # noqa: F401
 from app.db.models.transaction_fact import TransactionFact  # noqa: F401
 from app.db.models.transaction_flag import TransactionFlag  # noqa: F401
 from app.db.models.transaction_hold import (  # noqa: F401
