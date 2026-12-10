@@ -35,9 +35,16 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.logger import log
-from app.db.models._enums import BookPurpose, TransactionStatus, TransactionType, WalletProvider
+from app.db.models._enums import (
+    BookPurpose,
+    SpendLockReason,
+    TransactionStatus,
+    TransactionType,
+    WalletProvider,
+)
 from app.db.models.earning import ClawbackStatus, Earning, EarningKind, EarningStatus
 from app.db.models.transaction import Transaction
+from app.db.models.wallet import Wallet
 from app.services.anchor_money_service import AnchorMoneyService
 from app.services.cashback_service import CashbackService
 from app.services.transaction_service import TransactionService
@@ -51,6 +58,9 @@ from app.services.wallet_service import (
 _LAGOS = ZoneInfo("Africa/Lagos")
 _ZERO = Decimal("0")
 MOVE_KIND = "earnings_move"
+# Failed Anchor clawback attempts per earning before the sweep stops retrying
+# and raises an ops alert instead (Opus review of the checked clawback).
+MAX_CLAWBACK_FAILURES = 3
 MOVE_TITLE = "Earnings moved to balance"
 CLAWBACK_TITLE = "Cashback reversed"
 
@@ -297,7 +307,7 @@ class EarnService:
         """Every pending clawback, oldest first. Ids only are loaded (pending
         clawbacks are rare), so rows deferred as short never crowd out newer
         ones."""
-        report = {"done": 0, "staged": 0, "inflight": 0, "short": 0, "waiting": 0}
+        report = {"done": 0, "staged": 0, "inflight": 0, "short": 0, "waiting": 0, "stuck": 0}
         ids = [
             i
             for (i,) in self._db.query(Earning.id)
@@ -321,20 +331,19 @@ class EarnService:
             report[state] = report.get(state, 0) + 1
         return report
 
-    def _find_clawback_tx(self, user_id: UUID, earning_id: UUID) -> Transaction | None:
-        found = None
-        for t in (
+    def _clawback_txs(self, user_id: UUID, earning_id: UUID) -> list[Transaction]:
+        """This earning's ``reward_clawback`` attempts, oldest first (filtered in
+        SQL on ``meta.earning_id``, so a long reward history costs nothing)."""
+        return (
             self._db.query(Transaction)
             .filter(
                 Transaction.user_id == user_id,
                 Transaction.type == TransactionType.reward_clawback,
+                Transaction.meta["earning_id"].as_string() == str(earning_id),
             )
             .order_by(Transaction.created_at.asc())
             .all()
-        ):
-            if (t.meta or {}).get("earning_id") == str(earning_id):
-                found = t
-        return found
+        )
 
     def _clawback_one(self, anchor: AnchorMoneyService, earning_id: UUID) -> str:
         row = self._db.get(Earning, earning_id)
@@ -352,7 +361,17 @@ class EarnService:
             # back cashback the wallet has not received.
             self._db.rollback()
             return "waiting"
-        last = self._find_clawback_tx(user_id, earning_id)
+        spend_lock = (
+            self._db.query(Wallet.spend_locked_reason).filter(Wallet.user_id == user_id).scalar()
+        )
+        if spend_lock == SpendLockReason.migrating:
+            # Mid balance migration the migration credit is not on Anchor yet,
+            # but the mirror already counts it: a clawback now would fail at
+            # Anchor. Wait for the migration to finish.
+            self._db.rollback()
+            return "waiting"
+        attempts = self._clawback_txs(user_id, earning_id)
+        last = attempts[-1] if attempts else None
         if last is not None:
             if last.status is TransactionStatus.success:
                 row.clawback_status = ClawbackStatus.done.value
@@ -362,6 +381,17 @@ class EarnService:
             if last.status in (TransactionStatus.pending, TransactionStatus.processing):
                 self._db.rollback()
                 return "inflight"
+        failed = sum(1 for t in attempts if t.status is TransactionStatus.failed)
+        if failed >= MAX_CLAWBACK_FAILURES:
+            # Anchor refused it again and again (its balance is below our
+            # mirror): stop making a new attempt every hour and call ops.
+            self._db.rollback()
+            log.error(
+                "ops_alert kind=earn_clawback_stuck earning=%s failed_attempts=%s",
+                earning_id,
+                failed,
+            )
+            return "stuck"
         # A CHECKED debit, not a forced one: taking cashback back can wait, so it
         # never reaches money on hold, set aside in a pocket, or already promised
         # to Anchor. Short of free money it waits for the next sweep (C3 plan:
