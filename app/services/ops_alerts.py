@@ -39,6 +39,9 @@ class OpsAlertKind(str, enum.Enum):
     gift_card_unresolved = "gift_card_unresolved"
     # A Sogo bills order (betting, ePIN) the reconciler cannot decide.
     sogo_bill_unresolved = "sogo_bill_unresolved"
+    # A debit we could not refuse went into money set aside in savings pockets
+    # and the shortfall rule moved it back to the balance (pockets plan P12).
+    pocket_shortfall = "pocket_shortfall"
 
 
 _MAX_DETAIL = 200

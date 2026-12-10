@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
 from redis.exceptions import RedisError, WatchError
-from sqlalchemy import event, select
+from sqlalchemy import event, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -700,6 +700,44 @@ class AnchorMoneyService:
             .first()
             is not None
         )
+
+    def in_flight_outbound_total(self, user_id: UUID) -> Decimal:
+        """Money already promised to Anchor that the mirror has not debited yet
+        (savings pockets plan 4.3, Review Focus 1): book debits and user to user
+        sends still ``queued`` or ``sending`` (the mirror is debited when they
+        complete), and NIP transfers still ``sending`` (an accepted one is
+        already debited, with its stamp duty). A balance move between Paystack
+        and Anchor is not money out. Counted by the pocket deposit so a send
+        whose outcome is unknown and a deposit cannot together promise more
+        than the account holds."""
+        book = (
+            self._db.query(func.coalesce(func.sum(AnchorBookTransfer.amount_kobo), 0))
+            .filter(
+                AnchorBookTransfer.user_id == user_id,
+                AnchorBookTransfer.direction.in_((BookDirection.debit, BookDirection.transfer)),
+                AnchorBookTransfer.status.in_((BookStatus.queued, BookStatus.sending)),
+                AnchorBookTransfer.purpose != BookPurpose.migration,
+            )
+            .scalar()
+        )
+        nip = (
+            self._db.query(
+                func.coalesce(
+                    func.sum(
+                        AnchorNipTransfer.amount_kobo
+                        + AnchorNipTransfer.fee_kobo
+                        + AnchorNipTransfer.levy_kobo
+                    ),
+                    0,
+                )
+            )
+            .filter(
+                AnchorNipTransfer.user_id == user_id,
+                AnchorNipTransfer.status == NipStatus.sending,
+            )
+            .scalar()
+        )
+        return (Decimal(int(book or 0) + int(nip or 0)) / 100).quantize(Decimal("0.01"))
 
     @asynccontextmanager
     async def _money_lock(self, user_id: UUID):

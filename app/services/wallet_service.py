@@ -316,7 +316,11 @@ class WalletService:
             raise WalletKeyAlreadyApplied(idempotency_key)
         if w is None or w.balance < amount:
             raise InsufficientBalance()
-        if respect_holds and w.balance - self.held_total(user_id=user_id) < amount:
+        if (
+            respect_holds
+            and w.balance - self.held_total(user_id=user_id) - (w.pockets_total or 0) < amount
+        ):
+            # Savings pockets: money set aside is not spendable either.
             raise InsufficientBalance()
         if idempotency_key is not None:
             self._db.add(
@@ -328,6 +332,13 @@ class WalletService:
                 self._db.rollback()
                 raise WalletKeyAlreadyApplied(idempotency_key) from None
         w.balance = w.balance - amount
+        if (w.pockets_total or 0) > w.balance:
+            # A debit we could not refuse (the mirror after Anchor moved the
+            # money, a clawback) went into money set aside in pockets: take the
+            # gap back from pockets under this same row lock (decision P12).
+            from app.services.pocket_service import cover_shortfall  # noqa: PLC0415
+
+            cover_shortfall(self._db, w)
         if commit:
             self._db.commit()
         else:
@@ -429,12 +440,18 @@ class WalletService:
         return Decimal(total or 0).quantize(Decimal("0.01"))
 
     def available_balance(self, *, user_id: UUID, now: datetime | None = None) -> Decimal:
-        """Balance minus active wallet holds, never below zero. The one helper
-        every outbound pre-check uses (plan 4.2), so a partial hold stops
-        exactly the held amount on every rail and leaves the rest spendable."""
-        w = self._db.query(Wallet.balance).filter(Wallet.user_id == user_id).first()
+        """Balance minus active wallet holds minus money set aside in savings
+        pockets, never below zero. The one helper every outbound pre-check uses
+        (AML plan 4.2, pockets plan 4.1), so a partial hold stops exactly the
+        held amount on every rail and pocket money is never spendable."""
+        w = (
+            self._db.query(Wallet.balance, Wallet.pockets_total)
+            .filter(Wallet.user_id == user_id)
+            .first()
+        )
         balance = Decimal(w[0]) if w is not None else Decimal("0.00")
-        available = balance - self.held_total(user_id=user_id, now=now)
+        pockets = Decimal(w[1] or 0) if w is not None else Decimal("0.00")
+        available = balance - self.held_total(user_id=user_id, now=now) - pockets
         return max(available, Decimal("0.00"))
 
     def raise_if_spend_locked(self, *, user_id: UUID) -> None:

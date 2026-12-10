@@ -1,0 +1,182 @@
+"""Review Focus 2: no outbound path may spend money set aside in pockets.
+
+Every way money leaves goes through one of these checks:
+
+* user to user send: ``AnchorMoneyService.send_p2p`` (``available_balance``);
+* bills, data, airtime, electricity, cable, education, gift cards, betting and
+  ePIN on an Anchor wallet: ``BillService`` -> ``debit_for_purchase``
+  (``available_balance`` under the money lock);
+* the same purchases on a legacy Paystack wallet: ``WalletService.debit``
+  with ``respect_holds=True`` (under the wallet row lock);
+* bank transfer: ``AnchorBankTransferService._send_locked`` (and the quote
+  pre-check in ``transfers.py``);
+* electricity's early pre-flight in ``bills.py``.
+
+The behaviour tests below spend against a wallet whose money is mostly in a
+pocket; the source sweep fails if a money module compares a raw ``balance``
+with an amount anywhere but ``WalletService``.
+"""
+# ruff: noqa: F811  (pytest fixtures imported from the P2P test module)
+
+import re
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from app.core.config import settings
+from app.db.models._enums import TransactionStatus, TransactionType, WalletProvider
+from app.db.models.app_setting import AppSetting
+from app.db.models.wallet import Wallet
+from app.services.anchor_money_service import CODE_INSUFFICIENT, DebitOutcome
+from app.services.pocket_service import PocketService
+from app.services.transaction_service import TransactionService
+from app.services.wallet_service import InsufficientBalance, WalletService
+from tests.services.test_bill_service_anchor import _no_public_switch  # noqa: F401
+from tests.services.test_anchor_money_service_p2p import (  # noqa: F401 (fixtures)
+    _bal,
+    _enabled,
+    _send,
+    env,
+    notified,
+)
+
+
+@pytest.fixture(autouse=True)
+def _pockets_on(monkeypatch):
+    monkeypatch.setattr(settings, "POCKETS_ENABLED", True)
+
+
+async def _save(env, uid, amount):
+    svc = PocketService(env.db, env.redis, money=env.svc)
+    p = svc.create(uid, name="Rent", target_amount="100000", colour="green")
+    await svc.deposit(uid, p.id, amount, key=f"save-{uid}")
+    return p
+
+
+async def test_every_outbound_path_uses_available_balance_p2p(env):
+    await _save(env, env.a, "4950.00")
+    with pytest.raises(InsufficientBalance):
+        await _send(env, "100.00")
+    assert _bal(env, env.a) == Decimal("5000.00")
+    await _send(env, "50.00")
+    assert _bal(env, env.a) == Decimal("4950.00")
+
+
+async def test_every_outbound_path_uses_available_balance_anchor_purchase(env):
+    """Bills, gift cards, betting and ePIN all debit through here."""
+    await _save(env, env.a, "4950.00")
+    tx = TransactionService(db=env.db).create(
+        user_id=env.a, type=TransactionType.gift_card, amount=Decimal("100.00"), meta={}
+    )
+    result = await env.svc.debit_for_purchase(tx)
+    assert (result.outcome, result.code) == (DebitOutcome.failed, CODE_INSUFFICIENT)
+    env.db.expire_all()
+    assert env.db.get(type(tx), tx.id).status == TransactionStatus.failed
+    assert _bal(env, env.a) == Decimal("5000.00")
+
+
+async def test_every_outbound_path_uses_available_balance_bill_service(
+    db_session, _no_public_switch
+):
+    """End to end through ``BillService`` on both rails (airtime stands for
+    every VTPass and Sogo purchase: they share the debit step)."""
+    from tests.services.test_bill_service_anchor import _airtime, _env, _mirror
+
+    for provider in (WalletProvider.anchor, WalletProvider.paystack):
+        e = _env(db_session, provider=provider)
+        # Pockets are Anchor only (P13); a Paystack wallet cannot deposit, so
+        # set the figure directly: the debit check must still honour it.
+        db_session.query(Wallet).filter_by(user_id=e.user.id).update(
+            {"pockets_total": Decimal("4600.00")}
+        )
+        db_session.commit()
+        with pytest.raises(InsufficientBalance):
+            await _airtime(e, "500.00")
+        assert _mirror(e) == Decimal("5000.00") and e.vt.airtime_calls == 0
+
+
+def test_every_outbound_path_uses_available_balance_paystack_debit(env):
+    env.db.query(Wallet).filter_by(user_id=env.a).update(
+        {"provider": WalletProvider.paystack, "pockets_total": Decimal("4900.00")}
+    )
+    env.db.commit()
+    ws = WalletService(db=env.db)
+    with pytest.raises(InsufficientBalance):
+        ws.debit(user_id=env.a, amount=Decimal("100.01"), respect_holds=True)
+    ws.debit(user_id=env.a, amount=Decimal("100.00"), respect_holds=True)
+
+
+async def test_every_outbound_path_uses_available_balance_bank(db_session, fake_redis):
+    from types import SimpleNamespace
+
+    from app.integrations.anchor.fake import FakeAnchorClient
+    from app.services.anchor_money_service import AnchorMoneyService
+    from tests.services import test_anchor_money_service_bank as bank
+
+    a = bank._mk_user(db_session, "Ada", "Obi", bank.DEP_A, "5500000001", "50000.00")
+    fake = FakeAnchorClient()
+    fake.add_org_account(bank.MASTER, "MASTER")
+    fake.set_balance(bank.DEP_A, 5_000_000)
+    fake.set_balance(bank.MASTER, 100_000_000)
+    benv = SimpleNamespace(
+        db=db_session,
+        redis=fake_redis,
+        a=a.id,
+        svc=AnchorMoneyService(db_session, fake, fake_redis),
+    )
+    BEN = bank.BEN
+    db_session.add(AppSetting(key="anchor_bank_out_enabled", value="true"))
+    db_session.commit()
+    await _save(benv, benv.a, "49950.00")
+    with pytest.raises(InsufficientBalance):
+        await benv.svc.send_bank_transfer(
+            user_id=benv.a,
+            beneficiary=BEN,
+            amount=Decimal("100.00"),
+            narration=None,
+            expected_fee=Decimal("0.00"),
+            idem_key="b1",
+        )
+    db_session.expire_all()
+    assert db_session.query(Wallet).filter_by(user_id=benv.a).one().balance == Decimal("50000.00")
+
+
+# Money modules that pre-check a spend. A raw ``balance`` compared with an
+# amount here would let pocket money (and held money) be spent.
+_OUTBOUND = [
+    "app/services/anchor_money_service.py",
+    "app/services/anchor_bank_transfer_service.py",
+    "app/services/bill_service.py",
+    "app/services/gift_card_service.py",
+    "app/services/betting_service.py",
+    "app/services/epin_service.py",
+    "app/services/money_request_service.py",
+    "app/api/v1/endpoints/bills.py",
+    "app/api/v1/endpoints/transfers.py",
+    "app/api/v1/endpoints/wallet.py",
+]
+# ``x.balance`` or ``svc.balance(user_id=...)`` on either side of < <= > >=.
+# Comparisons with a KYC cap are about the cap, not spending, and are allowed.
+_RAW_CHECK = re.compile(r"\.balance\b(\(.*\))?\s*[<>]=?|[<>]=?\s*[\w.]*\.balance\b")
+
+
+def test_source_sweep_catches_a_raw_balance_check():
+    for line in (
+        "    if wallet_svc.balance(user_id=UUID(str(user.id))) < body.amount:",
+        "if wallet is None or wallet.balance < amount:",
+        "if amount > w.balance:",
+    ):
+        assert _RAW_CHECK.search(line), line
+    assert not _RAW_CHECK.search("if wallets.available_balance(user_id=u) < quote.total:")
+
+
+def test_every_outbound_path_uses_available_balance_source_sweep():
+    root = Path(__file__).resolve().parents[2]
+    offenders = []
+    for rel in _OUTBOUND:
+        for n, line in enumerate((root / rel).read_text().splitlines(), 1):
+            code = line.split("#", 1)[0]
+            if _RAW_CHECK.search(code) and "cap" not in code:
+                offenders.append(f"{rel}:{n}: {line.strip()}")
+    assert offenders == [], "outbound checks must use available_balance:\n" + "\n".join(offenders)
