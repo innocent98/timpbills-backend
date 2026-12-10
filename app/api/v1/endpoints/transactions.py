@@ -20,6 +20,7 @@ from app.schemas.transfer_reports import ReportRequest, ReportResponse
 from app.services.bank_logos import with_bank_logo
 from app.services.delivered_items import reveal_meta
 from app.services.narration import NoteTooLong
+from app.services.pocket_service import history_label
 from app.services.spend_categories import category_for
 from app.services.spend_summary_service import MAX_DAYS, RangeInvalid, SpendSummaryService
 from app.services.transaction_service import TransactionService
@@ -114,6 +115,7 @@ async def list_transactions(
             currency=t.currency,
             created_at=t.created_at,
             category=category_for(t.type, t.category),
+            label=history_label(t.type, t.meta),
             meta=with_bank_logo(without_internal_meta(without_delivered_items(t.meta)), base),
         )
         for t in rows
@@ -172,6 +174,7 @@ async def get_transaction(
         reference=t.reference, type=t.type.value, status=t.status.value,
         amount=t.amount, fee=t.fee, currency=t.currency,
         created_at=t.created_at, category=category_for(t.type, t.category),
+        label=history_label(t.type, t.meta),
         meta=with_bank_logo(without_internal_meta(reveal_meta(t.meta)), str(request.base_url)),
     )
     return success(view.model_dump(mode="json"), request_id=getattr(request.state, "request_id", None))

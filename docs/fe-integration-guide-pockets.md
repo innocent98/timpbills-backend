@@ -1,6 +1,6 @@
 # FE integration guide: Savings pockets
 
-> Backend tasks P2 (#151) and P3. Every body below is copied from a real response captured against the running app (local, fake providers): `docs/fe-integration-captures/pockets-local/captures/NN-name.json`, written by `capture_pockets.py` in the same folder. IDs, references and timestamps are from that run. Tokens are shown as `<access-token>` and `<pin-token>` placeholders. Staging captures follow when the flag is turned on in staging (P7).
+> Backend tasks P2 (#151), P3 (#154) and P4 (History). Every body below is copied from a real response captured against the running app (local, fake providers): `docs/fe-integration-captures/pockets-local/captures/NN-name.json`, written by `capture_pockets.py` in the same folder. IDs, references and timestamps are from that run. Tokens are shown as `<access-token>` and `<pin-token>` placeholders. Staging captures follow when the flag is turned on in staging (P7).
 
 ## What the feature is
 
@@ -309,9 +309,53 @@ Pockets can be switched off for everyone (env `POCKETS_ENABLED`). Money must nev
 - **Restricted** customers can still add and move back (`36`, `37`). The money stays in their account.
 - **Suspended** or **closed** customers get 423 `ACCOUNT_RESTRICTED` on every move (tested, not captured).
 
-## History
+## History and statements (P4)
 
-Each move writes a transaction of type `pocket_deposit` or `pocket_withdrawal` (reference prefix `TMPK`), visible in the transactions list. Labels ("Saved to Rent", "Moved from Rent"), the statement and spend summaries come in P4. **Not captured in this guide yet**; P4 updates this section.
+Each move writes a transaction of type `pocket_deposit` or `pocket_withdrawal` (reference prefix `TMPK`). `GET /api/v1/transactions` and `GET /api/v1/transactions/{reference}` now carry a **`label`** on every item. It is set for pocket rows and `null` for every other type. Captured in `captures-history/` by `capture_history.py`: a ₦10,000 funding, then a "School fees" pocket with ₦3,000 added, renamed "Fees", ₦1,000 moved back, then deleted with ₦2,000 in it.
+
+Two items from `captures-history/01-history-list.json`:
+
+```json
+{
+  "reference": "202612101042TMPKd7b3c1DK5KWHTV3P",
+  "type": "pocket_withdrawal",
+  "status": "success",
+  "amount": "1000.00",
+  "fee": "0.00",
+  "currency": "NGN",
+  "created_at": "2026-12-10T09:42:54.090347Z",
+  "category": null,
+  "label": "Moved from Fees",
+  "meta": {
+    "pocket_id": "fff8e141-55b6-4000-8faa-62bfdd9086d2",
+    "pocket_name": "Fees",
+    "pocket_colour": "amber"
+  }
+}
+```
+
+```json
+{
+  "reference": "202612101042TMPd7b3c16FR9EC78Z3",
+  "type": "wallet_funding",
+  "status": "success",
+  "amount": "10000.00",
+  "fee": "0.00",
+  "currency": "NGN",
+  "created_at": "2026-12-10T09:42:53.815188Z",
+  "category": null,
+  "label": null,
+  "meta": {}
+}
+```
+
+- **Show `label` as the row title when it is present.** Use `meta.pocket_colour` for the pockets icon tint. Other types keep the app's own titles.
+- **The label keeps the name the pocket had at the time.** The deposit row says "Saved to School fees", while the later rows say "Moved from Fees" after the rename. The same rule applies to moving back, deleting and the shortfall.
+- **Amounts are positive.** A `pocket_deposit` is money leaving the spendable balance (show it like a debit). A `pocket_withdrawal` is money coming back (show it like a credit). Neither is income or spending.
+- **No actions on pocket rows.** No "Send again", "Redo" or "Report issue". The backend refuses a report on a pocket row with the existing 404 `TRANSACTION_NOT_FOUND` (tested, not captured).
+- **Filter:** `?type=pocket_deposit&type=pocket_withdrawal` returns only pocket rows (`04-history-filter-pocket-types.json`: `total` 3).
+- A deleted pocket's row has `meta.reason` `"pocket_deleted"` (`03-history-detail-delete.json`); a shortfall row has `"balance_correction"`. Both use the "Moved from" label. Ops flags never appear in `meta`.
+- **Statements leave pocket rows out**: no money entered or left the account. `05-statement-csv-today.json` lists only the funding row: "Total credits, 10000.00", "Total debits, 0.00". The spend summary (`GET /api/v1/transactions/summary`) leaves them out too (tested, not captured).
 
 ## Verification
 
@@ -338,5 +382,8 @@ Each move writes a transaction of type `pocket_deposit` or `pocket_withdrawal` (
 | Delete an empty pocket (`transaction` null) | tests only | `tests/api/test_pockets.py` |
 | Paystack wallet 403, suspended 423, `TX_IN_FLIGHT` 409 | tests only | `tests/api/test_pockets.py`, `tests/services/test_pocket_service.py` |
 | Shortfall entry and push | tests only | `tests/services/test_pocket_service.py` |
-| History labels, statement | not yet built | P4 |
+| History `label` on list and detail; name kept as it was at the time | verified live | `captures-history/01` to `03` |
+| Filter by pocket types | verified live | `captures-history/04` |
+| Statement leaves pocket rows out | verified live | `captures-history/05` |
+| Spend summary and report refusal leave pocket rows out | tests only | `tests/services/test_pocket_integrations.py` |
 | Same journey on staging | pending | P7 (flag on in staging) |

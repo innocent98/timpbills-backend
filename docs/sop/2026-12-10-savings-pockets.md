@@ -6,8 +6,8 @@
 |---|---|---|---|
 | P1 models, migration, settings, flag | `feature/pockets-models` | #148 | open |
 | P2 pocket service, locks, `available_balance`, shortfall | `feature/pockets-ledger` | #151 | open; merge after #145 and #148 |
-| P3 endpoints and wallet fields | `feature/pockets-api` | (this PR) | open; merge after #151 |
-| P4 history, statement, spend, reports, deletion, facts | `feature/pockets-integrations` | | |
+| P3 endpoints and wallet fields | `feature/pockets-api` | #154 | open; merge after #151 |
+| P4 history, statement, spend, reports, deletion, facts | `feature/pockets-integrations` | (this PR) | open; merge after #154 |
 | P5 admin read and nightly check | `feature/pockets-admin` | | |
 
 ## What shipped
@@ -26,6 +26,11 @@
 - Seven routes under `/api/v1/pockets` (`app/api/v1/endpoints/pockets.py`): list, detail with the newest 20 entries, create, edit, add money (PIN token and idempotency key), move back (idempotency key, no PIN), delete.
 - `GET /wallet` adds `pockets_total` and `pockets_enabled`, and its `available_balance` now subtracts pockets.
 - FE contract: `docs/fe-integration-guide-pockets.md`, built from 46 live captures (`docs/fe-integration-captures/pockets-local/`).
+
+### P4: pocket moves are internal everywhere else
+- History: `GET /transactions` and the detail carry a new `label` ("Saved to Rent", "Moved from Rent"); `null` for every other type.
+- Statements (CSV, PDF and the months list) and the admin dashboard counts and volume leave pocket rows out, the same way they leave out the balance migration.
+- Account deletion closes the user's (empty) open pockets in the deletion transaction.
 
 ## Why
 Users want to set money aside for a goal (rent, school fees, a phone). Anchor has no savings product we can use on the API, so the plan chose option A: **a pocket is an earmark in our database, not an account at Anchor.** `wallets.balance` keeps meaning the whole Anchor account, so reconciliation, the tier balance cap and every Anchor call are untouched. What the user may spend becomes `balance - held - pockets_total` (P2).
@@ -80,6 +85,14 @@ Users want to set money aside for a goal (rent, school fees, a phone). Anchor ha
 - **Version gate** (`require_supported_app`, 426) on create, deposit, withdrawal and delete, the routes that change money or create state.
 - **Amounts** are accepted as strings or JSON numbers; a float is read through `str`, so `1000.5` is the decimal the app sent. More than 2 decimals is refused.
 
+### P4 decisions
+- **One constant, `POCKET_TX_TYPES`** (`app/db/models/_enums.py`), used by every exclusion. Paths that are allow lists already left pocket types out and only gained tests: the spend summary (`IN_TYPES`, `OUT_TYPES`), transfer reports (`_REPORTABLE`, so a report on a pocket row is the existing 404) and the limits (`COUNTED_TYPES`, P1).
+- **The label is set by the backend for pocket rows only** (`pocket_service.history_label`). It is built from the row's `meta.pocket_name`, so it keeps the name the pocket had when the money moved. Other types keep the app's own titles; adding labels for them was not in scope.
+- **Statements: deny list, not allow list.** The statement lists every type except `migration` and the pocket types, as before plus two.
+- **Deletion** relies on the existing rule that a non zero balance refuses deletion. With pockets inside the balance, every pocket is empty there. A pocket that somehow still holds money is left open and logged (`pocket_not_empty_at_deletion`), never hidden. Cancelling a deletion does not reopen the pockets; they were empty.
+- **Cashback** (#140, #144, not on develop yet) is keyed to purchase types, so pocket rows cannot earn it. Its owner should keep pocket types out of any future allow list.
+- **Not built:** the plan's alert-only AML rule for many pocket moves in an hour. AML rules (Task 7) do not exist yet; it belongs there.
+
 ## What's involved
 | Area | Path |
 |---|---|
@@ -93,6 +106,8 @@ Users want to set money aside for a goal (rent, school fees, a phone). Anchor ha
 | API (P3) | `app/api/v1/endpoints/pockets.py`, `app/schemas/pockets.py`, `app/api/v1/api.py`, `app/api/v1/endpoints/wallet.py` + `app/schemas/wallet.py` (`pockets_total`, `pockets_enabled`, shown `available_balance`) |
 | Tests (P3) | `tests/api/test_pockets.py`, `tests/api/test_min_app_version.py` (money routes) |
 | FE guide (P3) | `docs/fe-integration-guide-pockets.md`, `docs/fe-integration-captures/pockets-local/` |
+| Integrations (P4) | `app/db/models/_enums.py` (`POCKET_TX_TYPES`), `app/services/statement_service.py`, `app/services/admin_service.py` (dashboard), `app/services/account_deletion_service.py`, `app/services/pocket_service.py` (`history_label`), `app/api/v1/endpoints/transactions.py` + `app/schemas/transaction.py` (`label`) |
+| Tests (P4) | `tests/services/test_pocket_integrations.py`, `tests/api/test_pockets.py` (`test_history_labels_saved_to_and_moved_from`); captures `docs/fe-integration-captures/pockets-local/captures-history/` |
 | Tests (P2) | `tests/services/test_pocket_service.py`, `tests/services/test_available_balance_paths.py` (each outbound path plus a source sweep), `tests/pg/test_pocket_concurrency.py` |
 
 ### Schema
@@ -112,6 +127,8 @@ Users want to set money aside for a goal (rent, school fees, a phone). Anchor ha
 
 - P3: `tests/api/test_pockets.py` (29 tests), the version gate and wallet API tests: 104 passed locally. A live journey against the local app on Postgres 15 and Redis 7, with the flag on and off on two servers, captured 46 requests (`capture_pockets.py`). Each returned the expected status.
 
+- P4 passes all six plan tests (`test_statement_excludes_pocket_rows`, `test_spent_this_week_excludes_pocket_rows`, `test_report_issue_refused_on_pocket_row`, `test_history_labels_saved_to_and_moved_from`, `test_deletion_closes_empty_pockets`, `test_facts_row_internal_direction`), plus the statement months, admin dashboard and label copy tests. The neighbouring statement, spend summary, transactions, transfer report, deletion and admin overview test files also pass locally: 160 passed in all. The one failure, `test_spend_summary.py::test_only_my_own_transactions`, also fails without P4. It depends on test order: `login_caller` hard codes account `9000000001`, which `make_user`'s counter also produces when that file runs alone; it passes in the full suite. A live History and statement capture was run (`capture_history.py`).
+
 ## Operate / roll back
 - Nothing to operate yet: the flag is off and no code path uses the tables.
 - Roll back: revert the PR and run `alembic downgrade 202612200003`. The downgrade **refuses while any pocket holds money** (plan 9: empty and close every pocket first). The two `tx_type_enum` values stay (Postgres cannot drop an enum value); nothing references them once the code is reverted.
@@ -121,3 +138,5 @@ Users want to set money aside for a goal (rent, school fees, a phone). Anchor ha
 - 6b's `unmirrored_outbound` (hold placement) counts the NIP fee twice, so a hold can be refused by the fee amount; one shared helper with `in_flight_outbound_total` would fix it (lead to route to 6b's owner).
 - Pre-existing, not ours: `ops_alerts.flag_tx_for_ops` logs with `{}` placeholders, which the `%s` style logger does not fill.
 - The pocket shortfall notice has push copy only (no email template), by design.
+- Pre-existing test flake, not ours: `tests/api/test_spend_summary.py::test_only_my_own_transactions` fails when run alone, because two fixtures can create the same Anchor account number.
+- The plan's alert-only AML rule on pocket bursts waits for AML Task 7 (rules).
