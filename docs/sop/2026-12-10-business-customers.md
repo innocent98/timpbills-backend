@@ -9,7 +9,7 @@
 | B1 Models, migration, flags, officer id encryption | `feature/business-models` | #153 | PR open, not merged |
 | B2 Anchor business client and fake | `feature/business-anchor-client` | #155 | PR open, not merged (stacked on #153) |
 | B3 Onboarding API | `feature/business-onboarding-api` | #159 | PR open, not merged (stacked on #155) |
-| B4 KYB with Anchor, webhooks, sweeper | `feature/business-kyb-state` | #B4PR | PR open, not merged (stacked on #159) |
+| B4 KYB with Anchor, webhooks, sweeper | `feature/business-kyb-state` | #161 | PR open, not merged (stacked on #159) |
 
 ---
 
@@ -175,7 +175,7 @@ Plan 4.3 and 4.4: the customer half of business onboarding. Nothing after `submi
 ## B4: KYB with Anchor, webhook routing, KYB sweeper
 
 ### What shipped
-After compliance approves (B5 will call it), a business is sent to Anchor for KYB, and Anchor's answers move it through our states. Anchor webhooks for business customers go to a business path that never touches a person's KYC, and the reverse. A 15 minute Celery sweep reads the status of every business still with Anchor. Commits `80ec33eb` (feature) and `23ceed58` (Opus review fixes), plus docs.
+After compliance approves (B5 will call it), a business is sent to Anchor for KYB, and Anchor's answers move it through our states. Anchor webhooks for business customers go to a business path that never touches a person's KYC, and the reverse. A 15 minute Celery sweep reads the status of every business still with Anchor. PR #161: commits `80ec33eb` (feature) and `23ceed58` (Opus review fixes), plus docs.
 
 ### Why
 Plan 4.1 and 4.5: a business is only verified when Anchor's KYB approves it, and the same Anchor webhook types (`customer.identification.*`, `document.*`) arrive for people and businesses. Review Focus 1: a business event must never mark a person verified, and an individual event must never move a business.
