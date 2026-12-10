@@ -437,6 +437,15 @@ async def test_admin_unfund_needs_approval(db_session, quiet):
     assert _wallet(db, e.user) == wallet_before + Decimal("5000.00")
     card = _card(db, e)
     assert card.admin_unfund_at is None and card.status == "compliance_frozen"
+    # The history row says nothing about an admin (no tipping off).
+    from app.db.models.transaction import Transaction
+    from app.utils.masking import without_internal_meta
+
+    db.expire_all()
+    tx = db.get(Transaction, row.transaction_id)
+    assert tx.meta["card_move_origin"] == "admin"
+    assert "card_move_origin" not in without_internal_meta(tx.meta)
+    assert "admin" not in repr(without_internal_meta(tx.meta))
     # Run again: nothing to do.
     assert await e.funding.unfund_for_admin(e.card_id) is None
 

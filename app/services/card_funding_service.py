@@ -399,8 +399,9 @@ class CardFundingService:
         }
         if origin is not None:
             # ``admin``: an approved admin unfund (Task C8). A failure is for ops,
-            # never a push to the user (who did not ask for it).
-            meta["origin"] = origin
+            # never a push to the user (who did not ask for it). Internal: stripped
+            # from every customer view (``INTERNAL_META_KEYS``, no tipping off).
+            meta["card_move_origin"] = origin
         tx = self._tx.create(
             user_id=card.user_id,
             type=(
@@ -837,7 +838,7 @@ class CardFundingService:
                 commit=False,
             )
         user_id, card_id, direction, amount = row.user_id, row.card_id, row.direction, _amount(row)
-        admin_origin = (tx.meta or {}).get("origin") == "admin"
+        admin_origin = (tx.meta or {}).get("card_move_origin") == "admin"
         row_id = row.id
         self._db.commit()
         log.info("card_transfer_failed row=%s reason=%s", row_id, reason[:60])
