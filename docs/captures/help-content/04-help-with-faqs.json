@@ -1,0 +1,56 @@
+{
+  "_note": "Captured from the running app (local uvicorn) by scripts/capture_help_content.py. Not a staging capture. PLACEHOLDER content swapped in for this run only, to show a non-empty FAQ.",
+  "request": {
+    "method": "GET",
+    "path": "/help",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "public, max-age=300",
+      "etag": "\"f388af59d30099e2\""
+    },
+    "body": {
+      "success": true,
+      "data": {
+        "version": "placeholder-capture-1",
+        "contacts": {
+          "email": "support@example.com",
+          "phone": "+2340000000000",
+          "phone_display": "+234 000 000 0000",
+          "whatsapp_url": "https://wa.me/2340000000000",
+          "hours": "PLACEHOLDER hours"
+        },
+        "categories": [
+          {
+            "id": "wallet",
+            "title": "PLACEHOLDER Wallet"
+          },
+          {
+            "id": "security",
+            "title": "PLACEHOLDER Security"
+          }
+        ],
+        "faqs": [
+          {
+            "id": "wallet-1",
+            "category": "wallet",
+            "question": "PLACEHOLDER question one?",
+            "answer": "PLACEHOLDER first paragraph.\n\nPLACEHOLDER second paragraph."
+          },
+          {
+            "id": "security-1",
+            "category": "security",
+            "question": "PLACEHOLDER question two?",
+            "answer": "PLACEHOLDER answer."
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "59e752eff7764b1191f651f758876e96"
+    }
+  }
+}

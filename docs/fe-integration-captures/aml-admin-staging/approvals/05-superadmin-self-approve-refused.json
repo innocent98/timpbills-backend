@@ -1,0 +1,23 @@
+{
+  "captured_on": "staging",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/approvals/c925ed45-d5dd-4e29-b480-df9334a80493/approve",
+    "body": {
+      "reason": "capture: own request"
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "APPROVAL_SELF_APPROVE",
+        "message": "A different admin must approve your request.",
+        "details": null
+      },
+      "request_id": "3179dd437bee41fcbe3fe246103dadae"
+    }
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "captured_on": "staging",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/2fa/enrol/confirm",
+    "body": {
+      "enrol_token": "<enrol-token>",
+      "code": "<6-digit-code>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "status": "ok",
+        "admin": {
+          "id": "035befe1-77b6-49a3-8346-6b37221da262",
+          "email": "aml.capture.finance@example.com",
+          "full_name": "AML Capture Finance",
+          "role": "finance"
+        },
+        "csrf_token": "<csrf-token>",
+        "recovery_codes": [
+          "<recovery-code>",
+          "<recovery-code>",
+          "<recovery-code>",
+          "<recovery-code>",
+          "<recovery-code>",
+          "<recovery-code>",
+          "<recovery-code>",
+          "<recovery-code>",
+          "<recovery-code>",
+          "<recovery-code>"
+        ]
+      },
+      "error": null,
+      "request_id": "5a65b3dc1585408a9c1261bc076cb799"
+    }
+  }
+}
