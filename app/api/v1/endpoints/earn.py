@@ -1,4 +1,8 @@
-"""/earn: the user's Earn pot (plan section 8).
+"""/earn: the user's Earn tab (plan section 8).
+
+``GET /earn`` is the whole screen: pot totals, cashback rule lines generated
+from ``cashback_rules``, the referral strip and the weekly tasks (C4).
+``POST /earn/tasks/{task_id}/claim`` puts a done task's reward into the pot.
 
 ``POST /earn/move`` pays everything accrued in the pot into the wallet as one
 ``reward`` transaction. Idempotent on ``Idempotency-Key``: a replay returns the
@@ -18,6 +22,7 @@ from app.api.deps import (
 )
 from app.core.limiter import limiter, per_user_or_ip
 from app.db.models.user import User
+from app.services.earn_program import EarnProgram, TaskError, earn_view
 from app.services.earn_service import EarnService, MoveRetry, NothingToMove
 from app.services.idempotency_service import IdempotencyConflict, IdempotencyService
 from app.services.wallet_service import KycCapExceeded
@@ -118,3 +123,42 @@ async def move_earnings(
         # that committed leaves an empty pot, so a retry gets EARN_NOTHING_TO_MOVE.
         await idem.release_in_flight(user_id=str(user.id), key=idem_key)
         raise
+
+
+@router.get("", response_model=None)
+@limiter.limit("60/minute", key_func=per_user_or_ip)
+async def get_earn(
+    request: Request,
+    user: User = Depends(require_full_auth_gates),
+    db: Session = Depends(get_db),
+):
+    return success(earn_view(db, user), request_id=_rid(request))
+
+
+@router.post(
+    "/tasks/{task_id}/claim", response_model=None, dependencies=[Depends(require_supported_app)]
+)
+@limiter.limit("20/minute", key_func=per_user_or_ip)
+async def claim_task(
+    request: Request,
+    task_id: str,
+    user: User = Depends(require_full_auth_gates),
+    db: Session = Depends(get_db),
+):
+    try:
+        row = EarnProgram(db).claim(user, task_id)
+    except TaskError as exc:
+        raise HTTPException(
+            status_code=exc.status, detail={"code": exc.code, "message": exc.message}
+        )
+    pot = EarnService(db).pot(user.id)
+    return success(
+        {
+            "task_id": task_id,
+            "reward": f"{row.amount:.2f}",
+            "state": "claimed",
+            "week": row.period_key,
+            "totals": {k: f"{v:.2f}" for k, v in pot.items()},
+        },
+        request_id=_rid(request),
+    )

@@ -1,4 +1,4 @@
-"""Earn sweeps (C3). Each step commits per row, so partial progress is durable
+"""Earn sweeps (C3, C4). Each step commits per row, so partial progress is durable
 and one bad row never stops the rest."""
 
 from __future__ import annotations
@@ -9,14 +9,22 @@ from sqlalchemy.orm import Session
 
 from app.core.logger import log
 from app.db.session import SessionLocal
+from app.services.earn_program import EarnProgram
 from app.services.earn_service import EarnService
 from app.workers.celery_app import celery_app
 
 
 def earn_sweep_impl(*, db: Session) -> dict[str, Any]:
     svc = EarnService(db)
+    program = EarnProgram(db)
     report: dict[str, Any] = {}
-    for name, step in (("reaccrued", svc.reaccrue_missed), ("clawbacks", svc.process_clawbacks)):
+    steps = (
+        ("reaccrued", svc.reaccrue_missed),
+        ("clawbacks", svc.process_clawbacks),
+        ("referrals_credited", program.credit_transfer_referrals),
+        ("milestones", program.award_milestones),
+    )
+    for name, step in steps:
         try:
             report[name] = step()
         except Exception as exc:  # noqa: BLE001

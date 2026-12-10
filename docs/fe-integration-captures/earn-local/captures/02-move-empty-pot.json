@@ -3,7 +3,7 @@
     "method": "POST",
     "path": "/api/v1/earn/move",
     "headers": {
-      "Idempotency-Key": "8f063ee6-69b4-41b3-aaa7-20d8b703ea4f"
+      "Idempotency-Key": "4c47c3e5-7405-4ba0-9879-b1ad3657aa0c"
     },
     "body": null
   },
@@ -12,7 +12,7 @@
     "body": {
       "success": false,
       "data": null,
-      "request_id": "541fdcf8e774428a985ab82b7c3b45e9",
+      "request_id": "3e8912f503b64742a527702637ec2cd0",
       "error": {
         "code": "EARN_NOTHING_TO_MOVE",
         "message": "You have no earnings to move yet.",
