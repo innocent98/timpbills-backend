@@ -39,6 +39,7 @@ from app.services.app_setting_service import AppSettingService
 from app.services.referral_service import ReferralCreditOutcome, ReferralService, pay_reward
 from app.services.transaction_service import TransactionService
 from app.services.wallet_service import (
+    ForcedDebit,
     InsufficientBalance,
     KycCapExceeded,
     WalletProviderChanged,
@@ -295,11 +296,13 @@ def _sweep_clawback_pending(
                     amount=amount,
                     commit=False,
                     expected_provider=WalletProvider.paystack,
+                    forced=ForcedDebit.reward_clawback,
                 )
         except InsufficientBalance:
             db.rollback()
             log.warning(
-                "referral.sweep: clawback short on funds, deferring %s", r.id,
+                "referral.sweep: clawback short on funds, deferring %s",
+                r.id,
             )
             report["clawback_deferred"] += 1
             continue

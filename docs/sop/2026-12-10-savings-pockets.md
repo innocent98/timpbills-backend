@@ -38,7 +38,7 @@ Users want to set money aside for a goal (rent, school fees, a phone). Anchor ha
 ### P2 decisions
 - **Lock order, everywhere:** the per user Redis money lock (`anchor:money:<user>`, the one every send takes), then the wallet row `FOR UPDATE`, then pocket rows. A send and a deposit cannot interleave; the shortfall rule runs inside `debit` with the wallet row already locked. No deadlock path found in the Opus review.
 - **In flight money counts.** A send whose outcome is unknown has not reached the mirror yet. `in_flight_outbound_total` adds book debits and P2P sends still `queued` or `sending` (not migration) and NIP rows still `sending` (amount plus stamp duty; the fee is its own book debit, already mirrored).
-- **Silent holds and deposits (security review).** A deposit is capped by what the customer is shown (`shown_available_balance`: balance minus the holds they were told about minus pockets) less in flight money. Refusing a free, reversible deposit at a silent hold would let the customer measure it (AML N5). The hold is not weakened: pocket money never leaves the account, and every spend checks the true `available_balance`. Every pocket answer carries the shown figure.
+- **Silent holds and deposits (security review).** A deposit is capped by what the customer is shown (`available_balance(shown=True)`: balance minus the holds they were told about minus pockets) less in flight money. Refusing a free, reversible deposit at a silent hold would let the customer measure it (AML N5). The hold is not weakened: pocket money never leaves the account, and every spend checks the true `available_balance`. Every pocket answer carries the shown figure.
 - **Flag off:** create, edit and deposit answer 403 `FEATURE_DISABLED`; withdraw and close still work, so turning the flag off never strands money (plan 9).
 - **Access states:** `restricted` may still move money both ways (it stays in the account); `suspended` and `closed` get 423 `ACCOUNT_RESTRICTED`. Paystack wallets get 403 `POCKETS_NOT_AVAILABLE` (P13).
 - **Idempotency:** deposit and withdraw replay on the per user key; the same key with another pocket, kind or amount is 409 `POCKET_KEY_REUSED`. If the money lock expired and two requests with one key race, the unique key fires at the flush and the loser answers as a replay.
@@ -59,6 +59,15 @@ Users want to set money aside for a goal (rent, school fees, a phone). Anchor ha
 | 10 | `close_empty_pockets` not called yet | P4 (account deletion) |
 | 11 | `GET /wallet` must subtract pockets | P3 |
 
+### Lead conditions on P2 (lead 11 and 12) and what changed
+| Condition | What changed |
+|---|---|
+| One function subtracts everything not spendable | `WalletService.available_balance(*, user_id, now=None, shown=False)`. `shown=True` (only the holds the customer was told about) replaces the old `shown_available_balance`, which is gone. Spend checks never pass `shown=True`. |
+| Ordinary payments never spend pocket money | `debit` refuses (`InsufficientBalance`, nothing moves) whenever the balance would fall below `pockets_total`, unless the caller passes `forced=ForcedDebit.<cause>`, whatever `respect_holds` says. Enforced in `debit` itself, not per path. |
+| The shortfall rule only for named forced debits, each alerting | `ForcedDebit`: `anchor_mirror` (book purchase settle, P2P out, NIP and levy; `anchor_money_service.py`, `anchor_bank_transfer_service.py`), `anchor_correction` (late completion `_late_debit_core`, `_finish_clawback`), `reward_clawback` (`referral_tasks.py`), `refund_reversal` (reserved). `cover_shortfall(..., cause=)` writes the cause to `meta.cause`, to the ops flag detail and to `ops_alert kind=pocket_shortfall cause=... user=...`. |
+| Tests | `test_unforced_debit_into_pockets_is_refused_and_nothing_moves`; `test_every_wallet_debit_is_a_checked_spend_or_names_its_forced_cause` (a source sweep: a new `debit` caller with neither fails); `test_every_purchase_debits_through_the_bill_service` (gift cards, betting and ePIN have no debit of their own). Shortfall tests now pass `forced` and assert the cause. |
+| Opus lock-order review | No deadlock: every pocket lock sits under the owner's wallet row lock; holds never lock pockets; P2P locks wallets by sorted id; the Redis lock is a try-lock taken before any row lock; the readers lock nothing. Two theoretical items fixed: `update` now locks the wallet before the pocket; `close_empty_pockets` (P4) locks pockets in the `cover_shortfall` order. |
+
 ## What's involved
 | Area | Path |
 |---|---|
@@ -68,7 +77,7 @@ Users want to set money aside for a goal (rent, school fees, a phone). Anchor ha
 | Settings | `app/services/app_setting_admin_service.py` (`EDITABLE_SETTINGS`), `app/services/setting_bounds.py` (`read_bounded_int`, `PocketLimits`, `POCKET_DEFAULTS`, `read_pocket_limits`) |
 | Facts | `app/services/transaction_facts_service.py` (`DIRECTION_BY_TYPE`) |
 | Tests (P1) | `tests/db/test_savings_pocket_model.py`, `tests/pg/test_pocket_entries_append_only.py` |
-| Service (P2) | `app/services/pocket_service.py`; `app/services/wallet_service.py` (`available_balance`, `shown_available_balance`, the `debit` hook); `app/services/anchor_money_service.py` (`in_flight_outbound_total`, `spendable_now`, purchase and P2P checks); `app/services/anchor_bank_transfer_service.py` (bank check); `app/services/ops_alerts.py` (`pocket_shortfall`, `pocket_ledger_drift`); `app/services/notification_service.py` (`pocket_shortfall` push); `app/api/v1/endpoints/bills.py` (electricity pre-flight) |
+| Service (P2) | `app/services/pocket_service.py`; `app/services/wallet_service.py` (`available_balance`, `available_balance(shown=True)`, the `debit` hook); `app/services/anchor_money_service.py` (`in_flight_outbound_total`, `spendable_now`, purchase and P2P checks); `app/services/anchor_bank_transfer_service.py` (bank check); `app/services/ops_alerts.py` (`pocket_shortfall`, `pocket_ledger_drift`); `app/services/notification_service.py` (`pocket_shortfall` push); `app/api/v1/endpoints/bills.py` (electricity pre-flight) |
 | Tests (P2) | `tests/services/test_pocket_service.py`, `tests/services/test_available_balance_paths.py` (each outbound path plus a source sweep), `tests/pg/test_pocket_concurrency.py` |
 
 ### Schema

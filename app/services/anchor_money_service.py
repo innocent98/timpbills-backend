@@ -85,6 +85,7 @@ from app.services.p2p_recipient_service import display_name
 from app.services.transaction_gate import TransactionGate
 from app.services.transaction_service import InvalidStateTransition, TransactionService
 from app.services.wallet_service import (
+    ForcedDebit,
     InsufficientBalance,
     OverCapPolicy,
     WalletKeyAlreadyApplied,
@@ -635,7 +636,13 @@ class AnchorMoneyService:
             raise BookRaceLost(key)
         payment = self._add_payment(tx_id, key)
         try:
-            self._wallet.debit(user_id=user_id, amount=amount, idempotency_key=key, commit=False)
+            self._wallet.debit(
+                user_id=user_id,
+                amount=amount,
+                idempotency_key=key,
+                commit=False,
+                forced=ForcedDebit.anchor_mirror,
+            )
         except InsufficientBalance:
             self._db.rollback()
             raise
@@ -1063,7 +1070,11 @@ class AnchorMoneyService:
         out_payment = self._add_payment(tx.id, key_out)
         try:
             self._wallet.debit(
-                user_id=sender_id, amount=amount, idempotency_key=key_out, commit=False
+                user_id=sender_id,
+                amount=amount,
+                idempotency_key=key_out,
+                commit=False,
+                forced=ForcedDebit.anchor_mirror,
             )
         except InsufficientBalance:
             self._db.rollback()
@@ -2061,7 +2072,11 @@ class AnchorMoneyService:
                 payment = self._add_payment(tx.id, key)
             try:
                 self._wallet.debit(
-                    user_id=user_id, amount=amount, idempotency_key=key, commit=False
+                    user_id=user_id,
+                    amount=amount,
+                    idempotency_key=key,
+                    commit=False,
+                    forced=ForcedDebit.anchor_correction,
                 )
             except InsufficientBalance:
                 self._db.rollback()
@@ -2160,7 +2175,11 @@ class AnchorMoneyService:
                 payment = self._add_payment(tx.id, key)
             try:
                 self._wallet.debit(
-                    user_id=claim.user_id, amount=amount, idempotency_key=key, commit=False
+                    user_id=claim.user_id,
+                    amount=amount,
+                    idempotency_key=key,
+                    commit=False,
+                    forced=ForcedDebit.anchor_correction,
                 )
             except InsufficientBalance:
                 self._db.rollback()
