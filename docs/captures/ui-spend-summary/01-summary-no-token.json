@@ -1,0 +1,22 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_spend_summary.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/transactions/summary?from=2026-12-07&to=2026-12-13",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 401,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "UNAUTHORIZED",
+        "message": "Missing credentials",
+        "details": null
+      },
+      "request_id": "18a71aef6b3b423cba7649c103966edd"
+    }
+  }
+}

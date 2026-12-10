@@ -37,3 +37,7 @@ class Transaction(Base, TimestampMixin):
     # Arbitrary metadata. For wallet funding: {"paystack_reference": "..."}.
     # JSON().with_variant(JSONB(), 'postgresql') → JSONB on Postgres, TEXT on SQLite.
     meta = Column(JSON().with_variant(JSONB(), 'postgresql'), nullable=False, default=dict)
+
+    # What the sender said the money was for (transfers only; see
+    # app.services.spend_categories). Null for everything else and when unknown.
+    category = Column(String(16), nullable=True)
