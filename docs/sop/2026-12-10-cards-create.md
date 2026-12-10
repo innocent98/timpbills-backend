@@ -73,7 +73,9 @@ a Master → user book transfer and a `refund` row; the refund id is stored on t
     alerted. The client lookup raises "cannot tell" when the list has a next page or holds
     another customer's cards, instead of answering "no card".
   - *Low:* a lookup error is "cannot tell", never a create refusal; a refused retry looks
-    once more and cancels a card an earlier timed out create made.
+    once more and sends any card found through `apply_anchor_card` (never a blind
+    cancel: a webhook may have activated it meanwhile; a later security review caught the
+    first version cancelling it).
   - The failed card message finds the refund wherever it came from (ours, or the money
     service's late path, by `meta.original_reference`).
 - **Fee 0 is allowed** (setting range 0 to 10,000): no fee transaction, straight to Anchor.
@@ -104,7 +106,7 @@ paying online." and "We could not create your card" / "Your ₦{fee} fee is on i
 your balance." (or "No money left your balance. You can try again.").
 
 ## Verification
-- `tests/services/test_card_service.py` (33): eligibility and flag; fee then Anchor; one
+- `tests/services/test_card_service.py` (34): eligibility and flag; fee then Anchor; one
   card; spendable balance; refused → refund once from every entry point; timeout found by
   description, not duplicated; lookup down → never creates blind; stale claim does nothing;
   PENDING → webhook → active; 30 minutes → refund and Anchor cancel; overdue but ACTIVE →
