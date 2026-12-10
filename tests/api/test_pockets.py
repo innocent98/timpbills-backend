@@ -267,6 +267,16 @@ async def test_delete_moves_money_back(client, db_session):
     assert again.status_code == 409
 
 
+async def test_delete_empty_pocket_has_no_transaction(client, db_session):
+    _user, headers, _pin_tok = await _setup(client, db_session)
+    p = await _create(client, headers)
+    r = await client.delete(f"{API}/{p['id']}", headers=headers)
+    assert r.status_code == 200
+    data = r.json()["data"]
+    assert data["moved_to_balance"] == "0.00" and data["transaction"] is None
+    assert data["pocket"]["status"] == "closed"
+
+
 async def test_other_users_pocket_is_404(client, db_session):
     _u, headers, pin = await _setup(client, db_session)
     stranger = SavingsPocket(

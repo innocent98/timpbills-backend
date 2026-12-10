@@ -5,8 +5,8 @@
 | Task | Branch | PR | State |
 |---|---|---|---|
 | P1 models, migration, settings, flag | `feature/pockets-models` | #148 | open |
-| P2 pocket service, locks, `available_balance`, shortfall | `feature/pockets-ledger` | (this PR) | open; merge after #145 and #148 |
-| P3 endpoints and wallet fields | `feature/pockets-api` | | |
+| P2 pocket service, locks, `available_balance`, shortfall | `feature/pockets-ledger` | #151 | open; merge after #145 and #148 |
+| P3 endpoints and wallet fields | `feature/pockets-api` | (this PR) | open; merge after #151 |
 | P4 history, statement, spend, reports, deletion, facts | `feature/pockets-integrations` | | |
 | P5 admin read and nightly check | `feature/pockets-admin` | | |
 
@@ -21,6 +21,11 @@
 - `PocketService` (`app/services/pocket_service.py`): create, edit, deposit, withdraw, close, with every refusal as a `PocketError(code, status, message)`. No route yet (P3).
 - Spendable money everywhere is `available_balance = max(balance - held - pockets_total, 0)` (`WalletService`), and the Anchor send paths now check `spendable_now = available_balance - in_flight_outbound_total` (`AnchorMoneyService`).
 - **Shortfall rule (P12)** inside `WalletService.debit`: a debit we could not refuse that leaves `pockets_total > balance` takes the gap from the newest pockets first, writes `shortfall` entries and `pocket_withdrawal` rows (`meta.reason = "balance_correction"`), flags each row for ops (`pocket_shortfall`) and sends one neutral push after commit.
+
+### P3: endpoints and wallet fields
+- Seven routes under `/api/v1/pockets` (`app/api/v1/endpoints/pockets.py`): list, detail with the newest 20 entries, create, edit, add money (PIN token and idempotency key), move back (idempotency key, no PIN), delete.
+- `GET /wallet` adds `pockets_total` and `pockets_enabled`, and its `available_balance` now subtracts pockets.
+- FE contract: `docs/fe-integration-guide-pockets.md`, built from 46 live captures (`docs/fe-integration-captures/pockets-local/`).
 
 ## Why
 Users want to set money aside for a goal (rent, school fees, a phone). Anchor has no savings product we can use on the API, so the plan chose option A: **a pocket is an earmark in our database, not an account at Anchor.** `wallets.balance` keeps meaning the whole Anchor account, so reconciliation, the tier balance cap and every Anchor call are untouched. What the user may spend becomes `balance - held - pockets_total` (P2).
@@ -59,6 +64,14 @@ Users want to set money aside for a goal (rent, school fees, a phone). Anchor ha
 | 10 | `close_empty_pockets` not called yet | P4 (account deletion) |
 | 11 | `GET /wallet` must subtract pockets | P3 |
 
+### P3 decisions
+- **Every `available_balance` the app gets is the shown figure** (`shown_available_balance`): a silent hold never appears in `GET /wallet` or any pocket answer, and `amount_on_hold` counts only notified holds (6b's rule, kept).
+- **GET routes stay 200 when the flag is off**, with `enabled: false` and `can_create: false`, instead of 403. The app can still list pockets and move money back. `pockets_enabled` on the wallet is false for Paystack wallets and while the flag is off.
+- **PIN:** the existing `X-Pin-Token` header (from `POST /auth/pin/verify`), not a PIN in the body as the plan sketched. The withdrawal has no PIN (decision P3).
+- **Idempotency:** create uses the Redis `IdempotencyService` (the response is replayed). Deposits and withdrawals use the per user unique key on the entries (the move is replayed from the ledger).
+- **Version gate** (`require_supported_app`, 426) on create, deposit, withdrawal and delete, the routes that change money or create state.
+- **Amounts** are accepted as strings or JSON numbers; a float is read through `str`, so `1000.5` is the decimal the app sent. More than 2 decimals is refused.
+
 ## What's involved
 | Area | Path |
 |---|---|
@@ -69,6 +82,9 @@ Users want to set money aside for a goal (rent, school fees, a phone). Anchor ha
 | Facts | `app/services/transaction_facts_service.py` (`DIRECTION_BY_TYPE`) |
 | Tests (P1) | `tests/db/test_savings_pocket_model.py`, `tests/pg/test_pocket_entries_append_only.py` |
 | Service (P2) | `app/services/pocket_service.py`; `app/services/wallet_service.py` (`available_balance`, `shown_available_balance`, the `debit` hook); `app/services/anchor_money_service.py` (`in_flight_outbound_total`, `spendable_now`, purchase and P2P checks); `app/services/anchor_bank_transfer_service.py` (bank check); `app/services/ops_alerts.py` (`pocket_shortfall`, `pocket_ledger_drift`); `app/services/notification_service.py` (`pocket_shortfall` push); `app/api/v1/endpoints/bills.py` (electricity pre-flight) |
+| API (P3) | `app/api/v1/endpoints/pockets.py`, `app/schemas/pockets.py`, `app/api/v1/api.py`, `app/api/v1/endpoints/wallet.py` + `app/schemas/wallet.py` (`pockets_total`, `pockets_enabled`, shown `available_balance`) |
+| Tests (P3) | `tests/api/test_pockets.py`, `tests/api/test_min_app_version.py` (money routes) |
+| FE guide (P3) | `docs/fe-integration-guide-pockets.md`, `docs/fe-integration-captures/pockets-local/` |
 | Tests (P2) | `tests/services/test_pocket_service.py`, `tests/services/test_available_balance_paths.py` (each outbound path plus a source sweep), `tests/pg/test_pocket_concurrency.py` |
 
 ### Schema
@@ -85,6 +101,8 @@ Users want to set money aside for a goal (rent, school fees, a phone). Anchor ha
 - Touched test files plus `tests/db`, `tests/api/test_admin_settings.py`, `tests/services/test_outbound_limits_from_settings.py` and `tests/services/test_transaction_facts_service.py` pass locally; `ruff check app tests` clean. CI runs the full suite.
 
 - P2: the pocket service, balance path and Postgres race tests, plus the Anchor money (purchase, P2P, bank), wallet hold and bill service test files: 241 passed locally. The race test proves a send and a deposit under the shared lock never both succeed, and the invariant holds in any order without it. `ruff check app tests` clean.
+
+- P3: `tests/api/test_pockets.py` (29 tests), the version gate and wallet API tests: 104 passed locally. A live journey against the local app on Postgres 15 and Redis 7, with the flag on and off on two servers, captured 46 requests (`capture_pockets.py`). Each returned the expected status.
 
 ## Operate / roll back
 - Nothing to operate yet: the flag is off and no code path uses the tables.
