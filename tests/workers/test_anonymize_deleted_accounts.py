@@ -152,3 +152,21 @@ def test_held_user_is_not_anonymized(db_session):
     fresh = db_session.query(User).filter(User.id == u.id).one()
     assert fresh.anonymized_at is None
     assert fresh.email == "held@e.co" and fresh.full_name == "Real Name"
+
+
+def test_inbox_notifications_are_purged_only_for_the_deleted_user(db_session):
+    # Inbox bodies carry names, account numbers and amounts: PII, not ledger.
+    from app.db.models.inbox_notification import InboxNotification
+
+    gone = _deleted_user(db_session, days_ago=31, email="ibx@y.co", phone="+2348100000081",
+                         referral_code="REFIBX01")
+    keeper = _deleted_user(db_session, days_ago=1, email="ibk@y.co", phone="+2348100000082",
+                           referral_code="REFIBX02")
+    for uid in (gone.id, keeper.id):
+        db_session.add(InboxNotification(user_id=uid, event="p2p_received",
+                                         title="Money received", body="N500 from Ada Obi."))
+    db_session.commit()
+    _run(db_session)
+    db_session.expire_all()
+    assert db_session.query(InboxNotification).filter_by(user_id=gone.id).count() == 0
+    assert db_session.query(InboxNotification).filter_by(user_id=keeper.id).count() == 1
