@@ -733,7 +733,8 @@ async def purchase_electricity(
         )
 
     # ── Pre-flight 2: wallet balance ────────────────────────────────────
-    if wallet_svc.balance(user_id=UUID(str(user.id))) < body.amount:
+    # Spendable money: holds and savings pockets are not (pockets plan 4.1).
+    if wallet_svc.available_balance(user_id=UUID(str(user.id))) < body.amount:
         raise HTTPException(
             status_code=402,
             detail={"code": "INSUFFICIENT_BALANCE",

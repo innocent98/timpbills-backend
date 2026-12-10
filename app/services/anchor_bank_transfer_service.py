@@ -93,6 +93,7 @@ from app.services.p2p_errors import (
 from app.services.p2p_recipient_service import P2PRecipientService
 from app.services.transaction_gate import TransactionGate
 from app.services.wallet_service import (
+    ForcedDebit,
     InsufficientBalance,
     OverCapPolicy,
     WalletKeyAlreadyApplied,
@@ -295,7 +296,7 @@ class AnchorBankTransferService:
         if quote.fee != expected_fee:
             raise FeeChanged(quote.as_preview())
         wallet = self._db.query(Wallet).filter(Wallet.user_id == user_id).first()
-        if wallet is None or m._wallet.available_balance(user_id=user_id) < quote.total:
+        if wallet is None or m.spendable_now(user_id) < quote.total:
             raise InsufficientBalance()
         # AML 6b: the last check before anything is written (held: nothing moves).
         TransactionGate(self._db, now=m._now()).enforce(
@@ -524,7 +525,13 @@ class AnchorBankTransferService:
             raise BookRaceLost(key_out)
         payment = m._add_payment(tx.id, key_out)
         try:
-            m._wallet.debit(user_id=user_id, amount=amount, idempotency_key=key_out, commit=False)
+            m._wallet.debit(
+                user_id=user_id,
+                amount=amount,
+                idempotency_key=key_out,
+                commit=False,
+                forced=ForcedDebit.anchor_mirror,
+            )
         except InsufficientBalance:
             self._db.rollback()
             raise
@@ -546,7 +553,11 @@ class AnchorBankTransferService:
             levy_payment = m._add_payment(levy_tx.id, key_levy)
             try:
                 m._wallet.debit(
-                    user_id=user_id, amount=duty, idempotency_key=key_levy, commit=False
+                    user_id=user_id,
+                    amount=duty,
+                    idempotency_key=key_levy,
+                    commit=False,
+                    forced=ForcedDebit.anchor_mirror,
                 )
             except InsufficientBalance:
                 self._db.rollback()
