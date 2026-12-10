@@ -509,10 +509,10 @@ async def test_vtpass_webhook_refund_over_kyc_cap_credits_in_full_and_locks(clie
     await _seed_logged_in_user(client)
     user, tx = _seed_bill_tx(
         db_session, amount=Decimal("5000.00"),
-        wallet_start=Decimal("53000.00"),   # balance AFTER debit is ₦48k
+        wallet_start=Decimal("203000.00"),   # balance AFTER debit is ₦198k
     )
     wallet = db_session.query(Wallet).filter(Wallet.user_id == user.id).one()
-    wallet.balance_cap = Decimal("50000.00")
+    wallet.balance_cap = Decimal("200000.00")
     db_session.commit()
 
     body = _vtpass_body(reference=tx.reference, code="016")  # failed
@@ -528,7 +528,7 @@ async def test_vtpass_webhook_refund_over_kyc_cap_credits_in_full_and_locks(clie
     tx2 = db_session.query(Transaction).filter(Transaction.id == tx.id).one()
     assert tx2.status == TransactionStatus.failed
     wallet = db_session.query(Wallet).filter(Wallet.user_id == user.id).one()
-    assert wallet.balance == Decimal("53000.00")
+    assert wallet.balance == Decimal("203000.00")
     assert wallet.spend_locked is True
     refunds = (
         db_session.query(Transaction)

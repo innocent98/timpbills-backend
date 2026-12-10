@@ -28,18 +28,18 @@
           {
             "tier": 0,
             "tier_name": "Tier 0",
-            "single_transaction": "100000.00",
-            "daily": "200000.00",
-            "wallet_balance_max": "50000.00",
+            "single_transaction": "50000.00",
+            "daily": "50000.00",
+            "wallet_balance_max": "200000.00",
             "requirements": [],
             "current": false
           },
           {
             "tier": 1,
             "tier_name": "Tier 1",
-            "single_transaction": "100000.00",
-            "daily": "200000.00",
-            "wallet_balance_max": "300000.00",
+            "single_transaction": "50000.00",
+            "daily": "50000.00",
+            "wallet_balance_max": "200000.00",
             "requirements": [
               "Phone number"
             ],
@@ -72,7 +72,7 @@
         ]
       },
       "error": null,
-      "request_id": "aa4b672c0df5483f87ebbfab0ac84d51"
+      "request_id": "1cb8629908574e87a629bb876cec00a6"
     }
   }
 }

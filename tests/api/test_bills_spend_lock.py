@@ -88,6 +88,12 @@ async def test_airtime_blocked_when_wallet_spend_locked(db_session, client):
     )
     assert r.status_code == 423
     assert r.json()["error"]["code"] == "WALLET_SPEND_LOCKED"
+    # Trigger-neutral copy (2026-12-09): the move of the old balance to the new
+    # account can lock with no transfer at all, so the message names no cause.
+    assert r.json()["error"]["message"] == (
+        "Your wallet is on hold because your balance is above your KYC limit. "
+        "Upgrade your KYC to spend from your wallet."
+    )
     # Balance untouched (never debited).
     db_session.expire_all()
     assert db_session.query(Wallet).filter(Wallet.user_id == user_row.id).one().balance == Decimal("5000.00")

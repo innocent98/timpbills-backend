@@ -53,7 +53,7 @@ Unchanged shape. After money arrives, `balance` goes up by the amount sent.
 ```json
 {"success": true, "data": {"balance": "0.00", "balance_cap": "300000.00", "currency": "NGN"}, "error": null, "request_id": "6d8d31dc77814746863d1cef2d3193c3"}
 ```
-[S-03] (before any money in). After two ₦100 credits:
+[S-03] (before any money in; captured when tier 1 capped at 300000.00, today 200000.00, see `fe-integration-guide-ui-account-limits.md`). After two ₦100 credits:
 ```json
 {"success": true, "data": {"balance": "200.00", "balance_cap": "500000.00", "currency": "NGN"}, "error": null, "request_id": "329eb1bPLACEHOLDER_10_DIGITSabbe88690166718"}
 ```

@@ -233,7 +233,7 @@ def test_reward_cap_precheck_counts_queued_credits(db_session):
 def test_reward_cap_precheck_passes_without_queued_credits(db_session):
     _seed_settings(db_session)
     referee = _user(db_session)
-    referrer = _user(db_session, balance="299800.00")
+    referrer = _user(db_session, balance="199800.00")
     _referral(db_session, referrer, referee)
     result = _svc(db_session).attempt_credit(referee_user_id=referee.id, qualifying_tx_id=uuid4())
     assert result.outcome is ReferralCreditOutcome.credited

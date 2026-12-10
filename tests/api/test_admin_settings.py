@@ -38,10 +38,12 @@ async def test_list_settings_shows_value_default_and_pending(admin_ctx, login_ad
     assert r.status_code == 200
     items = {i["key"]: i for i in r.json()["data"]["items"]}
     assert set(items) >= {
-        "outbound_limit_per_tx_tier0_2", "outbound_limit_per_day_tier0_2",
+        "outbound_limit_per_tx_tier0_1", "outbound_limit_per_day_tier0_1",
+        "outbound_limit_per_tx_tier2", "outbound_limit_per_day_tier2",
         "outbound_limit_per_tx_tier3", "outbound_limit_per_day_tier3", "refund_approval_threshold",
         "maker_checker_break_glass_enabled", "aml_engine_mode",
     }
+    assert not any(k.endswith("_tier0_2") for k in items)
     t = items[KEY]
     assert t["value"] == "50000.00" and t["is_default"] is True and t["needs_approval"] is True
     assert t["pending_approval_id"] is None
@@ -72,8 +74,8 @@ async def test_invalid_setting_value_rejected_at_write(admin_ctx, login_admin):
     csrf = await login_admin(email="fin@x.com", role=AdminRole.finance)
     for key, value in [
         (KEY, "abc"), (KEY, "-1"), (KEY, "999999999"), (KEY, "1.234"), (KEY, True),
-        ("outbound_limit_per_tx_tier0_2", "500"), ("outbound_limit_per_tx_tier0_2", "250000"),
-        ("outbound_limit_per_day_tier0_2", "50000"),
+        ("outbound_limit_per_tx_tier2", "500"), ("outbound_limit_per_tx_tier2", "250000"),
+        ("outbound_limit_per_day_tier2", "50000"), ("outbound_limit_per_tx_tier0_1", "60000"),
     ]:
         r = await _put(client, csrf, key, value)
         assert r.status_code == 422, (key, value, r.text)

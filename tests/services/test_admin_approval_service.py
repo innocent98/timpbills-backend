@@ -185,7 +185,7 @@ def test_break_glass_needs_permission_reason_and_own_request(db_session, boss, b
     # permission: finance holds both request and approve for refunds but not break-glass
     r = AdminApprovalService.request(
         db_session, actor=finance, action_type="setting.change",
-        payload={"key": "outbound_limit_per_tx_tier0_2", "value": "90000.00"}, reason="finance asked",
+        payload={"key": "outbound_limit_per_tx_tier2", "value": "90000.00"}, reason="finance asked",
     )
     with pytest.raises(AdminApprovalError) as ei:
         AdminApprovalService.approve(

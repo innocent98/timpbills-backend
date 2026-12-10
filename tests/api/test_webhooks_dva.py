@@ -228,13 +228,13 @@ async def test_dva_transfer_over_cap_credits_full_and_locks(db_session, client):
     user, headers, va = await _seed_va(db_session, client, status=VirtualAccountStatus.active)
     va.account_number = "9988776655"
     db_session.commit()
-    # tier_0 cap = 50,000. A 70,000 transfer overshoots -> credit full + lock.
+    # tier_0 cap = 200,000. A 270,000 transfer overshoots -> credit full + lock.
     r = await _post(client, dva_charge_event(
-        account_number="9988776655", amount_kobo=7000000, event_id="dva_overcap_1"))
+        account_number="9988776655", amount_kobo=27000000, event_id="dva_overcap_1"))
     assert r.status_code == 200
     db_session.expire_all()
     w = db_session.query(Wallet).filter(Wallet.user_id == user.id).one()
-    assert w.balance == Decimal("70000.00")
+    assert w.balance == Decimal("270000.00")
     assert w.spend_locked is True
     assert w.spend_locked_reason == SpendLockReason.over_cap
 

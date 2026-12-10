@@ -260,7 +260,7 @@ def test_lifetime_cap_voids_row_referee_still_credited(db_session):
 
 
 def test_referrer_wallet_cap_exceeded_voids_with_push(db_session):
-    """Referrer's wallet is at tier-0 cap of 50,000 — crediting +100 would
+    """Referrer's wallet is at tier-0 cap of 200,000 — crediting +100 would
     push over. Row voids with referrer_wallet_cap_exceeded; referee gets
     their +50; push fires to referrer about KYC upgrade."""
     _seed_settings(db_session)
@@ -272,7 +272,7 @@ def test_referrer_wallet_cap_exceeded_voids_with_push(db_session):
     w.get_or_create(user_id=referrer.id)
     w.get_or_create(user_id=referee.id)
     # Push referrer to one-naira-below-cap so +100 referrer reward would exceed
-    w.credit(user_id=referrer.id, amount=Decimal("49999"))
+    w.credit(user_id=referrer.id, amount=Decimal("199999"))
 
     push = _PushRecorder()
     svc = _make_service(db_session, push=push)
@@ -282,7 +282,7 @@ def test_referrer_wallet_cap_exceeded_voids_with_push(db_session):
     db_session.refresh(referral)
     assert referral.status is ReferralStatus.voided
     assert referral.void_reason == "referrer_wallet_cap_exceeded"
-    assert w.balance(user_id=referrer.id) == Decimal("49999")  # unchanged
+    assert w.balance(user_id=referrer.id) == Decimal("199999")  # unchanged
     assert w.balance(user_id=referee.id) == Decimal("50")  # credited
 
     events = [e[0] for e in push.sent]
@@ -304,7 +304,7 @@ def test_referee_wallet_cap_exceeded_marks_referee_cap_pending(db_session):
     w.get_or_create(user_id=referrer.id)
     w.get_or_create(user_id=referee.id)
     # Push referee one-naira-below-cap so +50 referee reward would exceed
-    w.credit(user_id=referee.id, amount=Decimal("49999"))
+    w.credit(user_id=referee.id, amount=Decimal("199999"))
 
     svc = _make_service(db_session)
     result = svc.attempt_credit(referee_user_id=referee.id, qualifying_tx_id=uuid4())
@@ -314,7 +314,7 @@ def test_referee_wallet_cap_exceeded_marks_referee_cap_pending(db_session):
     assert referral.status is ReferralStatus.referee_cap_pending
     # Referrer was credited; referee balance unchanged
     assert w.balance(user_id=referrer.id) == Decimal("100")
-    assert w.balance(user_id=referee.id) == Decimal("49999")
+    assert w.balance(user_id=referee.id) == Decimal("199999")
 
 
 # ── Referrer inactive ───────────────────────────────────────────────────

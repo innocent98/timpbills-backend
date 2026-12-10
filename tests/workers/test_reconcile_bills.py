@@ -581,8 +581,8 @@ def test_reconcile_bills_refund_over_kyc_cap_credits_in_full_and_locks(db_sessio
     tx = _seed_bill(
         db_session,
         amount=Decimal("5000.00"),
-        wallet_balance_after_debit=Decimal("48000.00"),
-        wallet_cap=Decimal("50000.00"),
+        wallet_balance_after_debit=Decimal("198000.00"),
+        wallet_cap=Decimal("200000.00"),
     )
     provider = _FakeRequeryProvider()
     provider.set_response(tx.reference, _failed(tx.reference, Decimal("5000.00")))
@@ -595,7 +595,7 @@ def test_reconcile_bills_refund_over_kyc_cap_credits_in_full_and_locks(db_sessio
     fresh = db_session.query(Transaction).filter(Transaction.id == tx.id).one()
     assert fresh.status == TransactionStatus.failed
     wallet = db_session.query(Wallet).filter(Wallet.user_id == tx.user_id).one()
-    assert wallet.balance == Decimal("53000.00")
+    assert wallet.balance == Decimal("203000.00")
     assert wallet.spend_locked is True
     refunds = (
         db_session.query(Transaction)

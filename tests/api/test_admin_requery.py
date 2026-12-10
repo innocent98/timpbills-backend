@@ -436,13 +436,13 @@ async def test_requery_funding_kyc_cap_defers_no_credit(admin_ctx, login_admin):
 
     Mirrors _reconcile's defer: rollback, leave the tx pending, leave the
     Payment pending (claim reverted), no wallet credit, HTTP 200 (NOT 500).
-    The owner is default tier_0 (cap ₦50,000); balance ₦46k + funding ₦5k
-    → ₦51k > cap → KycCapExceeded raised before credit() commits.
+    The owner is default tier_0 (cap ₦200,000); balance ₦196k + funding ₦5k
+    → ₦201k > cap → KycCapExceeded raised before credit() commits.
     """
     client, db, _redis = admin_ctx
     csrf = await login_admin()
     owner = _seed_user(db)
-    _seed_wallet(db, owner.id, balance=Decimal("46000.00"))
+    _seed_wallet(db, owner.id, balance=Decimal("196000.00"))
     tx, payment = _seed_funding_tx(
         db, owner.id, amount=Decimal("5000.00"),
         status=TransactionStatus.pending,
@@ -472,7 +472,7 @@ async def test_requery_funding_kyc_cap_defers_no_credit(admin_ctx, login_admin):
     assert fresh.status == TransactionStatus.pending
     # No credit — wallet balance unchanged.
     wallet = db.query(Wallet).filter(Wallet.user_id == owner.id).one()
-    assert wallet.balance == Decimal("46000.00")
+    assert wallet.balance == Decimal("196000.00")
     # Payment claim rolled back — still pending for a later retry.
     fresh_payment = db.query(Payment).filter(Payment.id == payment.id).one()
     assert fresh_payment.status == PaymentStatus.pending
