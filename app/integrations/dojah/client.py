@@ -87,7 +87,9 @@ class DojahClient:
         stop=stop_after_attempt(3),
         wait=wait_exponential(multiplier=1, min=1, max=8),
     )
-    async def fetch_verification(self, *, reference_id: str) -> KycVerificationResult:
+    async def fetch_raw(self, *, reference_id: str) -> dict[str, Any]:
+        """The verification payload for one widget reference (KYC and the N18
+        customer step-up read the same endpoint)."""
         async with httpx.AsyncClient(timeout=15) as c:
             r = await c.get(
                 f"{self._base}{self._ENDPOINT_PATH}",
@@ -95,7 +97,10 @@ class DojahClient:
                 headers=self._headers,
             )
             r.raise_for_status()
-        return self._parse_result(r.json())
+        return r.json()
+
+    async def fetch_verification(self, *, reference_id: str) -> KycVerificationResult:
+        return self._parse_result(await self.fetch_raw(reference_id=reference_id))
 
     # REAL Dojah response shape (verified against a live sandbox verification,
     # 2026-07-11) — the whole verification is nested under `entity`:

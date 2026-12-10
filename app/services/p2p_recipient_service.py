@@ -44,6 +44,8 @@ MISS_LIMIT = 10
 MISS_WINDOW_SECONDS = 3600
 LOCK_SECONDS = 3600
 FALLBACK_NAME = "Timpbills user"
+# Extra claims a scan-to-pay ref may carry (see scan_to_pay_service).
+QR_REF_CLAIMS = ("src", "qrr")
 
 
 def _ref_cipher() -> Fernet:
@@ -142,25 +144,35 @@ class P2PRecipientService:
 
     # signed ref -------------------------------------------------------
 
-    def issue_ref(self, sender_id: UUID, recipient_id: UUID) -> str:
+    def issue_ref(self, sender_id: UUID, recipient_id: UUID, *, extra: dict | None = None) -> str:
+        """``extra``: QR claims only (``src``, ``qrr``); signed with the ref, so
+        the client cannot change them. It can never override the core claims."""
+        claims = {k: v for k, v in (extra or {}).items() if k in QR_REF_CLAIMS}
         return create_access_token(
             subject=str(sender_id),
             extra={
+                **claims,
                 "scope": REF_SCOPE,
                 "rcp": _ref_cipher().encrypt(str(recipient_id).encode()).decode(),
             },
             expires_in=timedelta(seconds=REF_TTL_SECONDS),
         )
 
-    def read_ref(self, token: str, sender_id: UUID) -> UUID:
-        """The recipient user id the sender looked up, or RecipientExpired."""
+    def read_ref_claims(self, token: str, sender_id: UUID) -> tuple[UUID, dict]:
+        """(recipient user id, QR claims) of a ref the sender was issued, or
+        RecipientExpired. The QR claims dict is empty for a lookup ref."""
         try:
             claims = decode_token(token)
             if claims.get("scope") != REF_SCOPE or claims.get("sub") != str(sender_id):
                 raise RecipientExpired()
-            return UUID(_ref_cipher().decrypt(claims["rcp"].encode()).decode())
+            recipient = UUID(_ref_cipher().decrypt(claims["rcp"].encode()).decode())
         except (PyJWTError, InvalidToken, KeyError, ValueError, TypeError, AttributeError):
             raise RecipientExpired() from None
+        return recipient, {k: claims[k] for k in QR_REF_CLAIMS if k in claims}
+
+    def read_ref(self, token: str, sender_id: UUID) -> UUID:
+        """The recipient user id the sender looked up, or RecipientExpired."""
+        return self.read_ref_claims(token, sender_id)[0]
 
     # throttles --------------------------------------------------------
 
