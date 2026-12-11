@@ -330,6 +330,15 @@ def _watchlist(name: str):
     return call
 
 
+def _risk(name: str):
+    def call(*args):
+        from app.services.aml import risk_rating  # noqa: PLC0415
+
+        return getattr(risk_rating, name)(*args)
+
+    return call
+
+
 def _p(permission: str):
     return lambda payload: permission
 
@@ -424,6 +433,15 @@ ACTIONS: dict[str, ActionSpec] = {
         view_permission="aml.work",
         # Removing an entry weakens a control: two different people always. Adding
         # only adds protection, so break-glass stays allowed there (N2).
+        allow_break_glass=False,
+    ),
+    "user.risk_lower": ActionSpec(
+        request_permission=_p("aml.work"), approve_permission=_p("aml.rules.approve"),
+        validate=_risk("validate_lower"), execute=_risk("execute_lower"),
+        summarize=lambda p: {"user_id": p["user_id"], "to_rating": p["to_rating"]},
+        target=lambda p: ("user", p["user_id"]),
+        view_permission="aml.work",
+        # Lowering a high rating weakens monitoring: two different people always.
         allow_break_glass=False,
     ),
     "admin.reset_2fa": ActionSpec(

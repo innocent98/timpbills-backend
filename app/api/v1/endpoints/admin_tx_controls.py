@@ -189,7 +189,9 @@ def _check_target(db: Session, admin: AdminUser, target_type: str, target_id: st
         uid = UUID(target_id)
     except ValueError:
         raise _err(404, "TARGET_NOT_FOUND", "Note target not found") from None
-    model = {"user": User, "report": TransferReport}.get(target_type)
+    from app.db.models.aml_case import AmlCase  # noqa: PLC0415
+
+    model = {"user": User, "report": TransferReport, "case": AmlCase}.get(target_type)
     if model is not None and db.query(model.id).filter(model.id == uid).first() is None:
         raise _err(404, "TARGET_NOT_FOUND", "Note target not found")
     return str(uid)

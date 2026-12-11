@@ -142,6 +142,10 @@ class User(TimestampMixin, Base):
     access_changed_by = Column(
         UUID(as_uuid=True), ForeignKey("admin_users.id", ondelete="SET NULL"), nullable=True
     )
+    # AML plan 4.3 (Task 8): customer risk rating, ``low | medium | high``.
+    # Internal, never shown to the customer. History in
+    # ``user_risk_rating_events``; lowering ``high`` needs a second admin.
+    aml_risk_rating = Column(String(8), nullable=False, default="low", server_default="low")
 
     anchor_account = relationship(
         "AnchorAccount",

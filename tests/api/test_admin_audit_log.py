@@ -381,7 +381,69 @@ def _case_screening_resolve(db):
                                                    "note": "other person"}
 
 
+def _open_case(db):
+    from app.services.aml.case_service import CaseService
+
+    u = _plain_user(db)
+    case = CaseService.open(db, actor=_aml_admin(db), user_id=u.id, source="manual")
+    db.commit()
+    return case
+
+
+def _case_case_open(db):
+    return f"{API}/aml/cases", {"user_id": str(_plain_user(db).id), "source": "manual"}
+
+
+def _case_case_patch(db):
+    return f"{API}/aml/cases/{_open_case(db).id}", {"status": "investigating",
+                                                    "reason": "started review"}
+
+
+def _case_case_note(db):
+    return f"{API}/aml/cases/{_open_case(db).id}/notes", {"body": "a finding"}
+
+
+def _case_case_link(db):
+    from app.db.models.aml_alert import AmlAlert
+
+    case = _open_case(db)
+    a = AmlAlert(rule_code="R13", user_id=case.user_id, severity="high",
+                 dedupe_key=uuid.uuid4().hex, context={})
+    db.add(a)
+    db.commit()
+    return f"{API}/aml/cases/{case.id}/links", {"link_type": "alert", "target_id": str(a.id)}
+
+
+def _case_case_attach(db):
+    return f"{API}/aml/cases/{_open_case(db).id}/attachments", {
+        "__files__": {"file": ("a.pdf", b"%PDF-1.4 test", "application/pdf")}}
+
+
+def _case_case_suspicion(db):
+    return f"{API}/aml/cases/{_open_case(db).id}/suspicion", {"reason": "structuring seen"}
+
+
+def _case_case_decision(db):
+    return f"{API}/aml/cases/{_open_case(db).id}/decision", {
+        "decision": "clear", "reason": "salary payments, letter on file"}
+
+
+def _case_user_risk(db):
+    return f"{API}/aml/users/{_plain_user(db).id}/risk", {"rating": "high",
+                                                          "reason": "PEP relative found"}
+
+
 WRITE_CASES = {
+    ("POST", "/api/v1/admin/aml/cases"): ("case.open", _case_case_open),
+    ("PATCH", "/api/v1/admin/aml/cases/{case_id}"): ("case.update", _case_case_patch),
+    ("POST", "/api/v1/admin/aml/cases/{case_id}/notes"): ("case.note", _case_case_note),
+    ("POST", "/api/v1/admin/aml/cases/{case_id}/links"): ("case.link", _case_case_link),
+    ("POST", "/api/v1/admin/aml/cases/{case_id}/attachments"): (
+        "case.attachment", _case_case_attach),
+    ("POST", "/api/v1/admin/aml/cases/{case_id}/suspicion"): (
+        "case.suspicion_formed", _case_case_suspicion),
+    ("POST", "/api/v1/admin/aml/cases/{case_id}/decision"): ("case.decide", _case_case_decision),
+    ("POST", "/api/v1/admin/aml/users/{user_id}/risk"): ("user.risk_rating", _case_user_risk),
     ("POST", "/api/v1/admin/aml/watchlist"): ("approval.requested", _case_watchlist_add),
     ("POST", "/api/v1/admin/aml/watchlist/{entry_id}/remove"): (
         "approval.requested", _case_watchlist_remove),
@@ -478,7 +540,12 @@ async def test_every_admin_write_route_writes_audit_row(admin_ctx, login_admin, 
     url, body = builder(db)
     before_ids = {r.id for r in _rows(db)}
 
-    r = await client.request(key[0], url, json=body, headers={"X-CSRF-Token": csrf})
+    if isinstance(body, dict) and "__files__" in body:  # a multipart upload route
+        r = await client.request(
+            key[0], url, files=body["__files__"], headers={"X-CSRF-Token": csrf}
+        )
+    else:
+        r = await client.request(key[0], url, json=body, headers={"X-CSRF-Token": csrf})
     assert r.status_code in (200, 201, 202), r.text
 
     new = [x for x in _rows(db) if x.id not in before_ids]

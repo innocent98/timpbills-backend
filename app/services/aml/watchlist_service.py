@@ -339,4 +339,26 @@ def resolve_screening(
         reason=note,
         request=request,
     )
+    # Baseline 5.4: a confirmed sanctions or PEP match on the customer
+    # themself raises their risk rating to high (Task 8).
+    if (
+        resolution == "confirmed"
+        and row.subject_type == "user"
+        and row.user_id is not None
+        and any(
+            isinstance(m, dict) and m.get("list_type") in ("sanctions", "pep")
+            for m in row.matches or []
+        )
+    ):
+        from app.services.aml import risk_rating  # noqa: PLC0415
+
+        risk_rating.raise_to_high(
+            db,
+            user_id=row.user_id,
+            source="screening",
+            reason="Confirmed sanctions or PEP screening match",
+            actor=actor,
+            screening_result_id=row.id,
+            request=request,
+        )
     return row
