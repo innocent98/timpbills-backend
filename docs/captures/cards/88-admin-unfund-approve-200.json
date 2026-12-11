@@ -1,0 +1,52 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor card client) by scripts/capture_cards.py. Not an Anchor sandbox or live capture. Tokens, PINs, signatures, seeded identity data, user ids and card ids are placeholders. The money moves right after (in this server, as the worker would).",
+  "request": {
+    "method": "POST",
+    "path": "/admin/approvals/00000000-0000-0000-0000-c00000000016/approve",
+    "headers": {
+      "Cookie": "admin_session=PLACEHOLDER-ADMIN-SESSION; admin_csrf=PLACEHOLDER-CSRF",
+      "X-CSRF-Token": "PLACEHOLDER-CSRF",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "reason": "Checked the case"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "00000000-0000-0000-0000-c00000000016",
+        "action_type": "card.unfund",
+        "summary": {
+          "card_id": "00000000-0000-0000-0000-c00000000015",
+          "user_id": "00000000-0000-0000-0000-u00000000018"
+        },
+        "redacted": false,
+        "status": "executed",
+        "reason": "Return the card money to the balance",
+        "requested_by": {
+          "id": "69864917-24bf-40cc-b73b-cea2c0d8bcb6",
+          "email": "compliance@example.com",
+          "full_name": "Capture compliance"
+        },
+        "requested_at": "2026-12-10T17:50:55.353383+00:00",
+        "expires_at": "2026-12-11T17:50:55.353383+00:00",
+        "decided_by": {
+          "id": "85c7dab2-39d7-44e6-bd22-c1f3f86ac910",
+          "email": "compliance2@example.com",
+          "full_name": "Capture compliance2"
+        },
+        "decided_at": "2026-12-10T17:50:55.374867+00:00",
+        "decision_reason": "Checked the case",
+        "self_approved": false,
+        "executed_at": "2026-12-10T17:50:55.374867+00:00",
+        "you_can_approve": false,
+        "you_can_reject": false
+      },
+      "error": null,
+      "request_id": "f238a59f41a54d29846ebcc0a0d4c0f4"
+    }
+  }
+}

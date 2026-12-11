@@ -1,0 +1,31 @@
+{
+  "_note": "Captured against STAGING (https://staging-api.timpbills.com) with staging test users by a harness outside the repo. Tokens, phones, emails, names, ids and account numbers are placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/transfers/scan/resolve",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER_TOKEN"
+    },
+    "body": {
+      "code": "https://timpbills.com/pay/AYHnJG62_w-17wb9CEr7dN7Tcgb_H1GzH67JlvIOErIlVQfV"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "recipient_ref": "PLACEHOLDER_RECIPIENT_REF",
+        "name": "PLACEHOLDER_NAME_USER_3",
+        "business_name": null,
+        "kind": "personal",
+        "amount": null,
+        "code_expires_at": null,
+        "request_id": null,
+        "expires_in": 600
+      },
+      "error": null,
+      "request_id": "PLACEHOLDER_TRACE_ID"
+    }
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/payment-reviews/07b3078f-8880-4d55-a693-48db10d5f798/end",
+    "headers": {
+      "X-CSRF-Token": "<csrf-token>"
+    },
+    "body": {
+      "reason": "Cleared after the call"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "07b3078f-8880-4d55-a693-48db10d5f798",
+        "user_id": "97c274f1-435f-411b-a09e-a32e04b06988",
+        "min_amount": "1000.00",
+        "reason_code": "fraud_suspected",
+        "note": "Many new recipients this week",
+        "case_id": null,
+        "status": "ended",
+        "placed_by": "2888b88b-badb-40fa-a411-702105bb345b",
+        "created_at": "2026-12-10T08:48:40.904332+00:00",
+        "ends_at": null,
+        "ended_at": "2026-12-10T08:48:42.167370+00:00",
+        "ended_by": "2888b88b-badb-40fa-a411-702105bb345b",
+        "end_reason": "Cleared after the call"
+      },
+      "error": null,
+      "request_id": "c5588665c90f48e190ac7bb96f1b50ea"
+    }
+  }
+}

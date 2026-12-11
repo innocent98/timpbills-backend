@@ -1,0 +1,42 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor card client) by scripts/capture_cards.py. Not an Anchor sandbox or live capture. Tokens, PINs, signatures, seeded identity data, user ids and card ids are placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/cards",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "enabled": true,
+        "eligible": true,
+        "reasons": [],
+        "fee": "1000.00",
+        "monthly_limit": "200000.00",
+        "min_funding": "100.00",
+        "card": {
+          "id": "00000000-0000-0000-0000-c00000000003",
+          "status": "active",
+          "frozen_by_user": false,
+          "last4": "8201",
+          "masked_pan": "506099******8201",
+          "currency": "NGN",
+          "balance": "0.00",
+          "spent_this_month": "0.00",
+          "monthly_limit": "200000.00",
+          "monthly_funding_left": "200000.00",
+          "created_at": "2026-12-10T16:49:03.077070+00:00",
+          "activated_at": "2026-12-10T16:49:03.161338+00:00",
+          "message": null
+        }
+      },
+      "error": null,
+      "request_id": "3b51b5e398e94db5aca668c87e0e453e"
+    }
+  }
+}

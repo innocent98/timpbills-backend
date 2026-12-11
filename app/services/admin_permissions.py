@@ -21,7 +21,9 @@ ALL_PERMISSIONS: frozenset[str] = frozenset({
     "tx.requery",
     "tx.export",
     "payments.hold",              # hold, release, block a payment
-    "funds.hold",                 # hold funds in a wallet
+    "funds.hold",                 # hold funds in a wallet; ask for and approve a card unfund
+    "cards.read",                 # a user's virtual cards and card payment reports (C8)
+    "cards.freeze",               # hold or lift a card for compliance; see why a card is held
     "refund.trigger",             # manual refund up to the threshold
     "refund.request",             # ask for a refund (support)
     "refund.large.request",       # refund above the threshold (needs approval)
@@ -54,6 +56,7 @@ PERMISSIONS: dict[AdminRole, frozenset[str]] = {
         "users.view", "users.edit", "users.restrict", "users.reactivate.request",
         "users.reactivate.approve",
         "tx.view", "tx.requery", "tx.export", "payments.hold", "funds.hold",
+        "cards.read", "cards.freeze",
         "refund.trigger", "refund.large.request", "refund.large.approve",
         "aml.work", "aml.export", "aml.rules.request", "aml.rules.approve",
         "reports.view", "reports.resolve", "recall.decide",
@@ -64,7 +67,7 @@ PERMISSIONS: dict[AdminRole, frozenset[str]] = {
     }),
     _C: frozenset({
         "users.view", "users.restrict", "users.reactivate.request", "users.reactivate.approve",
-        "tx.view", "payments.hold", "funds.hold",
+        "tx.view", "payments.hold", "funds.hold", "cards.read", "cards.freeze",
         "aml.work", "aml.export", "aml.rules.request",
         "reports.view", "reports.resolve", "recall.decide",
         "settings.view", "settings.limits.request",
@@ -72,7 +75,7 @@ PERMISSIONS: dict[AdminRole, frozenset[str]] = {
     }),
     _U: frozenset({
         "users.view", "users.edit",
-        "tx.view", "tx.requery", "refund.request",
+        "tx.view", "tx.requery", "refund.request", "cards.read",
         "reports.view", "reports.resolve",
         "anchor.view", "audit.view_own", "approvals.view_own",
     }),

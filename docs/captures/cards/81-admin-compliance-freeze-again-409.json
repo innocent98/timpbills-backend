@@ -1,0 +1,28 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor card client) by scripts/capture_cards.py. Not an Anchor sandbox or live capture. Tokens, PINs, signatures, seeded identity data, user ids and card ids are placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/admin/cards/00000000-0000-0000-0000-c00000000015/compliance-freeze",
+    "headers": {
+      "Cookie": "admin_session=PLACEHOLDER-ADMIN-SESSION; admin_csrf=PLACEHOLDER-CSRF",
+      "X-CSRF-Token": "PLACEHOLDER-CSRF",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "reason": "again"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "CARD_ALREADY_HELD",
+        "message": "This card is already held by an admin.",
+        "details": null
+      },
+      "request_id": "8a085089f3f04a7fa795f348e1825da5"
+    }
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor card client) by scripts/capture_cards.py. Not an Anchor sandbox or live capture. Tokens, PINs, signatures, seeded identity data, user ids and card ids are placeholders. The payment row was inserted into the scratch DB (see phase H for the webhook).",
+  "request": {
+    "method": "POST",
+    "path": "/cards/00000000-0000-0000-0000-c00000000015/payments/6c599ee5-df1c-45a1-91e0-2b8f2ea2bf3a/report",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "reason": "not_recognised",
+      "note": "I did not make this payment"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "success": true,
+      "data": {
+        "report": {
+          "id": "74236d96-b322-459c-a64e-6cf19e2f2fc6",
+          "payment_id": "6c599ee5-df1c-45a1-91e0-2b8f2ea2bf3a",
+          "reason": "not_recognised",
+          "note": "I did not make this payment",
+          "status": "open",
+          "created_at": "2026-12-10T17:50:54.767275+00:00"
+        },
+        "card": {
+          "id": "00000000-0000-0000-0000-c00000000015",
+          "status": "frozen",
+          "frozen_by_user": true,
+          "last4": "9301",
+          "masked_pan": "506099******9301",
+          "currency": "NGN",
+          "balance": "3000.00",
+          "spent_this_month": "3700.00",
+          "monthly_limit": "200000.00",
+          "monthly_funding_left": "197000.00",
+          "created_at": "2026-12-10T17:50:54.587734+00:00",
+          "activated_at": "2026-12-10T17:50:54.642563+00:00",
+          "message": null
+        },
+        "message": "Thanks. Our team will look into this and get back to you."
+      },
+      "error": null,
+      "request_id": "891ee371218446aeb93d5712c27f6777"
+    }
+  }
+}

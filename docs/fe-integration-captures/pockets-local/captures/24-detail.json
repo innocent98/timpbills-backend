@@ -1,0 +1,63 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/pockets/fdff4475-45de-4754-97f9-3570c9392a9a",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.3.0+20",
+      "X-App-Platform": "ios"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "pocket": {
+          "id": "fdff4475-45de-4754-97f9-3570c9392a9a",
+          "name": "House rent",
+          "colour": "violet",
+          "colour_hex": "#5B3FE6",
+          "balance": "0.00",
+          "target_amount": "100000.00",
+          "progress_percent": 0,
+          "left_to_save": "100000.00",
+          "goal_reached": false,
+          "goal_reached_at": null,
+          "status": "open",
+          "created_at": "2026-12-10T09:32:08.789572+00:00"
+        },
+        "available_balance": "46500.00",
+        "entries": [
+          {
+            "id": "2bc62401-0b5f-4050-b059-3d15df2d2e1c",
+            "kind": "withdrawal",
+            "amount": "3499.50",
+            "pocket_balance_after": "0.00",
+            "reference": "202612101032TMPKec3fc33SDF7HAX6K",
+            "created_at": "2026-12-10T09:32:09.219837+00:00"
+          },
+          {
+            "id": "efcd0087-0025-465d-80a3-a1a2162c6996",
+            "kind": "withdrawal",
+            "amount": "1500.50",
+            "pocket_balance_after": "3499.50",
+            "reference": "202612101032TMPKec3fc3HAG6DBYZRF",
+            "created_at": "2026-12-10T09:32:09.186583+00:00"
+          },
+          {
+            "id": "baa06fd0-a36e-4bd3-b1f3-e7705d4b2ffb",
+            "kind": "deposit",
+            "amount": "5000.00",
+            "pocket_balance_after": "5000.00",
+            "reference": "202612101032TMPKec3fc3QE09NFJK77",
+            "created_at": "2026-12-10T09:32:08.935526+00:00"
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "721aa0ed372f4bc49f33130fb30ae1e4"
+    }
+  }
+}

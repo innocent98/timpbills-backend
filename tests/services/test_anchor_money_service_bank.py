@@ -887,3 +887,52 @@ async def test_bank_transfer_writes_out_facts_with_hashed_beneficiary(env):
     every = {t.id for t in env.db.query(Transaction).all()}
     have = {row.transaction_id for row in env.db.query(TransactionFact).all()}
     assert every <= have
+
+
+# ── AML Task 6b: the transaction gate and wallet holds on bank transfers ────
+
+
+def _comp(db):
+    from app.core.security import hash_password
+    from app.db.models.admin_user import AdminRole, AdminUser
+
+    a = AdminUser(email="comp@example.com", password_hash=hash_password("pw"),
+                  full_name="Comp", role=AdminRole.compliance)
+    db.add(a)
+    db.commit()
+    return a
+
+
+async def test_bank_send_refused_by_wallet_hold(env):
+    from app.services.wallet_hold_service import WalletHoldService
+
+    WalletHoldService.place(env.db, actor=_comp(env.db), user_id=env.a, amount="49950.00",
+                            reason_code="transfer_recall", note="disputed")
+    env.db.commit()
+    with pytest.raises(InsufficientBalance):
+        await _send(env, "100.00")
+    assert env.db.query(AnchorNipTransfer).count() == 0
+    assert _txs(env, TransactionType.bank_transfer) == []
+    assert _bal(env) == Decimal("50000.00")
+
+
+async def test_held_bank_send_keyed_by_hashed_account(env, monkeypatch):
+    from app.db.models.transaction_hold import TransactionHold
+    from app.services import transaction_facts_service as facts
+    from app.services import transaction_gate as gate_mod
+    from app.services.payment_hold_service import PaymentHoldService
+    from app.services.transaction_gate import TransferUnderReview
+
+    monkeypatch.setattr(gate_mod, "_alert", lambda *a, **k: None)
+    monkeypatch.setattr(gate_mod, "_notify_user", lambda *a, **k: None)
+    PaymentHoldService.place_review(env.db, actor=_comp(env.db), user_id=env.a, min_amount=None,
+                                    reason_code="fraud_suspected", note=None)
+    env.db.commit()
+    with pytest.raises(TransferUnderReview):
+        await _send(env, "100.00")
+    hold = env.db.query(TransactionHold).one()
+    assert hold.rail == "bank"
+    assert hold.counterparty_key == facts.bank_key(BEN.account_number)
+    assert BEN.account_number not in (hold.counterparty_key or "")
+    assert _txs(env, TransactionType.bank_transfer) == []
+    assert _bal(env) == Decimal("50000.00")

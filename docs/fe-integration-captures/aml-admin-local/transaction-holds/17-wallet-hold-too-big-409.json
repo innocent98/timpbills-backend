@@ -1,0 +1,30 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/wallet-holds",
+    "headers": {
+      "X-CSRF-Token": "<csrf-token>"
+    },
+    "body": {
+      "user_id": "97c274f1-435f-411b-a09e-a32e04b06988",
+      "amount": "99999.00",
+      "reason_code": "transfer_recall",
+      "note": "Disputed incoming transfer"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "HOLD_EXCEEDS_BALANCE",
+        "message": "The hold is more than the money left to hold in this wallet.",
+        "details": {
+          "holdable": "17500.00"
+        }
+      },
+      "request_id": "92e37dd41286461d90a1b63ab50ad819"
+    }
+  }
+}
