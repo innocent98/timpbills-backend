@@ -118,7 +118,13 @@ def screening_enabled(db: Session) -> bool:
 
 # ── watch list keys ──────────────────────────────────────────────────────
 
-_NON_LETTER = re.compile(r"[^a-z0-9 ]+")
+# Anything that is not a letter or digit (in any script) becomes a word break.
+# A letter from another script stays a letter, never a break, so an unmapped
+# look-alike cannot split a listed name into harmless words.
+_NON_LETTER = re.compile(r"[^\w ]+|_")
+# Blank letters that are not format (Cf) or mark (M*) characters: Hangul
+# fillers and the braille blank show as a space, so they count as one.
+_BLANKS = {cp: " " for cp in (0x115F, 0x1160, 0x3164, 0xFFA0, 0x2800)}
 # Common Cyrillic and Greek letters that look Latin, so "Okаfor" (Cyrillic а) still
 # matches "okafor". Not a full TR39 skeleton; a real provider brings fuzzy matching.
 _CONFUSABLES = str.maketrans(
@@ -160,14 +166,18 @@ _CONFUSABLES = str.maketrans(
 
 def normalize_name(name: str | None) -> str | None:
     """Lower case, accents dropped, look-alike letters mapped, invisible
-    format characters (zero width) removed rather than split on, punctuation
+    invisible characters (zero width, variation selectors, fillers) removed
+    rather than split on, punctuation
     to spaces, words sorted: "OKAFOR, Jöhn" and "john okafor" give
     "john okafor". None when nothing is left."""
     if not name:
         return None
     text = unicodedata.normalize("NFKD", name)
+    # Marks (accents, combining grapheme joiner, variation selectors) and
+    # format characters (zero width, bidi, tags) are removed, not split on;
+    # blank letters read as the space they look like.
     text = "".join(
-        ch for ch in text if not unicodedata.combining(ch) and unicodedata.category(ch) != "Cf"
+        ch for ch in text.translate(_BLANKS) if not unicodedata.category(ch).startswith(("M", "Cf"))
     )
     text = text.lower().translate(_CONFUSABLES)
     words = _NON_LETTER.sub(" ", text).split()
@@ -289,6 +299,28 @@ class GateHit:
     alert_id: UUID | None
 
 
+def _not_cleared(
+    db: Session, subject_type: str, subject_id: str, hits: list[WatchlistEntry]
+) -> list[WatchlistEntry]:
+    """Drop entries compliance already marked a false positive for this same
+    subject, so a customer who shares a listed name is not held on every
+    payment. Another entry, or the same entry against another subject, still
+    holds."""
+    if not hits:
+        return hits
+    cleared: set[str] = set()
+    rows = db.query(ScreeningResult.matches).filter(
+        ScreeningResult.subject_type == subject_type,
+        ScreeningResult.subject_id == subject_id[:64],
+        ScreeningResult.resolution == "false_positive",
+    )
+    for (matches,) in rows:
+        for m in matches or []:
+            if isinstance(m, dict) and m.get("entry_id"):
+                cleared.add(str(m["entry_id"]))
+    return [e for e in hits if str(e.id) not in cleared]
+
+
 class ScreeningService:
     @staticmethod
     def screen_subject(
@@ -367,6 +399,7 @@ class ScreeningService:
         counterparty_key: str | None,
         counterparty_name: str | None,
         now: datetime,
+        counterparty_phone: str | None = None,
     ) -> GateHit | None:
         """The transaction gate's watch list step (stored fact: errors
         propagate and the gate fails closed). Holds when the payer has an
@@ -392,7 +425,7 @@ class ScreeningService:
             ids={"phone": payer.phone} if payer and payer.phone else None,
             subject_user=user_id,
         )
-        payer_hits = watchlist_hits(db, payer_keys, now=now)
+        payer_hits = _not_cleared(db, "user", str(user_id), watchlist_hits(db, payer_keys, now=now))
         if payer_hits:
             return ScreeningService._gate_record(db, "user", str(user_id), user_id, payer_hits, now)
 
@@ -412,11 +445,13 @@ class ScreeningService:
                         cp_keys.append(("name", rn))
         if (n := normalize_name(counterparty_name)) is not None:
             cp_keys.append(("name", n))
-        cp_hits = watchlist_hits(db, cp_keys, now=now)
+        # A bill's target phone (airtime, data): the bill key is an opaque
+        # hash, so the caller passes the phone itself.
+        if (bp := phone_key(counterparty_phone)) is not None:
+            cp_keys.append(("phone", bp))
+        subject = counterparty_key or f"name:{hashlib.sha256((n or '').encode()).hexdigest()[:24]}"
+        cp_hits = _not_cleared(db, "counterparty", subject, watchlist_hits(db, cp_keys, now=now))
         if cp_hits:
-            subject = (
-                counterparty_key or f"name:{hashlib.sha256((n or '').encode()).hexdigest()[:24]}"
-            )
             return ScreeningService._gate_record(db, "counterparty", subject, user_id, cp_hits, now)
         return None
 
