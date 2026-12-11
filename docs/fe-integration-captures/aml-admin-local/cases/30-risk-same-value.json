@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/aml/users/88f04b71-12a8-41b6-8d52-a4eac4b31a09/risk",
+    "body": {
+      "rating": "high",
+      "reason": "Still high after the case"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "4400b4ae1c77489a9aaeb3b0bb509067",
+      "error": {
+        "code": "RISK_RATING_UNCHANGED",
+        "message": "The rating is already set to that value.",
+        "details": {
+          "aml_risk_rating": "high"
+        }
+      }
+    }
+  }
+}

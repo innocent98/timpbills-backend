@@ -672,7 +672,7 @@ class CaseService:
             minimum=REASON_MIN,
             maximum=REASON_MAX,
             code="DECISION_REASON_REQUIRED",
-            what="the reason for this decision",
+            what="a reason",
         )
         case = CaseService._open_case(db, case_id)
         user = db.get(User, case.user_id)

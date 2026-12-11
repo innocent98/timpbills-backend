@@ -1,0 +1,23 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/api/v1/admin/aml/cases/439b8dfe-3039-4e7e-b503-4d014be17955",
+    "body": {
+      "assigned_to": "63bd9a12-73d3-4078-aa0d-e0162fe02e5c",
+      "reason": "Hand over"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "8ac246c8fce447a9a66021fdf8a60aa3",
+      "error": {
+        "code": "CASE_ASSIGNEE_NOT_ALLOWED",
+        "message": "That admin cannot work AML cases.",
+        "details": null
+      }
+    }
+  }
+}

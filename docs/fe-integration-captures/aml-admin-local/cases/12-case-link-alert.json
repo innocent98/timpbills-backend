@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/aml/cases/439b8dfe-3039-4e7e-b503-4d014be17955/links",
+    "body": {
+      "link_type": "alert",
+      "target_id": "0f216d93-7116-45ab-a922-d5dcce2be434"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "4e17fa2b-a1c5-4ad7-a8a9-92c42af3271c",
+        "case_id": "439b8dfe-3039-4e7e-b503-4d014be17955",
+        "link_type": "alert",
+        "target_id": "0f216d93-7116-45ab-a922-d5dcce2be434",
+        "created_at": "2026-12-11T13:16:21.963585+00:00"
+      },
+      "error": null,
+      "request_id": "347605ff99424d39957ea9f5d596f8bb"
+    }
+  }
+}

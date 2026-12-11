@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/aml/users/88f04b71-12a8-41b6-8d52-a4eac4b31a09/risk",
+    "body": null
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "afdd0d9ff5824b30bdd3764cf0a36fee",
+      "error": {
+        "code": "ADMIN_FORBIDDEN",
+        "message": "Your role does not allow this action",
+        "details": {
+          "permission": "aml.work"
+        }
+      }
+    }
+  }
+}
