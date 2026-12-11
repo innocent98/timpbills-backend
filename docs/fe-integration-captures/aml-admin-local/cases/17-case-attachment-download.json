@@ -1,0 +1,17 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/aml/cases/c43608d3-6341-4e66-840f-5ca134e16b75/attachments/6dec59dd-81d9-4aba-8f52-8682cd1e18ef",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/pdf",
+      "content-disposition": "attachment; filename=\"bank letter.pdf\"",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff"
+    },
+    "body": "<116 bytes: the uploaded file, not stored here>"
+  }
+}

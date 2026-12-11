@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/approvals/f429e7cb-80f3-4459-9ffa-326ce93969d5/approve",
+    "body": {
+      "reason": "Letter checked"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "f429e7cb-80f3-4459-9ffa-326ce93969d5",
+        "action_type": "watchlist.add",
+        "summary": {
+          "kind": "account",
+          "display": "••••••2345",
+          "list_type": "law_enforcement",
+          "subject": "Police letter ref 0001 (placeholder)",
+          "expires_at": null
+        },
+        "redacted": false,
+        "status": "executed",
+        "reason": "Police letter received today",
+        "requested_by": {
+          "id": "e0b097f2-098f-45f2-8945-242336e9c357",
+          "email": "compliance@screening.example.com",
+          "full_name": "Compliance Capture"
+        },
+        "requested_at": "2026-12-11T12:47:55.858460+00:00",
+        "expires_at": "2026-12-12T12:47:55.858460+00:00",
+        "decided_by": {
+          "id": "f2bb8b8f-57b1-42b1-a6f8-da481d56aaa7",
+          "email": "boss@screening.example.com",
+          "full_name": "Boss Capture"
+        },
+        "decided_at": "2026-12-11T12:47:55.901516+00:00",
+        "decision_reason": "Letter checked",
+        "self_approved": false,
+        "executed_at": "2026-12-11T12:47:55.901516+00:00",
+        "you_can_approve": false,
+        "you_can_reject": false
+      },
+      "error": null,
+      "request_id": "9f77d53d908c466fb93e1c88e8255b1b"
+    }
+  }
+}

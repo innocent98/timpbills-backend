@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/aml/users/772902f7-bbe8-4a02-9669-72b5540e5770/risk",
+    "body": {
+      "rating": "medium",
+      "reason": "Cash heavy business customer"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "user_id": "772902f7-bbe8-4a02-9669-72b5540e5770",
+        "aml_risk_rating": "medium",
+        "history": [
+          {
+            "id": "c90b08ec-d460-4db3-844b-2d722ece619a",
+            "from_rating": "low",
+            "to_rating": "medium",
+            "source": "manual",
+            "reason": "Cash heavy business customer",
+            "actor_id": "7f078b54-aab2-4526-983a-cadf5328c675",
+            "case_id": null,
+            "screening_result_id": null,
+            "approval_id": null,
+            "created_at": "2026-12-11T13:24:14.907387+00:00"
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "4d78011b98884f96a55ed4f4956f7c70"
+    }
+  }
+}

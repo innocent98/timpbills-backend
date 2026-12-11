@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/aml/watchlist",
+    "body": {
+      "kind": "account",
+      "value": "0000012345",
+      "list_type": "law_enforcement",
+      "note": "again",
+      "subject": "Police letter ref 0001 (placeholder)",
+      "reason": "Police letter received today"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "8629e343a03d467c985f33b9c2b47156",
+      "error": {
+        "code": "WATCHLIST_ENTRY_EXISTS",
+        "message": "That value is already on the watch list.",
+        "details": null
+      }
+    }
+  }
+}

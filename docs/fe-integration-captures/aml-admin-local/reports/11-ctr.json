@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/aml/reports/ctr?from=2026-12-01&to=2026-12-02",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "from": "2026-12-01",
+        "to": "2026-12-02",
+        "threshold": "5000000.00",
+        "items": [
+          {
+            "date": "2026-12-01T10:00:00+00:00",
+            "reference": "CAP42715F4154",
+            "type": "p2p_sent",
+            "amount": "5000000.00",
+            "currency": "NGN",
+            "direction": null,
+            "user_id": "518a8517-5d95-4f02-ac3f-60e0a15dd3d8",
+            "customer_name": "Ada Placeholder",
+            "counterparty_name": null,
+            "counterparty_account": null
+          },
+          {
+            "date": "2026-12-01T12:00:00+00:00",
+            "reference": "CAP14424FDBAF",
+            "type": "p2p_sent",
+            "amount": "7250000.00",
+            "currency": "NGN",
+            "direction": null,
+            "user_id": "518a8517-5d95-4f02-ac3f-60e0a15dd3d8",
+            "customer_name": "Ada Placeholder",
+            "counterparty_name": null,
+            "counterparty_account": null
+          }
+        ],
+        "truncated": false
+      },
+      "error": null,
+      "request_id": "49d1bf98922a4400830ec7aa9b4b1942"
+    }
+  }
+}

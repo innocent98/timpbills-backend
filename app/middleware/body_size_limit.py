@@ -14,30 +14,49 @@ from typing import Any
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.db.models.aml_case import ATTACHMENT_MAX_BYTES
 from app.db.models.business_document import MAX_DOCUMENT_BYTES
 
 # Multipart framing and the form fields around the file.
 _OVERHEAD = 1024 * 1024
-LIMITS: tuple[tuple[re.Pattern[str], int], ...] = (
-    (re.compile(r"^/api/v1/businesses/[^/]+/documents/?$"), MAX_DOCUMENT_BYTES + _OVERHEAD),
+# (path, byte cap, error code, message)
+LIMITS: tuple[tuple[re.Pattern[str], int, str, str], ...] = (
+    (
+        re.compile(r"^/api/v1/businesses/[^/]+/documents/?$"),
+        MAX_DOCUMENT_BYTES + _OVERHEAD,
+        "DOCUMENT_TOO_LARGE",
+        "The file is larger than 10 MB.",
+    ),
+    (
+        re.compile(r"^/api/v1/admin/aml/cases/[^/]+/attachments/?$"),
+        ATTACHMENT_MAX_BYTES + _OVERHEAD,
+        "ATTACHMENT_TOO_LARGE",
+        "The file is larger than 5 MB.",
+    ),
 )
 
 
-def _limit_for(path: str) -> int | None:
-    for pattern, limit in LIMITS:
+def _rule_for(path: str) -> tuple[int, str, str] | None:
+    """(byte cap, error code, message) for an upload route, else None."""
+    for pattern, limit, code, message in LIMITS:
         if pattern.match(path):
-            return limit
+            return limit, code, message
     return None
 
 
-async def _send_413(send: Send) -> None:
+def _limit_for(path: str) -> int | None:
+    rule = _rule_for(path)
+    return rule[0] if rule else None
+
+
+async def _send_413(send: Send, code: str, message: str) -> None:
     body = json.dumps(
         {
             "success": False,
             "data": None,
             "error": {
-                "code": "DOCUMENT_TOO_LARGE",
-                "message": "The file is larger than 10 MB.",
+                "code": code,
+                "message": message,
                 "details": None,
             },
             "request_id": None,
@@ -63,13 +82,14 @@ class BodySizeLimitMiddleware:
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http" or scope.get("method") not in ("POST", "PUT", "PATCH"):
             return await self.app(scope, receive, send)
-        limit = _limit_for(scope.get("path", ""))
-        if limit is None:
+        found = _rule_for(scope.get("path", ""))
+        if found is None:
             return await self.app(scope, receive, send)
+        limit, code, message_text = found
         length = dict(scope.get("headers") or []).get(b"content-length")
         if length is not None:
             if not length.isdigit() or int(length) > limit:
-                return await _send_413(send)
+                return await _send_413(send, code, message_text)
             return await self.app(scope, receive, send)
 
         state: dict[str, Any] = {"received": 0, "over": False, "started": False}
@@ -84,7 +104,7 @@ class BodySizeLimitMiddleware:
                     state["over"] = True
                     if not state["started"]:
                         state["started"] = True
-                        await _send_413(send)
+                        await _send_413(send, code, message_text)
                     return {"type": "http.disconnect"}
             return message
 

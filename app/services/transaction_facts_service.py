@@ -115,6 +115,16 @@ def bank_key(account_number: str | None) -> str | None:
     return f"bank:{mac[:32]}"
 
 
+def phone_key(phone: str | None) -> str | None:
+    """``phone:<32 hex>`` keyed on the last 10 digits, so ``+234 801...`` and
+    ``0801...`` give the same key (watch list, Task 10). None when too short."""
+    digits = _digits(phone)
+    if len(digits) < 10:
+        return None
+    mac = hmac.new(_hash_key(), b"phone|" + digits[-10:].encode(), hashlib.sha256).hexdigest()
+    return f"phone:{mac[:32]}"
+
+
 # What a purchase is for: who receives it and which product. A release of a
 # held purchase must cover only that exact purchase (Task 6b review finding),
 # so the gate fingerprints a keyed hash of these, never the raw values.
