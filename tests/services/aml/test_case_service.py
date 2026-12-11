@@ -442,3 +442,84 @@ def test_links_table_holds_an_alert_once(db_session, comp, user):
     alert = _alert(db_session, user)
     case = _case(db_session, comp, user, alert_ids=[alert.id])
     assert db_session.query(AmlCaseLink).filter_by(case_id=case.id).count() == 1
+
+
+# ── review fixes ─────────────────────────────────────────────────────────
+
+
+def test_decision_on_an_already_limited_account_records_the_aml_reason(db_session, comp, user):
+    from app.services.user_access_service import UserAccessService
+
+    # Restricted first for a reason one admin may lift.
+    UserAccessService.restrict(
+        db_session, actor=comp, user_id=user.id, reason_code="customer_request",
+        note="asked by the customer", notify=False, notify_off_reason="customer asked for it",
+    )
+    u = db_session.get(User, user.id)
+    assert UserAccessService.needs_approval_to_lift(db_session, u) is False
+
+    case = _case(db_session, comp, user)
+    out = CaseService.decide(
+        db_session, actor=comp, case_id=case.id, decision="restrict",
+        reason="Mule pattern confirmed with the bank",
+    )
+    db_session.commit()
+    assert out["access"] == "already_limited"
+    u = db_session.get(User, user.id)
+    assert u.access_state == UserAccessState.restricted and u.access_reason_code == "aml_alert"
+    last = db_session.query(UserAccessEvent).order_by(UserAccessEvent.created_at.desc()).first()
+    assert (last.reason_code, last.case_id) == ("aml_alert", case.id)
+    # Lifting now needs a second admin.
+    assert UserAccessService.needs_approval_to_lift(db_session, u) is True
+
+
+def test_new_evidence_blocks_a_pending_lowering(db_session, comp, boss, user):
+    risk_rating.change_rating(
+        db_session, actor=comp, user_id=user.id, rating="high", reason="PEP family member"
+    )
+    db_session.commit()
+    approval = risk_rating.change_rating(
+        db_session, actor=comp, user_id=user.id, rating="low", reason="Relationship ended"
+    )
+    db_session.commit()
+    # A case decision lands while the lowering waits: recorded even though
+    # the rating is already high.
+    case = _case(db_session, comp, user)
+    CaseService.decide(
+        db_session, actor=comp, case_id=case.id, decision="refer_to_authorities",
+        reason="Police asked for the file on this account",
+    )
+    db_session.commit()
+    assert db_session.query(UserRiskRatingEvent).filter_by(source="case").count() == 1
+    with pytest.raises(AdminApprovalError) as exc:
+        AdminApprovalService.approve(db_session, approver=boss, approval_id=approval.id)
+    assert exc.value.code == "RISK_RATING_NEW_EVIDENCE"
+    db_session.rollback()
+    assert db_session.get(User, user.id).aml_risk_rating == "high"
+
+
+def test_case_numbers_pass_9999(db_session, comp, user):
+    year = datetime.now(UTC).year
+    db_session.add(
+        AmlCase(case_number=f"AML-{year}-9999", user_id=user.id, source="manual",
+                created_at=datetime.now(UTC), updated_at=datetime.now(UTC))
+    )
+    db_session.commit()
+    assert _case(db_session, comp, user).case_number == f"AML-{year}-10000"
+    assert _case(db_session, comp, user).case_number == f"AML-{year}-10001"
+
+
+def test_attachment_storage_unavailable_is_503(db_session, comp, user, monkeypatch):
+    from app.core.item_keyring import ItemCryptoNotConfigured
+
+    def _no_keys(*a, **k):
+        raise ItemCryptoNotConfigured("no keys")
+
+    monkeypatch.setattr(case_mod, "seal_bytes", _no_keys)
+    case = _case(db_session, comp, user)
+    with pytest.raises(CaseError) as exc:
+        CaseService.attach(
+            db_session, actor=comp, case_id=case.id, filename="a.pdf",
+            mime="application/pdf", data=PDF,
+        )
+    assert (exc.value.code, exc.value.status) == ("ATTACHMENT_STORAGE_UNAVAILABLE", 503)

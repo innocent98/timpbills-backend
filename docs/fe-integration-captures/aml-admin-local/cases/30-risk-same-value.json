@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "POST",
-    "path": "/api/v1/admin/aml/users/88f04b71-12a8-41b6-8d52-a4eac4b31a09/risk",
+    "path": "/api/v1/admin/aml/users/66ded619-8d0b-4a45-8786-f0845e5301f9/risk",
     "body": {
       "rating": "high",
       "reason": "Still high after the case"
@@ -12,7 +12,7 @@
     "body": {
       "success": false,
       "data": null,
-      "request_id": "4400b4ae1c77489a9aaeb3b0bb509067",
+      "request_id": "e4b145a47e554b289480e0fc997dfde2",
       "error": {
         "code": "RISK_RATING_UNCHANGED",
         "message": "The rating is already set to that value.",

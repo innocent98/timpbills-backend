@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "GET",
-    "path": "/api/v1/admin/aml/users/88f04b71-12a8-41b6-8d52-a4eac4b31a09/risk",
+    "path": "/api/v1/admin/aml/users/66ded619-8d0b-4a45-8786-f0845e5301f9/risk",
     "body": null
   },
   "response": {
@@ -9,37 +9,37 @@
     "body": {
       "success": true,
       "data": {
-        "user_id": "88f04b71-12a8-41b6-8d52-a4eac4b31a09",
+        "user_id": "66ded619-8d0b-4a45-8786-f0845e5301f9",
         "aml_risk_rating": "medium",
         "history": [
           {
-            "id": "bcfb6b7e-3819-486b-aaf1-f4687f6ba56a",
+            "id": "46f6340d-e9d7-4022-83e7-3806b6019a9d",
             "from_rating": "high",
             "to_rating": "medium",
             "source": "approval",
             "reason": "Account reviewed, activity normal now",
-            "actor_id": "681732b7-f5a2-4275-8e9a-0141919ddf0d",
+            "actor_id": "1e4e829d-ce80-4e94-aaf9-ef3c9ea056bc",
             "case_id": null,
             "screening_result_id": null,
-            "approval_id": "468a7c70-6a78-4de9-a62c-8d0c2116f5fe",
-            "created_at": "2026-12-11T13:16:22.314763+00:00"
+            "approval_id": "38a611d4-4e0f-44e2-ba54-f027301b21f7",
+            "created_at": "2026-12-11T13:24:14.889230+00:00"
           },
           {
-            "id": "3f9cb02f-7483-41da-b483-e9f90633b574",
+            "id": "0d991d6f-3ac8-4934-8941-7b2338968b2b",
             "from_rating": "low",
             "to_rating": "high",
             "source": "case",
             "reason": "Case AML-2026-0001: restrict",
-            "actor_id": "5400e5d3-9bf9-48d0-850c-71efff68c239",
-            "case_id": "439b8dfe-3039-4e7e-b503-4d014be17955",
+            "actor_id": "7f078b54-aab2-4526-983a-cadf5328c675",
+            "case_id": "c43608d3-6341-4e66-840f-5ca134e16b75",
             "screening_result_id": null,
             "approval_id": null,
-            "created_at": "2026-12-11T13:16:22.066711+00:00"
+            "created_at": "2026-12-11T13:24:14.644509+00:00"
           }
         ]
       },
       "error": null,
-      "request_id": "9b857106fafa4ea2ac41087fe78600b7"
+      "request_id": "84b1a942fae04a44a91270c196b52a21"
     }
   }
 }

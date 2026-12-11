@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "POST",
-    "path": "/api/v1/admin/aml/users/07c38c6f-18aa-461b-a2ec-acc97694f1d7/risk",
+    "path": "/api/v1/admin/aml/users/772902f7-bbe8-4a02-9669-72b5540e5770/risk",
     "body": {
       "rating": "medium",
       "reason": "Cash heavy business customer"
@@ -12,25 +12,25 @@
     "body": {
       "success": true,
       "data": {
-        "user_id": "07c38c6f-18aa-461b-a2ec-acc97694f1d7",
+        "user_id": "772902f7-bbe8-4a02-9669-72b5540e5770",
         "aml_risk_rating": "medium",
         "history": [
           {
-            "id": "f69aae57-fff1-4b50-a409-a144274ff25e",
+            "id": "c90b08ec-d460-4db3-844b-2d722ece619a",
             "from_rating": "low",
             "to_rating": "medium",
             "source": "manual",
             "reason": "Cash heavy business customer",
-            "actor_id": "5400e5d3-9bf9-48d0-850c-71efff68c239",
+            "actor_id": "7f078b54-aab2-4526-983a-cadf5328c675",
             "case_id": null,
             "screening_result_id": null,
             "approval_id": null,
-            "created_at": "2026-12-11T13:16:22.333697+00:00"
+            "created_at": "2026-12-11T13:24:14.907387+00:00"
           }
         ]
       },
       "error": null,
-      "request_id": "fe70057bd77b417da504c698b3ce2388"
+      "request_id": "4d78011b98884f96a55ed4f4956f7c70"
     }
   }
 }

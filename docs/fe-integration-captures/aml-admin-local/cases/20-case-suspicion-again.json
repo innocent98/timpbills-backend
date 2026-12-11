@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "POST",
-    "path": "/api/v1/admin/aml/cases/439b8dfe-3039-4e7e-b503-4d014be17955/suspicion",
+    "path": "/api/v1/admin/aml/cases/c43608d3-6341-4e66-840f-5ca134e16b75/suspicion",
     "body": {
       "reason": "Funds pass straight through to new accounts"
     }
@@ -11,12 +11,12 @@
     "body": {
       "success": false,
       "data": null,
-      "request_id": "fdb5c6bab7ce4d88b2cd3e6bdb3a7e7f",
+      "request_id": "0b622fab67a147f9b900b8e12564ec17",
       "error": {
         "code": "SUSPICION_ALREADY_FORMED",
         "message": "The STR clock has already started.",
         "details": {
-          "suspicion_formed_at": "2026-12-11T13:16:22.040608+00:00"
+          "suspicion_formed_at": "2026-12-11T13:24:14.618124+00:00"
         }
       }
     }

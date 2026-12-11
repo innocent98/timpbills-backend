@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "POST",
-    "path": "/api/v1/admin/aml/cases/5c4c6293-070c-48f8-8f55-7dcf3e7cc9b4/decision",
+    "path": "/api/v1/admin/aml/cases/492c13ca-01a1-40e7-b1d9-6bb3dc73f589/decision",
     "body": {
       "decision": "close_account",
       "reason": "Police letter asks us to close the account"
@@ -14,10 +14,10 @@
       "data": {
         "approval_required": true,
         "approval": {
-          "id": "df58ed88-3422-43d0-a0ed-69e2f2adb0f8",
+          "id": "557f783e-255f-47d7-94dc-08d12535853e",
           "action_type": "user.close",
           "summary": {
-            "user_id": "f3dcebb8-9a2a-409a-9e73-d3e4dfd761e8",
+            "user_id": "21449806-e55e-4638-b33f-6cba9b2c4a4d",
             "from_state": "active",
             "to_state": "closed",
             "reason_code": null,
@@ -27,12 +27,12 @@
           "status": "pending",
           "reason": "Police letter asks us to close the account",
           "requested_by": {
-            "id": "5400e5d3-9bf9-48d0-850c-71efff68c239",
+            "id": "7f078b54-aab2-4526-983a-cadf5328c675",
             "email": "compliance@cases.example.com",
             "full_name": "Compliance Capture"
           },
-          "requested_at": "2026-12-11T13:16:22.227597+00:00",
-          "expires_at": "2026-12-12T13:16:22.227597+00:00",
+          "requested_at": "2026-12-11T13:24:14.798581+00:00",
+          "expires_at": "2026-12-12T13:24:14.798581+00:00",
           "decided_by": null,
           "decided_at": null,
           "decision_reason": null,
@@ -42,29 +42,29 @@
           "you_can_reject": true
         },
         "case": {
-          "id": "5c4c6293-070c-48f8-8f55-7dcf3e7cc9b4",
+          "id": "492c13ca-01a1-40e7-b1d9-6bb3dc73f589",
           "case_number": "AML-2026-0002",
-          "user_id": "f3dcebb8-9a2a-409a-9e73-d3e4dfd761e8",
+          "user_id": "21449806-e55e-4638-b33f-6cba9b2c4a4d",
           "status": "closed",
           "priority": "medium",
           "source": "law_enforcement",
-          "assigned_to": "5400e5d3-9bf9-48d0-850c-71efff68c239",
-          "opened_by": "5400e5d3-9bf9-48d0-850c-71efff68c239",
-          "sla_due_at": "2026-12-16T13:16:22.207527+00:00",
+          "assigned_to": "7f078b54-aab2-4526-983a-cadf5328c675",
+          "opened_by": "7f078b54-aab2-4526-983a-cadf5328c675",
+          "sla_due_at": "2026-12-16T13:24:14.778112+00:00",
           "decision": "close_account",
-          "decided_at": "2026-12-11T13:16:22.221893+00:00",
+          "decided_at": "2026-12-11T13:24:14.792970+00:00",
           "suspicion_formed_at": null,
           "str_due_at": null,
           "str_reference": null,
           "str_filed_at": null,
-          "created_at": "2026-12-11T13:16:22.207527+00:00",
-          "updated_at": "2026-12-11T13:16:22.221893+00:00",
-          "closed_at": "2026-12-11T13:16:22.221893+00:00"
+          "created_at": "2026-12-11T13:24:14.778112+00:00",
+          "updated_at": "2026-12-11T13:24:14.792970+00:00",
+          "closed_at": "2026-12-11T13:24:14.792970+00:00"
         },
         "access": "close_requested"
       },
       "error": null,
-      "request_id": "fa14ad63b5914311bb8e83ac3963cd39"
+      "request_id": "0c54ad1a9a1944d496bd6efa5e68d717"
     }
   }
 }

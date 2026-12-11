@@ -1,10 +1,10 @@
 {
   "request": {
     "method": "POST",
-    "path": "/api/v1/admin/aml/cases/439b8dfe-3039-4e7e-b503-4d014be17955/links",
+    "path": "/api/v1/admin/aml/cases/c43608d3-6341-4e66-840f-5ca134e16b75/links",
     "body": {
       "link_type": "alert",
-      "target_id": "0f216d93-7116-45ab-a922-d5dcce2be434"
+      "target_id": "5899acdc-6382-4311-9239-8090fe7b73b4"
     }
   },
   "response": {
@@ -12,14 +12,14 @@
     "body": {
       "success": true,
       "data": {
-        "id": "4e17fa2b-a1c5-4ad7-a8a9-92c42af3271c",
-        "case_id": "439b8dfe-3039-4e7e-b503-4d014be17955",
+        "id": "154b688b-75a7-417c-9cf1-253a6c441265",
+        "case_id": "c43608d3-6341-4e66-840f-5ca134e16b75",
         "link_type": "alert",
-        "target_id": "0f216d93-7116-45ab-a922-d5dcce2be434",
-        "created_at": "2026-12-11T13:16:21.963585+00:00"
+        "target_id": "5899acdc-6382-4311-9239-8090fe7b73b4",
+        "created_at": "2026-12-11T13:24:14.538441+00:00"
       },
       "error": null,
-      "request_id": "347605ff99424d39957ea9f5d596f8bb"
+      "request_id": "f9f2c87bb3bd4f4fb27967394f2b9800"
     }
   }
 }
