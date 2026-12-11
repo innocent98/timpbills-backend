@@ -686,7 +686,15 @@ class CaseService:
             what="a reason",
         )
         case = CaseService._open_case(db, case_id)
-        user = db.get(User, case.user_id)
+        # Lock the customer row now and decide the access outcome from it, so
+        # a concurrent lift or change cannot slip in between read and write.
+        user = (
+            db.query(User)
+            .filter(User.id == case.user_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+            .first()
+        )
         now = _now()
         prior_status = case.status
         case.decision = decision
@@ -779,12 +787,10 @@ class CaseService:
             # reason such as customer_request): record the AML reason on the
             # account as an access event in the same state, so lifting it
             # now needs a second admin (needs_approval_to_lift, N8).
-            from app.services.user_access_service import _locked_user  # noqa: PLC0415
-
             UserAccessService._apply(
                 db,
                 actor=actor,
-                user=_locked_user(db, case.user_id),
+                user=user,
                 action=decision,
                 to_state=state,
                 reason_code="aml_alert",
