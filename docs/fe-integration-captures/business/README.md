@@ -128,3 +128,31 @@ Postgres migrated to `202612250005` and a scratch Redis, fake Anchor.
 ```bash
 python docs/fe-integration-captures/business/capture_account.py
 ```
+
+# Merchant QR captures (Task B8)
+
+`merchant/NN-name.json`, cited as `[B8-NN]`, made on 2026-12-11 from
+`feature/business-merchant-qr` with `capture_merchant.py`, against a scratch
+Postgres migrated to `202612250006` and a scratch Redis, fake Anchor (both the
+money client and the business client).
+
+- Runs the real `app.main.app` in its own process through Starlette's
+  `TestClient`. Reuses `capture_kyb.py` and `capture_account.py` to reach an
+  `active` business with an open account.
+- **Not from the API:**
+  - the business reaching `active` (as the B7 captures);
+  - the payer's PIN token: minted in process with the PIN endpoint's own
+    function; bearer and PIN tokens are written as `<placeholder>`;
+  - `recipient_ref` (a signed JWT) is written as `PLACEHOLDER_RECIPIENT_REF`;
+    the script used the real value between calls;
+  - switches, the receive limit (`15`) and the frozen account (`16`, `17`):
+    set in the database between calls, as an admin would;
+  - `11` and `12`: the fake business client was told to answer PENDING, then
+    settled; the script ran the sweep step Celery runs every minute.
+- Every file is numbered in run order across the owner and the payer.
+- In fake mode the payer's sandbox Anchor balance does not move (see Caveats
+  in the guide).
+
+```bash
+python docs/fe-integration-captures/business/capture_merchant.py
+```

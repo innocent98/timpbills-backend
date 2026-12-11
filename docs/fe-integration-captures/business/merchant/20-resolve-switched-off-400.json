@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transfers/scan/resolve",
+    "headers": {
+      "Authorization": "<placeholder>",
+      "X-Pin-Token": "<placeholder>"
+    },
+    "json": {
+      "code": "AV33tw7QHvs33wt_r1loKdM9i3ERc4FEYMFZoeMf3u1bcWIp"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "QR_CODE_INACTIVE",
+        "message": "This code is no longer active.",
+        "details": null
+      }
+    }
+  }
+}

@@ -12,7 +12,8 @@
 | B4 KYB with Anchor, webhooks, sweeper | `feature/business-kyb-state` | #161 | Merged to develop (f7e130e9) |
 | B5 Admin review API and permissions | `feature/business-admin-review` | #165 | Merged to develop (34cb26b5) |
 | B6 AML additions | `feature/business-aml` | none | **Waiting** for AML Tasks 8, 10, 11 (lead 12, 2026-12-11: no stubs) |
-| B7 Business account and ledger | `feature/business-accounts` | PR pending | PR open, not merged |
+| B7 Business account and ledger | `feature/business-accounts` | #174 | PR open, not merged |
+| B8 Merchant QR and paying a business | `feature/business-merchant-qr` | PR pending (builds on #174) | PR open, not merged |
 
 ---
 
@@ -343,4 +344,65 @@ Decision B8: a business's money lives in its own account and ledger, never in th
 - `business_anchor_drift` also fires every night for money that reached the Anchor account outside this ledger (a direct bank transfer to the real account number, a fee). Expected until payouts and statements exist: ops should read it as "money at Anchor we have not recorded".
 - `open_due` takes the 50 oldest verified businesses; one that keeps failing stays at the head. Only matters with more than 50 failing at once.
 - Anchor's real account number arrives by `accountNumber.created`; we read it with `get_account_numbers` and keep only the last 4. Not checked against Anchor (fake partner, K6).
+
+---
+
+## B8: Merchant QR and paying a business account
+
+### What shipped
+A business that can receive (`active` or `under_review`, account `active`, owner not suspended or deleted) gets a merchant QR (kind `M`); a payer scans it, sees the registered name and the verified mark, and pays through the unchanged `POST /api/v1/transfers/p2p`. The money goes by one Anchor book transfer into the **business** account and is recorded in the business ledger; never in a personal wallet. Also merchant request QRs (set amount, single use), the owner's code reset, the business side payment facts, and the business receive limits (B10). Branch `feature/business-merchant-qr`, migration `202612250006`, built on B7 (#174).
+
+### Why
+Decision B8 (business money never mixes with personal money) and the plan's Task B8: customers must be able to pay a verified business by QR, the business must see it in its own account, and AML (Task 6b facts, B6 later) needs a fact for both sides.
+
+### How
+- **Codes** (`app/services/scan_code.py`): kind byte `M`, AES SIV, `M | business id (16) | merchant_epoch (uint16)`. Reset bumps `businesses.merchant_epoch` under a row lock (5 a day, Redis counter `reset:merchant`); an old epoch resolves as `QR_CODE_INACTIVE`.
+- **Resolve** (`scan_to_pay_service.resolve`): a merchant code or merchant request checks `payable_business` (switch, business status, account status, owner state) and returns `business_name` and `verified_business: true`, never a personal name. The `recipient_ref` carries `rcp` = business id and claim `biz`. `P2PRecipientService.read_ref` refuses any ref with `biz`, so money requests and favourites can never target a business id as a person.
+- **Routing** (`transfers.send_p2p`): a ref with `biz` goes to `BusinessPaymentService.pay`; everything else to `AnchorMoneyService.send_p2p` as before.
+- **Paying** (`app/services/business_payment_service.py`, the card funding outbox shape):
+  - Under the payer's Redis money lock: the P2P switch, payer account not frozen, `ensure_ready`, spend lock, `MIN_TRANSFER`, `OutboundLimitService.check` (business payments count as `p2p_sent`), `spendable_now` (includes open business payments), `TransactionGate.enforce(rail="p2p", counterparty_key="business:<id>")`.
+  - Business limits (B10): received today (Lagos day) plus open payments plus the amount within `business_daily_receive_limit`; balance plus open plus the amount within the balance limit. Checked unlocked, then again under `FOR UPDATE` on `business_accounts` until the row commits. A breach is 422 `RECIPIENT_CANNOT_RECEIVE`.
+  - One commit writes the payer's `p2p_sent` transaction (pending, counterparty `business:<id>`) and the `business_payments` row (`pending`). Then one Anchor book transfer, payer deposit account to business deposit account, reference `<tx ref>-m`; it is never sent twice. A lost answer marks the row `submitted` and it is looked up by reference.
+  - On `COMPLETED`, one commit: payer mirror debit (`ForcedDebit.anchor_mirror`, key `business_payment:<row>`), business ledger `credit` (source `merchant_qr`), business side fact, row `completed`, transaction `success`. A mirror short locks the payer's spending (as cards).
+  - Failure fails the row and the transaction; nothing is credited.
+- **Sweeper** (`sweep_business_payment_rows`, every minute): due `pending`/`submitted` rows (SKIP LOCKED): look up by reference; absent 3 times and older than 10 minutes fails the row as `absent`; such a row is looked up hourly for 24 hours and reopened if it turns up; ops alert after 1 hour stuck.
+- **Webhook** (`anchor_events.handle_book_transfer`): a book transfer matching a business payment is applied by the business service and returns before the P2P planner, so it can never be settled as a P2P credit to a wallet.
+- **In flight**: `AnchorMoneyService.in_flight_outbound_total` includes the payer's open business payments, so the same money cannot be promised twice across P2P, bank, card and business.
+- **Facts**: the payer fact through `TransactionService.create(counterparty=business_counterparty(...))`; the business fact in `business_payment_facts` (keyed by ledger entry: payer transaction, counterparty, owner payment flag, device, IP). An owner paying their own business sets `owner_payment` on the row and the fact (the AML rule reads it in B6).
+- **Merchant request QRs**: `qr_payment_requests.business_id` (nullable); `POST /scan/request-code` with `merchant: true`; claimed once, like personal requests.
+- Rejected alternatives: reusing the P2P book transfer purpose (its settle path credits the recipient's **wallet**); a `TransactionFlag` for owner payments (needs an admin `set_by`); a ledger row on a user transaction for the business side (the business has no user transaction).
+
+### What's involved
+| Area | Files |
+|---|---|
+| Service | `app/services/business_payment_service.py` (new) |
+| QR | `app/services/scan_code.py`, `app/services/scan_to_pay_service.py`, `app/schemas/scan_to_pay.py`, `app/api/v1/endpoints/scan_to_pay.py` (`GET /transfers/scan/merchant-code`, `POST /transfers/scan/merchant-code/reset`) |
+| Pay route | `app/api/v1/endpoints/transfers.py`, `app/services/p2p_errors.py` (`RECIPIENT_CANNOT_RECEIVE`), `app/services/qr_errors.py` (`MERCHANT_NOT_AVAILABLE`), `app/services/p2p_recipient_service.py` (`biz` claim refused) |
+| Money | `app/services/anchor_money_service.py` (in flight), `app/services/anchor_events.py` (webhook routing), `app/services/transaction_facts_service.py` (`business_counterparty`) |
+| Anchor | `app/integrations/anchor/business.py` (book transfer methods on the protocol), `fake_business.py` (book transfers, hold, settle, fail) |
+| Worker | `app/workers/tasks/business_tasks.py`, `app/workers/celery_app.py` (beat `sweep-business-payments-every-minute`) |
+| Model, migration | `app/db/models/business_payment.py` (`business_payments`, `business_payment_facts`), `QrPaymentRequest.business_id`; `alembic/versions/202612250006_business_merchant_payments.py` |
+| Tests | `tests/business/test_business_merchant_qr.py`, `tests/pg/test_business_payment_concurrency.py`, `tests/services/test_scan_code.py` (one example byte changed: `M` is now merchant) |
+| Docs | FE guide section "Merchant QR and paying a business (Task B8)", captures `docs/fe-integration-captures/business/merchant/` |
+
+### Verification
+- `tests/business/test_business_merchant_qr.py` (18): the plan's 11 B8 tests, B6's `test_merchant_payment_writes_both_facts`, plus a merchant ref refused for requests and favourites, pending then settled, a lost answer looked up and not resent, a refused transfer crediting nothing, a never sent row failed as absent, and a webhook applied as a business payment and not P2P.
+- `tests/pg/test_business_payment_concurrency.py` (Postgres): two payers racing at the receive limit, one passes; checked to fail with the account row lock removed.
+- Neighbours (bounded): scan to pay API, scan code, P2P send, book P2P webhooks, B7 accounts, KYB, facts, recipient service, in flight reconcile, book sweep, pockets, AML tasks, P2P money service: all passed.
+- Migration `202612250006`: one head, upgrade, downgrade, upgrade on a scratch Postgres; no model drift on the new tables.
+- Opus review: one blocking finding fixed (the fake business client paired with a real money client would have debited real payers' mirrors with no money moving: `pay` now refuses with 503 `PAYMENTS_UNAVAILABLE`, `test_fake_business_client_refused_with_real_money_client`, checked to fail without the guard); a REVERSED transfer after completion now raises an ops alert (`test_reversal_after_complete_alerts`); nits applied (rollback before a refused limit re check frees the account lock; the found after absent alert names a merchant request that may have been paid twice). The review found no path from business money to a personal wallet.
+- Live captures: 20 calls against the app in process with the fake partner (`[B8-NN]`).
+
+### Operate / roll back
+- Off unless `business_enabled` and `business_qr_enabled` are both on. The sweeper runs every minute whatever the switches say (it only touches open rows).
+- **Fake mode:** with `business_anchor_mode` = `fake` (the default) a payment only goes through when the money client is the money fake too (local, tests, captures). Where the money client is real (staging, production) `POST /transfers/p2p` to a business answers 503 `PAYMENTS_UNAVAILABLE` and writes nothing, so no payer is ever debited for money that did not move. Business payments on staging therefore wait for B10's real client.
+- Ops alerts (`[Timpbills ops] Business payments: ...`): stuck over an hour, mismatch between our row and Anchor's answer, mirror short, found after absent (follows Anchor on its own), completed at Anchor after we failed it and reversed after we completed it (both need a hand reconcile). Each names the row id; check Anchor by the row's `reference` before touching anything.
+- Roll back: switch `business_qr_enabled` off (codes resolve inactive at once); revert the PR; the downgrade drops both tables and the request column. Do not downgrade while rows are `pending` or `submitted`.
+
+### Follow-ups
+- B6 (waiting for AML Tasks 8, 10, 11): rules reading `business_payment_facts` (owner payment, structuring), CTR, freezing the business on suspension.
+- Pushes to the payer and the owner for business payments (none yet).
+- A reversal after completion is only alerted: nothing gives the money back on our side automatically (needs payouts or an admin adjustment flow).
+- A merchant request QR can be paid twice if its first payment failed as absent and later turned up (short window; the alert names the request).
+- B10 staging run with the real business client: book transfer into a `CURRENT` account, webhook shape, timings.
 

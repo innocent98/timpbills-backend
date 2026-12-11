@@ -341,6 +341,79 @@ After money came in [B7-05] (the money was recorded by a script standing in for 
 
 **Polling.** On the business home only: if `GET /me` says `verified`, refresh it every minute or two while the screen is open; once `active`, load `/account`. Refresh `/account` when the screen opens and on pull to refresh.
 
+## Merchant QR and paying a business (Task B8)
+An `active` (or `under_review`) business gets a **merchant QR**. Anyone scanning it pays the **business account**, never the owner's personal wallet. Paying uses the same screens and the same `POST /transfers/p2p` as paying a person; only the scan answer differs. Behind the switch `business_qr_enabled` (default off) as well as `business_enabled`.
+
+All `/transfers/*` routes need the usual auth, `X-App-Version` / `X-App-Platform`, and the Anchor rollout, as today. Paying also needs `X-Pin-Token` and `Idempotency-Key`, exactly as P2P.
+
+### Owner: `GET /api/v1/transfers/scan/merchant-code`
+No body. 200 [B8-01]:
+```json
+{"success": true, "data": {"kind": "merchant", "code": "AQCP5DbgaBHS9xXiEO6rLDslHqWSgxtn9llZetJHFduMslsJ", "qr_text": "https://timpbills.com/pay/AQCP5DbgaBHS9xXiEO6rLDslHqWSgxtn9llZetJHFduMslsJ", "business_id": "f43b0975-0caf-4b13-9c13-e174916f9b6c", "business_name": "Placeholder Traders Ltd", "verified_business": true}, "error": null}
+```
+Render `qr_text` as the QR. The code is the same every time until it is reset (it never expires on its own).
+
+### Owner: `POST /api/v1/transfers/scan/merchant-code/reset`
+No body. Same shape as above with a **new** `code` [B8-02]. The old code stops working at once: scanning it answers `QR_CODE_INACTIVE` [B8-13]. At most 5 resets a day, then 429 `QR_RESET_LIMIT` as for the personal code (code and tests; not captured).
+
+### Owner: a request QR for a set amount
+`POST /api/v1/transfers/scan/request-code` with `"merchant": true` [B8-06]:
+```json
+{"amount": "700.00", "merchant": true}
+```
+200:
+```json
+{"success": true, "data": {"id": "4760ea46-ad24-4f61-8457-71b985b1ca33", "kind": "request", "code": "AQw36TOiVdjENNDDWqoD6hXpPL_WUATAXvsIpku_BLt5og", "qr_text": "https://timpbills.com/pay/AQw36TOiVdjENNDDWqoD6hXpPL_WUATAXvsIpku_BLt5og", "name": "Adaeze Verified", "business_name": "Placeholder Traders Ltd", "merchant": true, "amount": "700.00", "status": "pending", "expires_at": "2026-12-11T12:58:39Z", "paid_at": null, "payer_name": null}, "error": null}
+```
+`GET /transfers/scan/requests/{id}` after it is paid [B8-09]: `"status": "paid"`, `"paid_at": "2026-12-11T12:43:39.581939Z"`, `"payer_name": "Bola Payer"`, the rest the same. Single use: paying it again answers 409 `QR_REQUEST_PAID` "This request has already been paid." [B8-10].
+
+### Payer: `POST /api/v1/transfers/scan/resolve`
+Same call as for a person, `{"code": "..."}`. A merchant code answers 200 [B8-03]:
+```json
+{"success": true, "data": {"recipient_ref": "PLACEHOLDER_RECIPIENT_REF", "business_name": "Placeholder Traders Ltd", "verified_business": true, "kind": "merchant", "amount": null, "code_expires_at": null, "request_id": null, "expires_in": 600}, "error": null}
+```
+A merchant request code [B8-07]: `"kind": "request"`, `"amount": "700.00"`, `"code_expires_at": "2026-12-11T12:58:39Z"`, `"request_id": "4760ea46-..."`, the same `business_name` and `verified_business: true`.
+
+### Payer: `POST /api/v1/transfers/p2p`
+Unchanged body [B8-04]:
+```json
+{"recipient_ref": "PLACEHOLDER_RECIPIENT_REF", "amount": "1500.00", "narration": "Two bags of rice"}
+```
+200:
+```json
+{"success": true, "data": {"reference": "202612111343TMPT2634a9DABR2Z8RYA", "status": "success", "amount": "1500.00", "recipient_name": "Placeholder Traders Ltd", "narration": "Two bags of rice", "created_at": "2026-12-11T12:43:39.380393Z"}, "error": null}
+```
+The business account balance goes up by the amount [B8-05]. `status` can also be `pending` [B8-11] (the bank has not confirmed yet). Replaying the **same** `Idempotency-Key` returns the current state: after it settled the same reference came back `"status": "success"` [B8-12]. Treat `pending` exactly as a pending P2P send: show "Processing", refresh the transaction, do not let the user pay again.
+
+### Errors
+| When | Status | `code` | `message` (as returned) | Capture |
+|---|---|---|---|---|
+| Owner has no business that can take payments (no business, not yet active, suspended, account not open or frozen) | 404 | `MERCHANT_NOT_AVAILABLE` | Your business cannot take payments yet. | B8-18 |
+| `business_qr_enabled` off (owner side) | 403 | `QR_BUSINESS_UNAVAILABLE` | Business QR is not available yet. | B8-19 |
+| Scan of a reset, switched off, frozen or suspended business code | 400 | `QR_CODE_INACTIVE` | This code is no longer active. | B8-13, B8-16, B8-20 |
+| Business went unpayable between scan and pay | 404 | `RECIPIENT_NOT_FOUND` | We could not find a Timpbills account that can receive money with these details. | B8-17 |
+| Payment would take the business over its daily receive or balance limit | 422 | `RECIPIENT_CANNOT_RECEIVE` | This business cannot receive this amount right now. Try a smaller amount or try again later. | B8-15 |
+| Request QR already paid | 409 | `QR_REQUEST_PAID` | This request has already been paid. | B8-10 |
+| Business payments not live with our partner yet (staging and production until B10) | 503 | `PAYMENTS_UNAVAILABLE` | as P2P | tests only |
+| Payer side refusals (PIN, limits, balance, gate, busy) | as P2P today | same codes as P2P | | tests only |
+
+### Field traps
+- **The scan answer has no `name` for a business.** A person's resolve has `name`; a merchant's has `business_name` and `verified_business: true` instead. Branch on `business_name` (or `kind == "merchant"`, but a merchant **request** has `kind: "request"`, so `business_name` is the one test that works for both).
+- **The owner's request view has both `name` (the owner) and `business_name`.** On a merchant request show `business_name`; `name` is there only because the shape is shared with personal requests.
+- **`recipient_name` in the pay answer is the business's registered name**, not a person.
+- **`merchant` is `false`** on personal requests and `true` on business ones; old app builds can ignore it.
+- **A merchant `recipient_ref` only pays.** It cannot be used to make a money request or a favourite (404 `RECIPIENT_NOT_FOUND`).
+
+### UX the FE must surface
+1. **Show the verified mark and the registered name before the PIN.** That is the only thing telling the payer whom they pay. Never show the owner's personal name on the payer side.
+2. **Money goes to the business, not the owner.** On the owner's side, a payment raises the business account balance (`GET /businesses/{id}/account`), never the personal wallet. Do not show business payments in the personal wallet history as money in.
+3. **An owner can pay their own business.** It works (the backend flags it for review); don't block it in the app.
+4. **`RECIPIENT_CANNOT_RECEIVE` is not the payer's fault.** Say the business cannot take this amount now, and offer a smaller amount; don't suggest topping up.
+5. **Resetting the code breaks every printed QR at once.** Before reset, warn: "Your old QR code will stop working. Print or share the new one."
+6. **No pushes yet** for a business payment received or sent; refresh the account and transaction screens on open.
+
+**Polling.** After a `pending` payment, refresh the payer's transaction like a pending P2P send (every few seconds for a minute, then on open). The owner's business home: refresh `/account` on open and on pull to refresh.
+
 ## State machine
 | `status` | Meaning for the user | App shows | `can_edit` | `can_submit` |
 |---|---|---|---|---|
@@ -489,6 +562,7 @@ A **different** admin with `business.approve_pep.approve` approves it in the inb
 7. **A sanctions decision blocks approval.** After `sanctions`, the only path is reject (B6 will reject automatically and open an AML case).
 
 ## Caveats
+- **Merchant captures (B8) used the fake partner** for the business book transfer, with the money side also the fake. Where the money side is the real partner but the business side is still the fake (staging and production until B10), paying a business answers **503 `PAYMENTS_UNAVAILABLE`** and nothing is written: that is the backend refusing to debit a payer for money the fake cannot move (code and tests, not captured). The pending capture was made by telling the fake to answer PENDING and running the sweep step by script; the real partner's timings and webhook path are **NOT verified against Anchor**.
 - Anchor was the fake client. The real required documents, their descriptions and any Anchor side failure (503 `BUSINESS_UNAVAILABLE`) are **NOT verified against Anchor**; the staging run in B10 checks them.
 - Admin captures used the fake partner and a script in place of the Celery worker, the admin sign in screens and the screening provider (B6); see the captures README.
 - Account captures used the fake partner; the account was opened by the script running the sweep step, and the balance capture's money was recorded by a script (B8 not built). The real partner's account numbers and balances are **NOT verified against Anchor**.
@@ -564,3 +638,15 @@ A **different** admin with `business.approve_pep.approve` approves it in the inb
 | B7: someone else's business 404, switched off 403 | yes | B7-21, B7-31 |
 | B7: `account_number_masked` just `******`, `status` `frozen` or `closed` | no (tests and code) | |
 | B7: real partner account number and balance | **no** (fake partner) | |
+| B8: owner merchant code and reset; old code inactive | yes | B8-01, B8-02, B8-13 |
+| B8: resolve a merchant code: registered name, verified mark, no personal name | yes | B8-03 |
+| B8: pay a business; business account balance up | yes (fake partner) | B8-04, B8-05 |
+| B8: merchant request QR, paid once, second pay 409 | yes (fake partner) | B8-06 to B8-10 |
+| B8: pending then settled; same key replay shows `success` | yes (fake told to hold; sweep run by the script) | B8-11, B8-12 |
+| B8: over the business receive limit 422 | yes (limit set in the database) | B8-15 |
+| B8: frozen account: scan inactive, pay 404 | yes (status set in the database) | B8-16, B8-17 |
+| B8: no business 404, switched off 403 and inactive | yes | B8-18, B8-19, B8-20 |
+| B8: payer limits and gate count business payments | no (tests) | |
+| B8: 503 `PAYMENTS_UNAVAILABLE` while the business side is fake and the money side real | no (tests) | |
+| B8: lost answer looked up, never sent twice; absent row failed | no (tests) | |
+| B8: business payment through the real partner's webhook | **no** (fake partner; tests cover routing) | |

@@ -1,0 +1,30 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/transfers/scan/requests/4760ea46-ad24-4f61-8457-71b985b1ca33",
+    "headers": {
+      "Authorization": "<placeholder>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "4760ea46-ad24-4f61-8457-71b985b1ca33",
+        "kind": "request",
+        "code": "AQw36TOiVdjENNDDWqoD6hXpPL_WUATAXvsIpku_BLt5og",
+        "qr_text": "https://timpbills.com/pay/AQw36TOiVdjENNDDWqoD6hXpPL_WUATAXvsIpku_BLt5og",
+        "name": "Adaeze Verified",
+        "business_name": "Placeholder Traders Ltd",
+        "merchant": true,
+        "amount": "700.00",
+        "status": "paid",
+        "expires_at": "2026-12-11T12:58:39Z",
+        "paid_at": "2026-12-11T12:43:39.581939Z",
+        "payer_name": "Bola Payer"
+      },
+      "error": null
+    }
+  }
+}

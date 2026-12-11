@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transfers/p2p",
+    "headers": {
+      "Authorization": "<placeholder>",
+      "X-Pin-Token": "<placeholder>",
+      "Idempotency-Key": "a66889e3-b7c6-4c8b-9a1b-f4b5c3046d34"
+    },
+    "json": {
+      "recipient_ref": "PLACEHOLDER_RECIPIENT_REF",
+      "amount": "700.00"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "QR_REQUEST_PAID",
+        "message": "This request has already been paid.",
+        "details": null
+      }
+    }
+  }
+}
