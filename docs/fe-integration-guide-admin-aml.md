@@ -216,6 +216,7 @@ the result row with `"resolution": "confirmed"`, `resolved_by`, `resolved_at` an
 | 422 | `WATCHLIST_INVALID` | e.g. `Enter an account number of 6 to 20 digits.`, `details.field` names the field | bad value, kind, list type or note (04) |
 | 409 | `WATCHLIST_ENTRY_EXISTS` | `That value is already on the watch list.` | value already listed (09) |
 | 404 | `WATCHLIST_ENTRY_NOT_FOUND` | `Entry not found` | remove an unknown id (21) |
+| 403 | `BREAK_GLASS_NOT_ALLOWED` | `This request always needs a different admin to approve it.` | approving your own watch list removal with break-glass. Not captured: from `test_watchlist_edit_needs_approval` |
 | 400 | `INVALID_FILTER` | `Invalid outcome` (`details.field`) | bad list filter (13) |
 | 409 | `SCREENING_NOT_OPEN` | `Only an open match can be resolved.` (`details.resolution`, `details.outcome`) | resolving twice (16) |
 | 422 | `VALIDATION_ERROR` | `Validation failed`, pydantic `details` list | resolution not `false_positive` or `confirmed` (17) |
@@ -236,8 +237,12 @@ letters.`, `Enter a phone number of at least 10 digits.`, `Enter a user id.`,
 - **`alert_id`** points at an AML alert (rule R13). The alert screens arrive with Task 7.
 - **`checked_by` is null** for automatic checks; it is set only for a manual check.
 - **Resolve does not release the held payment.** Release or block it in the Holds queue
-  (security guide section 14). `false_positive` on a customer's own match only stops NEW
-  payments from being held.
+  (security guide section 14). `false_positive` stops NEW holds for that entry and that same
+  subject only (customer or recipient); the entry still holds everyone else. Not captured live:
+  from `test_false_positive_stops_repeat_holds_for_that_subject_only`.
+- **Removing an entry does not close open matches.** A customer's own open match keeps their
+  payments held until someone resolves it. After a removal, show the open matches that cite
+  the entry (`matches[].entry_id`) and prompt to resolve them.
 
 ### 1.5 UX instructions for the console
 
@@ -265,6 +270,7 @@ letters.`, `Enter a phone number of at least 10 digits.`, `Enter a user id.`,
 | Customer side refusal for that payment | Not captured here: same 423 as Task 6b | `transaction-holds/` captures |
 | Resolve confirmed, resolve twice refused, bad value | Yes (local app) | screening/15, 16, 17 |
 | Remove through approval | Yes (local app) | screening/18, 19, 20 |
+| Watch list beats an active payment review; airtime/data target phone matched | Not live; unit tested | `test_payment_review_does_not_hide_a_watchlist_hit`, `test_bill_target_phone_on_the_list_is_held` |
 | Onboarding screening after BVN | Not live: setting off by default, no provider; unit tested | `test_onboarding_screen_is_off_by_default_and_never_raises` |
 | Expired entry ignored | Not live; unit tested | `test_expired_entry_ignored` |
 | Staging | Not yet: routes deploy to staging when the PR merges | |

@@ -15,13 +15,16 @@
   `context="business"`); no second interface.
 - **Internal watch list** (`watchlist_entries`): names, bank accounts, phones, Timpbills users.
   Adding or removing needs two people (compliance asks, a super admin approves:
-  `watchlist.add` / `watchlist.remove` approval actions).
+  `watchlist.add` / `watchlist.remove` approval actions). Removal never allows break-glass
+  (`BREAK_GLASS_NOT_ALLOWED`): a lone admin must not be able to free a listed person.
 - **Screening evidence** (`screening_results`): one row per check, with outcome
   `clear | match | error` and, for a match, `resolution` `open → false_positive | confirmed`.
 - **The gate holds watch-listed payments.** `TransactionGate` step 1 (stored facts) now also
-  holds when the payer has an open or confirmed screening match, the payer is on the list, or
-  the recipient (account, user or name) is. The hold has `source = watchlist`,
-  `rule_code = R13` and appears in the existing Holds queue.
+  holds when the payer has an open or confirmed screening match, the payer (name, phone, user)
+  is on the list, or the recipient is: a bank account, a Timpbills user (their user id, phone
+  and BVN name), the resolved recipient name, or a bill's target phone (airtime and data pass
+  `counterparty_phone`). The hold has `source = watchlist`, `rule_code = R13` and appears in
+  the existing Holds queue.
 - **Rule R13 alert.** Every match raises a high alert through `AlertService.raise_alert`.
 - **Onboarding hook.** After a BVN pass, `kyc_service` calls `ScreeningService.screen_after_bvn`
   behind `aml_screening_enabled` (default off).
@@ -42,12 +45,21 @@ way to stop payments to accounts named by the police or Anchor before a paid pro
   HMAC `bank:<hash>`, so it matches `transaction_facts`; phone: new `phone_key`, HMAC of the
   last 10 digits) and a masked `display`. The approval payload is converted to that form at
   request time, so the approvals inbox never holds the raw value either.
-- **Names are normalised** (accents dropped, punctuation to spaces, lower case, words sorted):
-  "OKAFOR, John" = "john okafor". Exact match on that form; fuzzy matching is a follow-up for a
-  real provider (plan 4.7).
+- **Names are normalised** (NFKD; all marks and format characters such as zero width,
+  variation selectors and bidi controls dropped; Hangul fillers and the braille blank read as
+  spaces; common Cyrillic and Greek look-alikes mapped to Latin; punctuation to spaces; lower
+  case; words sorted): "OKAFOR, John" = "Jo\u200bhn Okаfor" = "john okafor". A letter from
+  another script that is not mapped stays a letter, never a word break. Exact match on that
+  form; fuzzy matching and a full Unicode TR39 skeleton come with a real provider (plan 4.7).
 - **Watch list = stored fact, fail closed.** A read error in the gate's watch list step refuses
   the payment with 503 `PAYMENTS_UNAVAILABLE`, like the other stored facts. It runs whatever the
   engine mode is: people curate it through approval.
+- **The watch list runs before a payment review** (Opus review). An active review used to
+  hold first, which hid the hit (no R13, no screening row) and let a review release pay a
+  listed recipient. Now only the release of a **watch list** hold skips the step.
+- **One savepoint for row, alert and hold.** If a concurrent request for the same payment
+  opened the hold first, this request's screening row and alert roll back, so no open match
+  is ever left without a hold.
 - **Provider = fail open.** A provider error at onboarding records `outcome = error`, sends an
   ops alert and never fails KYC.
 - **A released payment passes once.** A reviewer's release of a watch-list hold lets that exact
@@ -55,7 +67,9 @@ way to stop payments to accounts named by the police or Anchor before a paid pro
 - **Alert dedupe:** onboarding matches dedupe per subject and match set; payment matches once
   per payer, recipient and day (each payment still gets its own hold and screening row).
 - **Resolving a match does not release holds.** Holds are released or blocked in the Holds
-  queue. `false_positive` on a customer's own match stops new holds.
+  queue. `false_positive` stops new holds for that entry and that subject only: a customer
+  who shares a listed name is not held on every payment, while the entry still holds anyone
+  else, and another entry still holds them.
 
 ## What's involved
 | Area | Files |
@@ -65,14 +79,18 @@ way to stop payments to accounts named by the police or Anchor before a paid pro
 | API | `app/api/v1/endpoints/admin_aml.py` (6 routes), `app/api/v1/api.py` |
 | Migration | `alembic/versions/202612260001_aml_screening_watchlist.py` |
 | Settings | `aml_screening_enabled` (bool, false), `aml_screening_provider` (enum, `noop`); both changed through approval (`aml.rules.request` / `aml.rules.approve`) |
-| Tests | `tests/services/aml/test_screening.py` (14), `tests/api/test_admin_aml_watchlist.py` (5), route permission and audit tables |
+| Tests | `tests/services/aml/test_screening.py` (21), `tests/api/test_admin_aml_watchlist.py` (5), route permission and audit tables |
 | Docs | `docs/fe-integration-guide-admin-aml.md` section 1; captures `docs/fe-integration-captures/aml-admin-local/screening/` (21) |
 
 ## Verification
 - Named plan tests pass: `test_noop_provider_returns_no_matches_and_logs_result`,
   `test_watchlist_hit_raises_r13_and_holds`, `test_expired_entry_ignored`,
-  `test_watchlist_edit_needs_approval`; plus fail closed, normalised names, payer listed,
-  release once, false positive, onboarding off by default and swallowing errors.
+  `test_watchlist_edit_needs_approval`; plus fail closed, normalised names and invisible
+  characters, payer listed, P2P recipient phone and name, bill target phone, review does not
+  hide a hit, lost hold race leaves no row, release once, false positive per subject,
+  onboarding off by default and swallowing errors.
+- Reviews: automated security review (3 findings, fixed), Opus review (3 medium and 1 low
+  fixed; 2 low documented below).
 - Touched tests: 306 passed locally (screening, watch list API, admin permissions, admin audit
   log, transaction gate, KYC, approvals, settings). `ruff check app tests` clean.
 - Migration: one head; upgrade, downgrade, upgrade clean on scratch Postgres 15; `alembic
@@ -92,4 +110,7 @@ way to stop payments to accounts named by the police or Anchor before a paid pro
 - Task 8 opens a case from an R13 match and raises the risk rating on `confirmed`.
 - Fuzzy name matching and date of birth checks arrive with a real provider (after Anchor Q6).
 - A watch list hit on a business officer (B6) uses `screen_subject`; B6 decides what it holds.
-- Removing an entry does not resolve existing open matches; compliance resolves them.
+- Removing an entry does not resolve existing open matches; compliance resolves them (a
+  customer's own open match keeps holding until it is resolved). Deliberate: a person decides.
+- Account entries match the account number at any bank (the 6a `bank_key` has no bank code).
+  This can only over-hold, never miss; adding an optional bank code is a follow-up.
