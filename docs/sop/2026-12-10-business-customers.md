@@ -6,11 +6,13 @@
 
 | Task | Branch | PR | State |
 |---|---|---|---|
-| B1 Models, migration, flags, officer id encryption | `feature/business-models` | #153 | PR open, not merged |
-| B2 Anchor business client and fake | `feature/business-anchor-client` | #155 | PR open, not merged (stacked on #153) |
-| B3 Onboarding API | `feature/business-onboarding-api` | #159 | PR open, not merged (stacked on #155) |
-| B4 KYB with Anchor, webhooks, sweeper | `feature/business-kyb-state` | #161 | PR open, not merged (stacked on #159) |
-| B5 Admin review API and permissions | `feature/business-admin-review` | #165 | PR open, not merged (stacked on #161) |
+| B1 Models, migration, flags, officer id encryption | `feature/business-models` | #153 | Merged to develop (95504de1) |
+| B2 Anchor business client and fake | `feature/business-anchor-client` | #155 | Merged to develop (b51a4079) |
+| B3 Onboarding API | `feature/business-onboarding-api` | #159 | Merged to develop (0009b96d) |
+| B4 KYB with Anchor, webhooks, sweeper | `feature/business-kyb-state` | #161 | Merged to develop (f7e130e9) |
+| B5 Admin review API and permissions | `feature/business-admin-review` | #165 | Merged to develop (34cb26b5) |
+| B6 AML additions | `feature/business-aml` | none | **Waiting** for AML Tasks 8, 10, 11 (lead 12, 2026-12-11: no stubs) |
+| B7 Business account and ledger | `feature/business-accounts` | PR pending | PR open, not merged |
 
 ---
 
@@ -290,4 +292,55 @@ Rejected alternatives: calling `send_to_anchor` inside the approve request (a sl
 - A lost Celery enqueue has no automatic backstop: the console shows `kyb_send_queued: false` and the reviewer approves again.
 - Open decisions carried (not blocking): K2 dual role officers as two Anchor entries; `OWNERSHIP_OVER_100` allowed transiently after verification.
 - Rebase note: the stack's admin pin tables (GOLDEN, WRITE_CASES) will need the routes develop added since; resolve at re chain time.
+
+---
+
+## B7: Business account opening and receive only ledger
+
+### What shipped
+A verified business gets its own Anchor `CURRENT` account, opened by the backend, mirrored in `business_accounts` with an append only, receive only ledger; the owner can read it at `GET /api/v1/businesses/{id}/account`. Branch `feature/business-accounts`, migration `202612250005`.
+
+### Why
+Decision B8: a business's money lives in its own account and ledger, never in the owner's personal wallet. Decision B9: this framework only receives. Task B8 (merchant QR) needs an account to pay into and a ledger function to record each payment.
+
+### How
+- **Opening** (`BusinessAccountService.open_account`): only for `verified`. A committed claim (`businesses.account_open_started_at`, `UPDATE ... RETURNING`, 10 minute TTL) means no row lock is held across Anchor calls and two workers never both call Anchor. The time written is the claim's token: a worker only clears its own claim, so one that outlived the TTL cannot free a claim another worker took over; if two accounts still land, the second is not dropped silently (ops alert `business_account_duplicate_at_anchor` with both ids). Adoption prefers an `ACTIVE` account. Anchor's list of the customer's accounts is read **before** creating one, so a create that timed out but landed is adopted, not repeated (two accounts at Anchor raise an ops alert). Then the account row is written and the business moves `verified -> active` (event `account_opened`, actor `system`). Any Anchor failure releases the claim and leaves the business `verified`.
+- **Triggers**: the 15 minute business sweep (`open_due`, the backstop), the KYB webhook handler, and the Celery KYB send task, each right after the KYB status is applied. The KYB state machine itself is unchanged.
+- **Ledger** (`credit`): one `in` entry per paying transaction (unique `payer_transaction_id`) and the mirror balance raised by the same amount, under the `business_accounts` row lock, in the caller's transaction. A replay returns the first entry; the same transaction with other details raises. Money already at Anchor is recorded even if the account was frozen meanwhile. Only source `merchant_qr` exists.
+- **Reconcile** (`reconcile_business_ledgers`, nightly 03:41 UTC): mirror vs `sum(ledger)` read in one statement (a credit landing mid run is not a false alarm), then Anchor's ledger balance vs mirror (skipped for 10 minutes after a credit). No transaction is held open across the Anchor calls. A mismatch raises an ops alert (`business_ledger_drift`, `business_anchor_drift`, ids and kobo only); nothing is repaired automatically. It runs whatever the switches say. It also fills in a masked number that was unknown at opening.
+- **No money out** (B9): no route, service function or code path lowers a business balance; `test_no_money_out_path_exists` pins the routes, the service's public names and a source scan, and the ledger CHECK refuses `direction = 'out'`.
+- Rejected alternatives: opening inside `apply_kyb_status` (would change the B4 state machine and every B4 test that ends `verified`); a Redis lock for the claim (the B4 claim column pattern is DB only and testable on Postgres); holding the business row lock across the Anchor create.
+
+### What's involved
+| Area | Files |
+|---|---|
+| Service | `app/services/business_account_service.py` (new) |
+| Wiring | `app/workers/tasks/business_tasks.py` (sweep, send task, reconcile task), `app/services/business_events.py`, `app/workers/celery_app.py` (beat `reconcile-business-ledgers-daily`) |
+| Anchor | `app/integrations/anchor/business.py` (`get_account_numbers`, `get_balance` on the protocol, inherited from `AnchorClient`; `mask_account_number` public), `fake_business.py` (both, plus `credit_account` for tests) |
+| API | `GET /api/v1/businesses/{id}/account` in `app/api/v1/endpoints/businesses.py` |
+| Model, migration | `businesses.account_open_started_at`; `alembic/versions/202612250005_business_account_open.py` |
+| Tests | `tests/business/test_business_accounts.py`, `tests/pg/test_business_account_concurrency.py`; B4 and B5 tests that ended at `verified` after a webhook, sweep or send now end at `active` |
+| Docs | FE guide section "Business account (Task B7)", captures `docs/fe-integration-captures/business/account/` |
+
+### Verification
+- `tests/business/test_business_accounts.py` (18): the plan's `test_account_opened_only_after_verified`, `test_open_account_idempotent_after_timeout`, `test_ledger_append_only_and_balance_matches_sum`, `test_nightly_ledger_reconcile_alerts_on_drift`, `test_no_money_out_path_exists`, plus claim takeover, moved on while opening, Anchor KYC not complete, the three triggers, the endpoint, and the beat entry.
+- `tests/pg/test_business_account_concurrency.py` (Postgres): two opens make one account at Anchor; two concurrent credits keep balance equal to the ledger; a concurrent replay credits once. Each was checked to fail with its guard removed (the claim, the account row lock, the replay check).
+- Opus review: nothing blocking; 3 should fixes applied with tests (reconcile reads mirror and ledger in one statement; claim token on release plus a duplicate alert; the race test asserts the winner and the loser); nits applied (adopt an active account, replay check covers source and transfer id, no idle transaction in reconcile).
+- Neighbours: all of `tests/business/` and the Anchor business client and fake tests (168 passed); admin permission, contact masking, pocket task pins.
+- Migration `202612250005`: one head, upgrade, downgrade, upgrade on a scratch Postgres.
+- Live captures: 7 calls against the app in process with the fake partner (`[B7-NN]`).
+
+### Operate / roll back
+- Nothing runs while `business_enabled` is off, except the nightly reconcile (which only reads, and has nothing to read until an account exists).
+- An ops alert `business_ledger_drift` or `business_anchor_drift` needs a human: compare the ledger rows with Anchor's account statement; never edit `balance` by hand without a ledger reason.
+- A business stuck `verified`: check `account_open_started_at` and the logs (`business account: open failed`); the next sweep retries after the claim TTL.
+- Roll back: revert the PR; the migration downgrade drops only the claim column.
+
+### Follow-ups
+- B6 (waiting for AML Tasks 8, 10, 11): freezing the business account on suspension (`compliance_frozen_at`), risk, screening.
+- B8: the merchant QR payment calls `credit`; the business receive limits (B10) are checked there.
+- No push or inbox message to the owner when the account opens.
+- `business_anchor_drift` also fires every night for money that reached the Anchor account outside this ledger (a direct bank transfer to the real account number, a fee). Expected until payouts and statements exist: ops should read it as "money at Anchor we have not recorded".
+- `open_due` takes the 50 oldest verified businesses; one that keeps failing stays at the head. Only matters with more than 50 failing at once.
+- Anchor's real account number arrives by `accountNumber.created`; we read it with `get_account_numbers` and keep only the last 4. Not checked against Anchor (fake partner, K6).
 

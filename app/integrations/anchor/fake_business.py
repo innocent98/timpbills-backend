@@ -49,7 +49,7 @@ from app.integrations.anchor.business_schemas import (
 )
 from app.integrations.anchor.client import FREEZE_REASONS
 from app.integrations.anchor.errors import AnchorError, AnchorKycRequired
-from app.integrations.anchor.schemas import DepositAccount
+from app.integrations.anchor.schemas import AccountNumber, Balance, DepositAccount
 
 OUTCOMES: tuple[KybStatus, ...] = (
     "approved",
@@ -350,7 +350,10 @@ class FakeAnchorBusinessClient:
         last4 = f"{secrets.randbelow(10_000):04d}"
         row["accounts"].append(account_id)
         self._save(customer_id, row)
-        self._store.put(f"acc:{account_id}", {"frozen": False, "reason": None, "last4": last4})
+        self._store.put(
+            f"acc:{account_id}",
+            {"frozen": False, "reason": None, "last4": last4, "balance_kobo": 0},
+        )
         self.calls.append(("create_current_account", account_id))
         return BusinessDepositAccount(
             id=account_id,
@@ -372,6 +375,28 @@ class FakeAnchorBusinessClient:
         if acc is None:
             raise _not_found("Account")
         return acc
+
+    async def get_account_numbers(self, deposit_account_id: str) -> list[AccountNumber]:
+        acc = self._account(deposit_account_id)
+        return [
+            AccountNumber(
+                account_number=f"000000{acc['last4']}",
+                account_name="FAKE BUSINESS ACCOUNT",
+                bank_name="FAKE BANK",
+                bank_code="000000",
+                status="ACTIVE",
+            )
+        ]
+
+    async def get_balance(self, account_id: str) -> Balance:
+        kobo = int(self._account(account_id).get("balance_kobo", 0))
+        return Balance(available_kobo=kobo, ledger_kobo=kobo, hold_kobo=0, pending_kobo=0)
+
+    def credit_account(self, account_id: str, amount_kobo: int) -> None:
+        """Money arriving at Anchor (a payment into the business account)."""
+        acc = self._account(account_id)
+        acc["balance_kobo"] = int(acc.get("balance_kobo", 0)) + amount_kobo
+        self._store.put(f"acc:{account_id}", acc)
 
     async def freeze_account(
         self, deposit_account_id: str, reason: str, *, freeze_reason: str = "OTHER"

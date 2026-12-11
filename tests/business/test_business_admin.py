@@ -497,7 +497,8 @@ async def test_approve_records_then_queues_send_and_task_sends(
     assert outcome == "sent"
     db.expire_all()
     b = db.get(Business, b.id)
-    assert b.status in ("kyb_submitted", "verified") and b.anchor_customer_id
+    # The fake answers at once; Task B7 then opens the account.
+    assert b.status in ("kyb_submitted", "verified", "active") and b.anchor_customer_id
     moved = (
         db.query(BusinessVerificationEvent)
         .filter_by(business_id=b.id, to_status="kyb_submitted")

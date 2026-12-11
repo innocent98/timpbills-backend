@@ -56,6 +56,11 @@ celery_app.conf.beat_schedule = {
         "task": "app.workers.tasks.business_tasks.sweep_business_kyb",
         "schedule": crontab(minute="*/15"),
     },
+    # Business Task B7: business account mirror vs its ledger and vs Anchor.
+    "reconcile-business-ledgers-daily": {
+        "task": "app.workers.tasks.business_tasks.reconcile_business_ledgers",
+        "schedule": crontab(hour=3, minute=41),
+    },
     # AML Task 5b: Anchor freeze must match the user's access state; alerts and
     # repairs a mismatch (e.g. unfrozen in the Anchor dashboard, or a failed call).
     "reconcile-anchor-freezes-daily": {

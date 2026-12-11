@@ -45,7 +45,12 @@ from app.integrations.anchor.business_schemas import (
 )
 from app.integrations.anchor.client import AnchorClient
 from app.integrations.anchor.errors import AnchorError, AnchorUnavailable
-from app.integrations.anchor.schemas import DepositAccount, redact_digits
+from app.integrations.anchor.schemas import (
+    AccountNumber,
+    Balance,
+    DepositAccount,
+    redact_digits,
+)
 
 T = TypeVar("T")
 AnchorBusinessMode = Literal["sandbox", "live"]
@@ -80,6 +85,9 @@ class AnchorBusinessApi(Protocol):
     async def start_kyb(self, customer_id: str) -> KybStarted: ...
     async def create_current_account(self, customer_id: str) -> BusinessDepositAccount: ...
     async def list_customer_deposit_accounts(self, customer_id: str) -> list[DepositAccount]: ...
+    # Task B7: inherited from ``AnchorClient`` on the real client.
+    async def get_account_numbers(self, deposit_account_id: str) -> list[AccountNumber]: ...
+    async def get_balance(self, account_id: str) -> Balance: ...
     async def freeze_account(
         self, deposit_account_id: str, reason: str, *, freeze_reason: str = "OTHER"
     ) -> bool: ...
@@ -351,7 +359,7 @@ class AnchorBusinessClient(AnchorClient):
             status=_str(attrs.get("status")) or "",
             account_type=_str(attrs.get("type")),
             # Keep only a masked form: anything with more than 4 digits is cut.
-            account_number_masked=_mask_account_number(masked),
+            account_number_masked=mask_account_number(masked),
         )
 
     async def _send_multipart(self, path: str, parts: dict[str, Any]) -> dict[str, Any]:
@@ -376,7 +384,7 @@ class AnchorBusinessClient(AnchorClient):
         raise AnchorError(r.status_code, detail)
 
 
-def _mask_account_number(value: str | None) -> str | None:
+def mask_account_number(value: str | None) -> str | None:
     if not value:
         return None
     digits = [c for c in value if c.isdigit()]
@@ -402,5 +410,6 @@ __all__ = [
     "AnchorBusinessClient",
     "AnchorBusinessMisconfigured",
     "business_customer_body",
+    "mask_account_number",
     "select_anchor_business_client",
 ]

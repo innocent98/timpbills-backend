@@ -1,4 +1,4 @@
-# FE integration guide: open a business profile (business customers, Tasks B3, B4 and B5)
+# FE integration guide: open a business profile (business customers, Tasks B3, B4, B5 and B7)
 
 Every body here is copied from a live call against the **local app** on 2026-12-10 (branch `feature/business-onboarding-api`, scratch Postgres and Redis). The captures are in `docs/fe-integration-captures/business/onboarding/`, cited as `[B3-NN]`, and their README explains the placeholders. Anchor was the **fake client** for the whole run: anything that depends on Anchor's real answers is marked **NOT verified against Anchor**. A staging pass follows after merge (Task B10). See the verification table at the end.
 
@@ -6,7 +6,9 @@ The KYB section (Task B4) cites `[B4-NN]` captures from `docs/fe-integration-cap
 
 The admin review section (Task B5) cites `[B5-NN]` captures from `docs/fe-integration-captures/business/admin/`, made the same day on branch `feature/business-admin-review` with the real admin routes; its README lists what was not from the API (admin sign in, the Celery worker, screening matches).
 
-Out of scope here: the business account and receiving money (B7), and the merchant QR (B8). This guide grows as those ship.
+The business account section (Task B7) cites `[B7-NN]` captures from `docs/fe-integration-captures/business/account/`, made on 2026-12-11 on branch `feature/business-accounts` with the real route; its README lists what a script did in place of steps not built yet (compliance approval, the 15 minute sweep, the B8 payment).
+
+Out of scope here: the merchant QR and paying a business (B8). This guide grows as it ships.
 
 ## What the feature is (app terms)
 - **Open a business profile.** A verified Timpbills user registers their business: its details, the people who run it and own it, and its CAC documents. They then submit it for review.
@@ -303,6 +305,42 @@ After a refusal the business is `rejected` and there is always exactly one reaso
 ```
 Codes the app may get: `DOCUMENT_NOT_ACCEPTED`, `DETAILS_DO_NOT_MATCH`, `REGISTRATION_DETAILS`, `OFFICER_DETAILS`, `OWNERSHIP_DETAILS`, `ADDRESS_DETAILS`, `OTHER_DETAILS` (also used when our partner asks for details again), and `BUSINESS_NOT_APPROVED`. Show `message`; use `code` only to pick an icon or jump to the right step. After the owner resubmits, `review_reasons` is `[]` again [B5-103].
 
+## Business account (Task B7)
+A verified business gets its **own account**, kept apart from the owner's personal wallet. It only **receives** money (from the merchant QR, Task B8); nothing in the app can move money out of it yet. The backend opens it on its own once our partner approves the business: the business goes `verified` and then `active` without the user doing anything, normally within 15 minutes (straight away when the partner answers at once).
+
+### `GET /api/v1/businesses/{id}/account`
+Auth, switch and eligibility exactly as the other business routes. No body.
+
+**Not open yet** (the business is `verified`, or anything before it) [B7-02]:
+```json
+{"success": false, "data": null, "error": {"code": "BUSINESS_ACCOUNT_NOT_OPEN", "message": "Your business account is not open yet.", "details": null}}
+```
+status **404**.
+
+**Open** [B7-04], status 200:
+```json
+{"success": true, "data": {"account": {"id": "3cb25687-ce2e-4056-8cd4-025faef4e231", "account_number_masked": "******3386", "currency": "NGN", "balance": "0.00", "status": "active", "opened_at": "2026-12-11T12:18:29.954880+00:00"}}, "error": null}
+```
+After money came in [B7-05] (the money was recorded by a script standing in for B8, see the captures README): `"balance": "2500.00"`, everything else the same.
+
+| Field | Notes |
+|---|---|
+| `id` | our id for the account (not a bank account number) |
+| `account_number_masked` | always `******` plus the last 4; the full number is never returned. It can be just `******` for a short time when our partner has not sent the number yet (tests; **NOT captured live**) |
+| `currency` | always `"NGN"` |
+| `balance` | string, 2 decimals, naira |
+| `status` | `active`, `frozen` or `closed` (only `active` reached live) |
+| `opened_at` | ISO 8601, UTC |
+
+**Errors**: someone else's business id answers 404 `BUSINESS_NOT_FOUND` like a missing one [B7-21]; switched off answers 403 `FEATURE_DISABLED` [B7-31].
+
+**Traps**
+- **`GET /businesses/me` does not include the account.** Call `/account` when `status` is `active`, `under_review` or `suspended`; for `verified` expect `BUSINESS_ACCOUNT_NOT_OPEN` and show "Setting up your business account" [B7-01, B7-02, B7-03].
+- **Business money is not wallet money.** Never add `balance` to the personal wallet balance, and never offer "send" or "withdraw" from it: there is no such route (B9).
+- **404 has two codes here.** `BUSINESS_ACCOUNT_NOT_OPEN` means "wait"; `BUSINESS_NOT_FOUND` means the id is wrong.
+
+**Polling.** On the business home only: if `GET /me` says `verified`, refresh it every minute or two while the screen is open; once `active`, load `/account`. Refresh `/account` when the screen opens and on pull to refresh.
+
 ## State machine
 | `status` | Meaning for the user | App shows | `can_edit` | `can_submit` |
 |---|---|---|---|---|
@@ -313,8 +351,8 @@ Codes the app may get: `DOCUMENT_NOT_ACCEPTED`, `DETAILS_DO_NOT_MATCH`, `REGISTR
 | `kyb_submitted`, `kyb_manual_review` | with our partner | "We are reviewing your business" | no | no |
 | `awaiting_documents` | our partner needs a document again | the documents in `missing`, upload only [B4-02] | no | no |
 | `kyb_rejected` | never shown: moves straight back to `in_review` [B4-61] | as `in_review` | no | no |
-| `verified` | approved, account being opened (B7) | business home | no [B4-05] | no |
-| `active` | approved and live | business home | yes | no |
+| `verified` | approved, account being opened (B7), normally within 15 minutes | "Setting up your business account"; `/account` answers `BUSINESS_ACCOUNT_NOT_OPEN` [B7-02] | no [B4-05] | no |
+| `active` | approved, account open | business home with the account [B7-03, B7-04] | yes | no |
 | `under_review` | approved, a change is being reviewed | business home with a "Changes under review" note; it still receives money | yes | no |
 | `suspended` | paused | "Your business is paused. Contact support." | no | no |
 | `closed` | closed | allow opening a new profile | no | no |
@@ -453,6 +491,7 @@ A **different** admin with `business.approve_pep.approve` approves it in the inb
 ## Caveats
 - Anchor was the fake client. The real required documents, their descriptions and any Anchor side failure (503 `BUSINESS_UNAVAILABLE`) are **NOT verified against Anchor**; the staging run in B10 checks them.
 - Admin captures used the fake partner and a script in place of the Celery worker, the admin sign in screens and the screening provider (B6); see the captures README.
+- Account captures used the fake partner; the account was opened by the script running the sweep step, and the balance capture's money was recorded by a script (B8 not built). The real partner's account numbers and balances are **NOT verified against Anchor**.
 - KYB captures used the fake partner. The real partner's document requests, timings and verified flags are **NOT verified against Anchor** (B10 staging run).
 
 ## Verification table
@@ -519,3 +558,9 @@ A **different** admin with `business.approve_pep.approve` approves it in the inb
 | B5: reject, owner view, cooldown | yes | B5-29, B5-171, B5-172 |
 | B5: send retried by Celery after a partner error, ops alert after 3 | no (tests cover the not approved and moved cases; retry timing not run) | |
 | B5: the real partner's answers after approve | **no** (fake partner) | |
+| B7: account not open while `verified` (404 `BUSINESS_ACCOUNT_NOT_OPEN`) | yes (fake partner) | B7-01, B7-02 |
+| B7: account opened, business `active` | yes (opened by the sweep step run by the script) | B7-03, B7-04 |
+| B7: balance after money in | yes (credit recorded by a script; B8 not built) | B7-05 |
+| B7: someone else's business 404, switched off 403 | yes | B7-21, B7-31 |
+| B7: `account_number_masked` just `******`, `status` `frozen` or `closed` | no (tests and code) | |
+| B7: real partner account number and balance | **no** (fake partner) | |
