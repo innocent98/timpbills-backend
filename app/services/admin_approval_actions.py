@@ -346,6 +346,16 @@ def _rule_execute(
         raise _rule_error(exc) from None
 
 
+# ----- watchlist.add / watchlist.remove (AML Task 10) ------------------------
+def _watchlist(name: str):
+    def call(*args):
+        from app.services.aml import watchlist_service  # noqa: PLC0415
+
+        return getattr(watchlist_service, name)(*args)
+
+    return call
+
+
 def _p(permission: str):
     return lambda payload: permission
 
@@ -432,6 +442,22 @@ ACTIONS: dict[str, ActionSpec] = {
         target=lambda p: ("card", p["card_id"]),
         view_permission="cards.freeze",
         allow_break_glass=False,
+    ),
+    # The internal watch list (plan 4.7, 4.8: compliance asks, a super admin
+    # approves). The payload holds the keyed hash and a masked value only.
+    "watchlist.add": ActionSpec(
+        request_permission=_p("aml.rules.request"), approve_permission=_p("aml.rules.approve"),
+        validate=_watchlist("validate_add"), execute=_watchlist("execute_add"),
+        summarize=_watchlist("summarize_add"),
+        target=lambda p: ("watchlist", p["value_key"][:64]),
+        view_permission="aml.work",
+    ),
+    "watchlist.remove": ActionSpec(
+        request_permission=_p("aml.rules.request"), approve_permission=_p("aml.rules.approve"),
+        validate=_watchlist("validate_remove"), execute=_watchlist("execute_remove"),
+        summarize=lambda p: {"entry_id": p["entry_id"], "kind": p["kind"], "display": p["display"]},
+        target=lambda p: ("watchlist", p["entry_id"]),
+        view_permission="aml.work",
     ),
     "admin.reset_2fa": ActionSpec(
         request_permission=_p("admins.manage"), approve_permission=_p("admins.approve"),
