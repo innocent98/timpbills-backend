@@ -10,7 +10,10 @@ transaction row, no debit, no Anchor call). Order:
    refused; an open hold on the same fingerprint is returned as is (a resend
    under a new idempotency key never makes a second hold, backend-gaps 20.1);
    a released hold lets exactly that fingerprint through once; otherwise an
-   active ``payment_reviews`` row holds the payment. A customer can never pass
+   active ``payment_reviews`` row holds the payment; then the watch list
+   (Task 10, ``aml.screening.ScreeningService.gate_check``): an open or
+   confirmed screening match on the payer, or a payer or recipient on the
+   watch list, holds it (``source = watchlist``, rule R13). A customer can never pass
    any of these with a step-up (``test_admin_hold_beats_customer_step_up``).
 2. **The customer's own step-up policy** (Night Shield, Large amount check,
    N18, ``customer_security_settings.CustomerStepUpPolicy``, always on): answers
@@ -414,6 +417,32 @@ class TransactionGate:
                     review_id=review.id,
                     now=now,
                 )
+            # The watch list and open screening matches (Task 10): stored
+            # facts, so a read error fails CLOSED like the rest of step 1.
+            from app.services.aml.screening import ScreeningService  # noqa: PLC0415
+
+            hit = ScreeningService.gate_check(
+                self._db,
+                user_id=user_id,
+                counterparty_key=counterparty_key,
+                counterparty_name=counterparty_name,
+                now=now,
+            )
+            if hit is not None:
+                decision = self._hold(
+                    user_id=user_id,
+                    rail=rail,
+                    amount=amount,
+                    fp=fp,
+                    counterparty_key=counterparty_key,
+                    counterparty_name=counterparty_name,
+                    source="watchlist",
+                    rule_code="R13",
+                    now=now,
+                )
+                if decision is not None:
+                    ScreeningService.attach_hold(self._db, hit.result_id, decision.hold_id)
+                return decision
 
         # 2. the customer's own step-up policy
         methods: set[str] = set()

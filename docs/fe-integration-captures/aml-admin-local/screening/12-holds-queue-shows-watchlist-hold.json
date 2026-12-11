@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/holds?kind=payment&status=pending",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "id": "6367fed8-c514-4b16-b3e5-4f0d5becc233",
+            "kind": "payment",
+            "reference": "HLD7FFCC03B99CAF052",
+            "user_id": "037352fa-daba-40e3-93f3-3a8bedcdb698",
+            "rail": "bank",
+            "amount": "25000.00",
+            "counterparty_key": "bank:44faf23fed9022fc900ba11790a89518",
+            "counterparty_name": "Listed Account Holder",
+            "source": "watchlist",
+            "rule_code": "R13",
+            "payment_review_id": null,
+            "status": "pending",
+            "release_state": null,
+            "created_at": "2026-12-11T12:47:55.989120+00:00",
+            "decided_at": null,
+            "decided_by": null,
+            "decision_reason": null,
+            "notify": null,
+            "release_expires_at": null,
+            "release_used_at": null
+          }
+        ],
+        "pending_payment_holds": 1
+      },
+      "error": null,
+      "request_id": "9ba8e86f697f47f3b6f80453fb7b4957"
+    }
+  }
+}
