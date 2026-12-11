@@ -14,6 +14,7 @@ an audited action. Nothing here is customer facing.
 from __future__ import annotations
 
 import html
+import re
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
@@ -348,13 +349,17 @@ def render_html(package: dict) -> str:
     return "".join(parts)
 
 
+# A goAML reference: letters, digits and simple separators only.
+_STR_REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ./_-]*")
+
+
 def record_str_filed(
     db: Session, *, actor: AdminUser, case_id: UUID | str, str_reference: str, request: Any = None
 ) -> AmlCase:
     """Type in the goAML reference after filing. Once only; allowed on a
     closed case (filing usually follows the decision). Flushes."""
     ref = (str_reference or "").strip()
-    if not 3 <= len(ref) <= 64:
+    if not 3 <= len(ref) <= 64 or not _STR_REF.fullmatch(ref):
         raise CaseError("STR_REFERENCE_INVALID", 422, "Enter the reference you got when filing.")
     case = CaseService.get(db, case_id, lock=True)
     if case.str_filed_at is not None:
