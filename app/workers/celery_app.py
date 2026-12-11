@@ -56,6 +56,12 @@ celery_app.conf.beat_schedule = {
         "task": "app.workers.tasks.business_tasks.sweep_business_kyb",
         "schedule": crontab(minute="*/15"),
     },
+    # Business Task B8: merchant QR payments Anchor has not answered yet.
+    # Does nothing while no payment is open.
+    "sweep-business-payments-every-minute": {
+        "task": "app.workers.tasks.business_tasks.sweep_business_payment_rows",
+        "schedule": crontab(minute="*"),
+    },
     # Business Task B7: business account mirror vs its ledger and vs Anchor.
     "reconcile-business-ledgers-daily": {
         "task": "app.workers.tasks.business_tasks.reconcile_business_ledgers",

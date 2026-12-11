@@ -269,6 +269,23 @@ async def handle_book_transfer(db: Session, payload: dict) -> None:
         raise InboundNotReady(InboundOutcome.not_completed)
     redis = _new_redis()
     try:
+        # Merchant QR (business plan 4.6): a payer's transfer into a business
+        # account is ours but never a P2P row; its own outbox applies it, so the
+        # P2P settle paths (which credit a person's wallet) never see it.
+        from app.services.business_payment_service import business_payment_service_for
+
+        biz = business_payment_service_for(db, redis)
+        biz_row = biz.row_for_transfer(transfer)
+        if biz_row is not None:
+            outcome_text = biz.apply(biz_row, transfer)
+            log.info(
+                "anchor event: book transfer id=%s action=business_payment outcome=%s",
+                transfer_id,
+                outcome_text,
+            )
+            if outcome_text == "mirror_short":
+                raise InboundNotReady(InboundOutcome.not_completed)
+            return None
         plan = await plan_book_transfer(db, client, redis, transfer)
         outcome = await apply_planned(db, AnchorMoneyService(db, client, redis), transfer, plan)
     finally:

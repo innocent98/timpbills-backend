@@ -59,6 +59,16 @@ class RecipientExpired(Exception):
     """recipient_ref is invalid, expired, or bound to a different sender."""
 
 
+RECIPIENT_CANNOT_RECEIVE_MESSAGE = (
+    "This business cannot receive this amount right now. Try a smaller amount or try again later."
+)
+
+
+class RecipientCannotReceive(Exception):
+    """A business at its daily receive or balance limit (business plan B10).
+    Neutral: never says which limit or how much room is left."""
+
+
 class LookupLimit(Exception):
     """Lookup throttle tripped (per minute, per day, or the miss lock)."""
 
@@ -231,4 +241,6 @@ def p2p_money_http_error(exc: Exception) -> HTTPException:
         return _coded(422, "RECIPIENT_UNAVAILABLE", RECIPIENT_UNAVAILABLE_MESSAGE)
     if isinstance(exc, RequestNotOpen):
         return _coded(409, "REQUEST_NOT_OPEN", REQUEST_NOT_OPEN_MESSAGE)
+    if isinstance(exc, RecipientCannotReceive):
+        return _coded(422, "RECIPIENT_CANNOT_RECEIVE", RECIPIENT_CANNOT_RECEIVE_MESSAGE)
     return http_error(exc)

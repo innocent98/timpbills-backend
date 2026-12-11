@@ -160,6 +160,12 @@ def user_counterparty(user_id: UUID | str, *, name: str | None = None) -> Counte
     return Counterparty(key=f"user:{UUID(str(user_id))}", name=_text(name, NAME_MAX))
 
 
+def business_counterparty(business_id: UUID | str, *, name: str | None = None) -> Counterparty:
+    """A verified business paid by merchant QR (``business:<uuid>``, business
+    plan 4.7). The name is the registered name; never the owner's."""
+    return Counterparty(key=f"business:{UUID(str(business_id))}", name=_text(name, NAME_MAX))
+
+
 def card_counterparty(card_id: UUID | str) -> Counterparty:
     """The user's own virtual card (``card:<uuid>``): money added to it leaves
     the wallet (direction out), money moved back comes in (virtual cards plan
@@ -274,13 +280,18 @@ def count_missing(db: Session, *, now: datetime | None = None) -> int:
 
 
 def counterparty_query_key(raw: str | None) -> str | None:
-    """A typed counterparty (user id, ``user:<id>`` or an account number) as
+    """A typed counterparty (user id, ``user:<id>``, ``business:<id>`` or an account number) as
     the stored key. Anything else is None (the caller answers 400)."""
     value = (raw or "").strip()
     if not value:
         return None
     if _BANK_KEY_RE.fullmatch(value):
         return value
+    if value.lower().startswith("business:"):
+        try:
+            return f"business:{UUID(value[9:])}"
+        except ValueError:
+            return None
     if value.lower().startswith("user:"):
         value = value[5:]
     try:

@@ -88,6 +88,11 @@ class QrPaymentRequest(Base, TimestampMixin):
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
     )
     business = Column(Boolean, nullable=False, default=False, server_default="false")
+    # A merchant request (business plan 4.6): paid into this verified
+    # business's own account, never to the requester's personal wallet.
+    business_id = Column(
+        UUID(as_uuid=True), ForeignKey("businesses.id", ondelete="RESTRICT"), nullable=True
+    )
     amount = Column(Numeric(18, 2), nullable=False)
     status = Column(
         String(16), nullable=False, default=QrRequestStatus.pending, server_default="pending"

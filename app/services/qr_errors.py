@@ -100,6 +100,11 @@ class BusinessNotSet(Exception):
     pass
 
 
+class MerchantNotAvailable(Exception):
+    """No business of the caller's can take merchant payments now (none, not
+    verified, not active, or its account cannot receive). Neutral."""
+
+
 _TABLE: dict[type, tuple[int, str, str]] = {
     ScanCodeInvalid: (400, "SCAN_CODE_INVALID", "This is not a Timpbills pay code."),
     ScanCodeExpired: (400, "SCAN_CODE_EXPIRED", "This code has expired. Ask for a new one."),
@@ -137,6 +142,11 @@ _TABLE: dict[type, tuple[int, str, str]] = {
         "You have changed your business name too many times today.",
     ),
     BusinessNotSet: (404, "BUSINESS_NOT_SET", "Set a business name first."),
+    MerchantNotAvailable: (
+        404,
+        "MERCHANT_NOT_AVAILABLE",
+        "Your business cannot take payments yet.",
+    ),
     QrUnavailable: (
         503,
         "QR_UNAVAILABLE",
