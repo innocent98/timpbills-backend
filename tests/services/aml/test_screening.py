@@ -217,6 +217,25 @@ def test_watchlist_name_match_is_normalised(db_session, comp, user):
     assert _pay(db_session, user, cp=bank_key("1111111111"), name="john okafor").outcome == "hold"
 
 
+def test_name_tricks_do_not_dodge_the_list(db_session, comp, user):
+    _entry(db_session, comp, "name", "John Okafor")
+    for tricky in ("Jo\u200bhn Okafor", "John Ok\u0430for", "JOHN  OKAFOR."):
+        assert normalize_name(tricky) == "john okafor", tricky
+    assert (
+        _pay(db_session, user, cp=bank_key("1111111111"), name="Jo\u200bhn Ok\u0430for").outcome
+        == "hold"
+    )
+
+
+def test_p2p_recipient_listed_by_phone_or_name_is_held(db_session, comp, user):
+    friend = _user(db_session, name="Listed Friend")
+    _entry(db_session, comp, "phone", friend.phone)
+    assert _pay(db_session, user, cp=f"user:{friend.id}").outcome == "hold"
+    other = _user(db_session, name="Ada Named Person")
+    _entry(db_session, comp, "name", "Ada Named Person")
+    assert _pay(db_session, user, cp=f"user:{other.id}", amount="20.00").outcome == "hold"
+
+
 def test_payer_on_watchlist_is_held(db_session, comp):
     payer = _user(db_session, name="Listed Person")
     _entry(db_session, comp, "phone", payer.phone)
@@ -311,22 +330,33 @@ def test_watchlist_edit_needs_approval(db_session, comp, boss):
     assert entry.removed_at is None
     # A super admin may never remove an entry alone (no break-glass on a removal).
     own = AdminApprovalService.request(
-        db_session, actor=boss, action_type="watchlist.add",
+        db_session,
+        actor=boss,
+        action_type="watchlist.add",
         payload={"kind": "name", "value": "Other Person", "list_type": "internal", "note": "n o"},
         reason="urgent",
     )
     AdminApprovalService.approve(
-        db_session, approver=boss, approval_id=own.id, break_glass=True,
+        db_session,
+        approver=boss,
+        approval_id=own.id,
+        break_glass=True,
         reason="Urgent police request, second admin unavailable today",
     )
     other = db_session.query(WatchlistEntry).filter_by(display="Other Person").one()
     solo = AdminApprovalService.request(
-        db_session, actor=boss, action_type="watchlist.remove",
-        payload={"entry_id": str(other.id)}, reason="mistake",
+        db_session,
+        actor=boss,
+        action_type="watchlist.remove",
+        payload={"entry_id": str(other.id)},
+        reason="mistake",
     )
     with pytest.raises(AdminApprovalError) as exc:
         AdminApprovalService.approve(
-            db_session, approver=boss, approval_id=solo.id, break_glass=True,
+            db_session,
+            approver=boss,
+            approval_id=solo.id,
+            break_glass=True,
             reason="Removing my own entry without anyone else today",
         )
     assert exc.value.code == "BREAK_GLASS_NOT_ALLOWED"

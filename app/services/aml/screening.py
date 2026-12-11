@@ -119,15 +119,57 @@ def screening_enabled(db: Session) -> bool:
 # ── watch list keys ──────────────────────────────────────────────────────
 
 _NON_LETTER = re.compile(r"[^a-z0-9 ]+")
+# Common Cyrillic and Greek letters that look Latin, so "Okаfor" (Cyrillic а) still
+# matches "okafor". Not a full TR39 skeleton; a real provider brings fuzzy matching.
+_CONFUSABLES = str.maketrans(
+    {
+        "а": "a",
+        "в": "b",
+        "е": "e",
+        "ё": "e",
+        "к": "k",
+        "м": "m",
+        "н": "h",
+        "о": "o",
+        "р": "p",
+        "с": "c",
+        "т": "t",
+        "у": "y",
+        "х": "x",
+        "і": "i",
+        "ї": "i",
+        "ј": "j",
+        "ѕ": "s",
+        "ԁ": "d",
+        "ɡ": "g",
+        "α": "a",
+        "β": "b",
+        "ε": "e",
+        "η": "n",
+        "ι": "i",
+        "κ": "k",
+        "ν": "v",
+        "ο": "o",
+        "ρ": "p",
+        "τ": "t",
+        "υ": "u",
+        "χ": "x",
+    }
+)
 
 
 def normalize_name(name: str | None) -> str | None:
-    """Lower case, accents dropped, punctuation to spaces, words sorted:
-    "OKAFOR, Jöhn" and "john okafor" give "john okafor". None when empty."""
+    """Lower case, accents dropped, look-alike letters mapped, invisible
+    format characters (zero width) removed rather than split on, punctuation
+    to spaces, words sorted: "OKAFOR, Jöhn" and "john okafor" give
+    "john okafor". None when nothing is left."""
     if not name:
         return None
     text = unicodedata.normalize("NFKD", name)
-    text = "".join(ch for ch in text if not unicodedata.combining(ch)).lower()
+    text = "".join(
+        ch for ch in text if not unicodedata.combining(ch) and unicodedata.category(ch) != "Cf"
+    )
+    text = text.lower().translate(_CONFUSABLES)
     words = _NON_LETTER.sub(" ", text).split()
     return " ".join(sorted(words))[:128] or None
 
@@ -195,6 +237,13 @@ def watchlist_hits(
         .order_by(WatchlistEntry.created_at)
         .all()
     )
+
+
+def _user_from_key(db: Session, key: str) -> User | None:
+    try:
+        return db.get(User, UUID(key.split(":", 1)[1]))
+    except ValueError:
+        return None
 
 
 def _entry_match(e: WatchlistEntry) -> ScreeningMatch:
@@ -353,6 +402,14 @@ class ScreeningService:
                 cp_keys.append(("account", counterparty_key))
             elif counterparty_key.startswith("user:"):
                 cp_keys.append(("user", counterparty_key))
+                # A Timpbills recipient: their own phone and BVN name count too,
+                # so listing a phone or name also stops P2P payments to them.
+                recipient = _user_from_key(db, counterparty_key)
+                if recipient is not None:
+                    if (p := phone_key(recipient.phone)) is not None:
+                        cp_keys.append(("phone", p))
+                    if (rn := normalize_name(recipient.full_name)) is not None:
+                        cp_keys.append(("name", rn))
         if (n := normalize_name(counterparty_name)) is not None:
             cp_keys.append(("name", n))
         cp_hits = watchlist_hits(db, cp_keys, now=now)
