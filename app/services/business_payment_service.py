@@ -57,6 +57,8 @@ from app.integrations.anchor.errors import (
     AnchorReferenceConflict,
     AnchorUnavailable,
 )
+from app.integrations.anchor.fake import FakeAnchorClient
+from app.integrations.anchor.fake_business import FakeAnchorBusinessClient
 from app.integrations.anchor.schemas import TransferResult
 from app.services import business_settings
 from app.services.anchor_money_errors import (
@@ -251,6 +253,7 @@ class BusinessPaymentService:
         side checks only."""
         self._db = db
         self._transfers = transfer_client
+        self._money_client = money_client
         self._redis = redis
         self._clock = now or _now
         self._money = AnchorMoneyService(db, money_client, redis, now=self._clock)
@@ -352,6 +355,11 @@ class BusinessPaymentService:
         if payer is None:
             raise AccountNotReady()
         self._money.guard_p2p_enabled(payer)
+        if fake_transfer_with_real_money(self._transfers, self._money_client):
+            # The fake business client moves no real money: completing would
+            # debit the payer's mirror while their naira stays at Anchor.
+            log.error("business_payment_refused fake business client with a real money client")
+            raise PaymentsUnavailable("business fake with real money")
         note = clean_narration(narration)
         amount = Decimal(amount)
         if amount != amount.quantize(Decimal("0.01")):
@@ -422,7 +430,11 @@ class BusinessPaymentService:
         if acct.status != BusinessAccountStatus.active.value:
             self._db.rollback()
             raise RecipientNotFound()
-        self._check_receive_limits(payee, amount, acct.balance)
+        try:
+            self._check_receive_limits(payee, amount, acct.balance)
+        except RecipientCannotReceive:
+            self._db.rollback()  # free the account lock now, not at session close
+            raise
         meta: dict[str, Any] = {
             "recipient_name": payee.name,
             "paid_from": "anchor",
@@ -565,6 +577,14 @@ class BusinessPaymentService:
             return "missing"
         if row.status == "completed":
             self._db.rollback()
+            if r.status == "REVERSED":
+                business_alert(
+                    "business_payment_reversed_after_complete",
+                    f"row={row_id} transfer={r.id} reversed at Anchor after we completed it",
+                    hint="The payer's mirror stays debited and the business ledger credited."
+                    " Reconcile by hand from the Anchor statement.",
+                )
+                return "reversed_after_complete"
             return "already_applied"
         if not self._matches(row, r):
             first = row.alerted_at is None
@@ -584,9 +604,15 @@ class BusinessPaymentService:
             if row.failure_reason == ABSENT_REASON and r.status in ("PENDING", "COMPLETED"):
                 self._reopen(row)
                 self._db.commit()
+                request_note = (
+                    f" request={row.qr_request_id} may have been paid again meanwhile"
+                    if row.qr_request_id
+                    else ""
+                )
                 business_alert(
                     "business_payment_found_after_absent",
-                    f"row={row_id} transfer={r.id} status={r.status} reopened after absent",
+                    f"row={row_id} transfer={r.id} status={r.status} reopened after absent"
+                    + request_note,
                     hint="The payer was told it failed; the payment now follows Anchor.",
                 )
                 return self.apply(row_id, r)
@@ -899,6 +925,15 @@ class BusinessPaymentService:
             f"row={row_id} not finished at Anchor after an hour",
             hint="The payer's money stays set aside until Anchor answers.",
         )
+
+
+def fake_transfer_with_real_money(transfer_client: Any, money_client: Any) -> bool:
+    """True when the business fake would answer for a real payer account.
+    The fake never touches the payer's Anchor deposit, so a payment must
+    only complete against it when the money side is the money fake too."""
+    return isinstance(transfer_client, FakeAnchorBusinessClient) and not isinstance(
+        money_client, FakeAnchorClient
+    )
 
 
 def business_payment_service_for(db: Session, redis: Any) -> BusinessPaymentService:

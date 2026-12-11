@@ -14,8 +14,8 @@ from app.db.models.business import Business  # noqa: F401
 from app.db.models.business_account import BusinessAccount  # noqa: F401
 from app.db.models.business_document import BusinessDocument  # noqa: F401
 from app.db.models.business_ledger_entry import BusinessLedgerEntry  # noqa: F401
-from app.db.models.business_payment import BusinessPayment, BusinessPaymentFact  # noqa: F401
 from app.db.models.business_officer import BusinessOfficer  # noqa: F401
+from app.db.models.business_payment import BusinessPayment, BusinessPaymentFact  # noqa: F401
 from app.db.models.business_risk_rating_event import BusinessRiskRatingEvent  # noqa: F401
 from app.db.models.business_verification_event import BusinessVerificationEvent  # noqa: F401
 from app.db.models.card import Card, CardPayment, CardPaymentReport, CardTransfer  # noqa: F401

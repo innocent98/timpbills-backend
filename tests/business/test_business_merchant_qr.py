@@ -206,7 +206,9 @@ async def test_reset_voids_old_merchant_code(client, db_session, fake):
     assert r.status_code == 400 and _err(r)["code"] == "QR_CODE_INACTIVE"
     assert (await _resolve(client, headers, new)).status_code == 200
     for _ in range(4):
-        assert (await client.post(f"{BASE}/merchant-code/reset", headers=headers)).status_code == 200
+        assert (
+            await client.post(f"{BASE}/merchant-code/reset", headers=headers)
+        ).status_code == 200
     r = await client.post(f"{BASE}/merchant-code/reset", headers=headers)
     assert r.status_code == 429 and _err(r)["code"] == "QR_RESET_LIMIT"
 
@@ -314,16 +316,18 @@ async def test_pay_business_credits_business_ledger_not_wallet(client, db_sessio
     db_session.refresh(account)
     assert account.balance == Decimal("1500.00")
     (entry,) = db_session.query(BusinessLedgerEntry).all()
-    assert (entry.direction, entry.amount, entry.source) == ("in", Decimal("1500.00"), "merchant_qr")
+    assert (entry.direction, entry.amount, entry.source) == (
+        "in",
+        Decimal("1500.00"),
+        "merchant_qr",
+    )
     assert entry.payer_user_id == me.id
     assert _wallet(db_session, b.owner_user_id) == owner_before  # never the owner's wallet
     assert _wallet(db_session, me.id) == payer_before - Decimal("1500.00")
     assert fake.get_balance  # the money sits in the business account at Anchor
     assert (await fake.get_balance(account.anchor_deposit_account_id)).ledger_kobo == 150_000
     assert db_session.query(AnchorBookTransfer).count() == 0  # never a P2P row
-    assert (
-        db_session.query(Transaction).filter_by(type=TransactionType.p2p_received).count() == 0
-    )
+    assert db_session.query(Transaction).filter_by(type=TransactionType.p2p_received).count() == 0
     (tx,) = db_session.query(Transaction).filter_by(type=TransactionType.p2p_sent).all()
     db_session.refresh(tx)
     assert tx.status == TransactionStatus.success
@@ -406,7 +410,9 @@ async def test_pay_business_over_receive_limit_refused(client, db_session, fake)
 
     _set(db_session, "business_daily_receive_limit", "10000000")
     _set(db_session, "business_balance_limit", "2000")
-    assert (await _resolve_and_pay(client, db_session, headers, pin, b, "1500.00")).status_code == 200
+    assert (
+        await _resolve_and_pay(client, db_session, headers, pin, b, "1500.00")
+    ).status_code == 200
     r = await _resolve_and_pay(client, db_session, headers, pin, b, "600.00")
     assert r.status_code == 422 and _err(r)["code"] == "RECIPIENT_CANNOT_RECEIVE"
     db_session.refresh(account)
@@ -587,6 +593,47 @@ async def test_webhook_applies_business_payment_not_p2p(client, db_session, fake
     db_session.refresh(row)
     assert row.status == "completed" and account.balance == Decimal("1500.00")
     assert db_session.query(AnchorBookTransfer).count() == 0
+
+
+@pytest.mark.asyncio
+async def test_fake_business_client_refused_with_real_money_client(
+    client, db_session, fake, monkeypatch
+):
+    """Opus review B8: the fake answers COMPLETED without touching the payer's
+    real Anchor deposit, so against a real money client nothing may be written."""
+    from app.integrations.anchor import factory
+
+    me, _, headers, pin = await _setup(client, db_session)
+    b, account = await _business(db_session, fake)
+    before = _wallet(db_session, me.id)
+    monkeypatch.setattr(factory, "select_anchor_client", lambda: object())
+    r = await _resolve_and_pay(client, db_session, headers, pin, b)
+    assert r.status_code == 503 and _err(r)["code"] == "PAYMENTS_UNAVAILABLE", r.text
+    assert db_session.query(BusinessPayment).count() == 0
+    assert _wallet(db_session, me.id) == before
+    db_session.refresh(account)
+    assert account.balance == Decimal("0.00")
+    assert bps.fake_transfer_with_real_money(fake, object())
+    assert not bps.fake_transfer_with_real_money(fake, factory.get_fake_anchor())
+
+
+@pytest.mark.asyncio
+async def test_reversal_after_complete_alerts(client, db_session, fake, monkeypatch):
+    _, _, headers, pin = await _setup(client, db_session)
+    b, account = await _business(db_session, fake)
+    assert (await _resolve_and_pay(client, db_session, headers, pin, b)).status_code == 200
+    (row,) = db_session.query(BusinessPayment).all()
+    assert row.status == "completed"
+    alerts: list[str] = []
+    monkeypatch.setattr(bps, "business_alert", lambda kind, *a, **k: alerts.append(kind))
+    done = await fake.get_transfer_by_reference(row.reference)
+    svc = bps.business_payment_service_for(db_session, client.fake_redis)
+    assert svc.apply(row.id, done) == "already_applied"
+    reversed_ = done.model_copy(update={"status": "REVERSED"})
+    assert svc.apply(row.id, reversed_) == "reversed_after_complete"
+    assert alerts == ["business_payment_reversed_after_complete"]
+    db_session.refresh(account)
+    assert account.balance == Decimal("1500.00")  # nothing moved back on our side
 
 
 async def _noop() -> None:
