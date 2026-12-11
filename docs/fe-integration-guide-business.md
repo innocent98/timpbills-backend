@@ -1,10 +1,12 @@
-# FE integration guide: open a business profile (business customers, Tasks B3 and B4)
+# FE integration guide: open a business profile (business customers, Tasks B3, B4 and B5)
 
 Every body here is copied from a live call against the **local app** on 2026-12-10 (branch `feature/business-onboarding-api`, scratch Postgres and Redis). The captures are in `docs/fe-integration-captures/business/onboarding/`, cited as `[B3-NN]`, and their README explains the placeholders. Anchor was the **fake client** for the whole run: anything that depends on Anchor's real answers is marked **NOT verified against Anchor**. A staging pass follows after merge (Task B10). See the verification table at the end.
 
 The KYB section (Task B4) cites `[B4-NN]` captures from `docs/fe-integration-captures/business/kyb/`, made the same day on branch `feature/business-kyb-state`. Admin review (B5) isn't built yet, so for those captures a script stood in for compliance approving the business; everything the app did after that went through the HTTP API.
 
-Out of scope here: admin review and its reason texts (B5), the business account and receiving money (B7), and the merchant QR (B8). This guide grows as those ship.
+The admin review section (Task B5) cites `[B5-NN]` captures from `docs/fe-integration-captures/business/admin/`, made the same day on branch `feature/business-admin-review` with the real admin routes; its README lists what was not from the API (admin sign in, the Celery worker, screening matches).
+
+Out of scope here: the business account and receiving money (B7), and the merchant QR (B8). This guide grows as those ship.
 
 ## What the feature is (app terms)
 - **Open a business profile.** A verified Timpbills user registers their business: its details, the people who run it and own it, and its CAC documents. They then submit it for review.
@@ -235,6 +237,7 @@ Full body in [B3-31]. Fields:
 | `documents` | the current document per type, as in section 4 |
 | `required_documents` | **array of strings** (`["CERTIFICATE_OF_INCORPORATION", ...]`), or **`null`** (see traps) |
 | `missing` | items as in section 5; **always `[]` outside `draft` and `changes_requested`** |
+| `review_reasons` | why we asked for changes or refused: `[{code, message}]`; **`[]` in every other status** (B5, see "Review reasons") |
 | `can_edit`, `can_submit` | drive the buttons |
 | `created_at`, `updated_at` | ISO 8601, UTC |
 
@@ -272,7 +275,7 @@ If the partner is unreachable at that moment the upload is still kept (201) and 
 
 **2. Approved: `verified`** [B4-05]. `{"status": "verified", "can_edit": false, "can_submit": false, "missing": []}`. With the fake partner, documents stay `sent`; the real partner marks them verified and they then show `approved` (**NOT verified against Anchor**).
 
-**3. The partner asks for details to be entered again: `changes_requested`** [B4-51]. `{"status": "changes_requested", "can_edit": true, "can_submit": true, "missing": []}`. Same screen as when compliance asks for changes. The partner's own reason is internal and is **not** returned; the reason text comes with B5.
+**3. The partner asks for details to be entered again: `changes_requested`** [B4-51]. `{"status": "changes_requested", "can_edit": true, "can_submit": true, "missing": []}`. Same screen as when compliance asks for changes. The partner's own reason is internal and is **not** returned; `review_reasons` carries the neutral `OTHER_DETAILS` text instead (tests; the B4 capture predates it).
 
 **4. The partner refuses.** The user never sees `kyb_rejected`: the business goes straight back to `in_review` for compliance to decide [B4-61]: `{"status": "in_review", "can_edit": false, "can_submit": false, "missing": []}`.
 
@@ -285,13 +288,28 @@ If the partner is unreachable at that moment the upload is still kept (201) and 
 
 **Polling.** Refresh `GET /me` when the business screen opens and after an upload. While the status is `kyb_submitted`, `awaiting_documents` or `kyb_manual_review`, a refresh at most every few minutes while the screen is open is plenty; the backend itself checks every 15 minutes.
 
+## Review reasons on `GET /businesses/me` (Task B5)
+When compliance asks for changes, the business is `changes_requested` and `review_reasons` says why, in words safe to show as they are [B5-101]:
+```json
+"review_reasons": [
+  {"code": "DOCUMENT_NOT_ACCEPTED", "message": "A document could not be accepted. Please upload a clear and complete copy."},
+  {"code": "ADDRESS_DETAILS", "message": "We could not confirm the business address. Please check it or upload a recent proof of address."}
+],
+"can_edit": true, "can_submit": true
+```
+After a refusal the business is `rejected` and there is always exactly one reason, whatever compliance's internal reason was [B5-171]:
+```json
+"review_reasons": [{"code": "BUSINESS_NOT_APPROVED", "message": "We are unable to approve this business profile."}]
+```
+Codes the app may get: `DOCUMENT_NOT_ACCEPTED`, `DETAILS_DO_NOT_MATCH`, `REGISTRATION_DETAILS`, `OFFICER_DETAILS`, `OWNERSHIP_DETAILS`, `ADDRESS_DETAILS`, `OTHER_DETAILS` (also used when our partner asks for details again), and `BUSINESS_NOT_APPROVED`. Show `message`; use `code` only to pick an icon or jump to the right step. After the owner resubmits, `review_reasons` is `[]` again [B5-103].
+
 ## State machine
 | `status` | Meaning for the user | App shows | `can_edit` | `can_submit` |
 |---|---|---|---|---|
 | `draft` | being filled in | the form and `missing` | yes | when nothing is missing |
 | `submitted`, `in_review` | waiting for our review | "We are reviewing your business" | no | no |
-| `changes_requested` | we asked for changes | the form and what to change (reason text comes with B5) | yes | when nothing is missing |
-| `rejected` | not approved | "Your business could not be approved"; a new profile is possible after 30 days | no | no |
+| `changes_requested` | we asked for changes | the form and `review_reasons` [B5-101] | yes | when nothing is missing |
+| `rejected` | not approved | `review_reasons` (one neutral sentence) [B5-171]; a new profile is possible after 30 days [B5-172] | no | no |
 | `kyb_submitted`, `kyb_manual_review` | with our partner | "We are reviewing your business" | no | no |
 | `awaiting_documents` | our partner needs a document again | the documents in `missing`, upload only [B4-02] | no | no |
 | `kyb_rejected` | never shown: moves straight back to `in_review` [B4-61] | as `in_review` | no | no |
@@ -301,7 +319,7 @@ If the partner is unreachable at that moment the upload is still kept (201) and 
 | `suspended` | paused | "Your business is paused. Contact support." | no | no |
 | `closed` | closed | allow opening a new profile | no | no |
 
-Reached live: `draft`, `submitted`, `in_review`, `awaiting_documents`, `verified`, `changes_requested` (from the partner), and `active` to `under_review`. The rest come with B5. **Polling:** after submit, refresh `GET /me` when the business screen opens. Review takes hours to days, so don't poll in a loop. There are no pushes on status changes yet.
+Reached live: `draft`, `submitted`, `in_review`, `awaiting_documents`, `verified`, `changes_requested` (from the partner), `rejected`, and `active` to `under_review`; `changes_requested` and `rejected` from compliance in B5. **Polling:** after submit, refresh `GET /me` when the business screen opens. Review takes hours to days, so don't poll in a loop. There are no pushes on status changes yet.
 
 ## UX the FE must surface
 1. **The owner's own details are fixed.** Show their name and date of birth from their verified profile, read only. If they're wrong, the fix is identity support, not this form.
@@ -311,11 +329,130 @@ Reached live: `draft`, `submitted`, `in_review`, `awaiting_documents`, `verified
 5. **No screening words.** For `pending` or `needs_attention`, show the given message only. Never say screening, AML, sanctions, flagged or investigation.
 6. **Our partner asked for a document again.** In `awaiting_documents`, tell the user plainly which document is needed and why the business isn't approved yet: "Our partner needs this document again to finish checking your business." Without it they'll think they're stuck in review.
 7. **Approval can arrive while the app is closed.** The status moves on its own; show the new state the next time the screen opens rather than assuming nothing changed.
-8. **Cooldown.** After a rejection, `BUSINESS_COOLDOWN` (409, "You can start a new business profile later.", `details.retry_after` is an ISO date) means the user can start again from that date. Show the date (from the code and tests, **NOT verified live**: it needs a rejection, which comes with B5).
+8. **Cooldown.** After a rejection, `BUSINESS_COOLDOWN` (409, "You can start a new business profile later.", `details.retry_after` is an ISO date) means the user can start again from that date. Show the date [B5-172].
+
+## Admin console: business review (Task B5)
+For the platform admin console (`/platform-admin`, Task B9). Captures `[B5-NN]`, real admin routes, fake Anchor.
+
+### Auth, headers, permissions
+Same as every admin route: the admin session cookie; on writes also the CSRF cookie and `X-CSRF-Token`. Approve, reject, screening decisions and document downloads need a second factor proved in the last 5 minutes; otherwise 403 `STEP_UP_REQUIRED` with `details.max_age_seconds: 300` [B5-14]. Ask for the authenticator code, call `POST /admin/2fa/step-up`, then retry.
+
+| Permission | Roles | Use it to |
+|---|---|---|
+| `business.view` | super admin, compliance, support | show the queue and the profile |
+| `business.review` | super admin, compliance | show claim, request changes, reject, screening decisions, document viewer, reason lists |
+| `business.approve` | super admin, compliance | show approve |
+| `business.approve_pep` | super admin | approve a PEP business directly |
+| `business.approve_pep.request` | compliance | approve on a PEP business files a request instead |
+
+A missing permission answers 403 `ADMIN_FORBIDDEN` with `details.permission` [B5-07]. The profile also returns `permissions` (`can_review`, `can_approve`, `can_approve_pep`, `can_request_pep_approval`) so buttons can be hidden without a second call.
+
+### Queue: `GET /api/v1/admin/businesses` (`business.view`)
+Query: `status` (any business status), `risk` (`low`, `medium`, `high`), `overdue` (`true`), `limit` (1 to 100, default 20), `offset`. Without `status`, every business except drafts. Oldest first. A bad filter is 400 `INVALID_FILTER` with `details.field` [B5-03].
+```json
+{"items": [{"id": "<uuid>", "legal_name": "Placeholder Traders Ltd", "registration_type": "Private_Incorporated",
+  "registration_number": "RC1234567", "status": "submitted", "risk_rating": "medium", "owner_user_id": "<uuid>",
+  "submitted_at": "2026-12-10T16:36:02.892078+00:00", "review_started_at": "2026-12-10T16:36:02.892078+00:00",
+  "review_due_at": "2026-12-15T16:36:02.892078+00:00", "overdue": false, "claimed_by": null,
+  "has_pep_officer": false}], "total": 1, "limit": 20, "offset": 0}
+```
+[B5-01]. Support gets the same item **without `has_pep_officer`** [B5-02].
+- **Clock.** `review_due_at` is `review_started_at` plus 1 business day (high risk), 3 (medium) or 7 (low), weekends skipped. Only `submitted` and `in_review` are on the clock; others have `review_due_at: null`, `overdue: false`. Show `overdue: true` in red.
+- **`review_started_at` is not always `submitted_at`.** When our partner refuses, the business comes back to `in_review` and the clock starts again from that moment [B5-31, third item].
+- `claimed_by` is `{"admin_id", "email"}` only while `in_review`.
+
+### Profile: `GET /api/v1/admin/businesses/{id}` (`business.view`, audited as `business.view`)
+[B5-05] for compliance, [B5-06] for support. Top level: every profile field, `has_tin` (the TIN itself is never returned), `risk_rating`, `review`, `anchor`, `officers`, `documents`, `events` (newest first, up to 200), `account` (`null` until the account opens, B7), `permissions`; for reviewers also `risk_reasons` and `has_pep_officer`.
+```json
+"review": {"submitted_at": "...", "review_started_at": "...", "review_due_at": "...", "overdue": false,
+  "claimed_by": null, "approved": null, "customer_reasons": []},
+"anchor": {"customer_id": null, "kyb_status": null, "kyb_checked_at": null, "send_in_progress": false,
+  "send_started_at": null, "create_unknown": false}
+```
+Officer (compliance):
+```json
+{"id": "<uuid>", "user_id": "<uuid>", "is_business_owner_user": true, "is_director": true, "is_owner": true,
+ "first_name": "Adaeze", "middle_name": null, "last_name": "Verified", "maiden_name": null, "date_of_birth": "1988-03-04",
+ "nationality": "NG", "title": null, "email": null, "phone": null, "address": null, "percentage_owned": "100.00",
+ "bvn": "****3878", "id_type": "PASSPORT", "id_number": "****0077", "nin": null,
+ "anchor_officer_ids": {"director": null, "owner": null},
+ "identity_check": "not_run", "screening": "not_run", "is_pep": false}
+```
+Document:
+```json
+{"id": "<uuid>", "officer_id": null, "doc_type": "CERTIFICATE_OF_INCORPORATION", "status": "uploaded", "text_value": null,
+ "has_file": true, "mime": "application/pdf", "size_bytes": 46, "sha256": "e37b...", "anchor_document_id": null,
+ "superseded": false, "uploaded_at": "2026-12-10T16:36:02.793375+00:00"}
+```
+Event:
+```json
+{"id": "<uuid>", "from_status": "in_review", "to_status": "in_review", "actor_type": "admin",
+ "actor_admin": {"admin_id": "<uuid>", "email": "capture_compliance_90a4@placeholder.example"}, "actor_user_id": null,
+ "reason_code": "compliance_approved", "note": "checked documents and names", "created_at": "..."}
+```
+**What support does not get** [B5-06]: officer `identity_check`, `screening`, `is_pep`; `risk_reasons`, `has_pep_officer`; any event `note`; `screening_decision` events; and internal reject codes, which show as `reason_code: "rejected"` [B5-30]. Code the UI so a missing key means "not allowed", never "false".
+
+### Document viewer: `GET /api/v1/admin/businesses/{id}/documents/{doc_id}` (`business.review`, step up, audited)
+Returns the file itself, not JSON [B5-16]: `content-type` the stored type (`application/pdf`, `image/png`, `image/jpeg`), `content-disposition: attachment; filename="form_cac_2_<8 chars>.pdf"`, `cache-control: no-store`, `x-content-type-options: nosniff`. Fetch it as a blob and show it in a viewer; don't cache it. Support gets 403 [B5-17]. `has_file: false` rows (RC number, TIN) answer 409 `DOCUMENT_HAS_NO_FILE`; their value is `text_value` in the profile. Another business's document id is 404 `DOCUMENT_NOT_FOUND`.
+
+### Actions (all `POST`, all return the profile in `data` unless stated)
+| Action | Path and body | From | To | Captures |
+|---|---|---|---|---|
+| Claim | `/claim`, body optional `{"note": "..."}` | `submitted` | `in_review`, `claimed_by` = caller | [B5-08], again 409 `BUSINESS_NOT_SUBMITTED` with `details.current_status` [B5-09] |
+| Request changes | `/request-changes` `{"reasons": ["DOCUMENT_NOT_ACCEPTED", "ADDRESS_DETAILS"], "note": "..."}` | `in_review` | `changes_requested` | [B5-11]; unknown code 422 `REASON_UNKNOWN` with `details.unknown` and `details.allowed` [B5-10] |
+| Reject (step up) | `/reject` `{"reason_code": "registration_not_confirmed", "note": "..."}` | `in_review` | `rejected` | [B5-29]; unknown 422 `REASON_UNKNOWN` [B5-28] |
+| Screening decision (step up) | `/officers/{officer_id}/screening` `{"decision": "false_positive" \| "pep" \| "sanctions", "note": "..."}` | an officer with `screening: "possible_match"` | `cleared_by_compliance` (and `is_pep: true` for `pep`) or `confirmed_match` | [B5-15], [B5-22] |
+| Approve (step up) | `/approve` `{"note": "..."}` | `in_review` | stays `in_review`, then `kyb_submitted` and on | [B5-19], below |
+
+- `note` is 3 to 1000 characters on every action except claim, internal only. The owner never sees it.
+- Reason lists: `GET /admin/businesses/reasons` (`business.review`) returns `change_reasons` (`code` and the exact `customer_message` the owner will read) and `reject_reasons` (internal codes) [B5-04]. Build the request changes picker from `change_reasons` and **show the reviewer the customer text** before they send.
+- Request changes and reject while the send to our partner is running answer 409 `BUSINESS_SEND_IN_PROGRESS` (tests).
+- Any action on a business not in the right state: 409 `BUSINESS_NOT_IN_REVIEW` with `details.current_status` (tests and [B5-09] for claim).
+- Screening decision on an officer with nothing open: 409 `SCREENING_NOT_OPEN`; unknown officer 404 `OFFICER_NOT_FOUND` (tests).
+
+### Approve
+**200, no PEP officer** [B5-19]:
+```json
+{"outcome": "kyb_send_queued", "kyb_send_queued": true, "business": {"status": "in_review",
+  "review": {"approved": {"at": "...", "by": {"admin_id": "<uuid>", "email": "..."}}, ...}, ...}}
+```
+The status is **still `in_review`**: the send to our partner runs in the background (Celery) and moves it to `kyb_submitted`, then on as the partner answers. With the fake partner it was `verified` on the next read [B5-20]. Show "Approved, sending to partner" while `review.approved` is set and the status is `in_review`; refresh the profile after a few seconds. `kyb_send_queued: false` means the queue was unreachable: show "Approve again to retry" (approving again is safe).
+
+**Refused** (409): `BUSINESS_SCREENING_OPEN` with `details.officer_ids` [B5-13] (decide every match first), `BUSINESS_IDENTITY_NOT_MATCHED` with `details.officer_ids`, `BUSINESS_SEND_IN_PROGRESS`, `BUSINESS_ANCHOR_CREATE_UNKNOWN` (an earlier send was never answered: ops checks the partner first), `FEATURE_DISABLED` (business customers are switched off on this environment). Support: 403 `ADMIN_FORBIDDEN` `business.approve` [B5-18].
+
+**202, PEP officer and the caller is compliance** [B5-23]: nothing is approved yet; a request waits in the approvals inbox.
+```json
+{"outcome": "approval_requested", "approval": {"id": "<uuid>", "action_type": "business.approve_pep",
+  "summary": {"business_id": "<uuid>"}, "status": "pending", "reason": "source of funds explained",
+  "requested_by": {...}, "expires_at": "<24 hours later>", ...}}
+```
+A **different** admin with `business.approve_pep.approve` approves it in the inbox (`POST /admin/approvals/{id}/approve`, existing screen) [B5-25]; the requester gets 403 `APPROVAL_SELF_APPROVE` [B5-24]. The approval re-runs every check and queues the send; in the profile the `compliance_approved` event has `actor_admin` = the second admin, and the `kyb_started` event too [B5-26]. (`review.approved` is only set while the status is still `in_review`.) If the business went through changes and a new claim meanwhile, the old request answers 409 `APPROVAL_STALE` (tests): ask again. A super admin approves a PEP business directly with 200.
+
+### Admin state machine
+| `status` | Console shows | Actions |
+|---|---|---|
+| `submitted` | in the queue, on the clock | claim |
+| `in_review` | assigned to `claimed_by`, on the clock | request changes, reject, screening decisions, approve |
+| `in_review` with `review.approved` | "Approved, sending to partner" | none (refresh); approve again only if `kyb_send_queued` was false or an ops alert says so |
+| `changes_requested` | waiting for the owner; `review.customer_reasons` shows what they were told | none |
+| `kyb_submitted`, `awaiting_documents`, `kyb_manual_review` | with the partner (`anchor.kyb_status`) | none |
+| `verified`, `active` | approved | none in B5 (suspend comes with B6) |
+| `rejected` | final | none |
+
+**Polling.** The queue: on open and after each action; no faster than every 30 seconds while open. The profile after approve: every few seconds until the status leaves `in_review` or `anchor.send_in_progress` is false and nothing changed for a minute.
+
+### UX the console must surface
+1. **Approve does not finish at once.** Never show "Verified" from the approve answer; the status comes later from the partner.
+2. **A PEP business needs two people** (unless a super admin). Tell the compliance officer their approve made a request and who can approve it.
+3. **Show the customer text before sending a change request or a rejection.** For a rejection the customer always reads "We are unable to approve this business profile.", whatever reason is picked.
+4. **Never put screening words in the note expecting the customer to read it.** Notes are internal, but treat them as discoverable records.
+5. **Document downloads are logged** with the admin's name. Say so next to the viewer.
+6. **Identity numbers are masks** (`****` and the last 4) for every role. There is no way to reveal them; don't build one.
+7. **A sanctions decision blocks approval.** After `sanctions`, the only path is reject (B6 will reject automatically and open an AML case).
 
 ## Caveats
 - Anchor was the fake client. The real required documents, their descriptions and any Anchor side failure (503 `BUSINESS_UNAVAILABLE`) are **NOT verified against Anchor**; the staging run in B10 checks them.
-- Admin review statuses and reason texts need B5; this guide will be updated as it ships.
+- Admin captures used the fake partner and a script in place of the Celery worker, the admin sign in screens and the screening provider (B6); see the captures README.
 - KYB captures used the fake partner. The real partner's document requests, timings and verified flags are **NOT verified against Anchor** (B10 staging run).
 
 ## Verification table
@@ -328,7 +465,7 @@ Reached live: `draft`, `submitted`, `in_review`, `awaiting_documents`, `verified
 | No business yet: `business: null` | yes | B3-03 |
 | Create, view with `missing` | yes | B3-04 |
 | Second create: `BUSINESS_EXISTS` | yes | B3-05 |
-| 30 day cooldown after rejection | no (tests; needs B5) | |
+| 30 day cooldown after rejection | yes | B5-172 |
 | Required documents list | yes (fake list) | B3-06, B3-27 |
 | Owner with someone else's BVN refused | yes | B3-07 |
 | Owner with wrong NIN refused | no (tests) | |
@@ -362,3 +499,23 @@ Reached live: `draft`, `submitted`, `in_review`, `awaiting_documents`, `verified
 | KYB: upload kept as `uploaded` when the partner is down | no (tests) | |
 | KYB: documents become `approved` after verification | **no** (fake partner never marks verified) | |
 | KYB: status from the real partner's webhooks | **no** (fake sends none; tests cover routing) | |
+| B5: queue with clock, support view without PEP flag | yes | B5-01, B5-02, B5-31 |
+| B5: bad queue filter 400 | yes | B5-03 |
+| B5: reason lists | yes | B5-04 |
+| B5: profile for compliance and support (support without screening, notes, risk reasons) | yes | B5-05, B5-06 |
+| B5: support sees reject codes as `rejected` | yes | B5-30 |
+| B5: claim, claim twice 409 | yes | B5-08, B5-09 |
+| B5: request changes, unknown reason 422, owner sees `review_reasons` | yes | B5-10, B5-11, B5-101 |
+| B5: owner re uploads and resubmits, reasons cleared | yes | B5-102, B5-103 |
+| B5: approve blocked by an open screening match | yes (match set in the database; screening is B6) | B5-13 |
+| B5: `BUSINESS_IDENTITY_NOT_MATCHED`, `BUSINESS_SEND_IN_PROGRESS`, `BUSINESS_ANCHOR_CREATE_UNKNOWN`, `FEATURE_DISABLED` on approve | no (tests) | |
+| B5: step up missing | yes | B5-14 |
+| B5: screening decisions `false_positive`, `pep` | yes | B5-15, B5-22 |
+| B5: screening decision `sanctions` keeps approve blocked | no (tests) | |
+| B5: document download (headers), support 403 | yes | B5-16, B5-17 |
+| B5: approve 200, send runs, partner verifies | yes (send run by the script, fake partner) | B5-19, B5-20, B5-104 |
+| B5: PEP approve as compliance 202, self approve 403, second compliance approves, send runs | yes (fake partner) | B5-23 to B5-26 |
+| B5: stale PEP request 409 `APPROVAL_STALE` | no (tests) | |
+| B5: reject, owner view, cooldown | yes | B5-29, B5-171, B5-172 |
+| B5: send retried by Celery after a partner error, ops alert after 3 | no (tests cover the not approved and moved cases; retry timing not run) | |
+| B5: the real partner's answers after approve | **no** (fake partner) | |

@@ -1,10 +1,15 @@
-"""Business customer tasks (business plan, Task B4).
+"""Business customer tasks (business plan, Tasks B4 and B5).
 
 ``sweep_business_kyb``: every 15 minutes, read Anchor's KYB status for the
 businesses waiting on it, oldest check first, and move them to match. It
 catches a lost webhook, and on staging it is what moves a business at all
 (the fake Anchor client sends no webhooks). Nothing runs while
 ``business_enabled`` is off.
+
+``send_business_to_anchor``: queued by compliance's approval (Task B5) after
+it commits, so no request holds a row lock across Anchor calls. The send
+claims the business itself (``kyb_send_started_at``) and is safe to run twice;
+an Anchor error is retried with back off, then raised to ops.
 """
 
 from __future__ import annotations
@@ -23,8 +28,9 @@ from app.db.models.business import Business
 from app.db.session import SessionLocal
 from app.integrations.anchor.business import select_anchor_business_client
 from app.integrations.anchor.client import shutdown_http
+from app.integrations.anchor.errors import AnchorError
 from app.services import business_settings
-from app.services.business_kyb import BusinessKybService
+from app.services.business_kyb import BusinessKybService, KybCreateUnknown, KybNotReady
 from app.services.business_state import KYB_IN_FLIGHT
 from app.workers.celery_app import celery_app
 
@@ -89,5 +95,59 @@ def sweep_business_kyb() -> int:
         if checked:
             log.info("business kyb sweep: checked=%s", checked)
         return checked
+    finally:
+        db.close()
+
+
+SEND_MAX_RETRIES = 3
+
+
+async def run_kyb_send(
+    db: Session, business_id: uuid.UUID, admin_id: uuid.UUID | None = None
+) -> str:
+    """One send to Anchor. Returns what happened; lets ``AnchorError`` through
+    (the business stays ``in_review`` and the next try resumes)."""
+    if not business_settings.business_enabled(db):
+        return "disabled"
+    kyb = BusinessKybService(db, select_anchor_business_client(db))
+    try:
+        await kyb.send_to_anchor(business_id, admin_id=admin_id, require_approval=True)
+    except KybNotReady as exc:
+        # Moved on (changes requested, rejected, already sent), not approved
+        # this round, a check reopened, or another send is running: nothing
+        # to send.
+        return f"not_ready:{exc.reason}"
+    except KybCreateUnknown:
+        return "create_unknown"  # ops already alerted by the service
+    return "sent"
+
+
+@celery_app.task(
+    bind=True,
+    name="app.workers.tasks.business_tasks.send_business_to_anchor",
+    max_retries=SEND_MAX_RETRIES,
+)
+def send_business_to_anchor(self, business_id: str, admin_id: str | None = None) -> str:  # type: ignore[no-untyped-def]
+    db = SessionLocal()
+    try:
+        outcome: str = asyncio.run(
+            _closing(
+                run_kyb_send(db, uuid.UUID(business_id), uuid.UUID(admin_id) if admin_id else None)
+            )
+        )
+        log.info("business kyb send: id=%s outcome=%s", business_id, outcome)
+        return outcome
+    except AnchorError as exc:
+        db.rollback()
+        if self.request.retries >= SEND_MAX_RETRIES:
+            from app.services.anchor_freeze_service import ops_alert  # noqa: PLC0415
+
+            ops_alert(
+                "business_kyb_send_failed",
+                None,
+                f"business_id={business_id} status={exc.status}: approve again to retry",
+            )
+            return "failed"
+        raise self.retry(countdown=60 * 2**self.request.retries) from None
     finally:
         db.close()

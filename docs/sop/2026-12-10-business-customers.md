@@ -10,6 +10,7 @@
 | B2 Anchor business client and fake | `feature/business-anchor-client` | #155 | PR open, not merged (stacked on #153) |
 | B3 Onboarding API | `feature/business-onboarding-api` | #159 | PR open, not merged (stacked on #155) |
 | B4 KYB with Anchor, webhooks, sweeper | `feature/business-kyb-state` | #161 | PR open, not merged (stacked on #159) |
+| B5 Admin review API and permissions | `feature/business-admin-review` | #165 | PR open, not merged (stacked on #161) |
 
 ---
 
@@ -224,3 +225,69 @@ Rejected alternatives: holding `FOR UPDATE NOWAIT` across the whole send (deadlo
 - K6: Anchor's real `requiredDocuments` and slot `submitted` behaviour while awaiting, checked on staging (B10).
 - Pushes to the user on KYB status changes are not built.
 - Two concurrent paths (sweeper and the upload endpoint) can send the same awaited upload twice; harmless (same slot) and left as is.
+
+---
+
+## B5: Admin review API and permissions
+
+### What shipped
+The compliance side of business onboarding: a review queue with the review clock, the business profile for reviewers, audited document downloads, claim, request changes (with neutral reasons the owner now sees), reject, approve, and screening decisions, behind five new permissions. Approve records the decision and queues the send to Anchor in Celery, so no request holds a row lock across Anchor calls. A business with a PEP officer needs a super admin, or two people through the approvals inbox. Migration `202612250004` adds `businesses.review_reason_codes`. Commits `454a8b77` (feature), `0242311a` (Opus review fixes), plus docs.
+
+### Why
+Plan 4.1, 4.4 (admin table), 4.7 (tipping off), 4.9 and Task B5. B3 and B4 let an owner submit and let Anchor run KYB, but nothing moved `submitted` on: compliance had no way to review, ask for changes, refuse or approve, and the owner had no reason text for `changes_requested`. Review Focus 4: officer identity numbers must never leave as more than a mask, to any admin role.
+
+### How
+- **Permissions** (`app/services/admin_permissions.py`):
+
+| Permission | Roles | Allows |
+|---|---|---|
+| `business.view` | super admin, compliance, support | queue, profile (no screening, PEP, identity check, risk reasons, internal notes) |
+| `business.review` | super admin, compliance | claim, request changes, reject, screening decisions, document downloads, reason lists |
+| `business.approve` | super admin, compliance | approve a business with no PEP officer |
+| `business.approve_pep` | super admin | approve a PEP business directly |
+| `business.approve_pep.request`, `.approve` | compliance (request and approve), super admin (approve) | the two person PEP approval |
+
+- **The send only sends what was approved this round** (Opus review fix). The Celery task calls `send_to_anchor(..., require_approval=True)`: inside the claim lock it needs a `compliance_approved` event newer than the last real move into `in_review` (`current_review_round`), and no open screening match or failed identity check now. A retry that outlives a request for changes and a new claim ends `not_ready:not_approved`; a reopened check ends `not_ready:checks_open`. If a send outlives its 15 minute claim and the business moved meanwhile, the claim is freed and nothing moves (`not_ready:moved`).
+- **Approve without a lock across Anchor.** `BusinessAdminService.approve` takes the row lock, checks (`in_review`, no send running, no unanswered create, no open screening match, no failed identity check), writes a `compliance_approved` event (from = to = `in_review`) and the `business.approve` audit row, commits, and only then queues `send_business_to_anchor`. The task calls `BusinessKybService.send_to_anchor`, which claims the send itself and moves `in_review` to `kyb_submitted` with the approving admin as actor. `KybNotReady` (moved on, or a send already running) and `KybCreateUnknown` (ops already alerted) end the task quietly; an `AnchorError` is retried 3 times with back off (1, 2, 4 minutes), then an ops alert `business_kyb_send_failed`. A failed enqueue is logged; the business stays `in_review` with the approval on record, and approving again queues it again.
+- **PEP.** With a PEP officer, a super admin approves directly. Compliance gets **202** and a `business.approve_pep` request in the approvals inbox; a different admin with `business.approve_pep.approve` approves it, and the executor repeats every check, records the approval as the approver (with `approval_id` on the audit row) and queues the send after the commit. Break glass is off for this action. The request stores the review round (`review_round`, set by the server); a request from an earlier round answers 409 `APPROVAL_STALE`.
+- **Screening decisions** (`POST .../officers/{id}/screening`), only on a `possible_match`: `false_positive` clears it, `pep` clears it and marks the officer a PEP, `sanctions` confirms it (approval stays blocked; B6 adds the automatic reject and AML case).
+- **Request changes and reject.** Request changes takes one or more codes from `CHANGE_REASONS` (neutral customer text, no dashes) and an internal note; the owner sees the codes and texts under `review_reasons` on `GET /businesses/me`, and a resubmit clears them. Anchor's `reenter_information` now sets `OTHER_DETAILS`. Reject takes an internal code from `REJECT_REASONS` (`screening_match` among them) and a note; the owner only ever sees `BUSINESS_NOT_APPROVED`, "We are unable to approve this business profile.", and the B3 30 day cooldown applies. Both are refused while a send to Anchor runs.
+- **Queue and clock.** Oldest first; the clock starts at the last submission, or again when Anchor refuses and the business comes back to `in_review` (`review_started_at`); due time from AML N7 (high risk 1 business day, medium 3, low 7, weekends skipped); `overdue=true` is filtered in Python (business days), capped at 1000 rows.
+- **Audit.** Every write writes its chained audit row in the same transaction (`business.claim`, `business.request_changes`, `business.reject`, `business.approve`, `business.screening_decision`); the profile GET writes `business.view`; a document download writes `business.document_download` and commits it before any byte is returned. No audit row holds an officer identity number.
+- **Step up.** Approve, reject, screening decisions and downloads need a second factor proved in the last 5 minutes (`STEP_UP_REQUIRED`).
+
+Rejected alternatives: calling `send_to_anchor` inside the approve request (a slow Anchor holds the request and its session); a background task in the request (lost on a restart, no retries); support downloading documents (identity documents carry full ID numbers); a new state for "approved, sending" (the claim and the `compliance_approved` event already say it, without touching the B4 state machine).
+
+### What's involved
+| Area | Files |
+|---|---|
+| Service | `app/services/business_admin_service.py` |
+| Neutral reasons | `app/services/business_review_reasons.py` |
+| Routes | `app/api/v1/endpoints/admin_businesses.py`, `app/api/v1/api.py` |
+| Permissions and PEP approval | `app/services/admin_permissions.py`, `app/services/admin_approval_actions.py` (`business.approve_pep`) |
+| Celery send | `app/workers/tasks/business_tasks.py` (`send_business_to_anchor`, `run_kyb_send`) |
+| Owner view | `app/services/business_service.py` (`review_reasons`, cleared on submit), `app/services/business_kyb.py` (reenter sets a reason) |
+| Model and migration | `app/db/models/business.py` (`review_reason_codes`), `alembic/versions/202612250004_business_review_reasons.py` |
+| Tests | `tests/business/test_business_admin.py`; pin tables `tests/api/test_admin_permissions.py` (GOLDEN, REPRESENTATIVE) and `tests/api/test_admin_audit_log.py` (WRITE_CASES) |
+| FE guide and captures | `docs/fe-integration-guide-business.md` (admin section), `docs/fe-integration-captures/business/admin/`, `capture_admin.py` |
+
+### Operate / roll back
+- Admin routes work with `business_enabled` off (nothing reaches them without submitted businesses); approve refuses with `FEATURE_DISABLED` so no Anchor call is queued.
+- `business_kyb_send_failed` alert: check Anchor reachability, then approve again (the send resumes; nothing is sent twice).
+- Roll back by reverting the PR; the `202612250004` downgrade drops `review_reason_codes` (owners lose the reason text; states stay).
+
+### Verification
+- Tests: `tests/business/test_business_admin.py` 30 (the plan's seven names: every business admin route has a permission, approve blocked with an open match, PEP approval needs the PEP permission, document download audited, support cannot see screening, rejection text has no AML words, admin never sees full officer ids; plus the queue clock, claim, request changes reaching the owner and clearing on resubmit, reject with cooldown, writes refused while a send runs, the approve then Celery send, the two person PEP flow, screening decisions, and one test per review fix). With `tests/business/test_business_kyb.py`: 53 pass. Pin tables and neighbours (`tests/api/test_admin_permissions.py`, `tests/api/test_admin_audit_log.py`, `tests/services/test_admin_permissions.py`, `tests/services/test_admin_approval_service.py`, the other `tests/business` files): 242 pass. The full suite is CI's.
+- Live: 37 captures on the real app in process against the scratch Postgres and Redis, fake Anchor (`docs/fe-integration-captures/business/admin/`), every status as expected, no identity number in any body. Not from the API: admin sign in (sessions made by the app's own session store), the Celery worker (the same task run right after approve), screening matches (set in the database until B6).
+- Migration `202612250004`: one head; upgrade, downgrade, upgrade on the scratch Postgres; `alembic check` shows nothing for the business tables (only older, unrelated drift).
+- Opus review: nothing blocking. Three should-fixes (send needs this round's approval; support saw internal reject codes; a PEP request outlived its round) and two nits (clock after a partner refusal; a moved business kept the claim) applied, each with a test.
+- Locally: ruff check and format on the new files; mypy (`--python-version 3.12`) shows only the codebase-wide `Column[...]` pattern and the existing untyped helpers in `admin_approval_actions.py`.
+
+### Follow-ups
+- B6: screening provider (sets `possible_match`), automatic reject and AML case on a confirmed sanctions match, risk rating changes, suspend and reactivate (`business.suspend`), rescreen.
+- B9: the admin console screens on these routes (FE guide admin section).
+- No push or email to the owner on changes requested or rejection yet; the app sees it on `GET /businesses/me`.
+- A lost Celery enqueue has no automatic backstop: the console shows `kyb_send_queued: false` and the reviewer approves again.
+- Open decisions carried (not blocking): K2 dual role officers as two Anchor entries; `OWNERSHIP_OVER_100` allowed transiently after verification.
+- Rebase note: the stack's admin pin tables (GOLDEN, WRITE_CASES) will need the routes develop added since; resolve at re chain time.
+

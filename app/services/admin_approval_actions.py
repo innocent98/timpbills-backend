@@ -228,6 +228,83 @@ _reactivate_validate, _reactivate_execute = _user_action("reactivate")
 _close_validate, _close_execute = _user_action("close")
 
 
+# ----- business.approve_pep (business plan 4.4, Task B5) ---------------------
+def _business_pep(db: Session, raw: Any) -> tuple[Any, Any, UUID]:
+    from app.services.business_admin_service import (  # noqa: PLC0415
+        BusinessAdminError,
+        BusinessAdminService,
+    )
+
+    try:
+        business_id = UUID(str(raw))
+    except ValueError:
+        raise AdminApprovalError(
+            "APPROVAL_PAYLOAD_INVALID", 422, "business_id is not valid."
+        ) from None
+    return BusinessAdminService(db), BusinessAdminError, business_id
+
+
+def _as_approval(exc: Any) -> AdminApprovalError:
+    return AdminApprovalError(exc.code, exc.status, exc.message, exc.details)
+
+
+def _business_pep_validate(db: Session, payload: dict, actor: AdminUser) -> dict:
+    _only(payload, {"business_id", "note"})
+    svc, error, business_id = _business_pep(db, payload["business_id"])
+    note = str(payload["note"] or "").strip()
+    try:
+        from app.db.models.business import Business  # noqa: PLC0415
+
+        b = db.get(Business, business_id)
+        if b is None:
+            raise AdminApprovalError("BUSINESS_NOT_FOUND", 404, "Business not found.")
+        officers = svc.check_approvable(b)
+    except error as exc:
+        raise _as_approval(exc) from None
+    if not any(o.is_pep for o in officers):
+        raise AdminApprovalError(
+            "BUSINESS_NO_PEP_OFFICER", 409, "This business has no PEP officer. Approve it directly."
+        )
+    return {"business_id": str(business_id), "note": note, "review_round": _review_round(db, b)}
+
+
+def _review_round(db: Session, b: Any) -> str | None:
+    """The event that opened the current review round: a request made in an
+    earlier round (before changes and a resubmit) goes stale."""
+    from app.services.business_kyb import current_review_round  # noqa: PLC0415
+
+    event = current_review_round(db, b.id)
+    return str(event.id) if event is not None else None
+
+
+def _business_pep_execute(
+    db: Session, approval: AdminApproval, approver: AdminUser, ctx: ExecContext
+) -> None:
+    """Runs as the APPROVER inside the approval's transaction: the same checks
+    as a direct approve, then the send is queued after the commit."""
+    from app.services import business_settings  # noqa: PLC0415
+    from app.services.business_admin_service import enqueue_kyb_send  # noqa: PLC0415
+
+    svc, error, business_id = _business_pep(db, approval.payload["business_id"])
+    if not business_settings.business_enabled(db):
+        raise AdminApprovalError("FEATURE_DISABLED", 409, "Business customers are switched off here.")
+    try:
+        b = svc._lock(business_id)  # noqa: SLF001 (same service, short local lock)
+        if approval.payload.get("review_round") != _review_round(db, b):
+            raise AdminApprovalError(
+                "APPROVAL_STALE", 409,
+                "This business changed since the request was made. Ask again.",
+            )
+        officers = svc.check_approvable(b)
+        svc.record_approval(
+            approver, b, note=approval.payload["note"], pep=any(o.is_pep for o in officers),
+            request=ctx.request, approval_id=approval.id,
+        )
+    except error as exc:
+        raise _as_approval(exc) from None
+    ctx.after_commit.append(lambda: enqueue_kyb_send(business_id, approver.id))
+
+
 # ----- card.unfund (virtual cards Task C8) ------------------------------------
 def _card_unfund_validate(db: Session, payload: dict, actor: AdminUser) -> dict:
     from app.services.card_admin_service import validate_unfund  # noqa: PLC0415
@@ -297,6 +374,17 @@ ACTIONS: dict[str, ActionSpec] = {
                              "close_reason": p.get("close_reason")},
         target=lambda p: ("user", p["user_id"]),
         view_permission="users.restrict",
+        allow_break_glass=False,
+    ),
+    "business.approve_pep": ActionSpec(
+        request_permission=_p("business.approve_pep.request"),
+        approve_permission=_p("business.approve_pep.approve"),
+        validate=_business_pep_validate, execute=_business_pep_execute,
+        summarize=lambda p: {"business_id": p["business_id"]},
+        # ``review_round`` is set by validate, never by the requester.
+        target=lambda p: ("business", p["business_id"]),
+        view_permission="business.review",
+        # A PEP business always needs two people (B6).
         allow_break_glass=False,
     ),
     # Empty a card held for compliance (C15): the money goes back to the user's

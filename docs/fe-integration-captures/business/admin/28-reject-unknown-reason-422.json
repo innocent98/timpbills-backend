@@ -1,0 +1,32 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/businesses/a6b07fac-8353-46ce-9e03-a3695212af83/reject",
+    "json": {
+      "reason_code": "nope",
+      "note": "abc"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "REASON_UNKNOWN",
+        "message": "Pick a reason from the list.",
+        "details": {
+          "allowed": [
+            "documents_not_genuine",
+            "fraud_suspected",
+            "identity_not_confirmed",
+            "not_eligible",
+            "other",
+            "registration_not_confirmed",
+            "screening_match"
+          ]
+        }
+      }
+    }
+  }
+}

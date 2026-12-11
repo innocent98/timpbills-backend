@@ -61,6 +61,7 @@ from app.integrations.anchor.business_schemas import INDUSTRIES
 from app.schemas.business import BusinessCreate, BusinessUpdate, OfficerCreate, OfficerUpdate
 from app.services import business_settings
 from app.services.business_kyb import AWAITED_UPLOAD_REASON, awaited_document_types
+from app.services.business_review_reasons import customer_reasons
 from app.services.business_state import (
     EDITABLE,
     EDITABLE_AFTER_VERIFICATION,
@@ -719,6 +720,7 @@ class BusinessService:
             actor_user_id=user.id,
             reason_code=reason,
         )
+        b.review_reason_codes = []  # the customer answered them
         self._db.commit()
         self._db.refresh(b)
         return b
@@ -802,6 +804,9 @@ class BusinessService:
             "documents": [self.document_view(d) for d in self.documents(b)],
             "required_documents": required_types,
             "missing": missing,
+            # Task B5: why compliance asked for changes (or refused), in
+            # neutral words only.
+            "review_reasons": customer_reasons(b.status, b.review_reason_codes),
             "can_edit": status in EDITABLE or status in EDITABLE_AFTER_VERIFICATION,
             "can_submit": status in EDITABLE and required_types is not None and not missing,
             "created_at": b.created_at.isoformat() if b.created_at else None,

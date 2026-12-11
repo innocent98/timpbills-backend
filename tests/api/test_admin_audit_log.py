@@ -176,6 +176,54 @@ def _case_revoke(db):
     return f"{API}/users/{u.id}/revoke-sessions", {"reason": "lost phone"}
 
 
+def _business(db, status, *, enabled=False, screening=None):
+    from app.db.models.app_setting import AppSetting
+    from app.db.models.business_officer import BusinessOfficer
+    from tests.business._factories import make_business, make_user
+
+    b = make_business(db, make_user(db), status=status)
+    if enabled:
+        db.merge(AppSetting(key="business_enabled", value="true"))
+    officer = None
+    if screening:
+        # Placeholder ciphertext: nothing here decrypts it.
+        officer = BusinessOfficer(
+            business_id=b.id, is_director=True, first_name="Ada", last_name="Placeholder",
+            date_of_birth=b.date_of_registration, nationality="NG", bvn_ciphertext="x",
+            bvn_bidx="0" * 64, bvn_last4="0001", id_type="PASSPORT",
+            id_number_ciphertext="x", id_number_last4="0001", screening=screening,
+        )
+        db.add(officer)
+    db.commit()
+    return b, officer
+
+
+def _case_business_claim(db):
+    b, _ = _business(db, "submitted")
+    return f"{API}/businesses/{b.id}/claim", {"note": "mine"}
+
+
+def _case_business_changes(db):
+    b, _ = _business(db, "in_review")
+    return f"{API}/businesses/{b.id}/request-changes", {
+        "reasons": ["DOCUMENT_NOT_ACCEPTED"], "note": "blurry certificate"}
+
+
+def _case_business_reject(db):
+    b, _ = _business(db, "in_review")
+    return f"{API}/businesses/{b.id}/reject", {"reason_code": "not_eligible", "note": "trust"}
+
+
+def _case_business_approve(db):
+    b, _ = _business(db, "in_review", enabled=True)
+    return f"{API}/businesses/{b.id}/approve", {"note": "all checks done"}
+
+
+def _case_business_screening(db):
+    b, o = _business(db, "in_review", screening="possible_match")
+    return f"{API}/businesses/{b.id}/officers/{o.id}/screening", {
+        "decision": "false_positive", "note": "different date of birth"}
+
 
 # --- AML Task 6b: holds, flags, notes ---------------------------------------
 
@@ -294,6 +342,14 @@ def _case_card_report(db):
 
 
 WRITE_CASES = {
+    ("POST", "/api/v1/admin/businesses/{business_id}/claim"): ("business.claim", _case_business_claim),
+    ("POST", "/api/v1/admin/businesses/{business_id}/request-changes"): (
+        "business.request_changes", _case_business_changes),
+    ("POST", "/api/v1/admin/businesses/{business_id}/reject"): ("business.reject", _case_business_reject),
+    ("POST", "/api/v1/admin/businesses/{business_id}/approve"): (
+        "business.approve", _case_business_approve),
+    ("POST", "/api/v1/admin/businesses/{business_id}/officers/{officer_id}/screening"): (
+        "business.screening_decision", _case_business_screening),
     ("POST", "/api/v1/admin/admins"): ("admin.create", _case_admin_create),
     ("PATCH", "/api/v1/admin/admins/{admin_id}"): ("approval.requested", _case_admin_update),
     ("POST", "/api/v1/admin/approvals"): ("approval.requested", _case_approval_create),

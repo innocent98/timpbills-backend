@@ -47,6 +47,13 @@ ALL_PERMISSIONS: frozenset[str] = frozenset({
     "approvals.view",
     "approvals.view_own",
     "approvals.break_glass",      # approve your own request with a written reason (N2)
+    # Business customers (business plan 4.4, Task B5)
+    "business.view",              # queue and profile; screening details need business.review
+    "business.review",            # claim, request changes, reject, screening decisions, documents
+    "business.approve",           # approve a business with no PEP officer (sends it to Anchor)
+    "business.approve_pep",       # approve a business with a PEP officer directly
+    "business.approve_pep.request",  # ask a second person to approve a PEP business
+    "business.approve_pep.approve",
 })
 
 _S, _C, _U, _F = AdminRole.superadmin, AdminRole.compliance, AdminRole.support, AdminRole.finance
@@ -64,6 +71,8 @@ PERMISSIONS: dict[AdminRole, frozenset[str]] = {
         "anchor.view", "anchor.retry", "admins.manage", "admins.approve",
         "audit.view", "audit.view_own", "approvals.view", "approvals.view_own",
         "approvals.break_glass",
+        "business.view", "business.review", "business.approve", "business.approve_pep",
+        "business.approve_pep.approve",
     }),
     _C: frozenset({
         "users.view", "users.restrict", "users.reactivate.request", "users.reactivate.approve",
@@ -72,12 +81,15 @@ PERMISSIONS: dict[AdminRole, frozenset[str]] = {
         "reports.view", "reports.resolve", "recall.decide",
         "settings.view", "settings.limits.request",
         "anchor.view", "audit.view", "audit.view_own", "approvals.view", "approvals.view_own",
+        "business.view", "business.review", "business.approve",
+        "business.approve_pep.request", "business.approve_pep.approve",
     }),
     _U: frozenset({
         "users.view", "users.edit",
         "tx.view", "tx.requery", "refund.request", "cards.read",
         "reports.view", "reports.resolve",
         "anchor.view", "audit.view_own", "approvals.view_own",
+        "business.view",
     }),
     _F: frozenset({
         "tx.view", "tx.requery", "tx.export",
