@@ -1,5 +1,9 @@
 """Anchor webhook handlers for KYC and account-number events.
 
+Identification and document events for a business customer are routed to
+``business_events`` first (Task B4, Review Focus 1): by Anchor's customer type
+and our own ``businesses.anchor_customer_id`` map, never by a loose id match.
+
 These only look up the `anchor_accounts` row and enqueue `open_anchor_account`.
 They never set status from the payload (the task re-reads Anchor) and never log
 the body: Anchor customer payloads can carry a BVN. Unknown ids are no-ops.
@@ -30,6 +34,8 @@ KYC_EVENT_TYPES = (
     "customer.identification.manualReview",
     "customer.identification.reenter_information",
 )
+# Task B4: Anchor's KYB document review events (business customers only).
+DOCUMENT_EVENT_TYPES = ("document.approved", "document.rejected")
 ACCOUNT_NUMBER_EVENT_TYPE = "accountNumber.created"
 # AML Task 5b: record, compare with the access state and alert; never change
 # local state from these (the payload shape is not documented or captured).
@@ -112,6 +118,61 @@ def handle_kyc_event(db: Session, payload: dict) -> None:
         return
     acct = db.query(AnchorAccount).filter(AnchorAccount.customer_id == customer_id).first()
     _enqueue(acct, str(event_type), customer_id)
+
+
+def _customer_ref(payload: dict) -> tuple[str | None, str | None]:
+    """The customer's id and Anchor's type for it (``IndividualCustomer`` or
+    ``BusinessCustomer``) from ``relationships.customer``."""
+    rels = _body(payload).get("relationships")
+    rel = rels.get("customer") if isinstance(rels, dict) else None
+    if not isinstance(rel, dict):
+        return None, None
+    inner = rel.get("data")
+    node = inner if isinstance(inner, dict) else rel
+    rid, rtype = node.get("id"), node.get("type")
+    return (
+        rid if isinstance(rid, str) and rid else None,
+        rtype if isinstance(rtype, str) and rtype else None,
+    )
+
+
+def _event_type(payload: dict) -> str | None:
+    body = _body(payload)
+    value = body.get("type") if isinstance(body.get("type"), str) else payload.get("type")
+    return value if isinstance(value, str) else None
+
+
+async def route_identification_event(db: Session, payload: dict) -> None:
+    """A business customer's event goes to the business path, everything else
+    to the individual one. Neither path ever sees the other's events."""
+    from app.services import business_events as be  # noqa: PLC0415
+
+    customer_id, customer_type = _customer_ref(payload)
+    business = be.business_for(db, customer_id)
+    if not be.is_business_event(customer_type, business):
+        handle_kyc_event(db, payload)
+        return
+    if business is not None and customer_type not in (None, be.BUSINESS_CUSTOMER_TYPE):
+        # Anchor calls it a person, our map says business: act on neither.
+        log.warning("anchor event: customer type conflict type=%s", _event_type(payload))
+        return
+    await be.handle_business_event(db, business, event_type=_event_type(payload))
+
+
+async def route_document_event(db: Session, payload: dict) -> None:
+    """``document.*``: only business documents are handled (individual
+    documents have no handler today)."""
+    from app.services import business_events as be  # noqa: PLC0415
+
+    customer_id, customer_type = _customer_ref(payload)
+    business = be.business_for(db, customer_id)
+    if not be.is_business_event(customer_type, business):
+        log.info("anchor event: document event for a non business customer")
+        return
+    if business is not None and customer_type not in (None, be.BUSINESS_CUSTOMER_TYPE):
+        log.warning("anchor event: customer type conflict type=%s", _event_type(payload))
+        return
+    await be.handle_business_event(db, business, event_type=_event_type(payload))
 
 
 def handle_account_number_created(db: Session, payload: dict) -> None:
@@ -332,7 +393,8 @@ def _card_handlers() -> dict:
 
 
 EVENT_HANDLERS = {
-    **dict.fromkeys(KYC_EVENT_TYPES, handle_kyc_event),
+    **dict.fromkeys(KYC_EVENT_TYPES, route_identification_event),
+    **dict.fromkeys(DOCUMENT_EVENT_TYPES, route_document_event),
     ACCOUNT_NUMBER_EVENT_TYPE: handle_account_number_created,
     ACCOUNT_FROZEN_EVENT_TYPE: handle_account_freeze_event,
     ACCOUNT_UNFROZEN_EVENT_TYPE: handle_account_freeze_event,

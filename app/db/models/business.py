@@ -41,6 +41,8 @@ _JSON = JSON().with_variant(JSONB(), "postgresql")
 # Statuses that free the owner to start another profile (B3).
 FINISHED_STATUSES = (BusinessStatus.closed.value, BusinessStatus.rejected.value)
 _OPEN_WHERE = "status NOT IN ('closed', 'rejected')"
+# Kept in step with business_state.KYB_IN_FLIGHT (the sweeper's states).
+_KYB_WHERE = "status IN ('kyb_submitted', 'awaiting_documents', 'kyb_manual_review')"
 
 
 class Business(TimestampMixin, Base):
@@ -67,6 +69,11 @@ class Business(TimestampMixin, Base):
             sqlite_where=text(_OPEN_WHERE),
         ),
         Index("ix_businesses_status", "status"),
+        Index(
+            "ix_businesses_kyb_sweep",
+            "kyb_checked_at",
+            postgresql_where=text(_KYB_WHERE),
+        ),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -98,6 +105,17 @@ class Business(TimestampMixin, Base):
     risk_reasons = Column(_JSON, nullable=False, default=list, server_default=text("'[]'"))
     anchor_customer_id = Column(String(64), nullable=True, unique=True)
     verified_at = Column(DateTime(timezone=True), nullable=True)
+    # Task B4. Last time the KYB status was read from Anchor (webhook or sweep),
+    # and what it said (``KybStatus``); a stale read older than the stamp is
+    # never applied.
+    kyb_checked_at = Column(DateTime(timezone=True), nullable=True)
+    kyb_last_status = Column(String(32), nullable=True)
+    # A send to Anchor in progress (a claim, never a lock held across calls).
+    kyb_send_started_at = Column(DateTime(timezone=True), nullable=True)
+    # Set before asking Anchor to create the customer: if it is set and there
+    # is still no ``anchor_customer_id``, Anchor may hold a customer we never
+    # heard back about, and nothing creates another until someone checks.
+    anchor_create_attempted_at = Column(DateTime(timezone=True), nullable=True)
     next_review_at = Column(DateTime(timezone=True), nullable=True)
     # Bumped by a merchant QR reset (Task B8); old codes then resolve inactive.
     merchant_epoch = Column(SmallInteger, nullable=False, default=0, server_default="0")

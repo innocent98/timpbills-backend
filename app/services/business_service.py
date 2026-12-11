@@ -60,6 +60,7 @@ from app.db.models.wallet import Wallet
 from app.integrations.anchor.business_schemas import INDUSTRIES
 from app.schemas.business import BusinessCreate, BusinessUpdate, OfficerCreate, OfficerUpdate
 from app.services import business_settings
+from app.services.business_kyb import AWAITED_UPLOAD_REASON, awaited_document_types
 from app.services.business_state import (
     EDITABLE,
     EDITABLE_AFTER_VERIFICATION,
@@ -555,13 +556,17 @@ class BusinessService:
         text: str | None,
     ) -> BusinessDocument:
         b = self.owned(user, business_id, for_update=True)
-        self._begin_edit(b)
-        if doc_type not in required_types:
+        # B4: while our partner waits for documents, only those may be sent.
+        awaiting = b.status == BusinessStatus.awaiting_documents.value
+        allowed = awaited_document_types(self._db, b) if awaiting else required_types
+        if not awaiting:
+            self._begin_edit(b)
+        if doc_type not in allowed:
             raise _err(
                 "DOCUMENT_TYPE_NOT_ALLOWED",
                 422,
                 "This document is not needed for your business.",
-                allowed=required_types,
+                allowed=allowed,
             )
         text_value: str | None = None
         sealed: bytes | None = None
@@ -621,7 +626,22 @@ class BusinessService:
             uploaded_by_user_id=user.id,
         )
         self._db.add(doc)
-        self._finish_edit(b, user, "documents_changed")
+        if not awaiting:
+            self._finish_edit(b, user, "documents_changed")
+        else:
+            # Goes to Anchor without compliance seeing it first: record it, so
+            # the verified move is flagged for compliance (business_kyb).
+            self._db.add(
+                BusinessVerificationEvent(
+                    business_id=b.id,
+                    from_status=b.status,
+                    to_status=b.status,
+                    actor_type=BusinessActorType.user.value,
+                    actor_user_id=user.id,
+                    reason_code=AWAITED_UPLOAD_REASON,
+                    note=f"uploaded: {doc_type}",
+                )
+            )
         self._db.commit()
         self._db.refresh(doc)
         return doc
@@ -750,7 +770,16 @@ class BusinessService:
 
     def view(self, b: Business, required_types: list[str] | None) -> dict[str, Any]:
         status = BusinessStatus(b.status)
-        missing = self.missing_items(b, required_types) if status in EDITABLE else []
+        if status in EDITABLE:
+            missing = self.missing_items(b, required_types)
+        elif status == BusinessStatus.awaiting_documents:
+            # B4: what our partner asked for; the app shows these uploads.
+            missing = [
+                _missing("DOCUMENT_MISSING", doc_type=t)
+                for t in awaited_document_types(self._db, b)
+            ]
+        else:
+            missing = []
         return {
             "id": str(b.id),
             "status": b.status,

@@ -16,12 +16,15 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_db, require_full_auth_gates
 from app.core.limiter import limiter, per_user_or_ip
+from app.core.logger import log
+from app.db.models._enums import BusinessStatus
 from app.db.models.business import Business
 from app.db.models.business_document import MAX_DOCUMENT_BYTES
 from app.db.models.user import User
 from app.integrations.anchor.business import select_anchor_business_client
 from app.integrations.anchor.errors import AnchorError
 from app.schemas.business import BusinessCreate, BusinessUpdate, OfficerCreate, OfficerUpdate
+from app.services.business_kyb import BusinessKybService
 from app.services.business_service import BusinessError, BusinessService
 from app.utils.responses import success
 
@@ -244,7 +247,10 @@ async def upload_document(
         content = await file.read(MAX_DOCUMENT_BYTES + 1)
     try:
         b = svc.owned(user, business_id)
-        required = await _required_types(db, b)
+        awaiting = b.status == BusinessStatus.awaiting_documents.value
+        # While our partner waits for documents the service checks against
+        # what it asked for, not the general list.
+        required = [] if awaiting else await _required_types(db, b)
         doc = svc.upload_document(
             user,
             business_id,
@@ -255,7 +261,25 @@ async def upload_document(
         )
     except BusinessError as exc:
         raise _http(exc) from None
-    return success({"document": svc.document_view(doc)}, request_id=_rid(request))
+    view = svc.document_view(doc)
+    if awaiting:
+        # B4: send it on now. If Anchor is down the upload is kept and the
+        # KYB sweeper sends it later; the customer has nothing to redo.
+        try:
+            await BusinessKybService(db, select_anchor_business_client(db)).apply_kyb_status(
+                business_id
+            )
+        except Exception as exc:  # noqa: BLE001 (the upload is already kept)
+            # Any failure here: the upload is committed, the sweeper sends it.
+            db.rollback()
+            log.warning(
+                "business upload: send to Anchor deferred id=%s err=%s",
+                business_id,
+                type(exc).__name__,
+            )
+        db.refresh(doc)
+        view = svc.document_view(doc)
+    return success({"document": view}, request_id=_rid(request))
 
 
 @router.post("/{business_id}/submit", response_model=None)

@@ -1,0 +1,32 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/businesses/f3642c4f-bf3e-4d72-91be-6fc378802375/documents",
+    "form": {
+      "doc_type": "FORM_CAC_2"
+    },
+    "files": {
+      "file": {
+        "filename": "form_cac_2.pdf",
+        "bytes": 46,
+        "content_type": "application/pdf"
+      }
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "DOCUMENT_TYPE_NOT_ALLOWED",
+        "message": "This document is not needed for your business.",
+        "details": {
+          "allowed": [
+            "PROOF_OF_ADDRESS"
+          ]
+        }
+      }
+    }
+  }
+}

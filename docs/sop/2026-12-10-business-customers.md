@@ -9,6 +9,7 @@
 | B1 Models, migration, flags, officer id encryption | `feature/business-models` | #153 | PR open, not merged |
 | B2 Anchor business client and fake | `feature/business-anchor-client` | #155 | PR open, not merged (stacked on #153) |
 | B3 Onboarding API | `feature/business-onboarding-api` | #159 | PR open, not merged (stacked on #155) |
+| B4 KYB with Anchor, webhooks, sweeper | `feature/business-kyb-state` | #161 | PR open, not merged (stacked on #159) |
 
 ---
 
@@ -164,7 +165,62 @@ Plan 4.3 and 4.4: the customer half of business onboarding. Nothing after `submi
 - An upload limit at the proxy (`client_max_body_size`) would back up the middleware. Worth adding on staging and production when business opens.
 
 ### Follow-ups
-- B4: send a `submitted` business to Anchor (create, officers, documents, KYB) and move statuses on webhooks.
+- B4: done in its own PR (below).
 - B5: the admin review that moves `submitted` on, and its reason text for `changes_requested`.
 - K4: dispersed small holders under the 5% rule.
 - Staging captures for this guide after merge (B10), with the fake client.
+
+---
+
+## B4: KYB with Anchor, webhook routing, KYB sweeper
+
+### What shipped
+After compliance approves (B5 will call it), a business is sent to Anchor for KYB, and Anchor's answers move it through our states. Anchor webhooks for business customers go to a business path that never touches a person's KYC, and the reverse. A 15 minute Celery sweep reads the status of every business still with Anchor. PR #161: commits `80ec33eb` (feature) and `23ceed58` (Opus review fixes), plus docs.
+
+### Why
+Plan 4.1 and 4.5: a business is only verified when Anchor's KYB approves it, and the same Anchor webhook types (`customer.identification.*`, `document.*`) arrive for people and businesses. Review Focus 1: a business event must never mark a person verified, and an individual event must never move a business.
+
+### How
+- **Send (`BusinessKybService.send_to_anchor`)**: needs `in_review`. Creates the Anchor business customer once, its officers, uploads every `uploaded` document to Anchor's slot, starts KYB, moves to `kyb_submitted`, then reads the status at once.
+  - **A committed claim, not a lock across calls.** `kyb_send_started_at` is set in a short locked step and committed; a second send while it is set (15 minute TTL for a dead worker) gets `KybNotReady(reason="send_in_progress")`. No row lock is held across an `await` (a sync session in async code would stall the event loop against an owner edit). Any failure clears the claim.
+  - **Never two Anchor customers.** `anchor_create_attempted_at` is committed before the create call. If it is set and there is still no `anchor_customer_id` (the answer was lost), the send stops with `KybCreateUnknown` and an ops alert (`business_kyb_create_unknown`); someone checks Anchor first.
+  - **Resumable.** Each step commits (customer id, each officer id, each document `sent`), so calling again skips what is done.
+  - **Officers, one id column per role.** Anchor takes one role per entry, so a person who is both director and owner is two entries (K2 open). `anchor_officer_id` is always the DIRECTOR entry, `anchor_owner_officer_id` always the OWNER entry. Ids are matched by role and name, then by position within the same role only. A resend removes officers we removed, updates the rest, adds new ones; a role change is a remove plus an add; Anchor's 404 on remove or update counts as done.
+- **Apply (`apply_kyb_status`)**: status always comes from Anchor's `GET`, never from the webhook body. A read that started before the last applied read is dropped (`kyb_checked_at`), so answers never apply out of order. Mapping: `awaiting_documents` to `awaiting_documents`; `manual_review` to `kyb_manual_review`; `approved` to `verified`; `rejected` to `kyb_rejected` then straight to `in_review` (compliance decides); `reenter_information` to `changes_requested`; `error` stays put with one ops alert when it first appears (`kyb_last_status`); anything else stays put. Anchor's `detail` goes only into the internal event note, with digit runs of 6 or more redacted.
+- **Awaiting documents.** The documents Anchor asks for become `rejected` (or a `missing` placeholder row), but only when Anchor's own slot says it holds nothing: a fresh upload Anchor has not reviewed yet stays `sent`. The owner may upload only those types; the upload is sent on at once and the status re-read. Each such upload writes a `kyb_document_uploaded` event; if the business is then approved, the `verified` event says so and `next_review_at` is set to now so compliance reviews documents it never saw.
+- **Webhooks (`anchor_events.route_identification_event`, `route_document_event`)**: business when Anchor's type is `BusinessCustomer` or the id is in `businesses.anchor_customer_id`; a conflict (our map says business, Anchor says person) acts on neither. Flag off: stored and marked processed, nothing acted on; the sweep catches up once the flag is on.
+- **Sweeper (`business_tasks.sweep_business_kyb`, beat every 15 min)**: up to 50 businesses in KYB, not read in the last 10 minutes, oldest first. One failure does not stop the rest, and a failing business is stamped so it goes to the back of the queue.
+
+Rejected alternatives: holding `FOR UPDATE NOWAIT` across the whole send (deadlock risk, and the lock drops at the first commit anyway); trusting the webhook's event type (spoofable and unordered); marking every awaited type `rejected` without checking Anchor's slot (a fresh upload would be asked for again).
+
+### What's involved
+| Area | Files |
+|---|---|
+| KYB service | `app/services/business_kyb.py` |
+| Webhook routing | `app/services/anchor_events.py`, `app/services/business_events.py` |
+| Upload while awaiting | `app/services/business_service.py` (`upload_document`), `app/api/v1/endpoints/businesses.py` |
+| Sweeper | `app/workers/tasks/business_tasks.py`, `app/workers/celery_app.py` (include and beat) |
+| Models | `app/db/models/business.py` (`kyb_checked_at`, `kyb_last_status`, `kyb_send_started_at`, `anchor_create_attempted_at`, partial index `ix_businesses_kyb_sweep`), `app/db/models/business_officer.py` (`anchor_owner_officer_id`) |
+| Migration | `alembic/versions/202612250003_business_kyb.py` (down revision `202612250002`) |
+| Tests | `tests/business/test_business_kyb.py` (23) |
+| FE guide and captures | `docs/fe-integration-guide-business.md` (KYB section), `docs/fe-integration-captures/business/kyb/`, `capture_kyb.py` |
+
+### Verification
+- Tests: `tests/business` plus the Anchor webhook files, 138 pass; the B2 Anchor client and fake files, the Anchor webhook files and `tests/workers/test_anchor_replay.py`, 156 pass; the neighbouring Anchor and beat test files (145) passed before the review fixes. The plan's names are all there (business event never touches user KYC, individual event never touches business, event confirmed by GET, awaiting documents records the list, reenter information, rejected back to compliance, every transition writes an event, illegal transition refused, flag off webhook stored not acted on) plus: send, resume, the claim and its TTL, the unanswered create, stale read dropped, fresh upload not asked for again, error alert once, redaction, the awaited upload through the API and its compliance flag, resend after changes, sweeper isolation and queue order, sweeper off.
+- Live: 7 captures on the real app in process (fake Anchor; admin approval stood in by the script because B5 isn't built), all with the expected status, no identity number echoed.
+- Migration `202612250003`: one head; upgrade, downgrade, upgrade on a fresh scratch Postgres; no drift between the business models and the migrated schema.
+- Opus review: nothing blocking. The 7 should-fixes and the nits are applied (above).
+- Locally: ruff check and format on the touched files; mypy (`--python-version 3.12`) shows only the codebase-wide `Column[...]` pattern.
+
+### Operate / roll back
+- Nothing runs while `business_enabled` is off: the sweep returns 0 and webhooks are stored without action.
+- `KybCreateUnknown` alert: look the business up at Anchor by its ref (our business id). If the customer exists, set `anchor_customer_id` to it; if not, clear `anchor_create_attempted_at`. Then send again.
+- A stuck claim clears itself after 15 minutes.
+- Roll back by reverting the PR; the `202612250003` downgrade drops the new columns and the index (KYB progress stamps are lost; statuses stay).
+
+### Follow-ups
+- B5: the admin approve endpoint calls `send_to_anchor` (run it in Celery or after the response, not inside a request that holds a lock); reason texts.
+- K2 (open): confirm with Anchor that a dual role person as two entries is right.
+- K6: Anchor's real `requiredDocuments` and slot `submitted` behaviour while awaiting, checked on staging (B10).
+- Pushes to the user on KYB status changes are not built.
+- Two concurrent paths (sweeper and the upload endpoint) can send the same awaited upload twice; harmless (same slot) and left as is.
