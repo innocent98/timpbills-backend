@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/aml/screening/61f4cc60-555c-4bc9-8ba2-79de34244b3f/resolve",
+    "body": {
+      "resolution": "maybe",
+      "note": "abc"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "dd57ca5bac70443988d20f1a34b479b3",
+      "error": {
+        "code": "VALIDATION_ERROR",
+        "message": "Validation failed",
+        "details": [
+          {
+            "type": "literal_error",
+            "loc": [
+              "body",
+              "resolution"
+            ],
+            "msg": "Input should be 'false_positive' or 'confirmed'",
+            "input": "maybe",
+            "ctx": {
+              "expected": "'false_positive' or 'confirmed'"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

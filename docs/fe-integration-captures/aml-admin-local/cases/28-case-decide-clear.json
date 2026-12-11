@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/aml/cases/3b43e174-b89d-4e86-b015-568a9bb4f620/decision",
+    "body": {
+      "decision": "clear",
+      "reason": "Salary payments, employer letter on file"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "case": {
+          "id": "3b43e174-b89d-4e86-b015-568a9bb4f620",
+          "case_number": "AML-2026-0003",
+          "user_id": "772902f7-bbe8-4a02-9669-72b5540e5770",
+          "status": "closed",
+          "priority": "medium",
+          "source": "manual",
+          "assigned_to": "7f078b54-aab2-4526-983a-cadf5328c675",
+          "opened_by": "7f078b54-aab2-4526-983a-cadf5328c675",
+          "sla_due_at": "2026-12-16T13:24:14.816631+00:00",
+          "decision": "clear",
+          "decided_at": "2026-12-11T13:24:14.833054+00:00",
+          "suspicion_formed_at": null,
+          "str_due_at": null,
+          "str_reference": null,
+          "str_filed_at": null,
+          "created_at": "2026-12-11T13:24:14.816631+00:00",
+          "updated_at": "2026-12-11T13:24:14.833054+00:00",
+          "closed_at": "2026-12-11T13:24:14.833054+00:00"
+        },
+        "access": "none"
+      },
+      "error": null,
+      "request_id": "b263ec37d6fe40c7ad26c9d91ccd7624"
+    }
+  }
+}

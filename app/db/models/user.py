@@ -1,7 +1,18 @@
 import enum
 import uuid
 
-from sqlalchemy import Boolean, Column, Date, DateTime, Enum, ForeignKey, Integer, String, Text
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Column,
+    Date,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 
@@ -48,6 +59,11 @@ class KycLevel(str, enum.Enum):
 
 class User(TimestampMixin, Base):
     __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint(
+            "aml_risk_rating IN ('low', 'medium', 'high')", name="ck_users_aml_risk_rating"
+        ),
+    )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     email = Column(String, unique=True, index=True, nullable=False)
@@ -142,6 +158,10 @@ class User(TimestampMixin, Base):
     access_changed_by = Column(
         UUID(as_uuid=True), ForeignKey("admin_users.id", ondelete="SET NULL"), nullable=True
     )
+    # AML plan 4.3 (Task 8): customer risk rating, ``low | medium | high``.
+    # Internal, never shown to the customer. History in
+    # ``user_risk_rating_events``; lowering ``high`` needs a second admin.
+    aml_risk_rating = Column(String(8), nullable=False, default="low", server_default="low")
 
     anchor_account = relationship(
         "AnchorAccount",

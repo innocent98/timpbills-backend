@@ -90,6 +90,17 @@ EDITABLE_SETTINGS: dict[str, SettingSpec] = {
         choices=("off", "shadow", "live"),
         request_permission="aml.rules.request", approve_permission="aml.rules.approve",
     ),
+    # Screening hook (AML Task 10, N12): onboarding screening after a BVN pass,
+    # and which provider answers. The watch list runs regardless.
+    "aml_screening_enabled": SettingSpec(
+        "bool", "false", "Screen new customers after BVN verification",
+        request_permission="aml.rules.request", approve_permission="aml.rules.approve",
+    ),
+    "aml_screening_provider": SettingSpec(
+        "enum", "noop", "Sanctions and PEP screening provider",
+        choices=("noop",),
+        request_permission="aml.rules.request", approve_permission="aml.rules.approve",
+    ),
     # Business customers framework (business plan 4.8). Every switch is off by
     # default; compliance owns the switches, ops the money limits. Production
     # has a second, env level stop (``BUSINESS_PRODUCTION_ALLOWED``).

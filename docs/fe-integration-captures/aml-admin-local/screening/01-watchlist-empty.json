@@ -1,0 +1,18 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/aml/watchlist",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": []
+      },
+      "error": null,
+      "request_id": "85f556c466704b70a3fee91c32d8b3dd"
+    }
+  }
+}

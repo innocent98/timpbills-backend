@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/aml/watchlist",
+    "body": {
+      "kind": "account",
+      "value": "0000012345",
+      "list_type": "law_enforcement",
+      "note": "Account named in a police letter",
+      "subject": "Police letter ref 0001 (placeholder)",
+      "reason": "Police letter received today"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "812b0e965a6a4f8396419bd492b1164a",
+      "error": {
+        "code": "APPROVAL_ALREADY_PENDING",
+        "message": "The same request is already waiting for approval.",
+        "details": null
+      }
+    }
+  }
+}

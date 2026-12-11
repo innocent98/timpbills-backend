@@ -10,7 +10,10 @@ transaction row, no debit, no Anchor call). Order:
    refused; an open hold on the same fingerprint is returned as is (a resend
    under a new idempotency key never makes a second hold, backend-gaps 20.1);
    a released hold lets exactly that fingerprint through once; otherwise an
-   active ``payment_reviews`` row holds the payment. A customer can never pass
+   active ``payment_reviews`` row holds the payment; then the watch list
+   (Task 10, ``aml.screening.ScreeningService.gate_check``): an open or
+   confirmed screening match on the payer, or a payer or recipient on the
+   watch list, holds it (``source = watchlist``, rule R13). A customer can never pass
    any of these with a step-up (``test_admin_hold_beats_customer_step_up``).
 2. **The customer's own step-up policy** (Night Shield, Large amount check,
    N18, ``customer_security_settings.CustomerStepUpPolicy``, always on): answers
@@ -206,6 +209,7 @@ class GateDecision:
 
 
 ALLOW = GateDecision("allow")
+_CLEAR = object()  # the watch list step found nothing
 UNAVAILABLE = GateDecision("unavailable")
 
 
@@ -270,6 +274,7 @@ class TransactionGate:
         amount: Decimal,
         counterparty_key: str | None = None,
         counterparty_name: str | None = None,
+        counterparty_phone: str | None = None,
         step_up_token: str | None = None,
         match_key: str | None = None,
     ) -> GateDecision:
@@ -291,6 +296,7 @@ class TransactionGate:
                     amount=amount,
                     counterparty_key=counterparty_key,
                     counterparty_name=counterparty_name,
+                    counterparty_phone=counterparty_phone,
                     step_up_token=step_up_token,
                     now=now,
                     match_key=match_key or counterparty_key,
@@ -371,6 +377,7 @@ class TransactionGate:
         step_up_token,
         now,
         match_key,
+        counterparty_phone=None,
         allow_release: bool = True,
     ) -> GateDecision | None:
         fp = fingerprint(user_id, rail, amount, match_key)
@@ -400,6 +407,23 @@ class TransactionGate:
                 .order_by(TransactionHold.decided_at.desc())
                 .first()
             )
+        # The watch list and open screening matches (Task 10) come before a
+        # payment review, so an active review never hides a hit, and only the
+        # release of a watch list hold skips them. Stored facts: a read error
+        # fails CLOSED like the rest of step 1.
+        if released is None or released.source != "watchlist":
+            screened = self._watchlist_step(
+                user_id=user_id,
+                rail=rail,
+                amount=amount,
+                fp=fp,
+                counterparty_key=counterparty_key,
+                counterparty_name=counterparty_name,
+                counterparty_phone=counterparty_phone,
+                now=now,
+            )
+            if screened is not _CLEAR:
+                return screened  # a hold, or None to decide again
         if released is None:
             review = self._active_review(user_id, amount, now)
             if review is not None:
@@ -511,6 +535,65 @@ class TransactionGate:
             if amount >= Decimal(r.min_amount or 0):
                 return r
         return None
+
+    def _watchlist_step(
+        self,
+        *,
+        user_id,
+        rail,
+        amount,
+        fp,
+        counterparty_key,
+        counterparty_name,
+        counterparty_phone,
+        now,
+    ) -> GateDecision | None | object:
+        """Run the screening gate check and hold on a hit. The screening row,
+        alert and hold share one savepoint: when another request for the same
+        payment opened the hold first, this request's row and alert roll back
+        so no open match is left without a hold. Returns ``_CLEAR`` on no hit,
+        ``None`` to decide again, or the hold decision."""
+        from app.services.aml.screening import ScreeningService  # noqa: PLC0415
+
+        sp = self._db.begin_nested()
+        try:
+            hit = ScreeningService.gate_check(
+                self._db,
+                user_id=user_id,
+                counterparty_key=counterparty_key,
+                counterparty_name=counterparty_name,
+                counterparty_phone=counterparty_phone,
+                now=now,
+            )
+            if hit is None:
+                sp.commit()
+                return _CLEAR
+            queued = len(self._after_commit)
+            decision = self._hold(
+                user_id=user_id,
+                rail=rail,
+                amount=amount,
+                fp=fp,
+                counterparty_key=counterparty_key,
+                counterparty_name=counterparty_name,
+                source="watchlist",
+                rule_code="R13",
+                now=now,
+            )
+            created = len(self._after_commit) > queued
+            if decision is None or not created:
+                # Lost the race: the other request's hold (and its own row)
+                # stand; drop ours along with its queued notice, if any.
+                sp.rollback()
+                del self._after_commit[queued:]
+                return decision
+            ScreeningService.attach_hold(self._db, hit.result_id, decision.hold_id)
+            sp.commit()
+            return decision
+        except BaseException:
+            if sp.is_active:
+                sp.rollback()
+            raise
 
     def _hold(
         self,

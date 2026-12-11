@@ -189,7 +189,9 @@ def _check_target(db: Session, admin: AdminUser, target_type: str, target_id: st
         uid = UUID(target_id)
     except ValueError:
         raise _err(404, "TARGET_NOT_FOUND", "Note target not found") from None
-    model = {"user": User, "report": TransferReport}.get(target_type)
+    from app.db.models.aml_case import AmlCase  # noqa: PLC0415
+
+    model = {"user": User, "report": TransferReport, "case": AmlCase}.get(target_type)
     if model is not None and db.query(model.id).filter(model.id == uid).first() is None:
         raise _err(404, "TARGET_NOT_FOUND", "Note target not found")
     return str(uid)
@@ -207,6 +209,15 @@ async def add_note(
     if not text:
         raise _err(422, "NOTE_EMPTY", "Write a note.")
     target_id = _check_target(db, admin, body.target_type, body.target_id)
+    if body.target_type == "case":
+        # A case note also goes on the case timeline and audits as case.note.
+        from app.services.aml.case_service import CaseService  # noqa: PLC0415
+
+        note = CaseService.add_note(
+            db, actor=admin, case_id=target_id, body=text, request=request
+        )
+        db.commit()
+        return success(note_dict(note), request_id=_rid(request))
     note = AdminNote(
         target_type=body.target_type,
         target_id=target_id,
