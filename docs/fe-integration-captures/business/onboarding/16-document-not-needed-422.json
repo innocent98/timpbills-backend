@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/businesses/0a7a899a-3e2f-46dc-badf-8655caffb0a7/documents",
+    "form": {
+      "doc_type": "BANK_STATEMENT"
+    },
+    "files": {
+      "file": {
+        "filename": "x.pdf",
+        "bytes": 46,
+        "content_type": "application/pdf"
+      }
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "DOCUMENT_TYPE_NOT_ALLOWED",
+        "message": "This document is not needed for your business.",
+        "details": {
+          "allowed": [
+            "CERTIFICATE_OF_INCORPORATION",
+            "FORM_CAC_2",
+            "FORM_CAC_3",
+            "FORM_CAC_7",
+            "MEMORANDUM_OF_ASSOCIATION",
+            "RC_NUMBER",
+            "TIN",
+            "PROOF_OF_ADDRESS"
+          ]
+        }
+      }
+    }
+  }
+}

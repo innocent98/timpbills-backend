@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/businesses/0a7a899a-3e2f-46dc-badf-8655caffb0a7/documents",
+    "form": {
+      "doc_type": "PROOF_OF_ADDRESS"
+    },
+    "files": {
+      "file": {
+        "filename": "big.pdf",
+        "bytes": 11534382,
+        "content_type": "application/pdf"
+      }
+    }
+  },
+  "response": {
+    "status": 413,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "DOCUMENT_TOO_LARGE",
+        "message": "The file is larger than 10 MB.",
+        "details": null
+      }
+    }
+  }
+}

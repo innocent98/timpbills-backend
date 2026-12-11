@@ -7,7 +7,8 @@
 | Task | Branch | PR | State |
 |---|---|---|---|
 | B1 Models, migration, flags, officer id encryption | `feature/business-models` | #153 | PR open, not merged |
-| B2 Anchor business client and fake | `feature/business-anchor-client` | see below | PR open, not merged (stacked on #153) |
+| B2 Anchor business client and fake | `feature/business-anchor-client` | #155 | PR open, not merged (stacked on #153) |
+| B3 Onboarding API | `feature/business-onboarding-api` | #159 | PR open, not merged (stacked on #155) |
 
 ---
 
@@ -110,3 +111,60 @@ Anchor's business customer API (create a `BusinessCustomer`, officers, documents
 ### Follow-ups
 - B3 uses the client to fetch required documents; B4 calls create, upload and KYB, and confirms each webhook with `get_business_customer`.
 - The fake's Redis store needs nothing on staging beyond the existing `REDIS_URL`.
+
+---
+
+## B3: Onboarding API (profile, officers, documents, submit)
+
+### What shipped
+`/api/v1/businesses`: a verified user creates a business profile, lists its directors and owners, uploads its KYB documents and submits it for review. Also: a second migration (`202612250002`, document history), an upload size middleware, and the FE guide `docs/fe-integration-guide-business.md` built from live captures. PR #159 (stacked on #155).
+
+### Why
+Plan 4.3 and 4.4: the customer half of business onboarding. Nothing after `submitted` exists yet (B4 sends it to Anchor, B5 is the admin review), so this task ends at a clean `submitted` record with everything the reviewers and Anchor will need.
+
+### How
+- **Gates, in order:** `business_enabled` (403 `FEATURE_DISABLED`), then eligibility (B1): tier 2 or above, a verified BVN, an Anchor wallet, normal standing. Otherwise 403 `BUSINESS_NOT_ELIGIBLE` with `reason` `verification` or `account`.
+- **One open profile per person:** a service check, plus the partial unique index from B1 (a race answers 409, not 500). A 30 day wait after a rejection (`BUSINESS_COOLDOWN`, `retry_after`).
+- **Owner is an officer (Review Focus 2):** a BVN whose blind index equals the user's is treated as self, and `is_self` with any other BVN is refused (`OWNER_DETAILS_MISMATCH`). The owner's names, middle name and date of birth come from the verified record (`AnchorAccount`, `users.date_of_birth`), never from the request. A missing record is refused (`OWNER_DETAILS_UNAVAILABLE`). A NIN on the self officer must match `users.nin_bidx` when the user has one.
+- **Other officers:** names and date of birth as typed. BVN, NIN and ID numbers are encrypted write-only fields, returned masked. Linked to an existing user by `bvn_bidx` (not shown to the owner). The identity checker (`noop` by default, `fake` for tests) runs on add and again on any NIN or ID change.
+- **5% rule (B5):** any unlisted remainder at or above `business_owner_threshold_percent` blocks submit (`OWNERSHIP_INCOMPLETE`, with `unlisted_percent` to 2 decimals). Known gap: many small holders that together pass 5% (K4).
+- **Documents (B16):** the required list comes from the Anchor business client (the fake here). Files are sniffed by magic bytes (PDF, PNG, JPG), capped at 10 MB and sealed with `seal_bytes` bound to `business_document:<id>`. The TIN is `encrypt_pii`'d onto the business and shown masked. An upload of a type already present replaces it: deleted in `draft`, kept with `superseded_at` once past draft (it may have been reviewed or sent to Anchor). A partial unique index keeps one current document per type.
+- **Edits:** allowed in `draft` and `changes_requested`. After verification (B18) an edit moves `active` to `under_review` (still receiving). There, officer changes must keep the officer and ownership rules (`CHANGE_INCOMPLETE`). The one exception is a total over 100%, which is the only way to move a share between owners; submit still refuses it.
+- **Concurrency:** every write takes `SELECT ... FOR UPDATE` on the business row and checks the status again. A concurrent admin move or a double submit can't overwrite each other.
+- **Screening carry over:** an officer re-added with the same BVN inherits the last non `not_run` screening result, so removing and adding back can't clear an open check.
+- **Anchor down after a write:** create and edit answer with `required_documents: null` and `can_submit: false` rather than a 503 that would hide a committed save.
+- **Upload size before spooling:** `BodySizeLimitMiddleware` answers 413 on a `Content-Length` over 10 MB plus 1 MB of multipart overhead. A chunked body is counted as it arrives. This runs before auth and the rate limiter, because Starlette would otherwise write the whole body to disk first.
+- **Customer text:** neutral wording (no screening, AML or investigation words; `OFFICER_DETAILS_PENDING` says only that a check is running). No dashes: Anchor's document descriptions go through `_plain()`.
+- **Alternatives rejected:** sending the owner's typed name and date of birth (the review showed it lets a typed identity onto a verified officer); hard deleting replaced documents (loses what compliance reviewed); allowing any edit after verification without the officer rules (an owner could drop every other owner while still receiving).
+
+### What's involved
+| Area | Path |
+|---|---|
+| Routes | `app/api/v1/endpoints/businesses.py`, registered in `app/api/v1/api.py` |
+| Service rules | `app/services/business_service.py` |
+| Status moves and events | `app/services/business_state.py` |
+| Officer identity checker | `app/services/officer_identity.py` |
+| Request shapes | `app/schemas/business.py` |
+| Upload size cap | `app/middleware/body_size_limit.py`, registered in `app/main.py` |
+| 422 scrub (`nin`, `text_value`) | `app/middleware/error_handler.py` |
+| Document history | `app/db/models/business_document.py`, `alembic/versions/202612250002_business_document_history.py` |
+| Tests | `tests/business/test_businesses_api.py`, `tests/business/test_body_size_limit.py` |
+| FE guide and captures | `docs/fe-integration-guide-business.md`, `docs/fe-integration-captures/business/` |
+
+### Verification
+- Tests: `tests/business` (59 pass), plus the B2 Anchor test files (98 in all). They cover the gates, one profile and the cooldown, the owner BVN and NIN, verified owner details, the 5% rule, write-only identity numbers, document type, size, sealing and replacement, submit and its missing items, open screening and identity mismatch, edit windows, after-verification rules, the create race, the identity re-check, screening carry over, Anchor down after a save, the size middleware and dash stripping.
+- Live: 37 calls against the real app under uvicorn (scratch Postgres and Redis, fake Anchor), all with the expected status, and no response echoing an identity number. Captures and their script are in `docs/fe-integration-captures/business/`.
+- Migration `202612250002`: one head; upgrade, downgrade, upgrade on scratch Postgres.
+- Opus review: nothing blocking. All 8 should-fixes and the nits are applied (above).
+- Locally: ruff check on `app tests`; ruff format and mypy (advisory in CI) on the touched files; mypy shows only the codebase-wide `Column[...]` pattern.
+
+### Operate / roll back
+- Nothing is reachable while `business_enabled` is off (the default everywhere).
+- Roll back the code by reverting the PR. The `202612250002` downgrade refuses while any superseded document exists. Archive those rows first.
+- An upload limit at the proxy (`client_max_body_size`) would back up the middleware. Worth adding on staging and production when business opens.
+
+### Follow-ups
+- B4: send a `submitted` business to Anchor (create, officers, documents, KYB) and move statuses on webhooks.
+- B5: the admin review that moves `submitted` on, and its reason text for `changes_requested`.
+- K4: dispersed small holders under the 5% rule.
+- Staging captures for this guide after merge (B10), with the fake client.

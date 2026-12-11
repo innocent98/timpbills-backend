@@ -223,7 +223,7 @@ class FakeAnchorBusinessClient:
                 "submitted": False,
                 "verified": False,
             }
-        row = {
+        row: dict[str, Any] = {
             "status": "unverified",
             "outcome": scripted_outcome(business.description),
             "industry": business.industry,

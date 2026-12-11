@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/businesses/0a7a899a-3e2f-46dc-badf-8655caffb0a7/submit"
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "SUBMIT_INCOMPLETE",
+        "message": "Some details are still needed before you can submit.",
+        "details": {
+          "missing": [
+            {
+              "code": "OWNERSHIP_INCOMPLETE",
+              "message": "List everyone who owns 5% or more of the business.",
+              "threshold": 5,
+              "unlisted_percent": "40.00"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/businesses/0a7a899a-3e2f-46dc-badf-8655caffb0a7/officers",
+    "json": {
+      "is_director": true,
+      "first_name": "Bola",
+      "last_name": "Placeholder",
+      "date_of_birth": "1985-07-09",
+      "bvn": "22200000011",
+      "id_type": "PASSPORT",
+      "id_number": "A00000077",
+      "is_self": true,
+      "is_owner": true,
+      "percentage_owned": "60"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "success": true,
+      "data": {
+        "officer": {
+          "id": "ce283f62-e13c-445a-87f1-dce43e160d6c",
+          "is_self": true,
+          "is_director": true,
+          "is_owner": true,
+          "first_name": "Adaeze",
+          "middle_name": null,
+          "last_name": "Verified",
+          "date_of_birth": "1988-03-04",
+          "nationality": "NG",
+          "title": null,
+          "email": null,
+          "phone": null,
+          "address": null,
+          "percentage_owned": "60.00",
+          "bvn": "****0011",
+          "id_type": "PASSPORT",
+          "id_number": "****0077",
+          "nin": null,
+          "details_status": "ok"
+        }
+      },
+      "error": null
+    }
+  }
+}

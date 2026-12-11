@@ -5,6 +5,10 @@ with the owner ``business_document:<id>`` bound in, so a blob copied onto
 another row fails to open. Text documents (``RC_NUMBER``, ``TIN``) keep
 ``text_value`` instead of a file. Size, type and the download audit are the
 services' rules (Tasks B3 and B5).
+
+A replaced document is kept, marked ``superseded_at``, once the business has
+left ``draft`` (it may already have been reviewed or sent to Anchor). At most
+one current business level document per type (partial unique index).
 """
 
 import uuid
@@ -12,12 +16,14 @@ import uuid
 from sqlalchemy import (
     CheckConstraint,
     Column,
+    DateTime,
     ForeignKey,
     Index,
     Integer,
     LargeBinary,
     String,
     Text,
+    text,
 )
 from sqlalchemy.dialects.postgresql import UUID
 
@@ -48,6 +54,14 @@ class BusinessDocument(TimestampMixin, Base):
             name="ck_business_documents_size",
         ),
         Index("ix_business_documents_business", "business_id"),
+        Index(
+            "uq_business_documents_current",
+            "business_id",
+            "doc_type",
+            unique=True,
+            postgresql_where=text("officer_id IS NULL AND superseded_at IS NULL"),
+            sqlite_where=text("officer_id IS NULL AND superseded_at IS NULL"),
+        ),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -71,6 +85,7 @@ class BusinessDocument(TimestampMixin, Base):
         server_default="missing",
     )
     rejection_reason = Column(Text, nullable=True)
+    superseded_at = Column(DateTime(timezone=True), nullable=True)
     uploaded_by_user_id = Column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=True
     )
