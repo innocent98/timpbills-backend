@@ -434,7 +434,12 @@ def _case_user_risk(db):
 
 
 def _case_str_filed(db):
-    return f"{API}/aml/cases/{_open_case(db).id}/str-filed", {"str_reference": "GOAML-TEST-1"}
+    from datetime import UTC, datetime
+
+    case = _open_case(db)
+    case.suspicion_formed_at = datetime.now(UTC)
+    db.commit()
+    return f"{API}/aml/cases/{case.id}/str-filed", {"str_reference": "GOAML-TEST-1"}
 
 
 WRITE_CASES = {

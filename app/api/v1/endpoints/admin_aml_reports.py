@@ -86,7 +86,14 @@ async def str_export_route(
 
 
 @router.post("/cases/{case_id}/str-filed", response_model=None, dependencies=_WRITE_DEPS)
-async def str_filed_route(case_id: str, body: StrFiledRequest, request: Request, admin: _Export, db: _Db):
+async def str_filed_route(
+    case_id: str,
+    body: StrFiledRequest,
+    request: Request,
+    admin: _Export,
+    db: _Db,
+    _step_up: Annotated[AdminUser, Depends(require_step_up())],
+):
     try:
         case = str_export.record_str_filed(
             db, actor=admin, case_id=case_id, str_reference=body.str_reference, request=request

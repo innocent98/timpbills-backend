@@ -94,7 +94,9 @@ def summary(db: Session, *, actor: AdminUser, month: str, request: Any = None) -
         return due is not None and (done or as_of) > due
 
     alert_breaches = sum(
-        1 for a in alerts if breached(a.due_at, a.closed_at if a.status not in ("new", "in_review") else None)
+        1
+        for a in alerts
+        if breached(a.due_at, a.closed_at if a.status not in ("new", "in_review") else None)
     )
     case_breaches = sum(
         1 for c in {*opened, *closed, *open_cases} if breached(c.sla_due_at, c.closed_at)
@@ -164,7 +166,11 @@ def summary(db: Session, *, actor: AdminUser, month: str, request: Any = None) -
         ],
     }
     AdminAuditService.record(
-        db, actor=actor, action="aml.summary_view", target_type="aml_report",
-        target_id=f"summary:{month}", request=request,
+        db,
+        actor=actor,
+        action="aml.summary_view",
+        target_type="aml_report",
+        target_id=f"summary:{month}",
+        request=request,
     )
     return report

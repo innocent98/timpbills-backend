@@ -88,23 +88,47 @@ def _tx(db, user, amount, *, when=None, status=TransactionStatus.success, ref=No
 def test_str_export_contains_subject_transactions_alerts_actions_and_masks_bvn(
     db_session, comp, user
 ):
-    alert = AmlAlert(rule_code="R13", user_id=user.id, severity="high",
-                     dedupe_key=uuid4().hex, context={"why": "watch list"})
+    alert = AmlAlert(
+        rule_code="R13",
+        user_id=user.id,
+        severity="high",
+        dedupe_key=uuid4().hex,
+        context={"why": "watch list"},
+    )
     db_session.add(alert)
     db_session.commit()
     tx = _tx(db_session, user, "250000.00")
-    hold = TransactionHold(reference="HLDTEST0001", user_id=user.id, rail="bank",
-                           amount=Decimal("90000"), fingerprint="fp", source="watchlist",
-                           rule_code="R13", status="pending")
+    hold = TransactionHold(
+        reference="HLDTEST0001",
+        user_id=user.id,
+        rail="bank",
+        amount=Decimal("90000"),
+        fingerprint="fp",
+        source="watchlist",
+        rule_code="R13",
+        status="pending",
+    )
     db_session.add(hold)
     db_session.commit()
-    case = CaseService.open(db_session, actor=comp, user_id=user.id, source="alert",
-                            alert_ids=[alert.id], note="Money passes straight through")
-    CaseService.link(db_session, actor=comp, case_id=case.id, link_type="transaction",
-                     target_id=tx.reference)
+    case = CaseService.open(
+        db_session,
+        actor=comp,
+        user_id=user.id,
+        source="alert",
+        alert_ids=[alert.id],
+        note="Money passes straight through",
+    )
+    CaseService.link(
+        db_session, actor=comp, case_id=case.id, link_type="transaction", target_id=tx.reference
+    )
     db_session.commit()
-    CaseService.decide(db_session, actor=comp, case_id=case.id, decision="restrict",
-                       reason="Mule pattern confirmed with the bank")
+    CaseService.decide(
+        db_session,
+        actor=comp,
+        case_id=case.id,
+        decision="restrict",
+        reason="Mule pattern confirmed with the bank",
+    )
     db_session.commit()
 
     pkg = str_export.str_package(db_session, actor=comp, case_id=case.id)
@@ -137,23 +161,36 @@ def test_str_export_masks_contact_details_without_full_pii(db_session, user, mon
 
 
 def test_html_escapes_case_text(db_session, comp, user):
-    case = CaseService.open(db_session, actor=comp, user_id=user.id, source="manual",
-                            note="<script>alert(1)</script>")
+    case = CaseService.open(
+        db_session, actor=comp, user_id=user.id, source="manual", note="<script>alert(1)</script>"
+    )
     db_session.commit()
     html = str_export.render_html(str_export.str_package(db_session, actor=comp, case_id=case.id))
     assert "<script>alert(1)" not in html and "&lt;script&gt;" in html
 
 
 def test_str_filed_once(db_session, comp, user):
+    from app.services.aml.case_service import CaseError
+
     case = CaseService.open(db_session, actor=comp, user_id=user.id, source="manual")
+    db_session.commit()
+    with pytest.raises(CaseError) as exc:
+        str_export.record_str_filed(
+            db_session, actor=comp, case_id=case.id, str_reference="GOAML-0001"
+        )
+    assert exc.value.code == "SUSPICION_NOT_FORMED"
+    db_session.rollback()
+    CaseService.mark_suspicion_formed(
+        db_session, actor=comp, case_id=case.id, reason="Funds pass straight through"
+    )
     db_session.commit()
     str_export.record_str_filed(db_session, actor=comp, case_id=case.id, str_reference="GOAML-0001")
     db_session.commit()
-    from app.services.aml.case_service import CaseError
 
     with pytest.raises(CaseError) as exc:
-        str_export.record_str_filed(db_session, actor=comp, case_id=case.id,
-                                    str_reference="GOAML-0002")
+        str_export.record_str_filed(
+            db_session, actor=comp, case_id=case.id, str_reference="GOAML-0002"
+        )
     assert exc.value.code == "STR_ALREADY_FILED"
 
 
@@ -165,34 +202,62 @@ def test_ctr_export_boundary_at_5_000_000(db_session, comp, user):
     _tx(db_session, user, "9000000.00", when=day, status=TransactionStatus.failed)
     _tx(db_session, user, "9000000.00", when=day - timedelta(days=1))  # before the range
 
-    out = str_export.ctr_rows(db_session, actor=comp, date_from=date(2026, 12, 1),
-                              date_to=date(2026, 12, 2))
+    out = str_export.ctr_rows(
+        db_session, actor=comp, date_from=date(2026, 12, 1), date_to=date(2026, 12, 2)
+    )
     db_session.commit()
     refs = [r["reference"] for r in out["items"]]
     assert refs == [at.reference, above.reference]
     assert below.reference not in refs and out["threshold"] == "5000000.00"
     assert db_session.query(AdminAuditLog).filter_by(action="aml.ctr_export").count() == 1
     with pytest.raises(str_export.ReportError):
-        str_export.ctr_rows(db_session, actor=comp, date_from=date(2026, 12, 2),
-                            date_to=date(2026, 12, 1))
+        str_export.ctr_rows(
+            db_session, actor=comp, date_from=date(2026, 12, 2), date_to=date(2026, 12, 1)
+        )
 
 
 def test_summary_counts_by_rule_and_outcome(db_session, comp, user):
     now = datetime.now(UTC)
     month = now.strftime("%Y-%m")
-    for rule, status in (("R13", "new"), ("R13", "escalated"), ("R13", "escalated"),
-                         ("R02", "closed_false_positive")):
-        db_session.add(AmlAlert(rule_code=rule, user_id=user.id, severity="high",
-                                dedupe_key=uuid4().hex, context={}, status=status,
-                                created_at=now))
-    db_session.add(ScreeningResult(subject_type="user", subject_id=str(user.id), user_id=user.id,
-                                   context="manual", provider="noop", outcome="clear",
-                                   matches=[], checked_at=now))
+    for rule, status in (
+        ("R13", "new"),
+        ("R13", "escalated"),
+        ("R13", "escalated"),
+        ("R02", "closed_false_positive"),
+    ):
+        db_session.add(
+            AmlAlert(
+                rule_code=rule,
+                user_id=user.id,
+                severity="high",
+                dedupe_key=uuid4().hex,
+                context={},
+                status=status,
+                created_at=now,
+            )
+        )
+    db_session.add(
+        ScreeningResult(
+            subject_type="user",
+            subject_id=str(user.id),
+            user_id=user.id,
+            context="manual",
+            provider="noop",
+            outcome="clear",
+            matches=[],
+            checked_at=now,
+        )
+    )
     db_session.commit()
     case = CaseService.open(db_session, actor=comp, user_id=user.id, source="manual")
     db_session.commit()
-    CaseService.decide(db_session, actor=comp, case_id=case.id, decision="clear",
-                       reason="Salary payments, employer letter on file")
+    CaseService.decide(
+        db_session,
+        actor=comp,
+        case_id=case.id,
+        decision="clear",
+        reason="Salary payments, employer letter on file",
+    )
     db_session.commit()
 
     r = management_report.summary(db_session, actor=comp, month=month)
@@ -212,13 +277,33 @@ def test_summary_counts_by_rule_and_outcome(db_session, comp, user):
 def test_summary_lists_break_glass_uses(db_session, comp, user):
     boss = _admin(db_session, AdminRole.superadmin, "boss@example.com")
     now = datetime.now(UTC)
-    common = dict(payload={}, payload_hash=uuid4().hex, requested_by=boss.id,
-                  requested_at=now, expires_at=now + timedelta(days=1), decided_by=boss.id,
-                  decided_at=now, status="approved")
-    db_session.add(AdminApproval(action_type="setting.change", reason="night incident",
-                                 decision_reason="alone on call", self_approved=True, **common))
-    db_session.add(AdminApproval(action_type="setting.change", reason="normal change",
-                                 self_approved=False, **{**common, "payload_hash": uuid4().hex}))
+    common = {
+        "payload": {},
+        "payload_hash": uuid4().hex,
+        "requested_by": boss.id,
+        "requested_at": now,
+        "expires_at": now + timedelta(days=1),
+        "decided_by": boss.id,
+        "decided_at": now,
+        "status": "approved",
+    }
+    db_session.add(
+        AdminApproval(
+            action_type="setting.change",
+            reason="night incident",
+            decision_reason="alone on call",
+            self_approved=True,
+            **common,
+        )
+    )
+    db_session.add(
+        AdminApproval(
+            action_type="setting.change",
+            reason="normal change",
+            self_approved=False,
+            **{**common, "payload_hash": uuid4().hex},
+        )
+    )
     db_session.commit()
     r = management_report.summary(db_session, actor=comp, month=now.strftime("%Y-%m"))
     uses = r["approvals"]["break_glass_uses"]

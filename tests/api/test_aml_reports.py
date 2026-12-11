@@ -17,8 +17,13 @@ def _h(csrf):
 
 
 def _case(db, admin_email):
-    u = User(email=f"{uuid4().hex[:6]}@example.com", phone=f"+23480{uuid4().int % 10**8:08d}",
-             full_name="Report Subject", password_hash="x", kyc_level=KycLevel.tier_2)
+    u = User(
+        email=f"{uuid4().hex[:6]}@example.com",
+        phone=f"+23480{uuid4().int % 10**8:08d}",
+        full_name="Report Subject",
+        password_hash="x",
+        kyc_level=KycLevel.tier_2,
+    )
     db.add(u)
     db.commit()
     admin = db.query(AdminUser).filter_by(email=admin_email).one()
@@ -41,7 +46,7 @@ async def test_export_is_audited_and_needs_permission(admin_ctx, login_admin):
     assert "default-src 'none'" in r.headers["content-security-policy"]
     assert db.query(AdminAuditLog).filter_by(action="case.str_export").count() == 2
 
-    for path in (f"/reports/ctr?from=2026-12-01&to=2026-12-31", "/reports/summary?month=2026-12"):
+    for path in ("/reports/ctr?from=2026-12-01&to=2026-12-31", "/reports/summary?month=2026-12"):
         r = await client.get(f"{API}{path}", headers=_h(csrf))
         assert r.status_code == 200, r.text
     assert db.query(AdminAuditLog).filter_by(action="aml.ctr_export").count() == 1
