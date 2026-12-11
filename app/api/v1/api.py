@@ -44,6 +44,8 @@ from app.api.v1.endpoints import (
     wallet,
     webhooks,
 )
+from app.api.v1.endpoints.fake_card_details import include_fake_card_details
+from app.core.config import settings
 
 api_router = APIRouter()
 
@@ -65,6 +67,8 @@ api_router.include_router(bills.router)
 api_router.include_router(gift_cards.router)
 api_router.include_router(betting.router)
 api_router.include_router(epin.router)
+# Before cards: ``/cards/{card_id}`` would take ``fake-details`` as an id.
+include_fake_card_details(api_router, settings.ENVIRONMENT)
 api_router.include_router(cards.router)
 api_router.include_router(transfers.router)
 api_router.include_router(scan_to_pay.router)

@@ -273,6 +273,10 @@ class Settings(BaseSettings):
     # runs (staging proof before Anchor opens a card sandbox, question A2).
     # Refused in production at startup.
     ANCHOR_CARDS_FAKE: bool = False
+    # This API's public origin, e.g. https://staging-api.timpbills.com (no
+    # /api/v1). The fake card client points the app's card details call at
+    # our own fake details route here; unset falls back to SERVER_HOST.
+    API_PUBLIC_BASE_URL: str | None = None
     # Anchor's card product for this environment (``productName`` on create).
     # Given by Anchor when cards are enabled for us; unset means cards cannot
     # be created here (the service refuses, nothing is charged).

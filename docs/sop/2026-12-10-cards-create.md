@@ -140,8 +140,7 @@ your balance." (or "No money left your balance. You can try again.").
   debit row and sending. Doing so would make "no row means nothing sent" hold without the
   30 minute margin, for every purchase. Raise with the lead.
 - C4 funding, C5 payments, C6 freeze and terminate, C7 reveal, C8 reports and admin.
-- Staging with `ANCHOR_CARDS_FAKE` keeps fake state per process (each gunicorn worker has its
-  own fake), so a card made in one worker is unknown to another. Fine for unit and capture
-  runs; a shared fake (Redis backed) is needed before staging device smoke (C10).
+- Done 2026-12-11: staging with `ANCHOR_CARDS_FAKE` now shares fake card state through Redis
+  (`docs/sop/2026-12-11-staging-fake-cards-shared.md`).
 - `card_list_unsupported`: if Anchor has no card list by customer, a create timeout can only
   be resolved by the 30 minute give up plus the ops alert (question A for Anchor).

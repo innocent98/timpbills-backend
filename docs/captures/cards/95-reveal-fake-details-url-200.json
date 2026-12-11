@@ -1,0 +1,29 @@
+{
+  "_note": "Captured in process: httpx ASGITransport against the real FastAPI app (routing, error handler), SQLite test DB, FAKE Anchor card client in memory mode, ANCHOR_CARDS_FAKE=true, ENVIRONMENT=test. Not uvicorn, not staging. The reveal token and access token are placeholders. The card details are the fake client's made up numbers (not a card) and are replaced by placeholders of the same shape. API_PUBLIC_BASE_URL set to the staging origin for this capture.",
+  "request": {
+    "method": "POST",
+    "path": "/cards/00000000-0000-0000-0000-c00000000095/reveal",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN",
+      "X-Pin-Token": "PLACEHOLDER-PIN-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "reveal_token": "PLACEHOLDER-REVEAL-TOKEN",
+        "expires_at": "2026-12-11T16:18:49.631309+00:00",
+        "expires_in_seconds": 300,
+        "details_url": "https://staging-api.timpbills.com/api/v1/cards/fake-details"
+      },
+      "error": null,
+      "request_id": "PLACEHOLDER-REQUEST-ID"
+    },
+    "headers": {
+      "cache-control": "no-store"
+    }
+  }
+}

@@ -8,6 +8,7 @@ from app.integrations.anchor import factory
 from app.integrations.anchor.cards import AnchorCardClient
 from app.integrations.anchor.errors import AnchorError, AnchorUnavailable
 from app.integrations.anchor.fake import FakeAnchorClient
+from app.integrations.anchor.fake_cards_state import RedisCardState
 
 ACCOUNT = "fake-dep-1"
 CUSTOMER = "fake-cst-1"
@@ -171,7 +172,12 @@ def test_factory_cards_fake_flag_on_staging(monkeypatch):
     monkeypatch.setattr(settings, "ANCHOR_CARDS_FAKE", False)
     assert isinstance(factory.select_anchor_card_client(), AnchorCardClient)
     monkeypatch.setattr(settings, "ANCHOR_CARDS_FAKE", True)
-    assert factory.select_anchor_card_client() is factory.get_fake_anchor()
+    monkeypatch.setattr(factory, "_shared_cards_fake", None)
+    chosen = factory.select_anchor_card_client()
+    # Not the in-memory dev fake: the shared one, card state in Redis.
+    assert chosen is not factory.get_fake_anchor()
+    assert chosen is factory.shared_fake_cards()
+    assert isinstance(chosen._card_state, RedisCardState)
 
 
 @pytest.mark.parametrize("env", ["production", "prod", "live"])

@@ -5,15 +5,27 @@ from the fake deposit account and unfunding puts it back, as a prepaid card
 would. Outcomes are scripted by test hooks (``card_*`` methods); every async
 method mirrors ``AnchorCardClient`` including the "lookup 404 means None"
 mapping. Holds no card numbers: a reveal token is a random opaque string.
+
+State lives in a ``CardState`` (``fake_cards_state.py``): plain dicts by
+default (dev, tests), or Redis on staging so every process shares the same
+fake cards. The fake card details (``fake_card_details``) are made up from the
+card id and served by ``GET /api/v1/cards/fake-details``, which exists only
+outside production with ``ANCHOR_CARDS_FAKE`` on.
 """
 
 from __future__ import annotations
 
+import hashlib
+import logging
 import secrets
 from datetime import UTC, datetime, timedelta
-from typing import Literal
+from typing import Any, Literal
 
+from pydantic import SecretStr
+
+from app.core.config import settings
 from app.integrations.anchor.errors import AnchorError
+from app.integrations.anchor.fake_cards_state import CardState, MemoryCardState
 from app.integrations.anchor.schemas import (
     AnchorCard,
     CardPayment,
@@ -27,6 +39,8 @@ CardTransferOutcome = Literal["COMPLETED", "PENDING", "FAILED"]
 _REVEAL_TTL_SECONDS = 300
 # Payment statuses that hold money on the card, and those that give it back.
 _SPENDS = {"AUTHORIZED", "SETTLED", "REFUND_REQUESTED"}
+FAKE_DETAILS_PATH = "/api/v1/cards/fake-details"
+log = logging.getLogger(__name__)
 
 
 class FakeCardsMixin:
@@ -36,14 +50,17 @@ class FakeCardsMixin:
     _balances: dict[str, int]
     frozen: dict[str, str]
 
-    def _init_cards(self) -> None:
-        """Called once from ``FakeAnchorClient.__init__``."""
-        self._cards: dict[str, AnchorCard] = {}
-        self._card_balances: dict[str, int] = {}
-        self._card_transfers: dict[str, CardTransferResult] = {}  # by reference
-        self._card_transfers_by_id: dict[str, CardTransferResult] = {}
-        self._card_transfer_account: dict[str, str] = {}  # transfer id -> deposit account
-        self._card_payments: dict[str, CardPayment] = {}
+    def _init_cards(self, state: CardState | None = None) -> None:
+        """Called once from ``FakeAnchorClient.__init__``. ``state`` defaults
+        to memory; the test hooks below stay per process in either mode."""
+        self._card_state: CardState = state if state is not None else MemoryCardState()
+        self._card_shared = not isinstance(self._card_state, MemoryCardState)
+        self._cards = self._card_state.cards
+        self._card_balances = self._card_state.balances
+        self._card_transfers = self._card_state.transfers  # by reference
+        self._card_transfers_by_id = self._card_state.transfers_by_id
+        self._card_transfer_account = self._card_state.transfer_account
+        self._card_payments = self._card_state.payments
         self._card_create_outcome: CardCreateOutcome = "ACTIVE"
         self._card_transfer_outcome: CardTransferOutcome = "COMPLETED"
         self._card_transfer_failure: str | None = "SYSTEM_ERROR"
@@ -128,8 +145,7 @@ class FakeCardsMixin:
         payment_id: str | None = None,
     ) -> CardPayment:
         """Record a card payment and move the card balance as Anchor would."""
-        self._card_seq += 1
-        pid = payment_id or f"fake-cpay-{self._card_seq}"
+        pid = payment_id or self._card_new_id("fake-cpay")
         payment = CardPayment(
             id=pid,
             card_id=card_id,
@@ -144,7 +160,7 @@ class FakeCardsMixin:
             transaction_date=datetime.now(UTC).isoformat(),
         )
         if status in _SPENDS:
-            self._card_balances[card_id] = self._card_balances.get(card_id, 0) - amount_kobo
+            self._card_state.add_balance(card_id, -amount_kobo)
         self._card_payments[pid] = payment
         return payment
 
@@ -154,15 +170,23 @@ class FakeCardsMixin:
         current = self._card_payments[payment_id]
         card = current.card_id or ""
         if current.status in _SPENDS and status in ("VOIDED", "REVERSED"):
-            self._card_balances[card] = self._card_balances.get(card, 0) + current.amount_kobo
+            self._card_state.add_balance(card, current.amount_kobo)
         refunded = amounts.get("refunded_kobo")
         if status == "REFUNDED" and refunded:
-            self._card_balances[card] = self._card_balances.get(card, 0) + refunded
+            self._card_state.add_balance(card, refunded)
         updated = current.model_copy(update={"status": status, **amounts})
         self._card_payments[payment_id] = updated
         return updated
 
     # ── internals ────────────────────────────────────────────────────────
+    def _card_new_id(self, prefix: str) -> str:
+        """Sequential in memory (readable test ids); random when shared, as
+        several processes and restarts would reuse a per process counter."""
+        self._card_seq += 1
+        if self._card_shared:
+            return f"{prefix}-{secrets.token_hex(6)}"
+        return f"{prefix}-{self._card_seq}"
+
     def _card_maybe_fail(self, *, recorded: bool = False) -> None:
         if self._card_fail_next is None:
             return
@@ -186,9 +210,9 @@ class FakeCardsMixin:
         if t.direction == "fund":
             if account in self._balances:
                 self._balances[account] -= t.amount_kobo
-            self._card_balances[card] = self._card_balances.get(card, 0) + t.amount_kobo
+            self._card_state.add_balance(card, t.amount_kobo)
         else:
-            self._card_balances[card] = self._card_balances.get(card, 0) - t.amount_kobo
+            self._card_state.add_balance(card, -t.amount_kobo)
             if account in self._balances:
                 self._balances[account] += t.amount_kobo
 
@@ -211,15 +235,48 @@ class FakeCardsMixin:
 
     # ── AnchorCardApi ────────────────────────────────────────────────────
     def card_details_url(self) -> str:
-        return "https://cards.fake-anchor.test/api/v1/cards/details"
+        """Our own fake details route, on the API's public base URL (the app
+        only calls an https URL, so staging needs ``API_PUBLIC_BASE_URL``)."""
+        base = (settings.API_PUBLIC_BASE_URL or settings.SERVER_HOST).rstrip("/")
+        if self._card_shared and not base.startswith("https://"):
+            log.warning("fake_card_details_url_not_https: set API_PUBLIC_BASE_URL")
+        return f"{base}{FAKE_DETAILS_PATH}"
+
+    def fake_card_details(self, token: str) -> dict[str, Any] | None:
+        """Made up details for the card a live reveal token was issued for, in
+        the shape the app reads from Anchor (JSON:API ``CardDetails``). The
+        same card always gets the same details. None when the token is
+        unknown or expired, or the card is gone."""
+        card_id = self._card_state.get_reveal(token)
+        card = self._cards.get(card_id) if card_id else None
+        if card is None:
+            return None
+        digest = hashlib.sha256(f"fake-card-details:{card.id}".encode()).hexdigest()
+        digits = "".join(str(int(ch, 16) % 10) for ch in digest)
+        bin6 = (card.masked_pan or "")[:6]
+        bin6 = bin6 if len(bin6) == 6 and bin6.isdigit() else "506099"
+        last4 = card.last4 if card.last4 and card.last4.isdigit() else digits[6:10]
+        return {
+            "type": "CardDetails",
+            "id": card.id,
+            "attributes": {
+                "pan": f"{bin6}{digits[:6]}{last4}",
+                "cvv": digits[10:13],
+                "expiryMonth": f"{int(digits[13:15]) % 12 + 1:02d}",
+                "expiryYear": str(datetime.now(UTC).year + 3),
+            },
+        }
 
     async def create_card(
         self, customer_id: str, deposit_account_id: str, product_name: str, description: str
     ) -> AnchorCard:
         self._card_maybe_fail()
-        self._card_seq += 1
-        card_id = f"fake-card-{self._card_seq}"
-        last4 = f"{4000 + self._card_seq:04d}"[-4:]
+        card_id = self._card_new_id("fake-card")
+        last4 = (
+            f"{secrets.randbelow(10_000):04d}"
+            if self._card_shared
+            else f"{4000 + self._card_seq:04d}"[-4:]
+        )
         card = AnchorCard(
             id=card_id,
             status=self._card_create_outcome,
@@ -285,8 +342,10 @@ class FakeCardsMixin:
             raise AnchorError(404, "Card not found")
         self.reveal_tokens_issued += 1
         expires = datetime.now(UTC) + timedelta(seconds=_REVEAL_TTL_SECONDS)
+        token = secrets.token_urlsafe(24)
+        self._card_state.put_reveal(token, card_id, _REVEAL_TTL_SECONDS)
         return RevealToken(
-            token=secrets.token_urlsafe(24),
+            token=SecretStr(token),
             expires_at=expires.isoformat(),
             expires_in_seconds=_REVEAL_TTL_SECONDS,
         )
@@ -310,11 +369,11 @@ class FakeCardsMixin:
         existing = self._card_transfers.get(reference)
         if existing is not None:
             raise AnchorError(400, "Reference already exists")
-        self._card_seq += 1
+        transfer_id = self._card_new_id("fake-ctrf")
         refusal = self._transfer_refusal(direction, card_id, deposit_account_id, amount_kobo)
         status: CardTransferOutcome = "FAILED" if refusal else self._card_transfer_outcome
         t = CardTransferResult(
-            id=f"fake-ctrf-{self._card_seq}",
+            id=transfer_id,
             reference=reference,
             status=status,
             direction=direction,
@@ -347,4 +406,6 @@ class FakeCardsMixin:
     async def list_card_payments(self, card_id: str, *, size: int = 20) -> list[CardPayment]:
         self._card_maybe_fail()
         rows = [p for p in self._card_payments.values() if p.card_id == card_id]
+        if self._card_shared:  # a Redis hash keeps no insertion order
+            rows.sort(key=lambda p: p.transaction_date or "")
         return rows[-size:][::-1]

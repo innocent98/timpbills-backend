@@ -46,4 +46,4 @@ Nothing to operate: no caller yet. `ANCHOR_CARDS_FAKE` defaults to false. Revert
 
 ## Follow-ups
 - C11: confirm with a sandbox capture the list path, the by-reference path, transfer amount units, the status after cancel, and the reveal token body field name (`token` is assumed; `revealToken` and `accessToken` are also read).
-- The fake keeps state in process memory. Staging with several workers would see different fake cards per process; staging proof with `ANCHOR_CARDS_FAKE` needs one API worker and the Celery worker pointed at the same fake, or a Redis backed fake (decide in Task C10).
+- ~~The fake keeps state in process memory~~ Done 2026-12-11: with `ANCHOR_CARDS_FAKE` the card fake keeps its state in Redis, shared by every worker (`docs/sop/2026-12-11-staging-fake-cards-shared.md`). Dev and tests still use memory.
