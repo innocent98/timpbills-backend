@@ -48,8 +48,13 @@ from app.integrations.anchor.business_schemas import (
     to_anchor_industry,
 )
 from app.integrations.anchor.client import FREEZE_REASONS
-from app.integrations.anchor.errors import AnchorError, AnchorKycRequired
-from app.integrations.anchor.schemas import AccountNumber, Balance, DepositAccount
+from app.integrations.anchor.errors import (
+    AnchorDuplicateReference,
+    AnchorError,
+    AnchorKycRequired,
+    AnchorUnavailable,
+)
+from app.integrations.anchor.schemas import AccountNumber, Balance, DepositAccount, TransferResult
 
 OUTCOMES: tuple[KybStatus, ...] = (
     "approved",
@@ -145,6 +150,10 @@ class FakeAnchorBusinessClient:
     def __init__(self, store: FakeStore | None = None) -> None:
         self._store: FakeStore = store or MemoryStore()
         self.calls: list[tuple[str, str]] = []  # (method, id), for tests
+        # Test hooks for the next book transfer (merchant QR, Task B8).
+        self._transfer_fail: int | None = None
+        self._transfer_fail_after_record = False
+        self._transfer_pending = False
 
     def __repr__(self) -> str:
         return f"FakeAnchorBusinessClient(store={type(self._store).__name__})"
@@ -397,6 +406,96 @@ class FakeAnchorBusinessClient:
         acc = self._account(account_id)
         acc["balance_kobo"] = int(acc.get("balance_kobo", 0)) + amount_kobo
         self._store.put(f"acc:{account_id}", acc)
+
+    # ── book transfers into a business account (merchant QR, Task B8) ──
+    # The fake holds only business accounts: the payer's side lives in the
+    # money client's own fake, so the source is not checked or debited here.
+
+    def fail_next_transfer(self, status: int, *, after_record: bool = False) -> None:
+        """The next create raises ``status``. With ``after_record`` the
+        transfer is recorded and completed first (the answer was lost)."""
+        self._transfer_fail = status
+        self._transfer_fail_after_record = after_record
+
+    def hold_next_transfer(self) -> None:
+        """The next create answers PENDING; ``settle_transfer`` finishes it."""
+        self._transfer_pending = True
+
+    def settle_transfer(self, reference: str, status: str = "COMPLETED") -> None:
+        row = self._store.get(f"trf:{reference}")
+        if row is None:
+            raise _not_found("Transfer")
+        if row["status"] == "PENDING" and status == "COMPLETED":
+            self.credit_account(row["destination_account_id"], int(row["amount_kobo"]))
+        row["status"] = status
+        if status == "FAILED":
+            row["failure_reason"] = "FAILED"
+        self._store.put(f"trf:{reference}", row)
+
+    @staticmethod
+    def _raise_for(status: int) -> None:
+        if status in (502, 503, 504):
+            raise AnchorUnavailable(status, f"HTTP {status}")
+        raise AnchorError(status, f"HTTP {status}")
+
+    async def create_book_transfer(
+        self,
+        *,
+        source_account_id: str,
+        destination_account_id: str,
+        amount_kobo: int,
+        reference: str,
+        reason: str,
+    ) -> TransferResult:
+        fail, after = self._transfer_fail, self._transfer_fail_after_record
+        self._transfer_fail, self._transfer_fail_after_record = None, False
+        if fail is not None and not after:
+            self._raise_for(fail)
+        if self._store.get(f"trf:{reference}") is not None:
+            raise AnchorDuplicateReference(400, f"Transfer with reference {reference} exists")
+        if reference != reference.lower() or len(reason.encode("utf-8")) > 100:
+            raise AnchorError(400, "Invalid input supplied")
+        acc = self._account(destination_account_id)
+        pending, self._transfer_pending = self._transfer_pending, False
+        status = "FAILED" if acc["frozen"] else "PENDING" if pending else "COMPLETED"
+        row = {
+            "id": _new_id("anc_trsf"),
+            "reference": reference,
+            "status": status,
+            "amount_kobo": amount_kobo,
+            "failure_reason": "ACCOUNT_FROZEN_DESTINATION" if acc["frozen"] else None,
+            "source_account_id": source_account_id,
+            "destination_account_id": destination_account_id,
+        }
+        self._store.put(f"trf:{reference}", row)
+        self._store.put(f"trfid:{row['id']}", {"reference": reference})
+        if status == "COMPLETED":
+            self.credit_account(destination_account_id, amount_kobo)
+        self.calls.append(("create_book_transfer", reference))
+        if fail is not None:
+            self._raise_for(fail)
+        return self._transfer(row)
+
+    @staticmethod
+    def _transfer(row: dict[str, Any]) -> TransferResult:
+        return TransferResult(
+            id=row["id"],
+            reference=row["reference"],
+            status=row["status"],
+            amount_kobo=int(row["amount_kobo"]),
+            failure_reason=row["failure_reason"],
+            kind="BOOK",
+            source_account_id=row["source_account_id"],
+            destination_account_id=row["destination_account_id"],
+        )
+
+    async def get_transfer_by_reference(self, reference: str) -> TransferResult | None:
+        row = self._store.get(f"trf:{reference}")
+        return self._transfer(row) if row is not None else None
+
+    async def get_transfer(self, transfer_id: str) -> TransferResult | None:
+        ref = self._store.get(f"trfid:{transfer_id}")
+        return await self.get_transfer_by_reference(ref["reference"]) if ref else None
 
     async def freeze_account(
         self, deposit_account_id: str, reason: str, *, freeze_reason: str = "OTHER"

@@ -774,7 +774,23 @@ class AnchorMoneyService:
             )
             .scalar()
         )
-        total = int(book or 0) + int(nip or 0) + int(card or 0)
+        # Merchant QR (business plan 4.6): a payment into a business account.
+        # The payer's mirror is debited only on COMPLETED, so until then the
+        # amount is promised the same way.
+        from app.db.models.business_payment import (  # noqa: PLC0415
+            OPEN_STATUSES as BUSINESS_PAYMENT_OPEN,
+        )
+        from app.db.models.business_payment import BusinessPayment  # noqa: PLC0415
+
+        business = (
+            self._db.query(func.coalesce(func.sum(BusinessPayment.amount_kobo), 0))
+            .filter(
+                BusinessPayment.payer_user_id == user_id,
+                BusinessPayment.status.in_(BUSINESS_PAYMENT_OPEN),
+            )
+            .scalar()
+        )
+        total = int(book or 0) + int(nip or 0) + int(card or 0) + int(business or 0)
         return (Decimal(total) / 100).quantize(Decimal("0.01"))
 
     def spendable_now(self, user_id: UUID) -> Decimal:

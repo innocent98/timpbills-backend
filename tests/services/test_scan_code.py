@@ -90,7 +90,8 @@ def test_unknown_version_is_invalid():
 def test_sealed_but_malformed_plaintexts_are_invalid():
     uid = uuid4()
     for plain in (
-        b"M" + uid.bytes + b"\x00\x00",  # unknown kind, static length
+        b"Z" + uid.bytes + b"\x00\x00",  # unknown kind, static length (M is merchant, B8)
+        b"M" + uid.bytes,  # merchant kind, request length
         b"R" + uid.bytes + b"\x00\x00",  # request kind, static length
         b"S" + uid.bytes,  # static kind, request length
     ):

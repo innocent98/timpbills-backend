@@ -1,4 +1,4 @@
-"""Business customer tasks (business plan, Tasks B4, B5 and B7).
+"""Business customer tasks (business plan, Tasks B4, B5, B7 and B8).
 
 ``sweep_business_kyb``: every 15 minutes, read Anchor's KYB status for the
 businesses waiting on it, oldest check first, and move them to match. It
@@ -13,6 +13,9 @@ an Anchor error is retried with back off, then raised to ops.
 
 ``reconcile_business_ledgers`` (Task B7): nightly, each business account's
 mirror balance against its ledger and against Anchor; a mismatch alerts ops.
+
+``sweep_business_payment_rows`` (Task B8): every minute, merchant QR payments
+whose Anchor answer was lost or is still PENDING.
 """
 
 from __future__ import annotations
@@ -185,5 +188,37 @@ def reconcile_business_ledgers() -> dict[str, int]:
         outcome: dict[str, int] = asyncio.run(_closing(reconcile(db)))
         log.info("business ledger reconcile: %s", outcome)
         return outcome
+    finally:
+        db.close()
+
+
+async def sweep_payments(db: Session) -> dict[str, int]:
+    """Merchant QR payments Anchor has not answered yet (Task B8): lost
+    answers, PENDING, and a second look at ones failed as absent. Runs
+    whatever the switches say: a payment in flight must still finish. Does
+    nothing while no payment is open."""
+    from redis.asyncio import Redis  # noqa: PLC0415
+
+    from app.core.config import settings  # noqa: PLC0415
+    from app.services.business_payment_service import (  # noqa: PLC0415
+        business_payment_service_for,
+        sweep_business_payments,
+    )
+
+    redis = Redis.from_url(settings.REDIS_URL, decode_responses=True)
+    try:
+        return await sweep_business_payments(business_payment_service_for(db, redis))
+    finally:
+        await redis.aclose()
+
+
+@celery_app.task(name="app.workers.tasks.business_tasks.sweep_business_payment_rows")
+def sweep_business_payment_rows() -> dict[str, int]:
+    db = SessionLocal()
+    try:
+        counts: dict[str, int] = asyncio.run(_closing(sweep_payments(db)))
+        if counts:
+            log.info("business payment sweep: %s", counts)
+        return counts
     finally:
         db.close()

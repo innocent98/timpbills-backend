@@ -7,10 +7,12 @@ stays the same until it is reset.
 
 Plaintext v1:
     ``S`` personal, ``B`` business: kind (1) | user id (16) | epoch (2, big endian)
+    ``M`` merchant:                 kind (1) | business id (16) | epoch (2, big endian)
     ``R`` request:                  kind (1) | request id (16)
 
 A request's amount, expiry and status live in ``qr_payment_requests``; an
-epoch is compared with ``qr_profiles``. Both checks are the caller's.
+epoch is compared with ``qr_profiles`` (``businesses.merchant_epoch`` for a
+merchant code). Both checks are the caller's.
 Key: ``QR_SIGNING_KEY`` (see config). Plan:
 docs/superpowers/plans/2026-12-10-scan-to-pay.md.
 """
@@ -35,7 +37,16 @@ _DEV_KDF_INFO = b"timpbills/qr/dev-fallback/v1"
 KIND_PERSONAL = "personal"
 KIND_BUSINESS = "business"
 KIND_REQUEST = "request"
-_KIND_BYTES = {KIND_PERSONAL: b"S", KIND_BUSINESS: b"B", KIND_REQUEST: b"R"}
+# A verified business's own code (business plan 4.6): the subject is the
+# business id, never a user id, so it can only ever pay the business account.
+KIND_MERCHANT = "merchant"
+_KIND_BYTES = {
+    KIND_PERSONAL: b"S",
+    KIND_BUSINESS: b"B",
+    KIND_REQUEST: b"R",
+    KIND_MERCHANT: b"M",
+}
+_STATIC_KINDS = (KIND_PERSONAL, KIND_BUSINESS, KIND_MERCHANT)
 _KIND_NAMES = {v: k for k, v in _KIND_BYTES.items()}
 _TAG = 16
 _STATIC = struct.Struct(">c16sH")  # kind, user id, epoch: 19 bytes
@@ -63,7 +74,7 @@ class QrUnavailable(Exception):
 @dataclass(frozen=True)
 class ScanCode:
     kind: str
-    subject_id: UUID  # user id (personal, business) or request id
+    subject_id: UUID  # user id (personal, business), business id (merchant) or request id
     epoch: int | None  # None for a request
 
 
@@ -94,10 +105,11 @@ def _seal(plaintext: bytes) -> str:
     return _b64(bytes([VERSION_1]) + sealed)
 
 
-def seal_static(kind: str, user_id: UUID, epoch: int) -> str:
-    if kind not in (KIND_PERSONAL, KIND_BUSINESS) or not 0 <= epoch <= MAX_EPOCH:
+def seal_static(kind: str, subject_id: UUID, epoch: int) -> str:
+    """A personal or seller code (user id) or a merchant code (business id)."""
+    if kind not in _STATIC_KINDS or not 0 <= epoch <= MAX_EPOCH:
         raise ValueError("bad static code")
-    return _seal(_STATIC.pack(_KIND_BYTES[kind], user_id.bytes, epoch))
+    return _seal(_STATIC.pack(_KIND_BYTES[kind], subject_id.bytes, epoch))
 
 
 def seal_request(request_id: UUID) -> str:
@@ -143,7 +155,7 @@ def open_code(text: str) -> ScanCode:
     if kind == KIND_REQUEST and len(plain) == _REQUEST.size:
         _, rid = _REQUEST.unpack(plain)
         return ScanCode(kind=kind, subject_id=UUID(bytes=rid), epoch=None)
-    if kind in (KIND_PERSONAL, KIND_BUSINESS) and len(plain) == _STATIC.size:
+    if kind in _STATIC_KINDS and len(plain) == _STATIC.size:
         _, uid, epoch = _STATIC.unpack(plain)
         return ScanCode(kind=kind, subject_id=UUID(bytes=uid), epoch=epoch)
     raise ScanCodeInvalid()

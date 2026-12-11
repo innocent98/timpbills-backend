@@ -44,8 +44,10 @@ MISS_LIMIT = 10
 MISS_WINDOW_SECONDS = 3600
 LOCK_SECONDS = 3600
 FALLBACK_NAME = "Timpbills user"
-# Extra claims a scan-to-pay ref may carry (see scan_to_pay_service).
-QR_REF_CLAIMS = ("src", "qrr")
+# Extra claims a scan-to-pay ref may carry (see scan_to_pay_service). ``biz``
+# marks a merchant ref (business plan 4.6): its ``rcp`` is a business id, so
+# only the merchant branch of ``POST /transfers/p2p`` may read it.
+QR_REF_CLAIMS = ("src", "qrr", "biz")
 
 
 def _ref_cipher() -> Fernet:
@@ -145,7 +147,7 @@ class P2PRecipientService:
     # signed ref -------------------------------------------------------
 
     def issue_ref(self, sender_id: UUID, recipient_id: UUID, *, extra: dict | None = None) -> str:
-        """``extra``: QR claims only (``src``, ``qrr``); signed with the ref, so
+        """``extra``: QR claims only (``src``, ``qrr``, ``biz``); signed with the ref, so
         the client cannot change them. It can never override the core claims."""
         claims = {k: v for k, v in (extra or {}).items() if k in QR_REF_CLAIMS}
         return create_access_token(
@@ -171,8 +173,13 @@ class P2PRecipientService:
         return recipient, {k: claims[k] for k in QR_REF_CLAIMS if k in claims}
 
     def read_ref(self, token: str, sender_id: UUID) -> UUID:
-        """The recipient user id the sender looked up, or RecipientExpired."""
-        return self.read_ref_claims(token, sender_id)[0]
+        """The recipient user id the sender looked up, or RecipientExpired. A
+        merchant ref names a business, not a person: refused here (money
+        requests and favourites are for people only)."""
+        recipient, claims = self.read_ref_claims(token, sender_id)
+        if claims.get("biz"):
+            raise RecipientNotFound()
+        return recipient
 
     # throttles --------------------------------------------------------
 

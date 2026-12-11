@@ -49,6 +49,7 @@ from app.integrations.anchor.schemas import (
     AccountNumber,
     Balance,
     DepositAccount,
+    TransferResult,
     redact_digits,
 )
 
@@ -88,6 +89,19 @@ class AnchorBusinessApi(Protocol):
     # Task B7: inherited from ``AnchorClient`` on the real client.
     async def get_account_numbers(self, deposit_account_id: str) -> list[AccountNumber]: ...
     async def get_balance(self, account_id: str) -> Balance: ...
+    # Task B8 (merchant QR): a payer's book transfer into the business account.
+    # Inherited from ``AnchorClient`` on the real client; the fake keeps its own.
+    async def create_book_transfer(
+        self,
+        *,
+        source_account_id: str,
+        destination_account_id: str,
+        amount_kobo: int,
+        reference: str,
+        reason: str,
+    ) -> TransferResult: ...
+    async def get_transfer_by_reference(self, reference: str) -> TransferResult | None: ...
+    async def get_transfer(self, transfer_id: str) -> TransferResult | None: ...
     async def freeze_account(
         self, deposit_account_id: str, reason: str, *, freeze_reason: str = "OTHER"
     ) -> bool: ...

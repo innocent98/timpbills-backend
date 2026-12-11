@@ -19,10 +19,12 @@ from sqlalchemy.orm import Session
 from app.core.logger import log
 from app.db.models._enums import BookDirection, BookPurpose, TransactionStatus, TransactionType
 from app.db.models.anchor_book_transfer import AnchorBookTransfer
+from app.db.models.business import Business
+from app.db.models.business_payment import BusinessPayment
 from app.db.models.qr_pay import QrBusinessNameEvent, QrPaymentRequest, QrProfile, QrRequestStatus
 from app.db.models.transaction import Transaction
 from app.db.models.user import User
-from app.services import qr_business_name
+from app.services import business_settings, qr_business_name
 from app.services.anchor_money_errors import (
     AmountTooLow,
     PaymentsUnavailable,
@@ -30,6 +32,9 @@ from app.services.anchor_money_errors import (
     SelfTransfer,
 )
 from app.services.app_setting_service import AppSettingService
+from app.services.business_payment_service import SOURCE as SOURCE_MERCHANT
+from app.services.business_payment_service import Payee, payable_business
+from app.services.business_state import RECEIVING
 from app.services.money_request_service import MAX_REQUEST_AMOUNT
 from app.services.outbound_limit_service import MIN_TRANSFER
 from app.services.p2p_errors import RecipientNotFound
@@ -37,6 +42,7 @@ from app.services.p2p_recipient_service import REF_TTL_SECONDS, P2PRecipientServ
 from app.services.qr_errors import (
     BusinessNameLimit,
     BusinessNotSet,
+    MerchantNotAvailable,
     QrAmountMismatch,
     QrBusinessUnavailable,
     QrCodeInactive,
@@ -52,6 +58,7 @@ from app.services.qr_errors import (
 )
 from app.services.scan_code import (
     KIND_BUSINESS,
+    KIND_MERCHANT,
     KIND_PERSONAL,
     KIND_REQUEST,
     MAX_EPOCH,
@@ -77,6 +84,9 @@ SOURCE_BUSINESS = "qr_business"
 SOURCE_REQUEST = "qr_request"
 _SOURCES = {KIND_PERSONAL: SOURCE_PERSONAL, KIND_BUSINESS: SOURCE_BUSINESS}
 QR_SOURCES = frozenset({SOURCE_PERSONAL, SOURCE_BUSINESS, SOURCE_REQUEST})
+# The ``biz`` ref claim: the ref's recipient is a business id (business plan
+# 4.6). Only the merchant branch of POST /transfers/p2p reads such a ref.
+BIZ_CLAIM = "biz"
 _FAILED_TX = (
     TransactionStatus.failed,
     TransactionStatus.refunded,
@@ -159,6 +169,24 @@ class QrRequestLedger:
         twice."""
         if req.payer_id is None or req.paying_since is None:
             return None
+        if req.business_id is not None:
+            # A merchant request is paid into the business account: its send
+            # is a business payment, never a P2P book row.
+            return (
+                self._db.query(Transaction)
+                .join(BusinessPayment, BusinessPayment.transaction_id == Transaction.id)
+                .filter(
+                    Transaction.user_id == req.payer_id,
+                    Transaction.type == TransactionType.p2p_sent,
+                    Transaction.amount == req.amount,
+                    Transaction.created_at >= req.paying_since,
+                    BusinessPayment.payer_user_id == req.payer_id,
+                    BusinessPayment.business_id == req.business_id,
+                    ~exists().where(QrPaymentRequest.transaction_id == Transaction.id),
+                )
+                .order_by(Transaction.created_at.asc())
+                .first()
+            )
         return (
             self._db.query(Transaction)
             .join(AnchorBookTransfer, AnchorBookTransfer.transaction_id == Transaction.id)
@@ -203,7 +231,8 @@ class QrRequestLedger:
         """Reserve the request for this payer, or raise. Commits."""
         for _attempt in range(2):
             req = self.get(request_id)
-            if req is None or req.requester_id != recipient_id:
+            # A merchant request's payee is its business, any other its requester.
+            if req is None or (req.business_id or req.requester_id) != recipient_id:
                 raise ScanCodeInvalid()
             self.settle(req)
             if req.status != QrRequestStatus.pending:
@@ -465,10 +494,63 @@ class ScanToPayService:
         log.info("qr reset kind=business user=%s", user.id)
         return self.business_code(user)
 
+    # merchant (a verified business's own account, business plan 4.6) -----
+
+    def _owned_payee(self, user: User) -> Payee:
+        """The caller's business that may take merchant payments now, or
+        raise. One business per person (B3)."""
+        if not business_settings.business_qr_enabled(self._db):
+            raise QrBusinessUnavailable()
+        self._recipients.ensure_ready(user)
+        business_id = (
+            self._db.query(Business.id)
+            .filter(Business.owner_user_id == user.id, Business.status.in_(RECEIVING))
+            .scalar()
+        )
+        payee = payable_business(self._db, business_id) if business_id else None
+        if payee is None:
+            raise MerchantNotAvailable()
+        return payee
+
+    def _merchant_body(self, payee: Payee) -> dict:
+        b = self._db.get(Business, payee.business_id)
+        code = seal_static(KIND_MERCHANT, payee.business_id, int(b.merchant_epoch))
+        return {
+            "kind": KIND_MERCHANT,
+            "code": code,
+            "qr_text": qr_text(code),
+            "business_id": str(payee.business_id),
+            "business_name": payee.name,
+            "verified_business": True,
+        }
+
+    def merchant_code(self, user: User) -> dict:
+        return self._merchant_body(self._owned_payee(user))
+
+    async def reset_merchant_code(self, user: User) -> dict:
+        """Kill the old merchant code (old stickers resolve inactive)."""
+        payee = self._owned_payee(user)
+        await self._bump("reset:merchant", user.id, MAX_RESETS_PER_DAY, QrResetLimit())
+        b = (
+            self._db.query(Business)
+            .filter(Business.id == payee.business_id)
+            .with_for_update()
+            .populate_existing()
+            .one()
+        )
+        if b.merchant_epoch >= MAX_EPOCH:
+            self._db.rollback()
+            raise QrResetLimit()
+        b.merchant_epoch += 1
+        self._db.commit()
+        log.info("qr reset kind=merchant user=%s", user.id)
+        return self._merchant_body(payee)
+
     # request QRs --------------------------------------------------------
 
     def _request_body(self, req: QrPaymentRequest, user: User) -> dict:
         profile = self._profile(user.id) if req.business else None
+        merchant = self._db.get(Business, req.business_id) if req.business_id else None
         payer_name = None
         if req.status == QrRequestStatus.paid and req.payer_id is not None:
             payer = self._db.get(User, req.payer_id)
@@ -480,7 +562,14 @@ class ScanToPayService:
             "code": code,
             "qr_text": qr_text(code),
             "name": display_name(user),
-            "business_name": profile.business_name if profile else None,
+            "business_name": (
+                merchant.legal_name
+                if merchant is not None
+                else profile.business_name
+                if profile
+                else None
+            ),
+            "merchant": merchant is not None,
             "amount": Decimal(req.amount).quantize(Decimal("0.01")),
             "status": req.status,
             "expires_at": _iso(req.expires_at),
@@ -488,9 +577,17 @@ class ScanToPayService:
             "payer_name": payer_name,
         }
 
-    def create_request(self, user: User, amount: Decimal, *, business: bool = False) -> dict:
+    def create_request(
+        self, user: User, amount: Decimal, *, business: bool = False, merchant: bool = False
+    ) -> dict:
+        """``merchant``: paid into the caller's verified business account
+        (business plan 4.6), same single use rules; it wins over ``business``."""
         self._recipients.ensure_ready(user)
-        if business:
+        business_id = None
+        if merchant:
+            business_id = self._owned_payee(user).business_id
+            business = False
+        elif business:
             self._require_business(user)
             profile = self._profile(user.id)
             if profile is None or profile.business_name is None:
@@ -526,6 +623,7 @@ class ScanToPayService:
         req = QrPaymentRequest(
             requester_id=user.id,
             business=business,
+            business_id=business_id,
             amount=amount,
             status=QrRequestStatus.pending,
             expires_at=(now + timedelta(seconds=REQUEST_TTL_SECONDS)).replace(microsecond=0),
@@ -586,6 +684,18 @@ class ScanToPayService:
             self.ledger.settle(req)
             if req.status != QrRequestStatus.pending:
                 self.ledger.refuse_if_closed(req, payer.id)
+            if req.business_id is not None:
+                merchant = payable_business(self._db, req.business_id)
+                if merchant is None:
+                    raise QrCodeInactive()
+                return req.business_id, {
+                    "claims": {"src": SOURCE_REQUEST, "qrr": str(req.id), BIZ_CLAIM: "1"},
+                    "business_name": merchant.name,
+                    "amount": Decimal(req.amount).quantize(Decimal("0.01")),
+                    "code_expires_at": _iso(req.expires_at),
+                    "request_id": str(req.id),
+                    "merchant": merchant,
+                }
             profile = self._profile(req.requester_id) if req.business else None
             business_name = profile.business_name if profile and self.business_enabled() else None
             return req.requester_id, {
@@ -594,6 +704,20 @@ class ScanToPayService:
                 "amount": Decimal(req.amount).quantize(Decimal("0.01")),
                 "code_expires_at": _iso(req.expires_at),
                 "request_id": str(req.id),
+            }
+        if scanned.kind == KIND_MERCHANT:
+            merchant = payable_business(self._db, scanned.subject_id)
+            b = self._db.get(Business, scanned.subject_id) if merchant else None
+            if merchant is None or b is None or scanned.epoch != b.merchant_epoch:
+                raise QrCodeInactive()
+            # The owner may pay their own business (flagged when they pay).
+            return scanned.subject_id, {
+                "claims": {"src": SOURCE_MERCHANT, BIZ_CLAIM: "1"},
+                "business_name": merchant.name,
+                "amount": None,
+                "code_expires_at": None,
+                "request_id": None,
+                "merchant": merchant,
             }
         user_id = scanned.subject_id
         if user_id == payer.id:
@@ -633,7 +757,8 @@ class ScanToPayService:
         try:
             scanned = open_code(text)
             payee_id, extra = self._payee_for(scanned, payer)
-            payee = rec.resolve_by_id(payee_id, payer.id)
+            # A merchant payee is a business, never looked up as a person.
+            payee = None if extra.get("merchant") else rec.resolve_by_id(payee_id, payer.id)
         except (
             ScanCodeInvalid,
             QrCodeInactive,
@@ -647,6 +772,19 @@ class ScanToPayService:
             log.info("scan resolve outcome=%s payer=%s", type(exc).__name__, payer.id)
             raise
         log.info("scan resolve outcome=hit kind=%s payer=%s", scanned.kind, payer.id)
+        if payee is None:
+            # B15: the registered name and the verified mark only; no person's
+            # name at all (``name`` is absent, not null).
+            return {
+                "recipient_ref": rec.issue_ref(payer.id, payee_id, extra=extra["claims"]),
+                "business_name": extra["business_name"],
+                "verified_business": True,
+                "kind": scanned.kind,
+                "amount": extra["amount"],
+                "code_expires_at": extra["code_expires_at"],
+                "request_id": extra["request_id"],
+                "expires_in": REF_TTL_SECONDS,
+            }
         return {
             "recipient_ref": rec.issue_ref(payer.id, payee.id, extra=extra["claims"]),
             "name": display_name(payee),

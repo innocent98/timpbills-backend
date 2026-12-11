@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/transfers/scan/merchant-code",
+    "headers": {
+      "Authorization": "<placeholder>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "kind": "merchant",
+        "code": "AQCP5DbgaBHS9xXiEO6rLDslHqWSgxtn9llZetJHFduMslsJ",
+        "qr_text": "https://timpbills.com/pay/AQCP5DbgaBHS9xXiEO6rLDslHqWSgxtn9llZetJHFduMslsJ",
+        "business_id": "f43b0975-0caf-4b13-9c13-e174916f9b6c",
+        "business_name": "Placeholder Traders Ltd",
+        "verified_business": true
+      },
+      "error": null
+    }
+  }
+}

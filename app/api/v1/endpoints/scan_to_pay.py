@@ -21,11 +21,12 @@ from app.db.models.user import User
 from app.schemas.scan_to_pay import (
     BusinessIn,
     BusinessOut,
+    MerchantCodeOut,
     ScanCodeOut,
     ScanRequestCodeIn,
     ScanRequestOut,
     ScanResolveIn,
-    ScanResolveOut,
+    resolve_out,
 )
 from app.services.anchor_money_errors import (
     AmountTooLow,
@@ -163,6 +164,31 @@ async def reset_business_code(
     return await _run(request, ScanCodeOut, svc.reset_business_code, user)
 
 
+# ── merchant (verified businesses, behind business_qr_enabled) ─────────────
+
+
+@router.get("/merchant-code", response_model=None)
+@limiter.limit("30/minute", key_func=per_user_or_ip)
+async def merchant_code(
+    request: Request,
+    user: User = Depends(require_full_auth_gates),
+    svc: ScanToPayService = Depends(_svc),
+):
+    """The caller's verified business code. Pays the business account."""
+    return await _run(request, MerchantCodeOut, svc.merchant_code, user)
+
+
+@router.post("/merchant-code/reset", response_model=None)
+@limiter.limit("10/minute", key_func=per_user_or_ip)
+async def reset_merchant_code(
+    request: Request,
+    user: User = Depends(require_full_auth_gates),
+    svc: ScanToPayService = Depends(_svc),
+):
+    """Kill the old merchant code and return the new one (5 a day)."""
+    return await _run(request, MerchantCodeOut, svc.reset_merchant_code, user)
+
+
 # ── request QRs ────────────────────────────────────────────────────────────
 
 
@@ -177,7 +203,7 @@ async def request_code(
     """A 15 minute request QR for a set amount, paid once."""
 
     def create():
-        return svc.create_request(user, body.amount, business=body.business)
+        return svc.create_request(user, body.amount, business=body.business, merchant=body.merchant)
 
     return await _run(request, ScanRequestOut, create)
 
@@ -224,4 +250,4 @@ async def resolve(
         recipients.ensure_ready(user)
         return await svc.resolve(user, body.code)
 
-    return await _run(request, ScanResolveOut, go)
+    return await _run(request, resolve_out, go)

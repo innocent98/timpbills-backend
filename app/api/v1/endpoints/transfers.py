@@ -16,6 +16,7 @@ from app.api.deps import (
     get_idempotency_service,
     get_money_request_service,
     get_p2p_recipient_service,
+    get_redis,
     get_wallet_service,
     require_full_auth_gates,
     require_idempotency_key,
@@ -64,6 +65,7 @@ from app.services.bank_logos import bank_logo_url
 from app.services.bank_out_gate import guard_bank_out
 from app.services.bank_transfer_fee_service import BankTransferFeeService
 from app.services.bank_transfer_lookup_service import BankTransferLookupService
+from app.services.business_payment_service import business_payment_service_for
 from app.services.frequent_banks_service import (
     DEFAULT_LIMIT as DEFAULT_FREQUENT_LIMIT,
 )
@@ -92,6 +94,7 @@ from app.services.p2p_errors import (
     BeneficiaryExpired,
     FeeChanged,
     LookupLimit,
+    RecipientCannotReceive,
     RecipientExpired,
     RecipientNotFound,
     http_error,
@@ -101,7 +104,12 @@ from app.services.p2p_errors import (
 from app.services.p2p_recipient_service import P2PRecipientService
 from app.services.qr_errors import QR_ERRORS, qr_http_error
 from app.services.recent_recipients_service import RecentRecipientsService
-from app.services.scan_to_pay_service import QR_SOURCES, SOURCE_REQUEST, QrRequestLedger
+from app.services.scan_to_pay_service import (
+    BIZ_CLAIM,
+    QR_SOURCES,
+    SOURCE_REQUEST,
+    QrRequestLedger,
+)
 from app.services.transfer_report_service import (
     ReportAlreadyOpen,
     ReportTargetNotFound,
@@ -125,7 +133,9 @@ def require_anchor_rollout(
 
 
 router = APIRouter(
-    prefix="/transfers", tags=["transfers"], dependencies=[Depends(require_supported_app), Depends(require_anchor_rollout)]
+    prefix="/transfers",
+    tags=["transfers"],
+    dependencies=[Depends(require_supported_app), Depends(require_anchor_rollout)],
 )
 
 
@@ -331,6 +341,7 @@ P2P_SEND_ERRORS = (
     LimitExceeded,
     InsufficientBalance,
     RequestNotOpen,
+    RecipientCannotReceive,
 )
 
 
@@ -371,9 +382,12 @@ async def send_p2p(
     money: AnchorMoneyService = Depends(get_anchor_money_service),
     idem: IdempotencyService = Depends(get_idempotency_service),
     db: Session = Depends(get_db),
+    redis=Depends(get_redis),
 ):
     """Send money to a Timpbills user. The recipient comes only from the signed
-    ``recipient_ref`` of a lookup. A replay of the same key returns the cached
+    ``recipient_ref`` of a lookup. A merchant ref (``biz``) pays a verified
+    business's own account instead (business plan 4.6); nothing else differs
+    for the payer. A replay of the same key returns the cached
     response, except that a cached ``pending`` is refreshed from the current
     sender transaction status."""
     rid = getattr(request.state, "request_id", None)
@@ -418,14 +432,27 @@ async def send_p2p(
         ledger = QrRequestLedger(db)
         if qr_request_id is not None:
             ledger.claim(qr_request_id, payer_id=user.id, recipient_id=recipient_id, amount=amount)
+        merchant = bool(qr.get(BIZ_CLAIM))
         try:
-            result = await money.send_p2p(
-                sender_id=user.id,
-                recipient_id=recipient_id,
-                amount=amount,
-                narration=note,
-                idem_key=idem_key,
-            )
+            if merchant:
+                # The ref's recipient is the business id: only this branch
+                # reads it, and it never reaches a person's wallet.
+                result = await business_payment_service_for(db, redis).pay(
+                    payer_id=user.id,
+                    business_id=recipient_id,
+                    amount=amount,
+                    narration=note,
+                    idem_key=idem_key,
+                    qr_request_id=qr_request_id,
+                )
+            else:
+                result = await money.send_p2p(
+                    sender_id=user.id,
+                    recipient_id=recipient_id,
+                    amount=amount,
+                    narration=note,
+                    idem_key=idem_key,
+                )
         except P2P_SEND_ERRORS:
             if qr_request_id is not None:  # nothing was created: free the request
                 ledger.release(qr_request_id, user.id)
@@ -437,7 +464,8 @@ async def send_p2p(
         tx = db.query(Transaction).filter(Transaction.reference == result.tx_reference).one()
         if qr_request_id is not None:
             _qr_record(db, ledger, qr_request_id, user.id, tx.reference)
-        _set_qr_source(db, tx, qr)
+        if not merchant:  # a merchant payment sets its own meta.source
+            _set_qr_source(db, tx, qr)
         _set_category(db, tx, body.category)
         body_out = success(_send_body(tx), request_id=rid)
         await idem.store(
