@@ -4,7 +4,7 @@
 raised before the monitoring engine (Task 7) exists; Task 7 builds on it.
 
 Revision ID: 202612260001
-Revises: 202612250005
+Revises: 202612250006
 Create Date: 2026-12-11
 """
 
@@ -14,7 +14,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision = "202612260001"
-down_revision = "202612250005"
+down_revision = "202612250006"
 branch_labels = None
 depends_on = None
 
