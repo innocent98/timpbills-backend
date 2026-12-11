@@ -26,6 +26,7 @@ from tests.api.test_admin_anchor_book_transfers import _row as _book_row
 from tests.api.test_admin_anchor_book_transfers import _user as _book_user
 from tests.api.test_admin_anchor_drifts import _drift
 from tests.api.test_admin_anchor_drifts import _user as _drift_user
+from tests.api.test_admin_cards import seed_card, seed_report
 from tests.api.test_admin_refunds import _seed_failed_bill_tx, _seed_target_user
 from tests.api.test_admin_transfer_reports import _seed as _seed_reports
 
@@ -224,6 +225,122 @@ def _case_business_screening(db):
         "decision": "false_positive", "note": "different date of birth"}
 
 
+# --- AML Task 6b: holds, flags, notes ---------------------------------------
+
+
+def _ops(db):
+    return db.query(AdminUser).filter_by(email="ops@x.com").one()
+
+
+def _funded_user(db, balance="5000.00"):
+    from app.db.models.wallet import Wallet
+
+    u = _plain_user(db)
+    db.add(Wallet(user_id=u.id, balance=Decimal(balance), balance_cap=Decimal("500000.00")))
+    db.commit()
+    return u
+
+
+def _review_row(db, u):
+    from app.db.models.transaction_hold import PaymentReview
+
+    r = PaymentReview(user_id=u.id, min_amount=Decimal("0"), reason_code="fraud_suspected",
+                      placed_by=_ops(db).id)
+    db.add(r)
+    db.commit()
+    return r
+
+
+def _pending_hold(db):
+    from app.db.models.transaction_hold import TransactionHold
+    from app.services.transaction_gate import fingerprint, new_hold_reference
+
+    u = _plain_user(db)
+    review = _review_row(db, u)
+    h = TransactionHold(reference=new_hold_reference(), user_id=u.id, rail="p2p",
+                        amount=Decimal("1000.00"),
+                        fingerprint=fingerprint(u.id, "p2p", Decimal("1000.00"), None),
+                        source="payment_review", payment_review_id=review.id, status="pending")
+    db.add(h)
+    db.commit()
+    return h
+
+
+def _case_review_place(db):
+    u = _plain_user(db)
+    return f"{API}/holds", {"user_id": str(u.id), "reason_code": "fraud_suspected"}
+
+
+def _case_hold_release(db):
+    return f"{API}/holds/{_pending_hold(db).reference}/release", {"reason": "customer confirmed"}
+
+
+def _case_hold_block(db):
+    return f"{API}/holds/{_pending_hold(db).reference}/block", {"reason": "known mule pattern"}
+
+
+def _case_review_end(db):
+    r = _review_row(db, _plain_user(db))
+    return f"{API}/payment-reviews/{r.id}/end", {"reason": "cleared"}
+
+
+def _case_wallet_hold_place(db):
+    u = _funded_user(db)
+    return f"{API}/wallet-holds", {"user_id": str(u.id), "amount": "100.00",
+                                   "reason_code": "transfer_recall", "note": "recall"}
+
+
+def _case_wallet_hold_release(db):
+    from app.db.models.wallet_hold import WalletHold
+
+    u = _funded_user(db)
+    h = WalletHold(user_id=u.id, amount=Decimal("100.00"), reason_code="transfer_recall",
+                   placed_by=_ops(db).id)
+    db.add(h)
+    db.commit()
+    return f"{API}/wallet-holds/{h.id}", {"reason": "recall settled"}
+
+
+def _case_flag(db):
+    _url, _body = _case_requery(db)
+    ref = _url.split("/")[-2]
+    return f"{API}/transactions/{ref}/flag", {"flag_type": "suspicious", "reason": "odd timing"}
+
+
+def _case_note(db):
+    u = _plain_user(db)
+    return f"{API}/notes", {"target_type": "user", "target_id": str(u.id), "body": "called"}
+
+
+def _case_clear_business_name(db):
+    from app.db.models.qr_pay import QrProfile
+
+    u = _plain_user(db)
+    db.add(QrProfile(user_id=u.id, personal_epoch=0, business_epoch=0,
+                     business_name="Target Kitchen"))
+    db.commit()
+    return f"{API}/users/{u.id}/business-name", None
+
+
+def _case_card_hold(db):
+    return f"{API}/cards/{seed_card(db).id}/compliance-freeze", {"reason": "review"}
+
+
+def _case_card_unhold(db):
+    card = seed_card(db, admin_hold="review")
+    return f"{API}/cards/{card.id}/compliance-unfreeze", {"reason": "cleared"}
+
+
+def _case_card_unfund(db):
+    card = seed_card(db, held=True, anchor_id=f"c-{uuid.uuid4().hex[:6]}")
+    return f"{API}/cards/{card.id}/unfund", {"reason": "return the money"}
+
+
+def _case_card_report(db):
+    r = seed_report(db)
+    return f"{API}/card-payment-reports/{r.id}", {"status": "with_anchor"}
+
+
 WRITE_CASES = {
     ("POST", "/api/v1/admin/businesses/{business_id}/claim"): ("business.claim", _case_business_claim),
     ("POST", "/api/v1/admin/businesses/{business_id}/request-changes"): (
@@ -258,6 +375,24 @@ WRITE_CASES = {
     ("POST", "/api/v1/admin/users/{user_id}/close"): ("approval.requested", _case_close),
     ("POST", "/api/v1/admin/users/{user_id}/revoke-sessions"): (
         "user.revoke_sessions", _case_revoke),
+    ("POST", "/api/v1/admin/holds"): ("payment.review.place", _case_review_place),
+    ("POST", "/api/v1/admin/holds/{hold_ref}/release"): ("payment.release", _case_hold_release),
+    ("POST", "/api/v1/admin/holds/{hold_ref}/block"): ("payment.block", _case_hold_block),
+    ("POST", "/api/v1/admin/payment-reviews/{review_id}/end"): (
+        "payment.review.end", _case_review_end),
+    ("POST", "/api/v1/admin/wallet-holds"): ("funds.hold", _case_wallet_hold_place),
+    ("DELETE", "/api/v1/admin/wallet-holds/{hold_id}"): ("funds.release", _case_wallet_hold_release),
+    ("POST", "/api/v1/admin/transactions/{reference}/flag"): ("tx.flag", _case_flag),
+    ("POST", "/api/v1/admin/notes"): ("note.add", _case_note),
+    ("DELETE", "/api/v1/admin/users/{user_id}/business-name"): (
+        "user.business_name_clear", _case_clear_business_name),
+    ("POST", "/api/v1/admin/cards/{card_id}/compliance-freeze"): (
+        "card.compliance_freeze", _case_card_hold),
+    ("POST", "/api/v1/admin/cards/{card_id}/compliance-unfreeze"): (
+        "card.compliance_unfreeze", _case_card_unhold),
+    ("POST", "/api/v1/admin/cards/{card_id}/unfund"): ("approval.requested", _case_card_unfund),
+    ("PATCH", "/api/v1/admin/card-payment-reports/{report_id}"): (
+        "card_report.update", _case_card_report),
 }
 
 # Auth routes audit themselves in dedicated tests (below and in test_admin_login_2fa.py).

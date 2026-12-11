@@ -1,0 +1,30 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor card client) by scripts/capture_cards.py. Not an Anchor sandbox or live capture. Tokens, PINs, signatures, seeded identity data, user ids and card ids are placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/cards",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN",
+      "X-Pin-Token": "PLACEHOLDER-PIN-TOKEN",
+      "Idempotency-Key": "69d88243-ed34-409c-9f86-6a871bd6fa8a"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "CARD_NOT_ELIGIBLE",
+        "message": "You cannot get a virtual card yet.",
+        "details": {
+          "reasons": [
+            "tier"
+          ]
+        }
+      },
+      "request_id": "03881fc1f7f0461d94aae81d79953815"
+    }
+  }
+}

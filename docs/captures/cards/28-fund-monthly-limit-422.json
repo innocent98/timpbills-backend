@@ -1,0 +1,31 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor card client) by scripts/capture_cards.py. Not an Anchor sandbox or live capture. Tokens, PINs, signatures, seeded identity data, user ids and card ids are placeholders. card_monthly_funding_limit set to 6000.00 for this one call (default 200000.00); 5000.00 already added this month.",
+  "request": {
+    "method": "POST",
+    "path": "/cards/00000000-0000-0000-0000-c00000000004/fund",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN",
+      "X-Pin-Token": "PLACEHOLDER-PIN-TOKEN",
+      "Idempotency-Key": "0a8a1b54-183a-47ac-9619-61ee41e6f4d6",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "amount": "2000"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "CARD_MONTHLY_LIMIT",
+        "message": "This is more than you can add to your card this month.",
+        "details": {
+          "monthly_funding_left": "1000.00"
+        }
+      },
+      "request_id": "df7eb60f237a4c2987d203ebb90078c1"
+    }
+  }
+}

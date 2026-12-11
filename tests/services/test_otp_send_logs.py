@@ -112,15 +112,14 @@ class _FailingSms(FakeTermiiClient):
 
 
 @pytest.mark.asyncio
-async def test_send_failure_marks_log_failed_and_propagates(db_session):
+async def test_send_failure_marks_log_failed_and_is_reported(db_session):
     """When the provider raises (in-band Termii error), the funnel must
-    mark the notification_logs row failed and re-raise — callers depend
-    on the raise to surface delivery failure. The phone OTP now fires on
-    email-verify, so that's where the failure surfaces.
-
-    The ``except (OtpCooldownActive, OtpDailyCapExceeded)`` guard in
-    verify_email_otp must NOT swallow a provider SmsSendError — it
-    propagates so mobile sees the delivery failure."""
+    mark the notification_logs row failed. The phone OTP fires on
+    email-verify, which has already committed ``email_verified``, so the
+    failure is reported as ``phone_otp_sent=False`` rather than a 500 that
+    would strand the user (register OTP send fix, 2026-12-10). The explicit
+    /phone/resend answers 503 OTP_SEND_FAILED instead (see
+    tests/services/test_auth_service_register_otp_send.py)."""
     sms = _FailingSms()
     em = FakeEmailClient()
     svc = AuthService(db=db_session, sms=sms, email=em, token_store=NullTokenStore())
@@ -133,10 +132,11 @@ async def test_send_failure_marks_log_failed_and_propagates(db_session):
     )
     code = em.sent[-1].code_or_body
 
-    with pytest.raises(SmsSendError):
-        await svc.verify_email_otp(
-            VerifyEmailOtpRequest(email="faillog@test.co", code=code)
-        )
+    res = await svc.verify_email_otp(
+        VerifyEmailOtpRequest(email="faillog@test.co", code=code)
+    )
+    assert res.email_verified is True
+    assert res.phone_otp_sent is False
 
     rows = _sms_rows(db_session)
     assert len(rows) == 1

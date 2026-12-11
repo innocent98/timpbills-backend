@@ -13,6 +13,7 @@ from app.integrations.anchor.errors import (
     AnchorMasterUnfunded,
     AnchorUnavailable,
 )
+from app.integrations.anchor.fake_cards import FakeCardsMixin
 from app.integrations.anchor.schemas import (
     AccountDetail,
     AccountNumber,
@@ -59,8 +60,9 @@ _OUTCOME_DETAIL = {
 }
 
 
-class FakeAnchorClient:
+class FakeAnchorClient(FakeCardsMixin):
     def __init__(self) -> None:
+        self._init_cards()
         self._balances: dict[str, int] = {}
         self._transfers: dict[str, TransferResult] = {}
         self._transfers_by_id: dict[str, TransferResult] = {}

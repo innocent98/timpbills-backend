@@ -29,6 +29,7 @@ from app.schemas.notification_preference import (
     NotificationPreferenceResponse,
     NotificationPreferenceUpdate,
 )
+from app.services.account_deletion_service import CARD_DELETION_ERRORS
 from app.services.avatar_service import AvatarService, AvatarUploadError
 from app.services.token_store import TokenStore
 from app.utils.responses import success
@@ -235,6 +236,11 @@ async def soft_delete_me(
                     "code": "WALLET_NOT_EMPTY",
                     "message": "Withdraw your wallet balance before deleting your account.",
                 },
+            ) from e
+        if str(e) in CARD_DELETION_ERRORS:
+            raise HTTPException(
+                status_code=409,
+                detail={"code": str(e), "message": CARD_DELETION_ERRORS[str(e)]},
             ) from e
         raise
     return None

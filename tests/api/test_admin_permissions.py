@@ -143,6 +143,29 @@ GOLDEN = {
     ("POST", "/api/v1/admin/businesses/{business_id}/officers/{officer_id}/screening"): (
         "business.review"
     ),
+    # AML Task 6b: holds, flags, notes, timeline
+    ("GET", "/api/v1/admin/holds"): "payments.hold",
+    ("POST", "/api/v1/admin/holds"): "payments.hold",
+    ("GET", "/api/v1/admin/holds/{hold_ref}"): "payments.hold",
+    ("POST", "/api/v1/admin/holds/{hold_ref}/release"): "payments.hold",
+    ("POST", "/api/v1/admin/holds/{hold_ref}/block"): "payments.hold",
+    ("GET", "/api/v1/admin/payment-reviews"): "payments.hold",
+    ("POST", "/api/v1/admin/payment-reviews/{review_id}/end"): "payments.hold",
+    ("GET", "/api/v1/admin/wallet-holds"): "funds.hold",
+    ("POST", "/api/v1/admin/wallet-holds"): "funds.hold",
+    ("DELETE", "/api/v1/admin/wallet-holds/{hold_id}"): "funds.hold",
+    ("POST", "/api/v1/admin/transactions/{reference}/flag"): "payments.hold",
+    ("POST", "/api/v1/admin/notes"): "tx.view",
+    ("GET", "/api/v1/admin/notes"): "tx.view",
+    ("GET", "/api/v1/admin/users/{user_id}/timeline"): "users.view",
+    ("DELETE", "/api/v1/admin/users/{user_id}/business-name"): "users.edit",
+    ("GET", "/api/v1/admin/users/{user_id}/cards"): "cards.read",
+    ("POST", "/api/v1/admin/cards/{card_id}/compliance-freeze"): "cards.freeze",
+    ("POST", "/api/v1/admin/cards/{card_id}/compliance-unfreeze"): "cards.freeze",
+    ("POST", "/api/v1/admin/cards/{card_id}/unfund"): "funds.hold",
+    ("GET", "/api/v1/admin/card-payment-reports"): "cards.read",
+    ("PATCH", "/api/v1/admin/card-payment-reports/{report_id}"): "reports.resolve",
+    ("GET", "/api/v1/admin/users/{user_id}/pockets"): "users.view",
 }
 
 
@@ -190,6 +213,10 @@ REPRESENTATIVE = {
     "business.view": ("GET", f"{API}/businesses?status=bogus", None),
     "business.review": ("POST", f"{API}/businesses/{U}/claim", None),
     "business.approve": ("POST", f"{API}/businesses/{U}/approve", {"note": "abc"}),
+    "payments.hold": ("GET", f"{API}/holds", None),
+    "funds.hold": ("GET", f"{API}/wallet-holds", None),
+    "cards.read": ("GET", f"{API}/users/{U}/cards", None),
+    "cards.freeze": ("POST", f"{API}/cards/{U}/compliance-freeze", {"reason": "abc"}),
 }
 
 

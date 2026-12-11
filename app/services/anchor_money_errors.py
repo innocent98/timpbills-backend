@@ -106,14 +106,25 @@ def spend_locked_error(exc: Exception) -> tuple[int, str, str]:
     over-cap lock keeps 423 and the KYC copy. One place for bills, gift cards
     and P2P."""
     from app.db.models._enums import SpendLockReason  # noqa: PLC0415
+    from app.services.transaction_gate import GateRefusal  # noqa: PLC0415
     from app.services.user_access_errors import (  # noqa: PLC0415
         ACCOUNT_RESTRICTED_CODE,
         ACCOUNT_RESTRICTED_MESSAGE,
     )
     from app.services.wallet_service import AccountRestricted  # noqa: PLC0415
 
+    if isinstance(exc, GateRefusal):
+        # AML 6b: held (423), blocked (422) or step-up (428). The body's
+        # ``details`` come from ``spend_locked_details``.
+        return exc.status, exc.code, exc.message
     if isinstance(exc, AccountRestricted):
         return 423, ACCOUNT_RESTRICTED_CODE, ACCOUNT_RESTRICTED_MESSAGE
     if getattr(exc, "reason", None) is SpendLockReason.migrating:
         return 409, "BALANCE_MOVING", BALANCE_MOVING_MESSAGE
     return 423, "WALLET_SPEND_LOCKED", WALLET_SPEND_LOCKED_MESSAGE
+
+
+def spend_locked_details(exc: Exception) -> dict | None:
+    """The ``details`` of a spend-lock refusal: only the transaction gate's
+    refusals carry any (the held payment's reference, or the step-up token)."""
+    return getattr(exc, "details", None) or None

@@ -101,6 +101,12 @@ def _build_me_response(user: User, db: Session) -> UserResponse:
 
 _ERROR_MAP: dict[str, tuple[int, str]] = {
     "USER_ALREADY_EXISTS": (409, "User already exists"),
+    # Register / email resend: the provider refused or failed the OTP send.
+    # Retryable: a register retry with the same details resumes the signup.
+    "OTP_SEND_FAILED": (
+        503,
+        "We could not send your verification code. Please try again.",
+    ),
     "USER_NOT_FOUND": (404, "User not found"),
     "INVALID_PHONE_FORMAT": (400, "Invalid phone number format"),
     "NO_ACTIVE_OTP": (400, "No active OTP"),

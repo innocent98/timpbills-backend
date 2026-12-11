@@ -112,6 +112,8 @@ INTERNAL_META_KEYS = frozenset({
     "account_fp",
     # What VTPass pays us on a bill: business data, never the customer's.
     "provider_commission",
+    # A card move an admin approved (virtual cards C8): never shown (no tipping off).
+    "card_move_origin",
 })
 
 

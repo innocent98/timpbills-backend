@@ -9,8 +9,12 @@ from app.api.v1.endpoints import (
     admin_audit,
     admin_auth,
     admin_businesses,
+    admin_cards,
+    admin_holds,
+    admin_pockets,
     admin_security,
     admin_settings,
+    admin_tx_controls,
     admin_user_access,
     anchor_account,
     auth,
@@ -18,6 +22,8 @@ from app.api.v1.endpoints import (
     bills,
     biometric,
     businesses,
+    cards,
+    earn,
     epin,
     favourites,
     gift_cards,
@@ -25,9 +31,13 @@ from app.api.v1.endpoints import (
     help,
     kyc,
     notifications,
+    pockets,
     push_tokens,
     referrals,
+    scan_to_pay,
+    security_settings,
     statements,
+    step_up,
     transactions,
     transfers,
     users,
@@ -40,6 +50,8 @@ api_router = APIRouter()
 api_router.include_router(health.router, prefix="/health", tags=["health"])
 api_router.include_router(account.router)
 api_router.include_router(account_limits.router)
+api_router.include_router(security_settings.router)
+api_router.include_router(step_up.router)
 api_router.include_router(anchor_account.router)
 api_router.include_router(auth.router)
 api_router.include_router(biometric.router)
@@ -53,10 +65,14 @@ api_router.include_router(bills.router)
 api_router.include_router(gift_cards.router)
 api_router.include_router(betting.router)
 api_router.include_router(epin.router)
+api_router.include_router(cards.router)
 api_router.include_router(transfers.router)
+api_router.include_router(scan_to_pay.router)
 api_router.include_router(favourites.router)
+api_router.include_router(pockets.router)
 api_router.include_router(push_tokens.router)
 api_router.include_router(referrals.router)
+api_router.include_router(earn.router)
 api_router.include_router(users.router)
 api_router.include_router(businesses.router)
 api_router.include_router(admin.router)
@@ -68,4 +84,8 @@ api_router.include_router(admin_approvals.router)
 api_router.include_router(admin_settings.router)
 api_router.include_router(admin_user_access.router)
 api_router.include_router(admin_businesses.router)
+api_router.include_router(admin_holds.router)
+api_router.include_router(admin_tx_controls.router)
+api_router.include_router(admin_cards.router)
+api_router.include_router(admin_pockets.router)
 api_router.include_router(kyc.router)

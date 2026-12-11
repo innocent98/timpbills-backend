@@ -1,0 +1,72 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/transactions/202612100948TMP97c274C0W5Q49FCQ",
+    "headers": null,
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "202612100948TMP97c274C0W5Q49FCQ",
+        "type": "airtime",
+        "status": "failed",
+        "amount": "13000.00",
+        "fee": "0.00",
+        "meta": {
+          "phone": "08000000401",
+          "network": "MTN",
+          "service_id": "mtn"
+        },
+        "facts": {
+          "direction": "out",
+          "counterparty_key": null,
+          "counterparty_name": null,
+          "counterparty_mask": null,
+          "device_id": null,
+          "ip_address": "127.0.0.1",
+          "app_build": 11,
+          "app_platform": "ios",
+          "source": "live"
+        },
+        "flags": [
+          {
+            "id": "061a1902-ef37-4549-8a90-bba19a59efd8",
+            "flag_type": "suspicious",
+            "reason": "Bought right after the review ended",
+            "set_by": "2888b88b-badb-40fa-a411-702105bb345b",
+            "created_at": "2026-12-10T08:48:42.566826+00:00",
+            "cleared_at": null,
+            "cleared_by": null,
+            "clear_reason": null
+          }
+        ],
+        "created_at": "2026-12-10T08:48:42.408477+00:00",
+        "user": {
+          "id": "97c274f1-435f-411b-a09e-a32e04b06988",
+          "full_name": "Ada Demo",
+          "email": "ada@holds.example.com",
+          "phone": "+2348000000401",
+          "kyc_tier": 2,
+          "wallet_balance": "17500.00",
+          "created_at": "2026-12-10T08:48:39.623450+00:00"
+        },
+        "payment": null,
+        "refund": null,
+        "events": [
+          {
+            "from_status": "pending",
+            "to_status": "failed",
+            "reason": "insufficient_balance_before_provider",
+            "context": {},
+            "created_at": "2026-12-10T08:48:42.424602+00:00"
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "fe05837df45b46a4af4452853ce9543e"
+    }
+  }
+}

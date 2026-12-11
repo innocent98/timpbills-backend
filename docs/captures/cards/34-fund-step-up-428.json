@@ -1,0 +1,37 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor card client) by scripts/capture_cards.py. Not an Anchor sandbox or live capture. Tokens, PINs, signatures, seeded identity data, user ids and card ids are placeholders. The user's own Large amount check (N18) is on at 2000.00. The app runs the face check with step_up_id, then resends the same request with X-Step-Up-Token and the same Idempotency-Key.",
+  "request": {
+    "method": "POST",
+    "path": "/cards/00000000-0000-0000-0000-c00000000005/fund",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN",
+      "X-Pin-Token": "PLACEHOLDER-PIN-TOKEN",
+      "Idempotency-Key": "75de30c8-d7bd-4d43-9094-1ca50dc15d97",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "amount": "2500"
+    }
+  },
+  "response": {
+    "status": 428,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "STEP_UP_REQUIRED",
+        "message": "Confirm it is you to continue with this transfer.",
+        "details": {
+          "step_up_id": "dUF4SNweh4FHLYXnUV9N2IV1lBssJXdDx9JMSBC8hzE",
+          "methods": [
+            "dojah_liveness"
+          ],
+          "reason": "large_amount",
+          "expires_in": 600,
+          "expires_at": "2026-12-10T16:53:50.221780+00:00"
+        }
+      },
+      "request_id": "e84957ed4fb34e80aa90e82aee6cd734"
+    }
+  }
+}

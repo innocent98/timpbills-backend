@@ -1,0 +1,28 @@
+{
+  "note": "4th register call inside one minute from one IP: the rate limit still applies.",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/auth/register",
+    "body": {
+      "phone": "08000000777",
+      "email": "sendfail.user@example.com",
+      "full_name": "Placeholder Alpha",
+      "password": "<redacted placeholder password>"
+    }
+  },
+  "response": {
+    "status": 429,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "RATE_LIMITED",
+        "message": "Too many requests. Please wait a moment and try again.",
+        "details": {
+          "retry_after_seconds": 60
+        }
+      },
+      "request_id": "2dafb677ceff4109a862172cffa3f60b"
+    }
+  }
+}

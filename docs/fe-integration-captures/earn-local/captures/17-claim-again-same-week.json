@@ -1,0 +1,21 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/earn/tasks/first_transfer/claim",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "e3232c2a81594c6f8aa83781aa6897f1",
+      "error": {
+        "code": "EARN_TASK_ALREADY_CLAIMED",
+        "message": "You have claimed this task this week.",
+        "details": null
+      }
+    }
+  }
+}
