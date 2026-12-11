@@ -175,6 +175,9 @@ Plan: `docs/superpowers/plans/2026-12-10-virtual-cards.md` (PR #137, merged 2026
   - [ ] Anchor card details call not verified (A2, A8)
 - [x] C8 reports + admin card routes (#171, merged 2026-12-11, `9cea024`; Opus 1M/2L fixed + tipping-off fix, meta.origin stripped; captures 75 to 94; reports.resolve = support, compliance, super admin)
 - [ ] C9 mobile screens (timpbills)
+- [ ] Staging fake cards shared + fake details route (`fix/staging-fake-cards-shared`, 2026-12-11; SOP `docs/sop/2026-12-11-staging-fake-cards-shared.md`, captures 95 to 98): fake card state in Redis for every worker, rebuilt from the `cards` row when missing; `GET /cards/fake-details` (dev, test, staging only)
+  - [x] Built + tests (fakeredis, real Redis smoke)
+  - [ ] PR merged to `develop`, `API_PUBLIC_BASE_URL=https://staging-api.timpbills.com` in the staging env, staging re-check of fund + Show details
 - [ ] C10 SOP, FE guide shell, flag on staging
 - [ ] C11 sandbox proof and live captures (after A2)
 - Follow-ups: see "Deferred follow-ups" (cards)

@@ -571,7 +571,9 @@ async def test_reveal_answers_a_pass_not_card_data(client, db_session, _quiet):
     assert r.headers["cache-control"] == "no-store"
     data = r.json()["data"]
     assert set(data) == {"reveal_token", "expires_at", "expires_in_seconds", "details_url"}
-    assert data["expires_in_seconds"] == 300 and data["details_url"].endswith("/cards/details")
+    # The fake card client points the app at our own fake details route.
+    assert data["expires_in_seconds"] == 300
+    assert data["details_url"].endswith("/api/v1/cards/fake-details")
     # The pass is the only allowed secret here; still no card data.
     _no_card_data({k: v for k, v in data.items() if k != "reveal_token"})
     # The same PIN token opens the details once.
@@ -597,6 +599,86 @@ async def test_reveal_needs_pin_flag_and_own_card(client, db_session, _quiet):
         f"{URL}/{card_id}/reveal", headers={**h, "X-Pin-Token": await _pin(client, h)}
     )
     assert r.status_code == 403 and r.json()["error"]["code"] == "FEATURE_DISABLED"
+
+
+# ── Fake card details route (staging fake card client only) ────────────────
+
+FAKE_DETAILS = f"{URL}/fake-details"
+
+
+async def _reveal(client, db_session):
+    user, h, card_id = await _card(client, db_session)
+    h = {**h, "X-Pin-Token": await _pin(client, h)}
+    r = await client.post(f"{URL}/{card_id}/reveal", headers=h)
+    assert r.status_code == 200, r.text
+    return card_id, r.json()["data"]
+
+
+@pytest.mark.asyncio
+async def test_fake_details_answers_what_the_app_reads(client, db_session, _quiet, monkeypatch):
+    monkeypatch.setattr(settings, "ANCHOR_CARDS_FAKE", True)
+    card_id, grant = await _reveal(client, db_session)
+    path = grant["details_url"].split("://", 1)[1].split("/", 1)[1]
+    assert f"/{path}" == FAKE_DETAILS
+    r = await client.get(FAKE_DETAILS, headers={"Authorization": f"Bearer {grant['reveal_token']}"})
+    assert r.status_code == 200, r.text
+    assert r.headers["cache-control"] == "no-store"
+    data = r.json()["data"]
+    card = db_session.get(Card, UUID(card_id))
+    assert data["type"] == "CardDetails" and data["id"] == card.anchor_card_id
+    attrs = data["attributes"]
+    assert set(attrs) == {"pan", "cvv", "expiryMonth", "expiryYear"}
+    assert attrs["pan"].endswith(card.last4) and len(attrs["pan"]) == 16
+
+
+@pytest.mark.asyncio
+async def test_fake_details_refuses_a_bad_or_missing_token(client, db_session, _quiet, monkeypatch):
+    monkeypatch.setattr(settings, "ANCHOR_CARDS_FAKE", True)
+    await _reveal(client, db_session)
+    for headers in ({}, {"Authorization": "Bearer not-a-real-token"}, {"Authorization": "x"}):
+        r = await client.get(FAKE_DETAILS, headers=headers)
+        assert r.status_code == 401, headers
+        assert r.json()["error"]["code"] == "CARD_DETAILS_TOKEN_INVALID"
+
+
+@pytest.mark.asyncio
+async def test_fake_details_is_404_with_the_flag_off(client, db_session, _quiet, monkeypatch):
+    _, grant = await _reveal(client, db_session)
+    monkeypatch.setattr(settings, "ANCHOR_CARDS_FAKE", False)
+    r = await client.get(FAKE_DETAILS, headers={"Authorization": f"Bearer {grant['reveal_token']}"})
+    assert r.status_code == 404
+    assert "data" not in r.json() or r.json()["data"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("env", ["production", "prod", "live"])
+async def test_fake_details_refuses_outside_dev_test_staging(
+    client, db_session, _quiet, monkeypatch, env
+):
+    monkeypatch.setattr(settings, "ANCHOR_CARDS_FAKE", True)
+    _, grant = await _reveal(client, db_session)
+    monkeypatch.setattr(settings, "ENVIRONMENT", env)
+    r = await client.get(FAKE_DETAILS, headers={"Authorization": f"Bearer {grant['reveal_token']}"})
+    assert r.status_code == 404
+
+
+@pytest.mark.parametrize("env", ["production", "prod", "live", "Production "])
+def test_fake_details_route_not_registered_in_production(env):
+    from fastapi import APIRouter
+
+    from app.api.v1.endpoints.fake_card_details import include_fake_card_details
+
+    api = APIRouter()
+    assert include_fake_card_details(api, env) is False
+    assert not any("fake-details" in getattr(r, "path", "") for r in api.routes)
+    staging = APIRouter()
+    assert include_fake_card_details(staging, "staging") is True
+    assert any(getattr(r, "path", "") == "/cards/fake-details" for r in staging.routes)
+
+
+def test_fake_details_route_comes_before_the_card_id_route():
+    paths = [getattr(r, "path", "") for r in app.routes]
+    assert paths.index(FAKE_DETAILS) < paths.index(f"{URL}/{{card_id}}")
 
 
 # ── "Report a problem" with a payment (Task C8) ─────────────────────────────

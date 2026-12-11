@@ -1,0 +1,29 @@
+{
+  "_note": "Captured in process: httpx ASGITransport against the real FastAPI app (routing, error handler), SQLite test DB, FAKE Anchor card client in memory mode, ANCHOR_CARDS_FAKE=true, ENVIRONMENT=test. Not uvicorn, not staging. The reveal token and access token are placeholders. The card details are the fake client's made up numbers (not a card) and are replaced by placeholders of the same shape.",
+  "request": {
+    "method": "GET",
+    "path": "/cards/fake-details",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-REVEAL-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "data": {
+        "type": "CardDetails",
+        "id": "fake-card-PLACEHOLDER",
+        "attributes": {
+          "pan": "5060990000004001",
+          "cvv": "000",
+          "expiryMonth": "07",
+          "expiryYear": "2029"
+        }
+      }
+    },
+    "headers": {
+      "cache-control": "no-store"
+    }
+  }
+}

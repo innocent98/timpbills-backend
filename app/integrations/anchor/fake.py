@@ -14,6 +14,7 @@ from app.integrations.anchor.errors import (
     AnchorUnavailable,
 )
 from app.integrations.anchor.fake_cards import FakeCardsMixin
+from app.integrations.anchor.fake_cards_state import CardState
 from app.integrations.anchor.schemas import (
     AccountDetail,
     AccountNumber,
@@ -61,8 +62,10 @@ _OUTCOME_DETAIL = {
 
 
 class FakeAnchorClient(FakeCardsMixin):
-    def __init__(self) -> None:
-        self._init_cards()
+    def __init__(self, card_state: CardState | None = None) -> None:
+        """``card_state`` holds the fake cards: memory by default, Redis for
+        the shared staging fake (``factory.select_anchor_card_client``)."""
+        self._init_cards(card_state)
         self._balances: dict[str, int] = {}
         self._transfers: dict[str, TransferResult] = {}
         self._transfers_by_id: dict[str, TransferResult] = {}

@@ -4,8 +4,12 @@ from app.core.config import settings
 from app.integrations.anchor.cards import AnchorCardClient
 from app.integrations.anchor.client import AnchorClient
 from app.integrations.anchor.fake import FakeAnchorClient
+from app.integrations.anchor.fake_cards_state import RedisCardState, card_from_db
 
 _fake_singleton: FakeAnchorClient = FakeAnchorClient()
+# The staging card fake (``ANCHOR_CARDS_FAKE``): card state in Redis, shared
+# by every web worker and Celery process. Built on first use.
+_shared_cards_fake: FakeAnchorClient | None = None
 
 _FAKE_ELIGIBLE_ENVS = frozenset({"dev", "development", "test", "testing", "local"})
 
@@ -36,13 +40,26 @@ def select_anchor_client() -> AnchorClient | FakeAnchorClient:
 
 
 def select_anchor_card_client() -> AnchorCardClient | FakeAnchorClient:
-    """The card client. The fake is the same singleton as the money fake, so
-    funding a fake card takes money from the fake deposit account. Besides
-    the dev rule above, ``ANCHOR_CARDS_FAKE`` selects it on staging (settings
-    refuse that flag in production at boot)."""
-    if _is_fake_env() or settings.ANCHOR_CARDS_FAKE:
+    """The card client. Under the dev rule above it is the money fake's
+    singleton (in memory), so funding a fake card takes money from the fake
+    deposit account. Otherwise ``ANCHOR_CARDS_FAKE`` (staging; settings refuse
+    it in production at boot) selects the shared fake: card state in Redis,
+    so a card made by one process exists in all of them and survives a
+    restart."""
+    if _is_fake_env():
         return _fake_singleton
+    if settings.ANCHOR_CARDS_FAKE:
+        return shared_fake_cards()
     return AnchorCardClient()
+
+
+def shared_fake_cards() -> FakeAnchorClient:
+    global _shared_cards_fake
+    if _shared_cards_fake is None:
+        _shared_cards_fake = FakeAnchorClient(
+            card_state=RedisCardState.from_url(settings.REDIS_URL, rebuild=card_from_db)
+        )
+    return _shared_cards_fake
 
 
 def get_fake_anchor() -> FakeAnchorClient:

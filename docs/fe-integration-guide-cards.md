@@ -10,6 +10,9 @@
 > [`docs/captures/cards/`](captures/cards/). Capture file numbers are given as `[NN]`.
 > Nothing here is from an Anchor sandbox or live: we have no naira card product yet
 > (decision C1). Ids, tokens and identity data in the captures are placeholders.
+> **Exception (2026-12-11):** [95] to [98] (the staging fake card details route) were
+> captured in process (httpx against the real app, SQLite test DB), not through uvicorn;
+> each file's `_note` says so.
 
 ## What the feature is
 
@@ -540,10 +543,51 @@ Headers: `X-Pin-Token`, **fresh and unused**. No body. Behind `cards_enabled`. 2
 ```
 
 The answer carries `Cache-Control: no-store` [70]. In the capture the token is replaced by
-a placeholder and `details_url` is the fake client's; on staging and live it is Anchor's
-URL for the environment. **Call `details_url` with the token exactly as Anchor's docs say**
-(the request shape is Anchor's, not ours; we have not exercised it, see the verification
-table).
+a placeholder. **Call `details_url` with the token exactly as Anchor's docs say**
+(`GET details_url`, `Authorization: Bearer <reveal_token>`; the request shape is Anchor's,
+not ours; we have not exercised it at Anchor, see the verification table).
+
+**Which host `details_url` points at.** With the real Anchor card client it is Anchor's URL
+for the environment. While staging runs the **fake** card client (`ANCHOR_CARDS_FAKE`, until
+Anchor opens a card sandbox) it is our own stand in on the API host [95]:
+
+```json
+"details_url": "https://staging-api.timpbills.com/api/v1/cards/fake-details"
+```
+
+Never hard code either host: always call the `details_url` the reveal returned.
+
+#### GET /api/v1/cards/fake-details (staging fake card client only)
+
+The fake's version of Anchor's card details call, so "Show details" works end to end on
+staging. Same request the app already sends to Anchor: `Authorization: Bearer
+<reveal_token>`, no other headers, no body. It answers Anchor's JSON:API `CardDetails`
+shape (not our `success`/`data` envelope) with `Cache-Control: no-store` [96]:
+
+```json
+{
+  "data": {
+    "type": "CardDetails",
+    "id": "fake-card-PLACEHOLDER",
+    "attributes": {
+      "pan": "5060990000004001",
+      "cvv": "000",
+      "expiryMonth": "07",
+      "expiryYear": "2029"
+    }
+  }
+}
+```
+
+In the capture the number's middle digits and the CVV are replaced by placeholders; the
+fake makes up a 16 digit number that starts with the card's BIN and ends with its `last4`,
+the same every time for one card. **It is not a card**: nothing can be paid with it.
+
+- A missing, unknown or expired (over 5 minutes) reveal token: 401
+  `CARD_DETAILS_TOKEN_INVALID`, `This card details link has expired. Please try again.` [97].
+  The token works for its 5 minutes, more than once.
+- The fake card client off: 404 (`HTTP_ERROR`, `Not Found`) [98]. In production the route
+  does not exist at all.
 
 The PIN token rules are stricter here than for money moves:
 
@@ -969,6 +1013,8 @@ its `payment` (the app's payment object) [91].
 | Frozen card 409; another user's card 404 | verified live [73] [74] |
 | PIN token older than 60 s refused; 5 an hour; failed attempts not counted; flag off 403; Anchor down 503; card frozen while the token was being made | unit tests only (timers and races) |
 | `details_url` and the card details call at Anchor | **not verified**: fake client only (no card sandbox, question A2). The app's call to Anchor is untested end to end |
+| Fake client `details_url` on our API host; `GET /cards/fake-details` 200 `CardDetails`, `no-store`; bad token 401; flag off 404 | verified in process [95] to [98] (httpx against the real app, SQLite, not uvicorn or staging); production refusal and the route order are unit tested. The app on staging: **not verified yet** (needs this PR on staging plus `API_PUBLIC_BASE_URL`) |
+| Fake cards shared by every web worker and Celery process, kept across restarts (Redis) | unit tested with fakeredis (two clients on one server) and smoke run against a real Redis 7; **not yet seen on staging** |
 
 **Task C6 rows:**
 
