@@ -91,15 +91,17 @@ def apply_rating(
     screening_result_id: UUID | None = None,
     approval_id: UUID | None = None,
     request: Any = None,
+    record_same: bool = False,
 ) -> UserRiskRatingEvent | None:
     """Write the change, its history row and its audit row. Flushes, does not
-    commit. None when the rating is already ``to_rating``."""
+    commit. None when the rating is already ``to_rating``, unless
+    ``record_same`` (a new trigger on an already high rating is evidence)."""
     if to_rating not in RISK_RATINGS:
         raise RiskRatingError(
             "RISK_RATING_INVALID", 422, "Choose low, medium or high.", {"allowed": RISK_RATINGS}
         )
     before = user.aml_risk_rating or "low"
-    if before == to_rating:
+    if before == to_rating and not record_same:
         return None
     event = UserRiskRatingEvent(
         user_id=user.id,
@@ -147,14 +149,15 @@ def raise_to_high(
     screening_result_id: UUID | None = None,
     request: Any = None,
 ) -> UserRiskRatingEvent | None:
-    """Raise only (never lowers). Flushes, does not commit."""
+    """Raise only (never lowers). Flushes, does not commit. On an already high
+    rating the trigger is still recorded (high to high), so a lowering that
+    was asked for before it cannot be approved over the new evidence."""
     user = _user(db, user_id, lock=True)
-    if (user.aml_risk_rating or "low") == "high":
-        return None
     return apply_rating(
         db,
         user=user,
         to_rating="high",
+        record_same=True,
         source=source,
         reason=reason,
         actor=actor,
@@ -233,6 +236,22 @@ def execute_lower(
     if (user.aml_risk_rating or "low") != "high":
         # Changed since the request: the approval is stale, nothing to lower.
         raise AdminApprovalError("RISK_RATING_NOT_HIGH", 409, "The rating is no longer high.")
+    newer = (
+        db.query(UserRiskRatingEvent.id)
+        .filter(
+            UserRiskRatingEvent.user_id == user.id,
+            UserRiskRatingEvent.to_rating == "high",
+            UserRiskRatingEvent.created_at > approval.requested_at,
+        )
+        .first()
+    )
+    if newer is not None:
+        # New evidence (a case decision or a confirmed match) arrived after
+        # the request: the approval no longer reflects the file.
+        raise AdminApprovalError(
+            "RISK_RATING_NEW_EVIDENCE", 409,
+            "The rating was raised again after this request. Ask again if still right.",
+        )
     apply_rating(
         db,
         user=user,

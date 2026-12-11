@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "POST",
-    "path": "/api/v1/admin/aml/cases/439b8dfe-3039-4e7e-b503-4d014be17955/attachments",
+    "path": "/api/v1/admin/aml/cases/c43608d3-6341-4e66-840f-5ca134e16b75/attachments",
     "body": {
       "file": "<image/png, 18 bytes, multipart field file>"
     }
@@ -11,7 +11,7 @@
     "body": {
       "success": false,
       "data": null,
-      "request_id": "79459dedf8ca49f5a96006f3b271cf1e",
+      "request_id": "00f68984434a4296a86c57f51039aefb",
       "error": {
         "code": "ATTACHMENT_TYPE_NOT_ALLOWED",
         "message": "Upload a PDF, PNG or JPG file.",

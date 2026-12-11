@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "POST",
-    "path": "/api/v1/admin/aml/cases/439b8dfe-3039-4e7e-b503-4d014be17955/decision",
+    "path": "/api/v1/admin/aml/cases/c43608d3-6341-4e66-840f-5ca134e16b75/decision",
     "body": {
       "decision": "clear",
       "reason": ""
@@ -12,10 +12,10 @@
     "body": {
       "success": false,
       "data": null,
-      "request_id": "fe2091c564c24eb49f71a94e98990d79",
+      "request_id": "16b1de0390304d4da7a812254928c7f1",
       "error": {
         "code": "DECISION_REASON_REQUIRED",
-        "message": "Write the reason for this decision of at least 10 characters.",
+        "message": "Write a reason of at least 10 characters.",
         "details": null
       }
     }

@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "POST",
-    "path": "/api/v1/admin/aml/cases/439b8dfe-3039-4e7e-b503-4d014be17955/attachments",
+    "path": "/api/v1/admin/aml/cases/c43608d3-6341-4e66-840f-5ca134e16b75/attachments",
     "body": {
       "file": "<application/pdf, 116 bytes, multipart field file>"
     }
@@ -11,16 +11,16 @@
     "body": {
       "success": true,
       "data": {
-        "id": "544bc19f-221a-4475-b79d-57e4c01c1a34",
+        "id": "6dec59dd-81d9-4aba-8f52-8682cd1e18ef",
         "filename": "bank letter.pdf",
         "mime": "application/pdf",
         "size_bytes": 116,
         "sha256": "a3f34ba11b703f95d5c74771429dc2e7885aa189c86aa3ed0ef9297d348e89dc",
-        "uploaded_by": "5400e5d3-9bf9-48d0-850c-71efff68c239",
-        "created_at": "2026-12-11T13:16:21.983397+00:00"
+        "uploaded_by": "7f078b54-aab2-4526-983a-cadf5328c675",
+        "created_at": "2026-12-11T13:24:14.560992+00:00"
       },
       "error": null,
-      "request_id": "07d5f4e4a2c946d99c3414ba102081c0"
+      "request_id": "6706dd976def450d8791c57653166aca"
     }
   }
 }

@@ -145,3 +145,42 @@ async def test_risk_lowering_is_202(admin_ctx, login_admin):
     r = await client.get(f"{API}/users/{user.id}/risk", headers=_h(csrf))
     body = r.json()["data"]
     assert body["aml_risk_rating"] == "high" and len(body["history"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_oversized_upload_refused_before_the_route(admin_ctx, login_admin):
+    client, db, _ = admin_ctx
+    csrf = await login_admin(email="comp@x.com", role=AdminRole.compliance)
+    r = await client.post(
+        f"{API}/cases/{uuid4()}/attachments",
+        files={"file": ("big.pdf", PDF + b"0" * (7 * 1024 * 1024), "application/pdf")},
+        headers=_h(csrf),
+    )
+    assert r.status_code == 413
+    assert r.json()["error"] == {
+        "code": "ATTACHMENT_TOO_LARGE",
+        "message": "The file is larger than 5 MB.",
+        "details": None,
+    }
+
+
+@pytest.mark.asyncio
+async def test_generic_case_note_goes_on_the_case_timeline(admin_ctx, login_admin):
+    from app.db.models.aml_case import AmlCaseEvent
+    from app.services.aml.case_service import CaseService
+
+    client, db, _ = admin_ctx
+    csrf = await login_admin(email="comp@x.com", role=AdminRole.compliance)
+    from app.db.models.admin_user import AdminUser
+
+    comp = db.query(AdminUser).filter_by(email="comp@x.com").one()
+    case = CaseService.open(db, actor=comp, user_id=_customer(db).id, source="manual")
+    db.commit()
+    r = await client.post(
+        "/api/v1/admin/notes",
+        json={"target_type": "case", "target_id": str(case.id), "body": "seen the file"},
+        headers=_h(csrf),
+    )
+    assert r.status_code == 201, r.text
+    assert db.query(AmlCaseEvent).filter_by(case_id=case.id, kind="note").count() == 1
+    assert db.query(AdminAuditLog).filter_by(action="case.note").count() == 1

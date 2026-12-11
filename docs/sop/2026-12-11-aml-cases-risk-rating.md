@@ -23,16 +23,21 @@
   own bytes (a declared type that disagrees is refused), 5 MB at most, filename stripped of any
   path and quotes, sha256, content sealed with AES-GCM bound to the attachment id
   (`sealed_bytes`, N13). Download needs a fresh second factor, is audited and evented before
-  the bytes are sent, and is checked against the stored sha256.
+  the bytes are sent, and is checked against the stored sha256. The body size middleware
+  stops an upload over about 6 MB before it is spooled.
 - **Decisions** (every one needs a written reason of 10+ characters, Guidance 5.2.1):
   `clear`, `refer_to_anchor`, `refer_to_authorities`, `file_str` record and close;
   `restrict` and `suspend` run `UserAccessService` with reason code `aml_alert` and the case id
   (so the 4.1 effects, audit and maker-checker on lifting apply unchanged); `close_account`
   opens the 4.1 `user.close` approval (202). Acting decisions raise the risk rating to high.
+  On an account already restricted or suspended for another reason, the decision writes an
+  access event with `aml_alert` and the case id, so lifting it needs a second admin.
 - **Customer risk rating**: `users.aml_risk_rating` (`low | medium | high`, default low) with
   append only `user_risk_rating_events`. Raised to high by a case decision that acts on the
   customer or by a confirmed sanctions or PEP screening match on the customer; set by hand by
   compliance; **lowering from high needs a second admin** (`user.risk_lower`, no break-glass).
+  A new trigger on an already high customer is recorded (high to high) and makes any lowering
+  asked for before it fail with `RISK_RATING_NEW_EVIDENCE`.
 - **Routes** under `/admin/aml/cases` and `/admin/aml/users/{id}/risk`, all `aml.work`
   (compliance, super admin). FE guide section 2.
 - **No tipping off test** (`tests/api/test_no_tipping_off.py`): scans every email template,
@@ -65,9 +70,9 @@ off the customer.
 |---|---|
 | Models | `app/db/models/aml_case.py` (5 tables), `app/db/models/user.py` (`aml_risk_rating`) |
 | Services | `app/services/aml/case_service.py`, `app/services/aml/risk_rating.py`; `watchlist_service.resolve_screening` (risk raise); `admin_approval_actions.py` (`user.risk_lower`) |
-| API | `app/api/v1/endpoints/admin_aml_cases.py` (12 routes), `app/api/v1/api.py`; `admin_tx_controls.py` (case note target must exist) |
+| API | `app/api/v1/endpoints/admin_aml_cases.py` (12 routes), `app/api/v1/api.py`; `admin_tx_controls.py` (case note target must exist and goes through `CaseService.add_note`); `app/middleware/body_size_limit.py` (attachment cap) |
 | Migration | `alembic/versions/202612260002_aml_cases_risk_rating.py` (append only triggers reuse `business_append_only_block`) |
-| Tests | `tests/services/aml/test_case_service.py` (14), `tests/api/test_admin_cases.py` (4), `tests/api/test_no_tipping_off.py` (10), route permission and audit tables |
+| Tests | `tests/services/aml/test_case_service.py` (18), `tests/api/test_admin_cases.py` (6), `tests/api/test_no_tipping_off.py` (10), route permission and audit tables |
 | Docs | FE guide section 2; captures `docs/fe-integration-captures/aml-admin-local/cases/` |
 
 ## Verification
@@ -81,7 +86,10 @@ off the customer.
 - Migration: one head; upgrade, downgrade, upgrade clean on scratch Postgres 15; triggers
   present on the three append only tables; `alembic check` shows no drift on them.
 - 36 live captures against the local app (two non-HTTP steps labelled).
-- Opus review of the whole diff (tipping off, attachments, atomicity, access control).
+- Opus review of the whole diff: 1 high (a decision on an already limited account skipped
+  maker-checker on lifting), 2 medium (upload size before spooling; a stale risk lowering over
+  new evidence), 4 low (case numbers past 9999, generic case notes off the timeline, a missing
+  key gave a 500, model and migration check constraint). All fixed with tests.
 
 ## Operate / roll back
 - Nothing to switch on. Compliance opens cases from the console.

@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "POST",
-    "path": "/api/v1/admin/aml/cases/439b8dfe-3039-4e7e-b503-4d014be17955/notes",
+    "path": "/api/v1/admin/aml/cases/c43608d3-6341-4e66-840f-5ca134e16b75/notes",
     "body": {
       "body": "Called the bank: the sender account is a known mule."
     }
@@ -11,14 +11,14 @@
     "body": {
       "success": true,
       "data": {
-        "id": "b27c698a-a731-4cfd-af5d-868c129528fa",
-        "case_id": "439b8dfe-3039-4e7e-b503-4d014be17955",
-        "author_id": "5400e5d3-9bf9-48d0-850c-71efff68c239",
+        "id": "bce9abca-dcca-4c90-804b-1291646fa119",
+        "case_id": "c43608d3-6341-4e66-840f-5ca134e16b75",
+        "author_id": "7f078b54-aab2-4526-983a-cadf5328c675",
         "body": "Called the bank: the sender account is a known mule.",
-        "created_at": "2026-12-11T13:16:21.948224+00:00"
+        "created_at": "2026-12-11T13:24:14.522097+00:00"
       },
       "error": null,
-      "request_id": "511815ff3acf4efabfe9e42c27f280e3"
+      "request_id": "49865a5c15b0469eac5df835a2ea23a4"
     }
   }
 }

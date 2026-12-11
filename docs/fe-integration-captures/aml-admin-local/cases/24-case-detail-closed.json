@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "GET",
-    "path": "/api/v1/admin/aml/cases/439b8dfe-3039-4e7e-b503-4d014be17955",
+    "path": "/api/v1/admin/aml/cases/c43608d3-6341-4e66-840f-5ca134e16b75",
     "body": null
   },
   "response": {
@@ -9,30 +9,30 @@
     "body": {
       "success": true,
       "data": {
-        "id": "439b8dfe-3039-4e7e-b503-4d014be17955",
+        "id": "c43608d3-6341-4e66-840f-5ca134e16b75",
         "case_number": "AML-2026-0001",
-        "user_id": "88f04b71-12a8-41b6-8d52-a4eac4b31a09",
+        "user_id": "66ded619-8d0b-4a45-8786-f0845e5301f9",
         "status": "closed",
         "priority": "high",
         "source": "alert",
-        "assigned_to": "5400e5d3-9bf9-48d0-850c-71efff68c239",
-        "opened_by": "5400e5d3-9bf9-48d0-850c-71efff68c239",
-        "sla_due_at": "2026-12-14T13:16:21.849306+00:00",
+        "assigned_to": "7f078b54-aab2-4526-983a-cadf5328c675",
+        "opened_by": "7f078b54-aab2-4526-983a-cadf5328c675",
+        "sla_due_at": "2026-12-14T13:24:14.431409+00:00",
         "decision": "restrict",
-        "decided_at": "2026-12-11T13:16:22.064042+00:00",
-        "suspicion_formed_at": "2026-12-11T13:16:22.040608+00:00",
-        "str_due_at": "2026-12-12T13:16:22.040608+00:00",
+        "decided_at": "2026-12-11T13:24:14.641840+00:00",
+        "suspicion_formed_at": "2026-12-11T13:24:14.618124+00:00",
+        "str_due_at": "2026-12-12T13:24:14.618124+00:00",
         "str_reference": null,
         "str_filed_at": null,
-        "created_at": "2026-12-11T13:16:21.849306+00:00",
-        "updated_at": "2026-12-11T13:16:22.064042+00:00",
-        "closed_at": "2026-12-11T13:16:22.064042+00:00",
+        "created_at": "2026-12-11T13:24:14.431409+00:00",
+        "updated_at": "2026-12-11T13:24:14.641840+00:00",
+        "closed_at": "2026-12-11T13:24:14.641840+00:00",
         "decision_reason": "Mule pattern confirmed with the bank",
-        "decided_by": "5400e5d3-9bf9-48d0-850c-71efff68c239",
+        "decided_by": "7f078b54-aab2-4526-983a-cadf5328c675",
         "decision_approval_id": null,
-        "retain_until": "2033-12-11T13:16:22.064042+00:00",
+        "retain_until": "2033-12-11T13:24:14.641840+00:00",
         "customer": {
-          "id": "88f04b71-12a8-41b6-8d52-a4eac4b31a09",
+          "id": "66ded619-8d0b-4a45-8786-f0845e5301f9",
           "full_name": "Ada Placeholder",
           "kyc_level": "tier_2",
           "access_state": "restricted",
@@ -40,75 +40,75 @@
         },
         "links": [
           {
-            "id": "9286c741-0166-486f-ab64-17183cdfa148",
+            "id": "1f957225-aea3-40d4-8314-6d7ed2d9ab0c",
             "link_type": "alert",
-            "target_id": "413dab07-c677-404b-96bf-dc744ce73119",
-            "added_by": "5400e5d3-9bf9-48d0-850c-71efff68c239",
-            "created_at": "2026-12-11T13:16:21.856102+00:00"
+            "target_id": "a8ff2588-1756-4d9d-ae07-2bc2966f1209",
+            "added_by": "7f078b54-aab2-4526-983a-cadf5328c675",
+            "created_at": "2026-12-11T13:24:14.438876+00:00"
           },
           {
-            "id": "4e17fa2b-a1c5-4ad7-a8a9-92c42af3271c",
+            "id": "154b688b-75a7-417c-9cf1-253a6c441265",
             "link_type": "alert",
-            "target_id": "0f216d93-7116-45ab-a922-d5dcce2be434",
-            "added_by": "5400e5d3-9bf9-48d0-850c-71efff68c239",
-            "created_at": "2026-12-11T13:16:21.963585+00:00"
+            "target_id": "5899acdc-6382-4311-9239-8090fe7b73b4",
+            "added_by": "7f078b54-aab2-4526-983a-cadf5328c675",
+            "created_at": "2026-12-11T13:24:14.538441+00:00"
           }
         ],
         "notes": [
           {
-            "id": "b27c698a-a731-4cfd-af5d-868c129528fa",
-            "author_id": "5400e5d3-9bf9-48d0-850c-71efff68c239",
+            "id": "bce9abca-dcca-4c90-804b-1291646fa119",
+            "author_id": "7f078b54-aab2-4526-983a-cadf5328c675",
             "body": "Called the bank: the sender account is a known mule.",
-            "created_at": "2026-12-11T13:16:21.948224+00:00"
+            "created_at": "2026-12-11T13:24:14.522097+00:00"
           },
           {
-            "id": "b057200b-b613-470e-8d38-bb59bc6d50a2",
-            "author_id": "5400e5d3-9bf9-48d0-850c-71efff68c239",
+            "id": "a930de56-1139-4420-b150-37d4009b7f71",
+            "author_id": "7f078b54-aab2-4526-983a-cadf5328c675",
             "body": "Screening match on the customer, opened for review",
-            "created_at": "2026-12-11T13:16:21.859531+00:00"
+            "created_at": "2026-12-11T13:24:14.442342+00:00"
           }
         ],
         "attachments": [
           {
-            "id": "544bc19f-221a-4475-b79d-57e4c01c1a34",
+            "id": "6dec59dd-81d9-4aba-8f52-8682cd1e18ef",
             "filename": "bank letter.pdf",
             "mime": "application/pdf",
             "size_bytes": 116,
             "sha256": "a3f34ba11b703f95d5c74771429dc2e7885aa189c86aa3ed0ef9297d348e89dc",
-            "uploaded_by": "5400e5d3-9bf9-48d0-850c-71efff68c239",
-            "created_at": "2026-12-11T13:16:21.983397+00:00"
+            "uploaded_by": "7f078b54-aab2-4526-983a-cadf5328c675",
+            "created_at": "2026-12-11T13:24:14.560992+00:00"
           }
         ],
         "events": [
           {
             "kind": "opened",
-            "actor_id": "5400e5d3-9bf9-48d0-850c-71efff68c239",
+            "actor_id": "7f078b54-aab2-4526-983a-cadf5328c675",
             "detail": {
               "source": "alert",
               "priority": "high"
             },
-            "created_at": "2026-12-11T13:16:21.853676+00:00"
+            "created_at": "2026-12-11T13:24:14.436246+00:00"
           },
           {
             "kind": "linked",
-            "actor_id": "5400e5d3-9bf9-48d0-850c-71efff68c239",
+            "actor_id": "7f078b54-aab2-4526-983a-cadf5328c675",
             "detail": {
               "link_type": "alert",
-              "target_id": "413dab07-c677-404b-96bf-dc744ce73119"
+              "target_id": "a8ff2588-1756-4d9d-ae07-2bc2966f1209"
             },
-            "created_at": "2026-12-11T13:16:21.859498+00:00"
+            "created_at": "2026-12-11T13:24:14.442307+00:00"
           },
           {
             "kind": "note",
-            "actor_id": "5400e5d3-9bf9-48d0-850c-71efff68c239",
+            "actor_id": "7f078b54-aab2-4526-983a-cadf5328c675",
             "detail": {
-              "note_id": "b057200b-b613-470e-8d38-bb59bc6d50a2"
+              "note_id": "a930de56-1139-4420-b150-37d4009b7f71"
             },
-            "created_at": "2026-12-11T13:16:21.863967+00:00"
+            "created_at": "2026-12-11T13:24:14.445169+00:00"
           },
           {
             "kind": "updated",
-            "actor_id": "5400e5d3-9bf9-48d0-850c-71efff68c239",
+            "actor_id": "7f078b54-aab2-4526-983a-cadf5328c675",
             "detail": {
               "after": {
                 "status": "investigating"
@@ -118,65 +118,65 @@
               },
               "reason": "Started the review"
             },
-            "created_at": "2026-12-11T13:16:21.925058+00:00"
+            "created_at": "2026-12-11T13:24:14.500233+00:00"
           },
           {
             "kind": "note",
-            "actor_id": "5400e5d3-9bf9-48d0-850c-71efff68c239",
+            "actor_id": "7f078b54-aab2-4526-983a-cadf5328c675",
             "detail": {
-              "note_id": "b27c698a-a731-4cfd-af5d-868c129528fa"
+              "note_id": "bce9abca-dcca-4c90-804b-1291646fa119"
             },
-            "created_at": "2026-12-11T13:16:21.948830+00:00"
+            "created_at": "2026-12-11T13:24:14.522732+00:00"
           },
           {
             "kind": "linked",
-            "actor_id": "5400e5d3-9bf9-48d0-850c-71efff68c239",
+            "actor_id": "7f078b54-aab2-4526-983a-cadf5328c675",
             "detail": {
               "link_type": "alert",
-              "target_id": "0f216d93-7116-45ab-a922-d5dcce2be434"
+              "target_id": "5899acdc-6382-4311-9239-8090fe7b73b4"
             },
-            "created_at": "2026-12-11T13:16:21.965222+00:00"
+            "created_at": "2026-12-11T13:24:14.540173+00:00"
           },
           {
             "kind": "attachment",
-            "actor_id": "5400e5d3-9bf9-48d0-850c-71efff68c239",
+            "actor_id": "7f078b54-aab2-4526-983a-cadf5328c675",
             "detail": {
               "sha256": "a3f34ba11b703f95d5c74771429dc2e7885aa189c86aa3ed0ef9297d348e89dc",
-              "attachment_id": "544bc19f-221a-4475-b79d-57e4c01c1a34"
+              "attachment_id": "6dec59dd-81d9-4aba-8f52-8682cd1e18ef"
             },
-            "created_at": "2026-12-11T13:16:21.984679+00:00"
+            "created_at": "2026-12-11T13:24:14.563337+00:00"
           },
           {
             "kind": "attachment_download",
-            "actor_id": "5400e5d3-9bf9-48d0-850c-71efff68c239",
+            "actor_id": "7f078b54-aab2-4526-983a-cadf5328c675",
             "detail": {
-              "attachment_id": "544bc19f-221a-4475-b79d-57e4c01c1a34"
+              "attachment_id": "6dec59dd-81d9-4aba-8f52-8682cd1e18ef"
             },
-            "created_at": "2026-12-11T13:16:22.025945+00:00"
+            "created_at": "2026-12-11T13:24:14.602950+00:00"
           },
           {
             "kind": "suspicion_formed",
-            "actor_id": "5400e5d3-9bf9-48d0-850c-71efff68c239",
+            "actor_id": "7f078b54-aab2-4526-983a-cadf5328c675",
             "detail": {
               "reason": "Funds pass straight through to new accounts"
             },
-            "created_at": "2026-12-11T13:16:22.040623+00:00"
+            "created_at": "2026-12-11T13:24:14.618140+00:00"
           },
           {
             "kind": "decision",
-            "actor_id": "5400e5d3-9bf9-48d0-850c-71efff68c239",
+            "actor_id": "7f078b54-aab2-4526-983a-cadf5328c675",
             "detail": {
               "access": "restricted",
               "notify": true,
               "reason": "Mule pattern confirmed with the bank",
               "decision": "restrict"
             },
-            "created_at": "2026-12-11T13:16:22.070920+00:00"
+            "created_at": "2026-12-11T13:24:14.648587+00:00"
           }
         ]
       },
       "error": null,
-      "request_id": "ec7d900498754a7e94211a646a79d5c8"
+      "request_id": "8ebd53c2c2ba481fbda624e87012ffc9"
     }
   }
 }

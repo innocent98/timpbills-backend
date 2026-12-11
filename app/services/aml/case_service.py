@@ -24,6 +24,7 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.item_keyring import ItemCryptoNotConfigured
 from app.core.sealed_bytes import open_bytes, seal_bytes
 from app.db.models._enums import UserAccessState
 from app.db.models.admin_note import AdminNote
@@ -158,9 +159,13 @@ def _audit(
 
 def _next_number(db: Session, now: datetime) -> str:
     prefix = f"AML-{now.year}-"
+    # Longest number first, then highest, so "AML-2026-10000" beats "...-9999"
+    # (a plain text max would stop at 9999 and every later open would clash).
     last = (
-        db.query(func.max(AmlCase.case_number))
+        db.query(AmlCase.case_number)
         .filter(AmlCase.case_number.like(f"{prefix}%"))
+        .order_by(func.length(AmlCase.case_number).desc(), AmlCase.case_number.desc())
+        .limit(1)
         .scalar()
     )
     seq = int(last.rsplit("-", 1)[1]) + 1 if last else 1
@@ -536,6 +541,12 @@ class CaseService:
             )
         case = CaseService.get(db, case_id, lock=True)
         att_id = uuid4()
+        try:
+            sealed = seal_bytes(data, owner=attachment_seal_owner(att_id))
+        except ItemCryptoNotConfigured:
+            raise CaseError(
+                "ATTACHMENT_STORAGE_UNAVAILABLE", 503, "Files cannot be stored right now."
+            ) from None
         att = AmlCaseAttachment(
             id=att_id,
             case_id=case.id,
@@ -543,7 +554,7 @@ class CaseService:
             mime=real,
             size_bytes=len(data),
             sha256=hashlib.sha256(data).hexdigest(),
-            file_ciphertext=seal_bytes(data, owner=attachment_seal_owner(att_id)),
+            file_ciphertext=sealed,
             uploaded_by=actor.id,
             created_at=_now(),
         )
@@ -760,6 +771,30 @@ class CaseService:
                 case_id=case.id,
                 request=request,
             )
+        elif access == "already_limited" and state in (
+            UserAccessState.restricted,
+            UserAccessState.suspended,
+        ):
+            # Already limited for another reason (perhaps a one person lift
+            # reason such as customer_request): record the AML reason on the
+            # account as an access event in the same state, so lifting it
+            # now needs a second admin (needs_approval_to_lift, N8).
+            from app.services.user_access_service import _locked_user  # noqa: PLC0415
+
+            UserAccessService._apply(
+                db,
+                actor=actor,
+                user=_locked_user(db, case.user_id),
+                action=decision,
+                to_state=state,
+                reason_code="aml_alert",
+                note=reason[:1000],
+                notify=False,
+                notify_off_reason="Already limited; AML reason recorded only.",
+                case_id=case.id,
+                request=request,
+            )
+            db.flush()
         elif access == "close_requested":
             # The approval service commits the case decision with the new
             # approval, or rolls both back if the request is refused.

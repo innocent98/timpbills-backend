@@ -209,6 +209,15 @@ async def add_note(
     if not text:
         raise _err(422, "NOTE_EMPTY", "Write a note.")
     target_id = _check_target(db, admin, body.target_type, body.target_id)
+    if body.target_type == "case":
+        # A case note also goes on the case timeline and audits as case.note.
+        from app.services.aml.case_service import CaseService  # noqa: PLC0415
+
+        note = CaseService.add_note(
+            db, actor=admin, case_id=target_id, body=text, request=request
+        )
+        db.commit()
+        return success(note_dict(note), request_id=_rid(request))
     note = AdminNote(
         target_type=body.target_type,
         target_id=target_id,

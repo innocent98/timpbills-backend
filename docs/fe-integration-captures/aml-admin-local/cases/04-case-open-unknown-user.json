@@ -3,7 +3,7 @@
     "method": "POST",
     "path": "/api/v1/admin/aml/cases",
     "body": {
-      "user_id": "3de32357-d14d-4ad3-a541-e32170b18b2b",
+      "user_id": "b0535500-e928-4f48-a298-d234845c2c6b",
       "source": "manual"
     }
   },
@@ -12,7 +12,7 @@
     "body": {
       "success": false,
       "data": null,
-      "request_id": "7e26feecd5b64848a5389c5e51464fa8",
+      "request_id": "69aa017bc8c84dc8b04d92867d81b3c1",
       "error": {
         "code": "USER_NOT_FOUND",
         "message": "User not found",

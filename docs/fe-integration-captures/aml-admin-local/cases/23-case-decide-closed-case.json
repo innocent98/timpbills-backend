@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "POST",
-    "path": "/api/v1/admin/aml/cases/439b8dfe-3039-4e7e-b503-4d014be17955/decision",
+    "path": "/api/v1/admin/aml/cases/c43608d3-6341-4e66-840f-5ca134e16b75/decision",
     "body": {
       "decision": "clear",
       "reason": "Second thoughts on this case"
@@ -12,7 +12,7 @@
     "body": {
       "success": false,
       "data": null,
-      "request_id": "0eaedaf1869d47e3aa475a0137c0c7ea",
+      "request_id": "ca64f485bf764921a5533cf223c4bd11",
       "error": {
         "code": "CASE_CLOSED",
         "message": "This case is closed.",

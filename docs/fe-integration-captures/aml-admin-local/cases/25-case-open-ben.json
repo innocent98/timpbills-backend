@@ -3,7 +3,7 @@
     "method": "POST",
     "path": "/api/v1/admin/aml/cases",
     "body": {
-      "user_id": "f3dcebb8-9a2a-409a-9e73-d3e4dfd761e8",
+      "user_id": "21449806-e55e-4638-b33f-6cba9b2c4a4d",
       "source": "law_enforcement"
     }
   },
@@ -12,30 +12,30 @@
     "body": {
       "success": true,
       "data": {
-        "id": "5c4c6293-070c-48f8-8f55-7dcf3e7cc9b4",
+        "id": "492c13ca-01a1-40e7-b1d9-6bb3dc73f589",
         "case_number": "AML-2026-0002",
-        "user_id": "f3dcebb8-9a2a-409a-9e73-d3e4dfd761e8",
+        "user_id": "21449806-e55e-4638-b33f-6cba9b2c4a4d",
         "status": "open",
         "priority": "medium",
         "source": "law_enforcement",
-        "assigned_to": "5400e5d3-9bf9-48d0-850c-71efff68c239",
-        "opened_by": "5400e5d3-9bf9-48d0-850c-71efff68c239",
-        "sla_due_at": "2026-12-16T13:16:22.207527+00:00",
+        "assigned_to": "7f078b54-aab2-4526-983a-cadf5328c675",
+        "opened_by": "7f078b54-aab2-4526-983a-cadf5328c675",
+        "sla_due_at": "2026-12-16T13:24:14.778112+00:00",
         "decision": null,
         "decided_at": null,
         "suspicion_formed_at": null,
         "str_due_at": null,
         "str_reference": null,
         "str_filed_at": null,
-        "created_at": "2026-12-11T13:16:22.207527+00:00",
-        "updated_at": "2026-12-11T13:16:22.207527+00:00",
+        "created_at": "2026-12-11T13:24:14.778112+00:00",
+        "updated_at": "2026-12-11T13:24:14.778112+00:00",
         "closed_at": null,
         "decision_reason": null,
         "decided_by": null,
         "decision_approval_id": null,
         "retain_until": null,
         "customer": {
-          "id": "f3dcebb8-9a2a-409a-9e73-d3e4dfd761e8",
+          "id": "21449806-e55e-4638-b33f-6cba9b2c4a4d",
           "full_name": "Ben Placeholder",
           "kyc_level": "tier_2",
           "access_state": "active",
@@ -47,17 +47,17 @@
         "events": [
           {
             "kind": "opened",
-            "actor_id": "5400e5d3-9bf9-48d0-850c-71efff68c239",
+            "actor_id": "7f078b54-aab2-4526-983a-cadf5328c675",
             "detail": {
               "source": "law_enforcement",
               "priority": "medium"
             },
-            "created_at": "2026-12-11T13:16:22.209431+00:00"
+            "created_at": "2026-12-11T13:24:14.780154+00:00"
           }
         ]
       },
       "error": null,
-      "request_id": "3701eb2bdb5047e3a1656807a2c4c3c7"
+      "request_id": "deb6a59ba28b438e87691c4cdd639e68"
     }
   }
 }
