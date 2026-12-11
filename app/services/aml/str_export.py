@@ -207,8 +207,7 @@ def str_package(db: Session, *, actor: AdminUser, case_id: UUID | str, request: 
         },
         "subject": _subject(user, full_pii=full_pii),
         "narrative": [
-            {"at": _iso(n.created_at), "author_id": str(n.author_id), "text": n.body}
-            for n in notes
+            {"at": _iso(n.created_at), "author_id": str(n.author_id), "text": n.body} for n in notes
         ],
         "transactions": _transactions(db, user.id, since, linked_tx),
         "alerts": [
@@ -306,7 +305,17 @@ def render_html(package: dict) -> str:
         f"<h1>STR data package: {e(c['case_number'])}</h1>",
         f"<p>Reporting entity: {e(ent['name'])}. Generated {e(package['generated_at'])}.</p>",
         "<h2>Case</h2>",
-        rows([c], ["status", "decision", "decision_reason", "suspicion_formed_at", "str_due_at", "str_reference"]),
+        rows(
+            [c],
+            [
+                "status",
+                "decision",
+                "decision_reason",
+                "suspicion_formed_at",
+                "str_due_at",
+                "str_reference",
+            ],
+        ),
         "<h2>Subject</h2>",
         rows([s], ["full_name", "bvn", "kyc_tier", "date_of_birth", "address", "phone", "email"]),
         "<h2>Narrative</h2>",
@@ -314,12 +323,23 @@ def render_html(package: dict) -> str:
         "<h2>Transactions</h2>",
         rows(
             package["transactions"],
-            ["date", "reference", "type", "direction", "amount", "counterparty_name", "counterparty_account", "status"],
+            [
+                "date",
+                "reference",
+                "type",
+                "direction",
+                "amount",
+                "counterparty_name",
+                "counterparty_account",
+                "status",
+            ],
         ),
         "<h2>Alerts</h2>",
         rows(package["alerts"], ["created_at", "rule_code", "severity", "status"]),
         "<h2>Actions taken</h2>",
-        rows(package["actions"]["holds"], ["created_at", "reference", "amount", "source", "status"]),
+        rows(
+            package["actions"]["holds"], ["created_at", "reference", "amount", "source", "status"]
+        ),
         rows(package["actions"]["access_changes"], ["at", "from_state", "to_state", "reason_code"]),
         "<h2>Timeline</h2>",
         rows(package["timeline"], ["at", "kind"]),
@@ -339,23 +359,40 @@ def record_str_filed(
     case = CaseService.get(db, case_id, lock=True)
     if case.str_filed_at is not None:
         raise CaseError(
-            "STR_ALREADY_FILED", 409, "This case already has a filed STR.",
+            "STR_ALREADY_FILED",
+            409,
+            "This case already has a filed STR.",
             {"str_reference": case.str_reference},
+        )
+    if case.suspicion_formed_at is None:
+        # The 24 h clock must have been started when suspicion formed. Filling
+        # it in now would make a late filing look on time.
+        raise CaseError(
+            "SUSPICION_NOT_FORMED",
+            409,
+            "Record when suspicion formed before recording the STR.",
         )
     now = datetime.now(UTC)
     case.str_reference = ref
     case.str_filed_at = now
-    if case.suspicion_formed_at is None:
-        case.suspicion_formed_at = now
-        case.suspicion_formed_by = actor.id
     case.updated_at = now
     db.add(
-        AmlCaseEvent(case_id=case.id, kind="str_filed", actor_id=actor.id,
-                     detail={"str_reference": ref}, created_at=now)
+        AmlCaseEvent(
+            case_id=case.id,
+            kind="str_filed",
+            actor_id=actor.id,
+            detail={"str_reference": ref},
+            created_at=now,
+        )
     )
     AdminAuditService.record(
-        db, actor=actor, action="case.str_filed", target_type="aml_case", target_id=str(case.id),
-        after={"str_reference": ref, "str_filed_at": now.isoformat()}, request=request,
+        db,
+        actor=actor,
+        action="case.str_filed",
+        target_type="aml_case",
+        target_id=str(case.id),
+        after={"str_reference": ref, "str_filed_at": now.isoformat()},
+        request=request,
     )
     db.flush()
     return case
@@ -410,9 +447,13 @@ def ctr_rows(
         for tx, fact, user in rows[:CTR_MAX_ROWS]
     ]
     AdminAuditService.record(
-        db, actor=actor, action="aml.ctr_export", target_type="aml_report",
+        db,
+        actor=actor,
+        action="aml.ctr_export",
+        target_type="aml_report",
         target_id=f"ctr:{date_from.isoformat()}:{date_to.isoformat()}",
-        after={"rows": len(items)}, request=request,
+        after={"rows": len(items)},
+        request=request,
     )
     return {
         "from": date_from.isoformat(),
