@@ -90,6 +90,40 @@ EDITABLE_SETTINGS: dict[str, SettingSpec] = {
         choices=("off", "shadow", "live"),
         request_permission="aml.rules.request", approve_permission="aml.rules.approve",
     ),
+    # Business customers framework (business plan 4.8). Every switch is off by
+    # default; compliance owns the switches, ops the money limits. Production
+    # has a second, env level stop (``BUSINESS_PRODUCTION_ALLOWED``).
+    "business_enabled": SettingSpec(
+        "bool", "false", "Business customers: master switch for every business route and webhook",
+        request_permission="aml.rules.request", approve_permission="aml.rules.approve",
+    ),
+    "business_qr_enabled": SettingSpec(
+        "bool", "false", "Business customers: merchant QR codes and paying a business",
+        request_permission="aml.rules.request", approve_permission="aml.rules.approve",
+    ),
+    "business_anchor_mode": SettingSpec(
+        "enum", "fake", "Business customers: which Anchor business client to use",
+        choices=("fake", "sandbox", "live"),
+        request_permission="aml.rules.request", approve_permission="aml.rules.approve",
+    ),
+    "business_identity_checker": SettingSpec(
+        "enum", "noop", "Business customers: officer BVN and NIN check provider",
+        choices=("noop", "fake"),
+        request_permission="aml.rules.request", approve_permission="aml.rules.approve",
+    ),
+    "business_owner_threshold_percent": SettingSpec(
+        "int", "5", "Business customers: ownership share (percent) that makes someone an owner we check",
+        min=Decimal("1"), max=Decimal("25"),
+        request_permission="aml.rules.request", approve_permission="aml.rules.approve",
+    ),
+    "business_daily_receive_limit": SettingSpec(
+        "decimal", "10000000.00", "Business customers: most a business may receive in a day (NGN)",
+        min=_MONEY_MIN, max=Decimal("100000000"),
+    ),
+    "business_balance_limit": SettingSpec(
+        "decimal", "20000000.00", "Business customers: most a business account may hold (NGN)",
+        min=_MONEY_MIN, max=Decimal("100000000"),
+    ),
     # Virtual cards (plan 2026-12-10-virtual-cards, decisions C3, C5, C6). Read
     # through ``card_settings``; a bad stored value falls back to the default.
     "cards_enabled": SettingSpec(

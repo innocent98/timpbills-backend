@@ -10,6 +10,13 @@ from app.db.models.anchor_counterparty import AnchorCounterparty  # noqa: F401
 from app.db.models.anchor_nip_transfer import AnchorNipTransfer  # noqa: F401
 from app.db.models.anchor_notice_send import AnchorNoticeSend  # noqa: F401
 from app.db.models.anchor_wallet_migration import AnchorWalletMigration  # noqa: F401
+from app.db.models.business import Business  # noqa: F401
+from app.db.models.business_account import BusinessAccount  # noqa: F401
+from app.db.models.business_document import BusinessDocument  # noqa: F401
+from app.db.models.business_ledger_entry import BusinessLedgerEntry  # noqa: F401
+from app.db.models.business_officer import BusinessOfficer  # noqa: F401
+from app.db.models.business_risk_rating_event import BusinessRiskRatingEvent  # noqa: F401
+from app.db.models.business_verification_event import BusinessVerificationEvent  # noqa: F401
 from app.db.models.card import Card, CardPayment, CardPaymentReport, CardTransfer  # noqa: F401
 from app.db.models.customer_security import (  # noqa: F401
     SecurityEvent,

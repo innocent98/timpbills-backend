@@ -31,6 +31,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import settings
 from app.db.base import Base
+from app.db.models._append_only import APPEND_ONLY_TABLES
 from app.integrations.anchor.fake import FakeAnchorClient
 
 _URL = os.environ.get("DATABASE_URL", "")
@@ -88,7 +89,14 @@ def pg(pg_engine):
         f'"{t.name}"' for t in Base.metadata.sorted_tables if t.name != "admin_audit_log"
     )
     with pg_engine.begin() as conn:
+        # The business history tables are append only too, but they hang off
+        # tables this reset must empty: lift their guard for this TRUNCATE only,
+        # inside the same transaction, so no test ever runs without it.
+        for t in APPEND_ONLY_TABLES:
+            conn.execute(text(f'ALTER TABLE "{t}" DISABLE TRIGGER USER'))
         conn.execute(text(f"TRUNCATE {names} RESTART IDENTITY CASCADE"))
+        for t in APPEND_ONLY_TABLES:
+            conn.execute(text(f'ALTER TABLE "{t}" ENABLE TRIGGER USER'))
     maker = sessionmaker(bind=pg_engine, autoflush=False, autocommit=False)
     opened: list[Session] = []
 
