@@ -166,6 +166,13 @@ GOLDEN = {
     ("GET", "/api/v1/admin/card-payment-reports"): "cards.read",
     ("PATCH", "/api/v1/admin/card-payment-reports/{report_id}"): "reports.resolve",
     ("GET", "/api/v1/admin/users/{user_id}/pockets"): "users.view",
+    # AML Task 10: watch list and screening (compliance and super admin only)
+    ("GET", "/api/v1/admin/aml/watchlist"): "aml.work",
+    ("POST", "/api/v1/admin/aml/watchlist"): "aml.rules.request",
+    ("POST", "/api/v1/admin/aml/watchlist/{entry_id}/remove"): "aml.rules.request",
+    ("GET", "/api/v1/admin/aml/screening"): "aml.work",
+    ("GET", "/api/v1/admin/aml/screening/{result_id}"): "aml.work",
+    ("POST", "/api/v1/admin/aml/screening/{result_id}/resolve"): "aml.work",
 }
 
 
@@ -217,6 +224,8 @@ REPRESENTATIVE = {
     "funds.hold": ("GET", f"{API}/wallet-holds", None),
     "cards.read": ("GET", f"{API}/users/{U}/cards", None),
     "cards.freeze": ("POST", f"{API}/cards/{U}/compliance-freeze", {"reason": "abc"}),
+    "aml.work": ("GET", f"{API}/aml/screening?outcome=bogus", None),
+    "aml.rules.request": ("POST", f"{API}/aml/watchlist/{U}/remove", {"reason": "abc"}),
 }
 
 

@@ -15,7 +15,7 @@ from app.api.deps import get_email_provider
 from app.core.security import hash_password
 from app.db.models._enums import TransactionStatus, TransactionType
 from app.db.models.admin_audit_log import AdminAuditLog
-from app.db.models.admin_user import AdminUser
+from app.db.models.admin_user import AdminRole, AdminUser
 from app.db.models.transaction import Transaction
 from app.db.models.user import User
 from app.integrations.email.fake import FakeEmailClient
@@ -341,7 +341,52 @@ def _case_card_report(db):
     return f"{API}/card-payment-reports/{r.id}", {"status": "with_anchor"}
 
 
+# --- AML Task 10: watch list and screening ---------------------------------
+
+
+def _aml_admin(db):
+    a = AdminUser(email=f"c{uuid.uuid4().hex[:6]}@x.com", password_hash=hash_password("pw"),
+                  full_name="Comp", role=AdminRole.compliance)
+    db.add(a)
+    db.commit()
+    return a
+
+
+def _case_watchlist_add(db):
+    return f"{API}/aml/watchlist", {"kind": "name", "value": "Listed Person",
+                                    "list_type": "internal", "note": "police letter",
+                                    "reason": "police letter"}
+
+
+def _case_watchlist_remove(db):
+    from app.db.models.watchlist_entry import WatchlistEntry
+
+    e = WatchlistEntry(kind="name", value_key=f"x {uuid.uuid4().hex[:8]}", display="X",
+                       list_type="internal", note="n", added_by=_aml_admin(db).id)
+    db.add(e)
+    db.commit()
+    return f"{API}/aml/watchlist/{e.id}/remove", {"reason": "letter withdrawn"}
+
+
+def _case_screening_resolve(db):
+    from app.db.models.screening_result import ScreeningResult
+
+    u = _plain_user(db)
+    r = ScreeningResult(subject_type="user", subject_id=str(u.id), user_id=u.id,
+                        context="manual", provider="noop", outcome="match", matches=[],
+                        resolution="open")
+    db.add(r)
+    db.commit()
+    return f"{API}/aml/screening/{r.id}/resolve", {"resolution": "false_positive",
+                                                   "note": "other person"}
+
+
 WRITE_CASES = {
+    ("POST", "/api/v1/admin/aml/watchlist"): ("approval.requested", _case_watchlist_add),
+    ("POST", "/api/v1/admin/aml/watchlist/{entry_id}/remove"): (
+        "approval.requested", _case_watchlist_remove),
+    ("POST", "/api/v1/admin/aml/screening/{result_id}/resolve"): (
+        "screening.resolve", _case_screening_resolve),
     ("POST", "/api/v1/admin/businesses/{business_id}/claim"): ("business.claim", _case_business_claim),
     ("POST", "/api/v1/admin/businesses/{business_id}/request-changes"): (
         "business.request_changes", _case_business_changes),
