@@ -287,6 +287,125 @@ def test_released_payment_passes_the_watchlist_once(db_session, comp, user):
     assert _pay(db_session, user, cp=bank_key("0123456789")).outcome == "hold"
 
 
+def test_payment_review_does_not_hide_a_watchlist_hit(db_session, comp, user):
+    from decimal import Decimal
+
+    from app.db.models.transaction_hold import PaymentReview
+    from app.services.payment_hold_service import PaymentHoldService
+
+    db_session.add(
+        PaymentReview(
+            user_id=user.id,
+            min_amount=Decimal("0"),
+            reason_code="fraud_suspected",
+            placed_by=comp.id,
+            created_at=T0 - timedelta(hours=1),
+        )
+    )
+    db_session.commit()
+    _entry(db_session, comp, "account", "0123456789")
+
+    # The listed recipient is held as a watch list hit, not a plain review.
+    d = _pay(db_session, user, cp=bank_key("0123456789"))
+    hold = db_session.get(TransactionHold, d.hold_id)
+    assert (hold.source, hold.rule_code) == ("watchlist", "R13")
+    assert db_session.query(ScreeningResult).one().transaction_hold_id == hold.id
+
+    # A released review hold does not skip the watch list either.
+    plain = _pay(db_session, user, cp=bank_key("5555555555"), amount="10.00")
+    review_hold = db_session.get(TransactionHold, plain.hold_id)
+    assert review_hold.source == "payment_review"
+    PaymentHoldService.release(
+        db_session, actor=comp, ref=review_hold.reference, reason="checked", now=T0
+    )
+    db_session.commit()
+    db_session.query(WatchlistEntry).update({"value_key": bank_key("5555555555")})
+    db_session.commit()
+    again = _pay(db_session, user, cp=bank_key("5555555555"), amount="10.00")
+    assert db_session.get(TransactionHold, again.hold_id).source == "watchlist"
+
+
+def test_bill_target_phone_on_the_list_is_held(db_session, comp, user):
+    _entry(db_session, comp, "phone", "08031234567")
+    d = TransactionGate(db_session, now=T0, step_up_policies=[], hold_rules=[]).check(
+        user_id=user.id,
+        rail="airtime",
+        amount="500.00",
+        counterparty_key="bill:" + "0" * 32,
+        counterparty_phone="+2348031234567",
+    )
+    assert d.outcome == "hold"
+    assert db_session.query(ScreeningResult).one().subject_type == "counterparty"
+
+
+def test_false_positive_stops_repeat_holds_for_that_subject_only(db_session, comp, user):
+    _entry(db_session, comp, "name", "Common Name")
+    first = _pay(db_session, user, cp=bank_key("1111111111"), name="Common Name")
+    assert first.outcome == "hold"
+    row = db_session.query(ScreeningResult).one()
+    resolve_screening(
+        db_session,
+        actor=comp,
+        result_id=row.id,
+        resolution="false_positive",
+        note="a different person",
+        now=T0,
+    )
+    db_session.commit()
+    # Same recipient, same entry: cleared for new payments (the first hold
+    # is still decided on its own), and the entry stays live for others.
+    assert (
+        _pay(db_session, user, cp=bank_key("1111111111"), name="Common Name", amount="8.00").outcome
+        == "allow"
+    )
+    assert (
+        _pay(db_session, user, cp=bank_key("2222222222"), name="Common Name", amount="9.00").outcome
+        == "hold"
+    )
+
+
+def test_lost_hold_race_leaves_no_orphan_screening_row(db_session, comp, user, monkeypatch):
+    from app.services.transaction_gate import GateDecision
+
+    _entry(db_session, comp, "account", "0123456789")
+    other = TransactionHold(
+        reference="H-RACE",
+        user_id=user.id,
+        rail="bank",
+        amount="1.00",
+        fingerprint="other",
+        source="watchlist",
+        status="pending",
+        created_at=T0,
+    )
+    db_session.add(other)
+    db_session.commit()
+    # Another request opened the hold first: ours finds it and stands down.
+    monkeypatch.setattr(
+        TransactionGate,
+        "_hold",
+        lambda self, **kw: GateDecision("hold", hold_id=other.id, hold_reference="H-RACE"),
+    )
+    d = _pay(db_session, user, cp=bank_key("0123456789"))
+    assert d.hold_id == other.id
+    assert db_session.query(ScreeningResult).count() == 0
+    assert db_session.query(AmlAlert).count() == 0
+
+
+def test_invisible_characters_do_not_dodge_the_list():
+    for tricky in (
+        "John\ufe0f Okafor",  # variation selector
+        "Jo\u034fhn Okafor",  # combining grapheme joiner
+        "John\u3164Okafor",  # Hangul filler shown as the space
+        "John\u2800Okafor",  # braille blank shown as the space
+        "J\u2060ohn Okafor",  # word joiner
+    ):
+        assert normalize_name(tricky) == "john okafor", tricky
+    assert normalize_name("John Ok\u0430for") == "john okafor"
+    # An unmapped letter from another script stays a letter, never a break.
+    assert normalize_name("Jo\u0436n") == "jo\u0436n"
+
+
 # ── approval and resolution ──────────────────────────────────────────────
 
 
