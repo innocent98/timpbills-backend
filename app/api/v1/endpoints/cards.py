@@ -11,6 +11,7 @@ Answers never carry a card number, CVV, expiry or PIN (decision C7): only
 from __future__ import annotations
 
 from decimal import Decimal
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -41,6 +42,7 @@ from app.db.models.transaction import Transaction
 from app.db.models.user import User
 from app.services import card_settings
 from app.services.anchor_money_errors import PaymentsUnavailable
+from app.services.card_admin_service import REPORT_SENT_MESSAGE, file_report, report_view
 from app.services.card_errors import (
     CardBadCursor,
     CardError,
@@ -500,3 +502,49 @@ async def reveal_card(
     except CardError as exc:
         raise card_http_error(exc) from None
     return JSONResponse(content=success(out, request_id=_rid(request)), headers=_NO_STORE)
+
+
+# ── "Report a problem" with a payment (Task C8) ─────────────────────────────
+
+
+class ReportBody(BaseModel):
+    reason: Literal["not_recognised", "not_received", "wrong_amount", "charged_twice", "other"]
+    note: str | None = Field(default=None, max_length=500)
+
+
+@router.post(
+    "/{card_id}/payments/{payment_id}/report",
+    response_model=None,
+    status_code=201,
+    dependencies=[Depends(require_supported_app)],
+)
+@limiter.limit("10/hour", key_func=per_user_or_ip)
+async def report_card_payment(
+    card_id: UUID,
+    payment_id: UUID,
+    body: ReportBody,
+    request: Request,
+    user: User = Depends(require_full_auth_gates),
+    db: Session = Depends(get_db),
+    freezes: CardFreezeService = Depends(get_card_freeze_service),
+):
+    """**201** with ``{report, card, message}``. ``not_recognised`` also
+    freezes the card (a user freeze the user can lift). One open report per
+    payment (409 ``CARD_REPORT_EXISTS``). Open while the flag is off."""
+    try:
+        report, _frozen = await file_report(
+            db, user=user, card_id=card_id, payment_id=payment_id, reason=body.reason,
+            note=body.note, freezer=freezes,
+        )
+    except CardError as exc:
+        raise card_http_error(exc) from None
+    db.expire_all()
+    card = db.get(Card, card_id)
+    return success(
+        {
+            "report": report_view(report),
+            "card": card_view(db, card, card_settings.load(db)),
+            "message": REPORT_SENT_MESSAGE,
+        },
+        request_id=_rid(request),
+    )

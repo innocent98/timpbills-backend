@@ -195,7 +195,8 @@ class CardFreezeService:
         ).scalar_one_or_none()
 
     async def converge(self, user_id: UUID, *, verify: bool = False) -> str:
-        """Make the card's compliance freeze match the user's access state.
+        """Make the card's compliance freeze match the user's access state and
+        any admin hold on the card (Task C8).
         Commits; never raises for an Anchor failure. ``verify`` (the daily
         reconcile) also reads the card back from Anchor when we hold a freeze."""
         # The card lock first, then the access state: a converge that waited on
@@ -205,7 +206,9 @@ class CardFreezeService:
         if user is None or card is None:
             self._db.commit()
             return "no_card"
-        want = user.access_state in NO_MONEY_OUT_STATES
+        # Hold while the user's access state stops money out, or while an admin
+        # holds the card itself (Task C8): the reconcile never lifts that.
+        want = user.access_state in NO_MONEY_OUT_STATES or card.admin_hold_at is not None
         card_id = card.id
         try:
             if want:
@@ -326,6 +329,7 @@ def reconcile_candidates(db: Session, after: UUID | None, limit: int) -> list[UU
                 User.access_state.in_(list(NO_MONEY_OUT_STATES)),
                 Card.compliance_frozen_at.isnot(None),
                 Card.compliance_freeze_error.isnot(None),
+                Card.admin_hold_at.isnot(None),
             )
         )
     )

@@ -597,3 +597,51 @@ async def test_reveal_needs_pin_flag_and_own_card(client, db_session, _quiet):
         f"{URL}/{card_id}/reveal", headers={**h, "X-Pin-Token": await _pin(client, h)}
     )
     assert r.status_code == 403 and r.json()["error"]["code"] == "FEATURE_DISABLED"
+
+
+# ── "Report a problem" with a payment (Task C8) ─────────────────────────────
+
+
+def _card_payment(db, card_id) -> str:
+    from app.db.models.card import CardPayment
+
+    card = db.get(Card, UUID(str(card_id)))
+    p = CardPayment(
+        card_id=card.id, user_id=card.user_id, anchor_payment_id=f"pay-{uuid4().hex[:8]}",
+        status="SETTLED", currency="NGN", amount_authorized=Decimal("2500.00"),
+        amount_settled=Decimal("2500.00"), merchant_name="Shop",
+    )
+    db.add(p)
+    db.commit()
+    return str(p.id)
+
+
+@pytest.mark.asyncio
+async def test_report_not_recognised_is_201_and_freezes(client, db_session, _quiet):
+    _, h, card_id = await _card(client, db_session)
+    pay = _card_payment(db_session, card_id)
+    url = f"{URL}/{card_id}/payments/{pay}/report"
+    r = await client.post(url, json={"reason": "not_recognised", "note": "Not me"}, headers=h)
+    assert r.status_code == 201, r.text
+    data = r.json()["data"]
+    assert set(data) == {"report", "card", "message"}
+    assert data["report"]["status"] == "open" and data["report"]["reason"] == "not_recognised"
+    assert data["card"]["status"] == "frozen" and data["card"]["frozen_by_user"] is True
+    assert data["message"] == "Thanks. Our team will look into this and get back to you."
+    r = await client.post(url, json={"reason": "other"}, headers=h)
+    assert r.status_code == 409 and r.json()["error"]["code"] == "CARD_REPORT_EXISTS"
+    r = await client.post(url, json={"reason": "stolen"}, headers=h)
+    assert r.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_report_other_users_card_or_unknown_payment(client, db_session, _quiet):
+    _, h, card_id = await _card(client, db_session)
+    pay = _card_payment(db_session, card_id)
+    r = await client.post(f"{URL}/{card_id}/payments/{uuid4()}/report",
+                          json={"reason": "other"}, headers=h)
+    assert r.status_code == 404 and r.json()["error"]["code"] == "CARD_PAYMENT_NOT_FOUND"
+    _, other = await _seed_logged_in_user(client, email="or@f.co", phone="+2348000010008")
+    r = await client.post(f"{URL}/{card_id}/payments/{pay}/report",
+                          json={"reason": "other"}, headers=other)
+    assert r.status_code == 404 and r.json()["error"]["code"] == "CARD_NOT_FOUND"

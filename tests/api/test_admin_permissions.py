@@ -147,6 +147,12 @@ GOLDEN = {
     ("GET", "/api/v1/admin/notes"): "tx.view",
     ("GET", "/api/v1/admin/users/{user_id}/timeline"): "users.view",
     ("DELETE", "/api/v1/admin/users/{user_id}/business-name"): "users.edit",
+    ("GET", "/api/v1/admin/users/{user_id}/cards"): "cards.read",
+    ("POST", "/api/v1/admin/cards/{card_id}/compliance-freeze"): "cards.freeze",
+    ("POST", "/api/v1/admin/cards/{card_id}/compliance-unfreeze"): "cards.freeze",
+    ("POST", "/api/v1/admin/cards/{card_id}/unfund"): "funds.hold",
+    ("GET", "/api/v1/admin/card-payment-reports"): "cards.read",
+    ("PATCH", "/api/v1/admin/card-payment-reports/{report_id}"): "reports.resolve",
     ("GET", "/api/v1/admin/users/{user_id}/pockets"): "users.view",
 }
 
@@ -194,6 +200,8 @@ REPRESENTATIVE = {
     "users.reactivate.request": ("POST", f"{API}/users/{U}/close", {"note": "abc"}),
     "payments.hold": ("GET", f"{API}/holds", None),
     "funds.hold": ("GET", f"{API}/wallet-holds", None),
+    "cards.read": ("GET", f"{API}/users/{U}/cards", None),
+    "cards.freeze": ("POST", f"{API}/cards/{U}/compliance-freeze", {"reason": "abc"}),
 }
 
 
