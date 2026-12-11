@@ -75,7 +75,9 @@ def test_two_opens_make_one_account(pg, race):
     assert [c[0] for c in fake.calls].count("create_current_account") == 1
     s.expire_all()
     assert s.execute(select(func.count(BusinessAccount.id))).scalar_one() == 1
-    assert s.get(Business, bid).status in ("verified", "active")
+    assert s.get(Business, bid).status == "active"
+    # One racer opened it; the other found the claim taken and did nothing.
+    assert sorted(o.value is None for o in outcomes) == [False, True]
 
 
 def _account(s, fake) -> uuid.UUID:

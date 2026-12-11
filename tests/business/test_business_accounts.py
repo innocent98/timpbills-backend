@@ -171,6 +171,70 @@ async def test_open_refused_while_another_open_holds_the_claim(db_session, fake)
     assert _creates(fake) == 1
 
 
+async def test_failed_open_never_frees_a_claim_taken_over(db_session, fake, monkeypatch):
+    """A worker that outlived the TTL fails: it must not free the new claim."""
+    b = await _verified(db_session, fake)
+    later_claim = datetime.now(UTC) + timedelta(minutes=11)
+
+    async def taken_over_then_fail(customer_id):
+        db_session.execute(
+            Business.__table__.update()
+            .where(Business.id == b.id)
+            .values(account_open_started_at=later_claim)
+        )
+        db_session.commit()
+        raise AnchorUnavailable(503, "unavailable")
+
+    monkeypatch.setattr(fake, "list_customer_deposit_accounts", taken_over_then_fail)
+    assert await BusinessAccountService(db_session, fake).open_account(b.id) is None
+    db_session.expire_all()
+    still = db_session.get(Business, b.id).account_open_started_at
+    assert still is not None and still.replace(tzinfo=UTC) == later_claim
+
+
+async def test_second_anchor_account_after_takeover_is_alerted(
+    db_session, fake, alerts, monkeypatch
+):
+    """Another worker recorded an account meanwhile: ours is not dropped silently."""
+    b = await _verified(db_session, fake)
+    real = fake.create_current_account
+
+    async def other_worker_records_first(customer_id):
+        other = await real(customer_id)
+        db_session.add(
+            BusinessAccount(
+                business_id=b.id,
+                anchor_deposit_account_id=other.id,
+                account_number_masked="******0001",
+            )
+        )
+        db_session.commit()
+        return await real(customer_id)
+
+    monkeypatch.setattr(fake, "create_current_account", other_worker_records_first)
+    account = await BusinessAccountService(db_session, fake).open_account(b.id)
+    assert account is not None and db_session.query(BusinessAccount).count() == 1
+    assert [k for k, _ in alerts] == ["business_account_duplicate_at_anchor"]
+    assert "unrecorded=" in alerts[0][1]
+
+
+async def test_adoption_prefers_an_active_account(db_session, fake, monkeypatch):
+    from app.integrations.anchor.schemas import DepositAccount
+
+    b = await _verified(db_session, fake)
+    created = await fake.create_current_account(b.anchor_customer_id)
+
+    async def two(customer_id):
+        return [
+            DepositAccount(id="anc_acc_closed", account_name="X", status="CLOSED"),
+            DepositAccount(id=created.id, account_name="X", status="ACTIVE"),
+        ]
+
+    monkeypatch.setattr(fake, "list_customer_deposit_accounts", two)
+    account = await BusinessAccountService(db_session, fake).open_account(b.id)
+    assert account.anchor_deposit_account_id == created.id
+
+
 async def test_open_records_account_when_business_moved_on(db_session, fake, alerts, monkeypatch):
     """Closed while Anchor was opening: the account is recorded, not lost."""
     b = await _verified(db_session, fake)
@@ -287,6 +351,17 @@ async def test_ledger_append_only_and_balance_matches_sum(db_session, fake):
             source="merchant_qr",
             payer_user_id=payer.id,
             payer_transaction_id=tx1,
+        )
+    db_session.rollback()
+    with pytest.raises(ValueError, match="different details"):
+        credit(
+            db_session,
+            account_id=account.id,
+            amount=Decimal("1500.00"),
+            source="merchant_qr",
+            payer_user_id=payer.id,
+            payer_transaction_id=tx1,
+            anchor_transfer_id="anc_bt_other",
         )
     db_session.rollback()
     for amount, source in ((Decimal("0"), "merchant_qr"), (Decimal("5"), "owner_topup")):

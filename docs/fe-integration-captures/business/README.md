@@ -102,3 +102,29 @@ scratch Postgres (migrated to `202612250004`) and Redis, fake Anchor.
 ```bash
 python docs/fe-integration-captures/business/capture_admin.py
 ```
+
+# Business account captures (Task B7)
+
+`account/NN-name.json`, cited as `[B7-NN]`, made on 2026-12-11 from
+`feature/business-accounts` with `capture_account.py`, against a scratch
+Postgres migrated to `202612250005` and a scratch Redis, fake Anchor.
+
+- Runs the real `app.main.app` in its own process through Starlette's
+  `TestClient`, like the KYB captures. Reuses `capture_kyb.py` for the owner,
+  the business and the submit.
+- **Not from the API:**
+  - compliance's approval: the script calls `BusinessKybService.send_to_anchor`
+    (as the KYB captures do), and the fake partner approves at once;
+  - opening the account: the script runs `BusinessAccountService.open_due`,
+    the step the 15 minute Celery sweep runs;
+  - the money behind `05-account-with-balance`: a placeholder payer
+    transaction and the ledger `credit` that the merchant QR payment (Task B8)
+    will call. B8 is not built yet.
+- Files `01` to `05` and `31` are the owner's calls; `21` is a second,
+  unrelated eligible user asking for the owner's account.
+- BVNs are `2220000NNNN` placeholders; the account number is the fake
+  partner's random last 4.
+
+```bash
+python docs/fe-integration-captures/business/capture_account.py
+```
