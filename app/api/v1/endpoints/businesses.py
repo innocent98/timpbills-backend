@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from sqlalchemy.orm import Session
@@ -19,11 +20,13 @@ from app.core.limiter import limiter, per_user_or_ip
 from app.core.logger import log
 from app.db.models._enums import BusinessStatus
 from app.db.models.business import Business
+from app.db.models.business_account import BusinessAccount
 from app.db.models.business_document import MAX_DOCUMENT_BYTES
 from app.db.models.user import User
 from app.integrations.anchor.business import select_anchor_business_client
 from app.integrations.anchor.errors import AnchorError
 from app.schemas.business import BusinessCreate, BusinessUpdate, OfficerCreate, OfficerUpdate
+from app.services.business_account_service import account_for
 from app.services.business_kyb import BusinessKybService
 from app.services.business_service import BusinessError, BusinessService
 from app.utils.responses import success
@@ -298,3 +301,46 @@ async def submit_business(
     except BusinessError as exc:
         raise _http(exc) from None
     return success({"business": svc.view(b, required)}, request_id=_rid(request))
+
+
+def _money(value: Decimal | None) -> str:
+    return format(Decimal(value or 0).quantize(Decimal("0.01")), "f")
+
+
+def account_view(account: BusinessAccount) -> dict:
+    """Masked number only; the full number is never stored or returned."""
+    return {
+        "id": str(account.id),
+        "account_number_masked": account.account_number_masked,
+        "currency": "NGN",
+        "balance": _money(account.balance),
+        "status": account.status,
+        "opened_at": account.created_at.isoformat() if account.created_at else None,
+    }
+
+
+@router.get("/{business_id}/account", response_model=None)
+@limiter.limit("60/minute", key_func=per_user_or_ip)
+async def business_account(
+    request: Request,
+    business_id: uuid.UUID,
+    user: User = Depends(require_full_auth_gates),
+    svc: BusinessService = Depends(_service),
+    db: Session = Depends(get_db),
+) -> dict:
+    """The business's own account (Task B7): receive only, opened by the
+    backend once the business is verified."""
+    try:
+        b = svc.owned(user, business_id)
+    except BusinessError as exc:
+        raise _http(exc) from None
+    account = account_for(db, b.id)
+    if account is None:
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "code": "BUSINESS_ACCOUNT_NOT_OPEN",
+                "message": "Your business account is not open yet.",
+            },
+        )
+    return success({"account": account_view(account)}, request_id=_rid(request))

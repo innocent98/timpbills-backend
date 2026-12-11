@@ -499,7 +499,8 @@ async def test_business_event_never_touches_user_kyc(db_session, fake, monkeypat
         },
     )
     assert individual == []
-    assert db_session.get(Business, b.id).status == "verified"
+    # Verified by Anchor, then Task B7 opened its account on the same event.
+    assert db_session.get(Business, b.id).status == "active"
 
 
 async def test_individual_event_never_touches_business(db_session, fake, monkeypatch):
@@ -538,7 +539,8 @@ async def test_event_confirmed_by_get(db_session, fake):
     await anchor_events.EVENT_HANDLERS["document.approved"](
         db_session, _identification(b.anchor_customer_id, "BusinessCustomer")
     )
-    assert db_session.get(Business, b.id).status == "verified"
+    # Approved per GET, then Task B7 opened the account on the same event.
+    assert db_session.get(Business, b.id).status == "active"
 
 
 _SECRET = "test-anchor-webhook-secret"
@@ -603,7 +605,8 @@ async def test_sweeper_reads_due_businesses_and_isolates_failures(db_session, fa
     assert await business_tasks.sweep(db_session) == 1
     db_session.expire_all()
     assert db_session.get(Business, first.id).status == "kyb_manual_review"
-    assert db_session.get(Business, second.id).status == "verified"
+    # Verified, then the same sweep opened its account (Task B7).
+    assert db_session.get(Business, second.id).status == "active"
     # Both checked just now, the failing one too: it goes to the back of the
     # queue instead of holding the head of every batch.
     assert business_tasks.due_for_kyb_check(db_session) == []

@@ -21,6 +21,7 @@ from app.core.logger import log
 from app.db.models.business import Business
 from app.integrations.anchor.business import select_anchor_business_client
 from app.services import business_settings
+from app.services.business_account_service import BusinessAccountService
 from app.services.business_kyb import BusinessKybService
 
 BUSINESS_CUSTOMER_TYPE = "BusinessCustomer"
@@ -47,4 +48,8 @@ async def handle_business_event(
     if business is None:
         log.info("business event: unknown business customer type=%s", event_type)
         return
-    await BusinessKybService(db, select_anchor_business_client(db)).apply_kyb_status(business.id)
+    client = select_anchor_business_client(db)
+    await BusinessKybService(db, client).apply_kyb_status(business.id)
+    # Task B7: a business Anchor just verified gets its account now (a no op
+    # otherwise; the sweep retries a failed open).
+    await BusinessAccountService(db, client).open_account(business.id)

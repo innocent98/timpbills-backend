@@ -1,4 +1,4 @@
-"""Business customer tasks (business plan, Tasks B4 and B5).
+"""Business customer tasks (business plan, Tasks B4, B5 and B7).
 
 ``sweep_business_kyb``: every 15 minutes, read Anchor's KYB status for the
 businesses waiting on it, oldest check first, and move them to match. It
@@ -10,6 +10,9 @@ catches a lost webhook, and on staging it is what moves a business at all
 it commits, so no request holds a row lock across Anchor calls. The send
 claims the business itself (``kyb_send_started_at``) and is safe to run twice;
 an Anchor error is retried with back off, then raised to ops.
+
+``reconcile_business_ledgers`` (Task B7): nightly, each business account's
+mirror balance against its ledger and against Anchor; a mismatch alerts ops.
 """
 
 from __future__ import annotations
@@ -30,6 +33,7 @@ from app.integrations.anchor.business import select_anchor_business_client
 from app.integrations.anchor.client import shutdown_http
 from app.integrations.anchor.errors import AnchorError
 from app.services import business_settings
+from app.services.business_account_service import BusinessAccountService
 from app.services.business_kyb import BusinessKybService, KybCreateUnknown, KybNotReady
 from app.services.business_state import KYB_IN_FLIGHT
 from app.workers.celery_app import celery_app
@@ -54,10 +58,12 @@ def due_for_kyb_check(db: Session, *, now: datetime | None = None) -> list[uuid.
 
 
 async def sweep(db: Session) -> int:
-    """Check every due business; one failing does not stop the others."""
+    """Check every due business; one failing does not stop the others. Then
+    open the account of every verified business still without one (Task B7)."""
     if not business_settings.business_enabled(db):
         return 0
-    kyb = BusinessKybService(db, select_anchor_business_client(db))
+    client = select_anchor_business_client(db)
+    kyb = BusinessKybService(db, client)
     checked = 0
     for business_id in due_for_kyb_check(db):
         try:
@@ -74,6 +80,9 @@ async def sweep(db: Session) -> int:
                 .values(kyb_checked_at=datetime.now(UTC))
             )
             db.commit()
+    opened = await BusinessAccountService(db, client).open_due()
+    if opened:
+        log.info("business sweep: accounts opened=%s", opened)
     return checked
 
 
@@ -109,7 +118,8 @@ async def run_kyb_send(
     (the business stays ``in_review`` and the next try resumes)."""
     if not business_settings.business_enabled(db):
         return "disabled"
-    kyb = BusinessKybService(db, select_anchor_business_client(db))
+    client = select_anchor_business_client(db)
+    kyb = BusinessKybService(db, client)
     try:
         await kyb.send_to_anchor(business_id, admin_id=admin_id, require_approval=True)
     except KybNotReady as exc:
@@ -119,6 +129,9 @@ async def run_kyb_send(
         return f"not_ready:{exc.reason}"
     except KybCreateUnknown:
         return "create_unknown"  # ops already alerted by the service
+    # Anchor may answer at once (the fake does): open the account now rather
+    # than at the next sweep. A no op unless the business is verified.
+    await BusinessAccountService(db, client).open_account(business_id)
     return "sent"
 
 
@@ -149,5 +162,28 @@ def send_business_to_anchor(self, business_id: str, admin_id: str | None = None)
             )
             return "failed"
         raise self.retry(countdown=60 * 2**self.request.retries) from None
+    finally:
+        db.close()
+
+
+async def reconcile(db: Session) -> dict[str, int]:
+    """Nightly business ledger check (Task B7). Runs whatever the switches
+    say: an account that exists must stay right even with the framework off."""
+    result = await BusinessAccountService(db, select_anchor_business_client(db)).reconcile()
+    return {
+        "checked": result.checked,
+        "ledger_drift": result.ledger_drift,
+        "anchor_drift": result.anchor_drift,
+        "skipped": result.skipped,
+    }
+
+
+@celery_app.task(name="app.workers.tasks.business_tasks.reconcile_business_ledgers")
+def reconcile_business_ledgers() -> dict[str, int]:
+    db = SessionLocal()
+    try:
+        outcome: dict[str, int] = asyncio.run(_closing(reconcile(db)))
+        log.info("business ledger reconcile: %s", outcome)
+        return outcome
     finally:
         db.close()

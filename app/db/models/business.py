@@ -121,6 +121,9 @@ class Business(TimestampMixin, Base):
     # list in ``business_review_reasons`` only (no screening or AML words).
     # Set by compliance or Anchor's "re-enter information", cleared on submit.
     review_reason_codes = Column(_JSON, nullable=False, default=list, server_default=text("'[]'"))
+    # Task B7. Claim for opening the business account: set and committed
+    # before the Anchor call, cleared after; a stale claim may be taken over.
+    account_open_started_at = Column(DateTime(timezone=True), nullable=True)
     # Bumped by a merchant QR reset (Task B8); old codes then resolve inactive.
     merchant_epoch = Column(SmallInteger, nullable=False, default=0, server_default="0")
 
