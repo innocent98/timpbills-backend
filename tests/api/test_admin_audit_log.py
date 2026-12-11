@@ -433,7 +433,12 @@ def _case_user_risk(db):
                                                           "reason": "PEP relative found"}
 
 
+def _case_str_filed(db):
+    return f"{API}/aml/cases/{_open_case(db).id}/str-filed", {"str_reference": "GOAML-TEST-1"}
+
+
 WRITE_CASES = {
+    ("POST", "/api/v1/admin/aml/cases/{case_id}/str-filed"): ("case.str_filed", _case_str_filed),
     ("POST", "/api/v1/admin/aml/cases"): ("case.open", _case_case_open),
     ("PATCH", "/api/v1/admin/aml/cases/{case_id}"): ("case.update", _case_case_patch),
     ("POST", "/api/v1/admin/aml/cases/{case_id}/notes"): ("case.note", _case_case_note),

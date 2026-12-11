@@ -185,6 +185,10 @@ GOLDEN = {
     ("POST", "/api/v1/admin/aml/cases/{case_id}/decision"): "aml.work",
     ("GET", "/api/v1/admin/aml/users/{user_id}/risk"): "aml.work",
     ("POST", "/api/v1/admin/aml/users/{user_id}/risk"): "aml.work",
+    ("GET", "/api/v1/admin/aml/cases/{case_id}/str-export"): "aml.export",
+    ("POST", "/api/v1/admin/aml/cases/{case_id}/str-filed"): "aml.export",
+    ("GET", "/api/v1/admin/aml/reports/ctr"): "aml.export",
+    ("GET", "/api/v1/admin/aml/reports/summary"): "aml.export",
 }
 
 
@@ -238,6 +242,7 @@ REPRESENTATIVE = {
     "cards.freeze": ("POST", f"{API}/cards/{U}/compliance-freeze", {"reason": "abc"}),
     "aml.work": ("GET", f"{API}/aml/screening?outcome=bogus", None),
     "aml.rules.request": ("POST", f"{API}/aml/watchlist/{U}/remove", {"reason": "abc"}),
+    "aml.export": ("GET", f"{API}/aml/reports/summary?month=bogus", None),
 }
 
 
