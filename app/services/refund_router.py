@@ -73,6 +73,7 @@ def credit_refund_ex(
             status=TransactionStatus.processing,
         )
         if created:
+            _remove_cashback(db, original_tx)
             anchor.stage_credit(
                 user_id=original_tx.user_id,
                 tx=refund,
@@ -85,6 +86,7 @@ def credit_refund_ex(
 
     refund, created = tx_svc.create_refund(original_tx=original_tx, amount=amount, reason=reason)
     if created:
+        _remove_cashback(db, original_tx)
         wallet_svc.credit(
             user_id=original_tx.user_id,
             amount=refund.amount,
@@ -98,6 +100,15 @@ def credit_refund_ex(
             over_cap=OverCapPolicy.LOCK,
         )
     return RefundCredit(refund, created, deferred=False)
+
+
+def _remove_cashback(db: Session, original_tx: Transaction) -> None:
+    """Earn (C3): a refunded bill keeps no cashback. Runs in the refund's own
+    transaction under its wallet lock, so the refund and the removal commit
+    together. Lazy import: the Earn module imports this router's neighbours."""
+    from app.services.earn_service import on_bill_refunded  # noqa: PLC0415
+
+    on_bill_refunded(db, original_tx)
 
 
 def credit_refund(

@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/step-up/<step-up-id from the 428>/complete",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.2.8+11"
+    },
+    "body": {
+      "reference_id": "STEPUP-a4ef75874f043f93a8c740bb"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "step_up_token": "<step-up-token>",
+        "header": "X-Step-Up-Token"
+      },
+      "error": null,
+      "request_id": "fbc50e8c61d2468a9e283d57c9d32a71"
+    }
+  }
+}

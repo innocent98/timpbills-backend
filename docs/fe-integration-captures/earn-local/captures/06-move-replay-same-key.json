@@ -1,0 +1,29 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/earn/move",
+    "headers": {
+      "Idempotency-Key": "8a0e358d-635d-4ec5-b40d-e5f9e62a901b"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "202612101004TMP684942946J20G8BA",
+        "status": "success",
+        "amount": "1117.50",
+        "count": 3,
+        "moved": {
+          "cashback": "17.50",
+          "referral": "1000.00",
+          "bonus": "100.00"
+        }
+      },
+      "error": null,
+      "request_id": "eda9bbb3ec4f4f53801aa759e0b1147b"
+    }
+  }
+}

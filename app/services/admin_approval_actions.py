@@ -228,6 +228,21 @@ _reactivate_validate, _reactivate_execute = _user_action("reactivate")
 _close_validate, _close_execute = _user_action("close")
 
 
+# ----- card.unfund (virtual cards Task C8) ------------------------------------
+def _card_unfund_validate(db: Session, payload: dict, actor: AdminUser) -> dict:
+    from app.services.card_admin_service import validate_unfund  # noqa: PLC0415
+
+    return validate_unfund(db, payload, actor)
+
+
+def _card_unfund_execute(
+    db: Session, approval: AdminApproval, approver: AdminUser, ctx: ExecContext
+) -> None:
+    from app.services.card_admin_service import execute_unfund  # noqa: PLC0415
+
+    execute_unfund(db, approval, approver, ctx)
+
+
 def _p(permission: str):
     return lambda payload: permission
 
@@ -282,6 +297,16 @@ ACTIONS: dict[str, ActionSpec] = {
                              "close_reason": p.get("close_reason")},
         target=lambda p: ("user", p["user_id"]),
         view_permission="users.restrict",
+        allow_break_glass=False,
+    ),
+    # Empty a card held for compliance (C15): the money goes back to the user's
+    # balance. Two people always (no break glass); the reason is need to know.
+    "card.unfund": ActionSpec(
+        request_permission=_p("funds.hold"), approve_permission=_p("funds.hold"),
+        validate=_card_unfund_validate, execute=_card_unfund_execute,
+        summarize=lambda p: {"card_id": p["card_id"], "user_id": p["user_id"]},
+        target=lambda p: ("card", p["card_id"]),
+        view_permission="cards.freeze",
         allow_break_glass=False,
     ),
     "admin.reset_2fa": ActionSpec(

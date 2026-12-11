@@ -1,0 +1,26 @@
+{
+  "_note": "Captured against STAGING (https://staging-api.timpbills.com) with staging test users by a harness outside the repo. Tokens, phones, emails, names, ids and account numbers are placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/transfers/scan/business-code",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "kind": "business",
+        "code": "AYsRTI0nuhCnGPve2aVvi3rFseuCUwbFeVb0tWwTVLR2n03D",
+        "qr_text": "https://timpbills.com/pay/AYsRTI0nuhCnGPve2aVvi3rFseuCUwbFeVb0tWwTVLR2n03D",
+        "name": "PLACEHOLDER_NAME_USER_3",
+        "business_name": "Scan Test Kitchen"
+      },
+      "error": null,
+      "request_id": "PLACEHOLDER_TRACE_ID"
+    }
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor card client) by scripts/capture_cards.py. Not an Anchor sandbox or live capture. Tokens, PINs, signatures, seeded identity data, user ids and card ids are placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/admin/cards/00000000-0000-0000-0000-c00000000015/unfund",
+    "headers": {
+      "Cookie": "admin_session=PLACEHOLDER-ADMIN-SESSION; admin_csrf=PLACEHOLDER-CSRF",
+      "X-CSRF-Token": "PLACEHOLDER-CSRF",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "reason": "Return the card money to the balance"
+    }
+  },
+  "response": {
+    "status": 202,
+    "body": {
+      "success": true,
+      "data": {
+        "approval_required": true,
+        "approval": {
+          "id": "065ab48a-1841-4e7e-80a4-7e947c5ba646",
+          "action_type": "card.unfund",
+          "summary": {
+            "card_id": "00000000-0000-0000-0000-c00000000015",
+            "user_id": "00000000-0000-0000-0000-u00000000018"
+          },
+          "redacted": false,
+          "status": "pending",
+          "reason": "Return the card money to the balance",
+          "requested_by": {
+            "id": "69864917-24bf-40cc-b73b-cea2c0d8bcb6",
+            "email": "compliance@example.com",
+            "full_name": "Capture compliance"
+          },
+          "requested_at": "2026-12-10T17:50:55.353383+00:00",
+          "expires_at": "2026-12-11T17:50:55.353383+00:00",
+          "decided_by": null,
+          "decided_at": null,
+          "decision_reason": null,
+          "self_approved": false,
+          "executed_at": null,
+          "you_can_approve": false,
+          "you_can_reject": true
+        }
+      },
+      "error": null,
+      "request_id": "e8a8ba25aace4293b87043d49eda9e09"
+    }
+  }
+}

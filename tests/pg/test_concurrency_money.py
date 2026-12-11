@@ -49,6 +49,7 @@ pytestmark = pytest.mark.pg
 
 DEP_A, DEP_B = "dep-acct-a", "dep-acct-b"
 MASTER = "master-acct-0001"
+_WAIT = 20  # seconds a racer waits on a handshake event
 BEN = BeneficiaryRef(
     bank_code="000014",
     account_number="0123456789",
@@ -541,3 +542,80 @@ def test_for_update_populate_existing_sees_committed_balance(pg):
         ).scalar_one() == Decimal("1700.00")
     finally:
         first.close()
+
+
+# ── 9. the tx is failed during the Master lookup ─────────────────────────────
+
+
+@pytest.mark.parametrize("failer", ["committed", "holds_lock"])
+def test_debit_tx_failed_during_master_lookup_sends_nothing(
+    pg, fake_anchor, race, monkeypatch, failer
+):
+    """``_debit_locked`` commits to end its read before the Master lookup (an
+    HTTP call). A sweeper failing the tx in that window must win: no debit row,
+    no book transfer, a clean ``failed``. ``committed``: the failer is done
+    before the debit locks the tx. ``holds_lock``: the failer still holds the tx
+    row lock when the lookup returns and commits only after it, so the debit
+    queues behind the lock and must then see the committed ``failed``."""
+    from app.services import anchor_money_service as mod
+
+    s = pg.factory()
+    uid = mk_user(s, DEP_A, "5500000001", "5000.00")
+    tx_id = make_tx(s, uid, "1000.00")
+    s.close()
+    seed_anchor(fake_anchor, dep_acct_a=500_000)
+
+    in_lookup = threading.Event()
+    failer_ready = threading.Event()  # committed: done; holds_lock: lock held
+    lookup_returned = threading.Event()
+    committed_at: list[float] = []
+
+    async def slow_lookup(client, redis):
+        in_lookup.set()
+        assert failer_ready.wait(_WAIT)
+        lookup_returned.set()
+        return MASTER
+
+    monkeypatch.setattr(mod, "get_master_account_id", slow_lookup)
+
+    async def debit(r):
+        tx = r.session.get(Transaction, tx_id)
+        svc = AnchorMoneyService(r.session, fake_anchor, r.redis)
+        r.sync()
+        res = await svc.debit_for_purchase(tx)
+        return res, time.monotonic()
+
+    async def sweeper(r):
+        r.sync()
+        assert in_lookup.wait(_WAIT)
+        tx = r.session.execute(
+            select(Transaction).where(Transaction.id == tx_id).with_for_update()
+        ).scalar_one()
+        if failer == "holds_lock":
+            failer_ready.set()
+            # The lookup has returned while this session still holds the lock:
+            # the debit is now on its way into (or queued on) the tx row lock.
+            assert lookup_returned.wait(_WAIT)
+            time.sleep(0.3)
+        TransactionService(db=r.session).transition(
+            tx, to_status=TransactionStatus.failed, reason="sweep_stale_pending"
+        )
+        committed_at.append(time.monotonic())
+        failer_ready.set()
+
+    d, sw = race(debit, sweeper)
+
+    assert d.error is None and sw.error is None, (d.error, sw.error)
+    res, finished_at = d.value
+    assert (res.outcome, res.code) == (DebitOutcome.failed, "payments_unavailable")
+    if failer == "holds_lock":
+        # The lookup returned before the sweeper committed, yet the debit only
+        # finished after that commit: it waited on the tx row lock.
+        assert finished_at >= committed_at[0]
+    c = check(pg)
+    assert count(c, AnchorBookTransfer, AnchorBookTransfer.transaction_id == tx_id) == 0
+    assert fake_anchor._transfers == {}
+    assert fake_anchor._balances[DEP_A] == 500_000
+    assert mirror(c, uid) == Decimal("5000.00")
+    assert c.get(Transaction, tx_id).status == TransactionStatus.failed
+    c.close()
