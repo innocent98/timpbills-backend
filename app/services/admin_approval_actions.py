@@ -422,6 +422,9 @@ ACTIONS: dict[str, ActionSpec] = {
         summarize=lambda p: {"entry_id": p["entry_id"], "kind": p["kind"], "display": p["display"]},
         target=lambda p: ("watchlist", p["entry_id"]),
         view_permission="aml.work",
+        # Removing an entry weakens a control: two different people always. Adding
+        # only adds protection, so break-glass stays allowed there (N2).
+        allow_break_glass=False,
     ),
     "admin.reset_2fa": ActionSpec(
         request_permission=_p("admins.manage"), approve_permission=_p("admins.approve"),
