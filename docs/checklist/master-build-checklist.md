@@ -11,12 +11,15 @@ GitHub task lists so progress is visible at a glance. Complements the SOPs
 
 ## Snapshot
 
-- Modules mapped: 5 (Admin console API, Wallet funding, Session resilience, Phase 2 biometric backend, Passwordless biometric sign in)
+- Modules mapped: 5 (Admin console API, Wallet funding, Session resilience, Phase 2 biometric backend, Passwordless biometric sign in) (original 2026-09-12 count, kept for history)
+- Reconciled 2026-12-11: 38 module sections. ✅ done: 8. 🟨 merged or built, not finished or not in production: 23. 🟦 planned, not built: 0. No status marker (older sections): 7.
+- Production backend: `0b33a6f` (release of 2026-11-18). Everything merged since then is on `develop` (`6a1dbd38`, single alembic head 202612250004) and staging only; the production release waits for Adebayo's word.
+- Added 2026-12-11: Scan to pay, Savings pockets, Cashback and Earn, Virtual cards, Business customers framework. AML and Post-Anchor products moved from 🟦 to 🟨.
 - This file is NOT yet a complete map of the whole backend - it is seeded from
   the admin surface and grows as areas are worked. Treat unlisted modules as
   "not yet mapped here", not "not built".
 
-## 🟦 Post-Anchor products on staging (approved 2026-12-09 with defaults N1 to N14; betting backend in review, rest not built): betting funding, ePIN, cashback, savings pockets, virtual cards
+## 🟨 Post-Anchor products on staging (approved 2026-12-09 with defaults N1 to N14; betting, ePIN, cashback C2 to C4, savings pockets P1 to P5 and virtual cards C1 to C8 merged to `develop` and on staging; production pending; mobile screens not built): betting funding, ePIN, cashback, savings pockets, virtual cards
 
 Plan: `docs/superpowers/plans/2026-12-10-sogo-betting-epin.md` (betting, ePIN, cashback note; approved with defaults N1 to N14, 2026-12-09). Anchor study: `docs/specs/2026-12-10-anchor-cards-savings-feasibility.md`. Escrow plan: `docs/superpowers/plans/2026-12-10-escrow-scope.md` (delivered by the Weysure partner link in the in-app browser, no API, no native escrow; decided 2026-12-10). Bills (airtime, data, electricity, cable, education) stay on VTPass.
 
@@ -39,7 +42,9 @@ Plan: `docs/superpowers/plans/2026-12-10-sogo-betting-epin.md` (betting, ePIN, c
 - [ ] Mobile M1 betting, M2 ePIN, M3 history and pay again (after backend on staging)
 - [x] C1 store VTPass commission rate per bill (2026-12-09, `feature/commission-capture`, SOP `docs/sop/2026-12-09-vtpass-commission-capture.md`; no money moves, collects data)
 - [ ] Cashback and Earn tab, remaining: C2 rules and accrual, C3 move to balance and void on refund, C4 referral milestones, weekly tasks, `GET /earn`, C5 app Earn tab at handoff parity
+  - Update 2026-12-11: C2 to C4 merged to `develop` 2026-12-10 (#140, #144, #147), see "Cashback and Earn" below; C5 app Earn tab still open
 - [ ] Savings pockets as our own ledger on staging (option A in the feasibility note), needs its own plan
+  - Update 2026-12-11: plan merged (#139); backend P1 to P5 merged to `develop` 2026-12-10, see "Savings pockets" below; P6 mobile and P7 staging proof still open
 - [x] Escrow: decided 2026-12-10, Weysure partner link only (no API, no native escrow, no Timpbills money)
   - [ ] W-0 Adebayo asks Weysure: live date, return URL, commission terms, web view check
   - [ ] W-1 Escrow intro screen opening the Weysure link (mobile only, no fee number, "Weysure holds the money")
@@ -47,9 +52,11 @@ Plan: `docs/superpowers/plans/2026-12-10-sogo-betting-epin.md` (betting, ePIN, c
   - [ ] W-3 Record partner commission terms
   - [ ] W-4 SOP and checklist entry; production release waits for Weysure to confirm it is live
 - [ ] Virtual cards: Anchor answers (naira or USD, sandbox, fees, disputes) first; our side can be built against a fake client
+  - Update 2026-12-11: plan merged (#137); backend C1 to C8 merged to `develop` 2026-12-10/11 against the fake client, see "Virtual cards" below; Anchor answers still open
+- [x] Production Dojah step-up widget (live app) in the encrypted production env; betting kept off in production (PR #136, merged 2026-12-10)
 - [ ] Live later, on Adebayo's word only: Sogo Agent Tier and live keys, live webhook, Anchor card programme
 
-## 🟦 AML controls and admin back-office (PLAN APPROVED 2026-12-09, build starting on staging; nothing in production)
+## 🟨 AML controls and admin back-office (plan approved 2026-12-09; Tasks 0 to 6b and the N18 customer step-up merged to `develop` and on staging, develop `6a1dbd38`; production pending Adebayo's release word; Tasks 7 to 14 not built)
 
 Why: Anchor requires AML controls and a real admin back-office before approving live access. Audit: `docs/research/2026-12-10-aml-admin-audit.md`. Plan and decisions N1 to N21: `docs/superpowers/plans/2026-12-10-aml-admin-backoffice.md`. Controls page for Anchor (skeleton, nothing claimed yet): `docs/compliance/aml-controls-summary.md`. Everything is built and proven on staging.
 
@@ -70,8 +77,31 @@ Why: Anchor requires AML controls and a real admin back-office before approving 
   - [ ] Endpoint-level freeze tests (eager Celery cannot run inside the async test loop)
 - [x] Central customer contact masking by permission, all admin routes (PR #125 `fix/admin-contact-masking-central`, merged 2026-12-10, `6dea3e3`)
 - [x] Fix: one pending privileged admin create per email, 409 `APPROVAL_ALREADY_PENDING` (PR #131 `fix/admin-create-approval-dedupe`, found live on staging, merged 2026-12-10, `845eb2b`; not yet re-run on staging)
-- [ ] Task 6a transaction facts, device capture, extended search (`feature/aml-transaction-facts`)
-- [ ] Task 6b payment holds, wallet holds, flags, notes, timeline (`feature/aml-transaction-holds`)
+- [x] Task 6a transaction facts + user devices + admin search/CSV export (`feature/aml-transaction-facts`, PR #135, merged 2026-12-10, `10fe70b`; SOP `docs/sop/2026-12-10-aml-transaction-facts.md`; FE guide admin-security §13)
+  - [x] transaction_facts side table written with every tx (same DB transaction); user_devices from X-Device-Id
+  - [x] extended GET /admin/transactions filters (amount, direction, counterparty, device, ip, references) + audited CSV export (tx.export, 10k cap)
+  - [x] daily missing-facts check (Celery beat 04:23) + backfill script (dry run default)
+  - [x] migration 202612200003
+  - [x] backfill run on staging 2026-12-10 (100 written, 0 failed, rerun 0; merge 10fe70b)
+  - [ ] backfill run on production (Adebayo's word, after release)
+  - [ ] mobile X-Device-Id header (Task 12, redesign successor)
+  - [x] Fix: X-Device-Id accepts "_" (app ids are URL safe; about 40% of installs had a null device): PR #152 `fix/device-id-underscore`, merged 2026-12-10. No migration
+- [x] Task 6b transaction gate + payment holds + wallet holds + flags/notes/timeline (`feature/aml-transaction-holds`, PR #145, merged 2026-12-10, `0c0a6db`; SOP `docs/sop/2026-12-10-aml-transaction-holds.md`; FE guide admin-security §14)
+  - [x] TransactionGate before every money write (P2P, bank, all purchases); stored facts fail closed, rules fail open
+  - [x] payment reviews into the holds queue, release (single use 24 h) / block (24 h); 423 TRANSFER_UNDER_REVIEW with the same reference on resend
+  - [x] wallet holds (available_balance on every rail, race-safe placement, silent holds hidden from the customer)
+  - [x] transaction flags + `flagged` filter, append-only notes, user timeline
+  - [x] step-up grants + policy hook for N18; migration 202612200004
+  - Follow-ups: see "Deferred follow-ups" (AML 6b)
+- [x] N18 customer step-up (`feature/customer-step-up`, PR #163, stacked on #145, merged 2026-12-10, `ccfd37e`)
+  - [x] N18 settings + 12 h cool-off on weakening (notice protection_weakening_scheduled)
+  - [x] Step-up start/complete with the Dojah judge (liveness + BVN photo match); fails closed; no score gives 503 and no lockout count
+  - [x] 423 lockout after failed step-ups
+  - [x] X-Step-Up-Token honoured on every money rail (middleware + context var)
+  - [x] SOP `docs/sop/2026-12-10-customer-step-up.md` + FE guide `docs/fe-integration-guide-customer-step-up.md` (53 local captures; real Dojah widget round trip NOT run)
+  - [x] Production widget id in the encrypted production env (PR #136, see "Post-Anchor products")
+  - [ ] Staging: confirm the Dojah step-up widget returns a face match score (KYC widget returned null)
+  - Note: security_events created here; AML Task 7 must reuse it. The 6b 428 key changed from step_up_token to step_up_id, TTL 15 to 10 min.
 - [ ] Task 7 monitoring engine, rules, alerts (`feature/aml-monitoring-engine`), 7 day shadow run on staging
 - [ ] Task 8 cases, notes, attachments, decisions, risk rating (`feature/aml-cases`)
 - [ ] Task 9 erroneous transfer recall workflow (`feature/aml-transfer-recall`)
@@ -81,6 +111,8 @@ Why: Anchor requires AML controls and a real admin back-office before approving 
 - [ ] FE-0 admin console foundation (marketing repo: lockfile, tests, CI, shared components, 2FA login)
 - [ ] FE-1 audit log, admins and roles, approvals inbox
 - [ ] FE-2 users and user detail with timeline and controls
+  - Note (2026-12-11): FE-0 to FE-2 build session started 2026-12-10. They first shipped on marketing `main`, which auto-deploys production on Vercel, and crashed the production admin login (they need the AML admin API, which is not in production). Production console reverted 2026-12-11 (marketing PR #8). The new console now lives on marketing `develop` (staging.timpbills.com); re-ship to production with the backend production release. Left unticked until verified on staging.
+  - [x] Staging CORS allows `staging.timpbills.com` for the admin console (PR #172 `chore/staging-admin-cors`, merged 2026-12-11, `6a1dbd3`)
 - [ ] FE-3 transactions filters, flags, notes, holds
 - [ ] FE-4 alerts and cases
 - [ ] FE-5 transfer reports, refunds with approvals, Anchor ops (9 endpoints with no screen today)
@@ -88,6 +120,79 @@ Why: Anchor requires AML controls and a real admin back-office before approving 
 - [ ] Task 14 privacy notice and consent wording (Adebayo and lawyer own the text)
 - [ ] Task 13 staging captures, FE guides (`fe-integration-guide-admin-*.md`), SOPs, controls summary completed with real evidence
   - [x] Admin security (audit log, roles, 2FA, sessions) confirmed on staging 2026-12-09 with four staging test admins: `docs/fe-integration-captures/aml-admin-staging/`, guide section 12; admin creation with approvals re-captured after #111 (`approvals/`, section 12.1). PR #123 merged 2026-12-10 (`52804a5`)
+
+## 🟨 Scan to pay, Timpbills QR (merged to `develop` 2026-12-10, #142 `785781e`; on staging; production pending)
+
+Plan: `docs/superpowers/plans/2026-12-10-scan-to-pay.md` (PR #138, merged 2026-12-10). SOP: `docs/sop/2026-12-10-scan-to-pay.md`. FE guide: `docs/fe-integration-guide-scan-to-pay.md`. v1 is our own QR only; NQR interop is a later phase.
+
+- [x] Plan PR #138 merged 2026-12-10 (`07f72ae`)
+- [x] `QR_SIGNING_KEY` env (PR #143 `chore/env-qr-signing-key`, merged 2026-12-10)
+- [x] Backend on `feature/scan-to-pay`, PR #142 merged 2026-12-10: personal code and reset, business name and code (`qr_business_enabled`, tier 2+), request QR (₦50 to ₦5m, 15 minutes, paid once), resolve with a payer-bound `recipient_ref`, admin clears a business name; paying uses the existing `POST /transfers/p2p` (no new money path); migration `202612200101`
+- [x] Local captures (52) + FE guide + SOP
+- [x] Staging captures (23, real Anchor sandbox, three ₦100 sends): `docs/fe-integration-captures/scan-to-pay-staging/` (PR #164, merged 2026-12-10)
+- [ ] Production: `QR_SIGNING_KEY` in the production env, then the release (Adebayo's word)
+- Follow-ups: see "Deferred follow-ups" (scan to pay); mobile and marketing `/pay/<code>` in "Backlog / upcoming"
+
+## 🟨 Savings pockets P1 to P5 (merged to `develop` 2026-12-10: #148, #151, #154, #157, #158; on staging behind `POCKETS_ENABLED`; production pending)
+
+Plan: `docs/superpowers/plans/2026-12-10-savings-pockets.md` (PR #139, merged 2026-12-10; P1 to P15 approved at defaults, P1 no interest). SOP: `docs/sop/2026-12-10-savings-pockets.md`. FE guide: `docs/fe-integration-guide-pockets.md`. Own ledger (option A), no Anchor sub-accounts.
+
+- [x] P1 models, migration, settings, flag (#148, `83e5bbf`)
+- [x] P2 pocket service, locks, `available_balance`, shortfall rule (#151, `bc01eaf`)
+- [x] P3 seven `/pockets` routes and wallet fields, 46 local captures (#154, `09fdefc`)
+- [x] P4 history, statement, spend, reports, deletion, facts (#157, `bc1694e`)
+- [x] P5 admin read and nightly check (#158, `279520d`)
+- [x] Flaky pocket ledger test fixed (PR #166 `fix/pocket-ledger-test-flaky`, merged 2026-12-10)
+- [ ] P6 mobile screens (timpbills)
+- [ ] P7 staging proof, captures, FE guide refresh, SOP
+- [ ] Production: release, then `POCKETS_ENABLED` on (Adebayo's word)
+
+## 🟨 Cashback and Earn C2 to C4 (merged to `develop` 2026-12-10: #140, #144, #147; on staging; production pending)
+
+Plan: `docs/superpowers/plans/2026-12-10-sogo-betting-epin.md` section 8 (defaults N11, N14). SOPs: `docs/sop/2026-12-10-earn-cashback-engine.md`, `docs/sop/2026-12-10-earn-move-and-clawback.md`, `docs/sop/2026-12-10-earn-tasks-referrals-view.md`. FE guide: `docs/fe-integration-guide-earn.md`. C1 (commission capture) is in "Post-Anchor products".
+
+- [x] C2 cashback engine and Earn ledger (#140, `f60a189`), behind `CASHBACK_ENABLED`
+- [x] C3 move to balance, void on refund, clawback, hourly sweep, alarms (#144, `90278d5`)
+  - [x] Clawback is a checked debit (never held, pocket or in-flight money; short waits, hourly sweep; Anchor stops after 3 refusals with ops_alert earn_clawback_stuck); Opus no blocker (heads #144 4f21ed9f, #147 d7cbd0f6)
+- [x] C4 `GET /earn`, weekly tasks, referral milestones, transfer rule (#147, `bfb2932`)
+- [x] Re-chain (lead 12, 2026-12-10 19:55): C2 #140 (03cb9dd) re-chained 202612210001 to 202612220001 (pockets); C3 #144 (219f62d), C4 #147 (803c354); pg wallet-lock race test added; merged in order
+- [ ] C5 app Earn tab at handoff parity (mobile)
+- Follow-ups: see "Deferred follow-ups" (cashback)
+
+## 🟨 Virtual cards C1 to C8 (merged to `develop` 2026-12-10/11: #149, #150, #156, #167 to #171; on staging, fake Anchor card client; production pending)
+
+Plan: `docs/superpowers/plans/2026-12-10-virtual-cards.md` (PR #137, merged 2026-12-10). SOPs: `docs/sop/2026-12-10-cards-*.md` (8 files). FE guide: `docs/fe-integration-guide-cards.md`. Anchor answers (A2, A8, A11 and the card programme) still open.
+
+- [x] C1 Anchor card client + fake (#149, merged 2026-12-10, `7ae68d7`, no migration)
+- [x] C2 models: 4 tables, 3 tx types, 5 settings, migration 202612230001 (#150, merged 2026-12-10, `259d772`)
+- [x] C3 create a card with the ₦1,000 fee, refund once, webhook + sweeper, 22 live captures, FE guide (#156, merged 2026-12-10, `bf17a1e`; Opus review done, all findings fixed 28240fc incl. a High sweeper race)
+- [x] C4 fund + unfund (card_transfers outbox, mirror debit on completed, sweeper, cardTransfer webhooks) (#167, merged 2026-12-10, `fa0a9f2`; Opus 2H/2M/1L fixed 1e4aabd1)
+  - [x] GET /cards (+ detail) open to existing card holders with the flag off, so unfund is reachable (lead decision 2026-12-10 17:50; done in C4 head 1d93ca62; the earlier unticked pending line is superseded by this newer one)
+- [x] C5 card payments, summary, reconcile (#168, merged 2026-12-10, `9e09138`; squashed to clear GitGuardian 43020909, Adebayo: "Squash and force push")
+- [x] C6 card freeze, compliance converge, close (#169, merged 2026-12-11, `c7c8835`; migration 202612230002; Opus 1H/2M/2L fixed)
+  - [ ] Known gap A11 (cancel with balance; frozen card transfer out) is fake-only, needs Anchor's answer
+- [x] C7 reveal token (#170, merged 2026-12-11, `d59c945`; Opus 3 lows fixed, captures 70 to 74)
+  - [ ] Anchor card details call not verified (A2, A8)
+- [x] C8 reports + admin card routes (#171, merged 2026-12-11, `9cea024`; Opus 1M/2L fixed + tipping-off fix, meta.origin stripped; captures 75 to 94; reports.resolve = support, compliance, super admin)
+- [ ] C9 mobile screens (timpbills)
+- [ ] C10 SOP, FE guide shell, flag on staging
+- [ ] C11 sandbox proof and live captures (after A2)
+- Follow-ups: see "Deferred follow-ups" (cards)
+
+## 🟨 Business customers framework (B1 to B5 merged to `develop` 2026-12-11, head 202612250004; B6 to B8 in progress since 2026-12-11; B9, B10 not started; production pending)
+
+Plan: `docs/superpowers/plans/2026-12-10-business-customers.md` (PR #146, merged 2026-12-10). SOP: `docs/sop/2026-12-10-business-customers.md`. FE guide: `docs/fe-integration-guide-business.md`. Everything behind flags.
+
+- [x] B1 models, migration, flags, officer id encryption (#153, merged 2026-12-11, `95504de`): seven tables (three append only), officer ids as ciphertext + blind index + last 4, receive only ledger, switches off with env stops; migration 202612250001
+- [x] B2 Anchor business client and fake (#155, stacked on #153, merged 2026-12-11, `b51a407`): interface + real client, tolerant parsers, mode/host guard, fake scripting every KYB outcome. Shapes from Anchor docs only (K6 open, not verified live)
+- [x] B3 business onboarding API (profile, officers, documents, submit) (#159, merged 2026-12-11, `0009b96`), FE guide + SOP; migration 202612250002
+- [x] B4 KYB with Anchor, webhook routing by customer type, KYB sweeper (#161, stacked on #159, merged 2026-12-11, `f7e130e`): send claim, no double create, GET-confirmed status, awaiting documents upload path, 15 min sweep; migration 202612250003
+- [x] B5 admin review API + permissions (claim, request changes, reject, approve via Celery, audited downloads, masked officer ids) (#165, stacked on #161, head 7890b9cf, Opus fixed, merged 2026-12-11, `34cb26b`); migration 202612250004
+- [ ] B6 AML additions (started 2026-12-11 in a builder session; the 2026-12-10 line "B6 not started, waits for Adebayo" is superseded)
+- [ ] B7 business account opening and ledger (started 2026-12-11)
+- [ ] B8 merchant QR and paying a business (started 2026-12-11)
+- [ ] B9 admin console screens (marketing repo), not started
+- [ ] B10 staging proof, captures, FE guide, SOP, not started
 
 ## 🟨 Anchor BaaS phase 7, Paystack migration and production cut-over (PRs open 2026-12-10: #80 rollout gate, #81 migration; not merged), production unchanged
 
@@ -272,6 +377,7 @@ Plan: `docs/superpowers/plans/2026-12-04-anchor-phase4-money-out.md` (approved 2
 - [x] Task 7 card top up off for `anchor` wallets (409 + L2 guard), reconciler skips in-flight `sending`, admin outbox list + retry (Opus reviewed)
 - [x] Whole-branch Opus review + one fix wave (outbox-paused alert, honest in-flight 409, reversed late debits, reconcile skips only `sending`)
 - [x] PR CI green and merged by the lead on Adebayo's word (#71, merge `4bf8d4f`, 2026-12-03)
+- [x] Anchor debit re-checks the tx is still pending under a row lock before sending (PR #160 `fix/anchor-debit-pending-recheck`, merged 2026-12-10, `fe6a06b`, Opus approved; SOP `docs/sop/2026-12-10-anchor-debit-pending-recheck.md`); on staging, production pending
 - [x] Task 11 staging captures [P-01] to [P-20] + FE guide `docs/fe-integration-guide-anchor-money-out.md` (live only, gaps labelled; 2026-12-03)
 - [ ] Not verified live (needs approval or a setup): gift card purchase from Anchor (user 1 holds ₦300, cheapest card ₦16,995), `ACCOUNT_FROZEN` (freeze a test user), `PAYMENTS_UNAVAILABLE`, rewards/clawbacks, refund `processing` state
 - [ ] Ops script polish: longer id tails, no `PYTHONPATH` footgun
@@ -472,7 +578,8 @@ Auth: opaque admin session cookie (`require_admin`) + double-submit CSRF
   - [x] Root cause: register committed the user, then the email send raised (500); retries hit 409 USER_ALREADY_EXISTS (staging request `cf9ab1afc12c48f4a80ce8925cd3fcb6`)
   - [x] Tests (13 new, written failing first) + 11 live captures; SOP `2026-12-10-register-otp-send-failure.md`; FE guide `fe-integration-guide-register-otp-send.md`
   - [x] `.test` email refusal checked: intended (EmailStr special-use domains, 422)
-  - [ ] PR to develop, CI green, merge, staging retry check
+  - [x] PR #162 to develop, CI green, merged 2026-12-10 (`2fb91e7`); on staging, production pending
+  - [ ] Staging retry check
   - [ ] Mobile: keep the form filled on 503; countdown on `email_otp_sent: false`
   - [x] Opus review: merge as is; Low 1 (409 timing) fixed with a dummy verify, Low 3 wording corrected
   - [ ] Low 2 follow-up: keep the OTP row on an ambiguous provider error (timeout), delete only on a clear rejection
@@ -528,10 +635,21 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
 - [x] Timpbills absorbs Paystack card funding fee; N100 server minimum (2026-09-15, prod)
   - [x] SOP `2026-09-15-absorb-paystack-card-funding-fee.md`; FE guide `fe-integration-guide-wallet-funding.md`
 
-## Backlog / upcoming (admin console)
+## Backlog / upcoming
 
+Admin console:
 - [ ] Admin action audit trail (a non-tx audit surface; name/email/phone edits
       currently log-only, no persisted row).
+
+Added 2026-12-11 (identified, not started):
+- [ ] Production backend release of everything merged since `0b33a6f` (production still on the 2026-11-18 release; develop `6a1dbd38`, alembic head 202612250004), on Adebayo's word; re-ship the marketing admin console with it
+- [ ] Business B9 admin console screens and B10 staging proof (see "Business customers framework")
+- [ ] AML Tasks 7 to 14 and FE-3 to FE-6 (see "AML controls and admin back-office")
+- [ ] Scan to pay: mobile scanner, request screen with polling, business settings, reset warnings; marketing `/pay/[code]` landing page and app links (`feature/pay-qr-landing`)
+- [ ] Scan to pay later phases: registered businesses (CAC, KYB; AML N21) and NQR interop
+- [ ] Savings pockets P6 mobile screens and P7 staging proof
+- [ ] Cashback C5 app Earn tab at handoff parity
+- [ ] Virtual cards C9 mobile screens, C10 flag on staging, C11 sandbox proof (after Anchor A2)
 
 ## Deferred follow-ups
 
@@ -556,6 +674,33 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
 - [x] Stamp `tokens_revoked_at` in the refresh-token-replay paths (same PR)
 - [x] Boot-time "missing key" validation for `TERMII_API_KEY` / `RESEND_API_KEY` (PR 3, 2026-12-09; prod `.env` must have both before release);
       consolidate per-factory `_FAKE_ELIGIBLE_ENVS` onto `app.core.config.FAKE_ELIGIBLE_ENVS`.
+
+Added 2026-12-11 from the 2026-12-09 to 12-11 merges:
+
+AML 6b (PR #145):
+- [ ] Mobile reads `available_balance` + `amount_on_hold`
+- [ ] Task 7 registers hold rules
+- [ ] No auto-expiry on pending holds
+- [ ] Paystack bill gate order (Low)
+
+Virtual cards:
+- [ ] GET /wallet `available_balance` must subtract unmirrored in-flight outbound (capture 37: shows 9,000, spendable 6,000). Spend paths already enforce
+- [ ] C9: inbound credit cap must include card balance (tier cap is wallet + card)
+
+Cashback and Earn:
+- [ ] Switch on C4's "Create a savings pocket" Earn task now pockets is merged (product call, needs `POCKETS_ENABLED` on)
+- [ ] Make EARN_* / REFERRAL_* AppSettings editable from the admin console (EDITABLE_SETTINGS)
+- [ ] (Anchor, Opus) re-check spendable in `_settle_clawback_locked` to close the purchase vs clawback race window (today a mismatch goes to the forced mirror path + ops alert)
+- [ ] A clawback that stays short never escalates (hourly warning only); the referral sweep has the same unlimited-retry pattern; the shared Anchor completion debit skips the hold check (pre-existing, all staged debits)
+
+Scan to pay:
+- [ ] Postgres test of two concurrent claims, if CI gains a Postgres job
+- [ ] Admin UI for the business name history (`qr_business_name_events`); review queue for new names if the block list proves thin
+
+Process (lead):
+- [ ] `queue.sh --delete-branch` closed stacked child #167 (GitHub closes PRs whose base branch is deleted). Before deleting a merged branch, retarget its open children to `develop`; retargeting alone does not start CI (close and reopen does)
+- [x] PROD admin console login crash (marketing `main` FE-0 to FE-2 needed the backend AML admin API, not yet in production): reverted 2026-12-11 (marketing PR #8); re-ship with the backend production release
+- [ ] Marketing `main` auto-deploys production on Vercel; admin console FE work that needs unreleased backend goes to marketing `develop` (staging.timpbills.com) until the backend release
 
 ## 🟨 UI redesign backend gaps, account limits (`feature/ui-account-limits`, 2026-12-09; ledger `timp/docs/ledgers/2026-12-10-ui-redesign/backend-gaps.md`)
 
