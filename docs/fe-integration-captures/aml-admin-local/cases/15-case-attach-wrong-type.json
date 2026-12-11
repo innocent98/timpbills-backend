@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/aml/cases/439b8dfe-3039-4e7e-b503-4d014be17955/attachments",
+    "body": {
+      "file": "<image/png, 18 bytes, multipart field file>"
+    }
+  },
+  "response": {
+    "status": 415,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "79459dedf8ca49f5a96006f3b271cf1e",
+      "error": {
+        "code": "ATTACHMENT_TYPE_NOT_ALLOWED",
+        "message": "Upload a PDF, PNG or JPG file.",
+        "details": {
+          "allowed": [
+            "application/pdf",
+            "image/png",
+            "image/jpeg"
+          ]
+        }
+      }
+    }
+  }
+}

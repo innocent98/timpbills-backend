@@ -1,0 +1,63 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/aml/cases",
+    "body": {
+      "user_id": "f3dcebb8-9a2a-409a-9e73-d3e4dfd761e8",
+      "source": "law_enforcement"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "5c4c6293-070c-48f8-8f55-7dcf3e7cc9b4",
+        "case_number": "AML-2026-0002",
+        "user_id": "f3dcebb8-9a2a-409a-9e73-d3e4dfd761e8",
+        "status": "open",
+        "priority": "medium",
+        "source": "law_enforcement",
+        "assigned_to": "5400e5d3-9bf9-48d0-850c-71efff68c239",
+        "opened_by": "5400e5d3-9bf9-48d0-850c-71efff68c239",
+        "sla_due_at": "2026-12-16T13:16:22.207527+00:00",
+        "decision": null,
+        "decided_at": null,
+        "suspicion_formed_at": null,
+        "str_due_at": null,
+        "str_reference": null,
+        "str_filed_at": null,
+        "created_at": "2026-12-11T13:16:22.207527+00:00",
+        "updated_at": "2026-12-11T13:16:22.207527+00:00",
+        "closed_at": null,
+        "decision_reason": null,
+        "decided_by": null,
+        "decision_approval_id": null,
+        "retain_until": null,
+        "customer": {
+          "id": "f3dcebb8-9a2a-409a-9e73-d3e4dfd761e8",
+          "full_name": "Ben Placeholder",
+          "kyc_level": "tier_2",
+          "access_state": "active",
+          "aml_risk_rating": "low"
+        },
+        "links": [],
+        "notes": [],
+        "attachments": [],
+        "events": [
+          {
+            "kind": "opened",
+            "actor_id": "5400e5d3-9bf9-48d0-850c-71efff68c239",
+            "detail": {
+              "source": "law_enforcement",
+              "priority": "medium"
+            },
+            "created_at": "2026-12-11T13:16:22.209431+00:00"
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "3701eb2bdb5047e3a1656807a2c4c3c7"
+    }
+  }
+}

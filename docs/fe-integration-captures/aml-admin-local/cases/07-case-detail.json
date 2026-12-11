@@ -1,0 +1,92 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/aml/cases/439b8dfe-3039-4e7e-b503-4d014be17955",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "439b8dfe-3039-4e7e-b503-4d014be17955",
+        "case_number": "AML-2026-0001",
+        "user_id": "88f04b71-12a8-41b6-8d52-a4eac4b31a09",
+        "status": "open",
+        "priority": "high",
+        "source": "alert",
+        "assigned_to": "5400e5d3-9bf9-48d0-850c-71efff68c239",
+        "opened_by": "5400e5d3-9bf9-48d0-850c-71efff68c239",
+        "sla_due_at": "2026-12-14T13:16:21.849306+00:00",
+        "decision": null,
+        "decided_at": null,
+        "suspicion_formed_at": null,
+        "str_due_at": null,
+        "str_reference": null,
+        "str_filed_at": null,
+        "created_at": "2026-12-11T13:16:21.849306+00:00",
+        "updated_at": "2026-12-11T13:16:21.849306+00:00",
+        "closed_at": null,
+        "decision_reason": null,
+        "decided_by": null,
+        "decision_approval_id": null,
+        "retain_until": null,
+        "customer": {
+          "id": "88f04b71-12a8-41b6-8d52-a4eac4b31a09",
+          "full_name": "Ada Placeholder",
+          "kyc_level": "tier_2",
+          "access_state": "active",
+          "aml_risk_rating": "low"
+        },
+        "links": [
+          {
+            "id": "9286c741-0166-486f-ab64-17183cdfa148",
+            "link_type": "alert",
+            "target_id": "413dab07-c677-404b-96bf-dc744ce73119",
+            "added_by": "5400e5d3-9bf9-48d0-850c-71efff68c239",
+            "created_at": "2026-12-11T13:16:21.856102+00:00"
+          }
+        ],
+        "notes": [
+          {
+            "id": "b057200b-b613-470e-8d38-bb59bc6d50a2",
+            "author_id": "5400e5d3-9bf9-48d0-850c-71efff68c239",
+            "body": "Screening match on the customer, opened for review",
+            "created_at": "2026-12-11T13:16:21.859531+00:00"
+          }
+        ],
+        "attachments": [],
+        "events": [
+          {
+            "kind": "opened",
+            "actor_id": "5400e5d3-9bf9-48d0-850c-71efff68c239",
+            "detail": {
+              "source": "alert",
+              "priority": "high"
+            },
+            "created_at": "2026-12-11T13:16:21.853676+00:00"
+          },
+          {
+            "kind": "linked",
+            "actor_id": "5400e5d3-9bf9-48d0-850c-71efff68c239",
+            "detail": {
+              "link_type": "alert",
+              "target_id": "413dab07-c677-404b-96bf-dc744ce73119"
+            },
+            "created_at": "2026-12-11T13:16:21.859498+00:00"
+          },
+          {
+            "kind": "note",
+            "actor_id": "5400e5d3-9bf9-48d0-850c-71efff68c239",
+            "detail": {
+              "note_id": "b057200b-b613-470e-8d38-bb59bc6d50a2"
+            },
+            "created_at": "2026-12-11T13:16:21.863967+00:00"
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "b2111eeebae548d39472cfa976a34743"
+    }
+  }
+}

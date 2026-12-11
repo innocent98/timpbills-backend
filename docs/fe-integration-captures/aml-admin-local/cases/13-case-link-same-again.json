@@ -1,0 +1,23 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/aml/cases/439b8dfe-3039-4e7e-b503-4d014be17955/links",
+    "body": {
+      "link_type": "alert",
+      "target_id": "0f216d93-7116-45ab-a922-d5dcce2be434"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "172b9b84451345a6880632fa8897d2e9",
+      "error": {
+        "code": "CASE_LINK_EXISTS",
+        "message": "That is already linked to this case.",
+        "details": null
+      }
+    }
+  }
+}

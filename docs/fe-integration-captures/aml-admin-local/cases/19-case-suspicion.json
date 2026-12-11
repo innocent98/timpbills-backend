@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/aml/cases/439b8dfe-3039-4e7e-b503-4d014be17955/suspicion",
+    "body": {
+      "reason": "Funds pass straight through to new accounts"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "439b8dfe-3039-4e7e-b503-4d014be17955",
+        "case_number": "AML-2026-0001",
+        "user_id": "88f04b71-12a8-41b6-8d52-a4eac4b31a09",
+        "status": "investigating",
+        "priority": "high",
+        "source": "alert",
+        "assigned_to": "5400e5d3-9bf9-48d0-850c-71efff68c239",
+        "opened_by": "5400e5d3-9bf9-48d0-850c-71efff68c239",
+        "sla_due_at": "2026-12-14T13:16:21.849306+00:00",
+        "decision": null,
+        "decided_at": null,
+        "suspicion_formed_at": "2026-12-11T13:16:22.040608+00:00",
+        "str_due_at": "2026-12-12T13:16:22.040608+00:00",
+        "str_reference": null,
+        "str_filed_at": null,
+        "created_at": "2026-12-11T13:16:21.849306+00:00",
+        "updated_at": "2026-12-11T13:16:22.040608+00:00",
+        "closed_at": null
+      },
+      "error": null,
+      "request_id": "0d3dac023d3e42c39fc44cea02f2bbeb"
+    }
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/aml/users/88f04b71-12a8-41b6-8d52-a4eac4b31a09/risk",
+    "body": {
+      "rating": "medium",
+      "reason": "Account reviewed, activity normal now"
+    }
+  },
+  "response": {
+    "status": 202,
+    "body": {
+      "success": true,
+      "data": {
+        "approval_required": true,
+        "approval": {
+          "id": "468a7c70-6a78-4de9-a62c-8d0c2116f5fe",
+          "action_type": "user.risk_lower",
+          "summary": {
+            "user_id": "88f04b71-12a8-41b6-8d52-a4eac4b31a09",
+            "to_rating": "medium"
+          },
+          "redacted": false,
+          "status": "pending",
+          "reason": "Account reviewed, activity normal now",
+          "requested_by": {
+            "id": "5400e5d3-9bf9-48d0-850c-71efff68c239",
+            "email": "compliance@cases.example.com",
+            "full_name": "Compliance Capture"
+          },
+          "requested_at": "2026-12-11T13:16:22.290673+00:00",
+          "expires_at": "2026-12-12T13:16:22.290673+00:00",
+          "decided_by": null,
+          "decided_at": null,
+          "decision_reason": null,
+          "self_approved": false,
+          "executed_at": null,
+          "you_can_approve": false,
+          "you_can_reject": true
+        }
+      },
+      "error": null,
+      "request_id": "20b0cbb434dd49c894d79d1f5591fa7e"
+    }
+  }
+}

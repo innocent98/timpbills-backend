@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/aml/cases/439b8dfe-3039-4e7e-b503-4d014be17955/notes",
+    "body": {
+      "body": "Called the bank: the sender account is a known mule."
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "b27c698a-a731-4cfd-af5d-868c129528fa",
+        "case_id": "439b8dfe-3039-4e7e-b503-4d014be17955",
+        "author_id": "5400e5d3-9bf9-48d0-850c-71efff68c239",
+        "body": "Called the bank: the sender account is a known mule.",
+        "created_at": "2026-12-11T13:16:21.948224+00:00"
+      },
+      "error": null,
+      "request_id": "511815ff3acf4efabfe9e42c27f280e3"
+    }
+  }
+}

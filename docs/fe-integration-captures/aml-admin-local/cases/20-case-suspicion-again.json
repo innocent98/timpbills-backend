@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/aml/cases/439b8dfe-3039-4e7e-b503-4d014be17955/suspicion",
+    "body": {
+      "reason": "Funds pass straight through to new accounts"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "fdb5c6bab7ce4d88b2cd3e6bdb3a7e7f",
+      "error": {
+        "code": "SUSPICION_ALREADY_FORMED",
+        "message": "The STR clock has already started.",
+        "details": {
+          "suspicion_formed_at": "2026-12-11T13:16:22.040608+00:00"
+        }
+      }
+    }
+  }
+}
