@@ -15,6 +15,7 @@ from app.middleware.body_size_limit import BodySizeLimitMiddleware
 from app.middleware.error_handler import install_error_handlers
 from app.middleware.request_context import RequestContextMiddleware
 from app.middleware.request_id import RequestIdMiddleware
+from app.middleware.step_up_token import StepUpTokenMiddleware
 
 # Sentry must init before FastAPI so its integrations can wrap ASGI lifecycle.
 setup_sentry()
@@ -63,6 +64,8 @@ app.add_middleware(RequestContextMiddleware)
 # Masks customer contact details in admin responses for roles without
 # users.view (reads the role require_admin records in request.state).
 app.add_middleware(AdminContactMaskMiddleware)
+# N18: X-Step-Up-Token for the transaction gate, on every money rail.
+app.add_middleware(StepUpTokenMiddleware)
 # Business B3: refuse an oversized document upload before it is spooled.
 app.add_middleware(BodySizeLimitMiddleware)
 

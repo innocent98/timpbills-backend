@@ -1,0 +1,23 @@
+{
+  "note": "Resend while the email provider fails.",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/auth/email/resend",
+    "body": {
+      "email": "resendfail.user@example.com"
+    }
+  },
+  "response": {
+    "status": 503,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "OTP_SEND_FAILED",
+        "message": "We could not send your verification code. Please try again.",
+        "details": null
+      },
+      "request_id": "534f46bdee5043d0b429f9c040cec56f"
+    }
+  }
+}

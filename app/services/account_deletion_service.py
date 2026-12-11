@@ -11,7 +11,10 @@ from app.db.models._enums import UserAccessState
 from app.db.models.user import User
 from app.db.models.wallet import Wallet
 from app.services.biometric_revocation import delete_biometric_key
+from app.services.card_terminate_service import check_card_for_deletion, close_for_deletion
+from app.services.card_terminate_service import enqueue_step as enqueue_card_close
 from app.services.notification_service import NotificationEvent
+from app.services.pocket_service import close_empty_pockets
 from app.services.token_store import TokenStore
 from app.services.user_access_errors import ensure_can_sign_in
 from app.utils.email import normalize_email
@@ -19,6 +22,13 @@ from app.utils.phone import InvalidPhoneFormat, normalize_to_e164
 from app.workers.tasks.notification_tasks import dispatch_delay
 
 GRACE_DAYS = 30
+# Virtual cards (plan 4.5): the answers for a card that blocks the deletion.
+CARD_DELETION_ERRORS = {
+    "CARD_NOT_EMPTY": (
+        "Move the money on your virtual card to your balance before deleting your account."
+    ),
+    "CARD_BUSY": "Your virtual card is busy. Please try again in a few minutes.",
+}
 
 
 def _ensure_aware_utc(dt: datetime) -> datetime:
@@ -80,6 +90,25 @@ class AccountDeletionService:
         if user.access_state != UserAccessState.active:
             raise ValueError("ACCOUNT_RESTRICTED")
 
+        # Read the card at Anchor before taking any lock (an HTTP call). It
+        # commits, so everything above is re-checked under the user row lock.
+        await check_card_for_deletion(self._db, user.id)
+        user = (
+            self._db.query(User)
+            .filter(User.id == user.id)
+            .with_for_update()
+            .populate_existing()
+            .one()
+        )
+        if user.anonymized_at is not None:
+            raise ValueError("ALREADY_ANONYMIZED")
+        if user.deleted_at is not None:
+            self._db.rollback()
+            return _ensure_aware_utc(user.deleted_at) + timedelta(days=GRACE_DAYS)
+        ensure_can_sign_in(user)
+        if user.access_state != UserAccessState.active:
+            raise ValueError("ACCOUNT_RESTRICTED")
+
         wallet = (
             self._db.query(Wallet)
             .filter(Wallet.user_id == user.id)
@@ -90,6 +119,14 @@ class AccountDeletionService:
             raise ValueError("WALLET_NOT_EMPTY")
 
         now = datetime.now(UTC)
+        # Virtual cards plan 4.5: a card holding money refuses the deletion
+        # (CARD_NOT_EMPTY, or CARD_BUSY while it is being made or closed); an
+        # empty card starts closing at Anchor in the same commit.
+        closing_card = close_for_deletion(self._db, user.id, now)
+        # Savings pockets live inside the balance, so an empty balance means
+        # empty pockets: close them in this transaction (pockets plan 4.3,
+        # path 6). A cancelled deletion does not reopen them; they were empty.
+        close_empty_pockets(self._db, user.id, now=now)
         user.is_active = False
         user.deleted_at = now
         user.tokens_revoked_at = now
@@ -97,6 +134,8 @@ class AccountDeletionService:
         delete_biometric_key(self._db, user.id)
         self._db.commit()
 
+        if closing_card is not None:
+            enqueue_card_close(closing_card)
         await self._token_store.revoke_all(user_id=str(user.id))
 
         scheduled = now + timedelta(days=GRACE_DAYS)

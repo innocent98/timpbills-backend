@@ -437,3 +437,78 @@ async def test_restricted_user_cannot_send_to_bank(client, db_session):
     r = await client.post(URL, json=_body(ref), headers=_hdrs(headers, pin))
     assert r.status_code == 423 and _err(r)["code"] == "ACCOUNT_RESTRICTED", r.text
     assert _wallet_balance(db_session, sender) == before
+
+
+# ── AML Task 6b: a held send over HTTP (backend-gaps 20.1) ──────────────────
+
+
+def _comp(db):
+    from app.core.security import hash_password
+    from app.db.models.admin_user import AdminRole, AdminUser
+
+    a = AdminUser(email="comp@example.com", password_hash=hash_password("pw"),
+                  full_name="Comp", role=AdminRole.compliance)
+    db.add(a)
+    db.commit()
+    return a
+
+
+@pytest.mark.asyncio
+async def test_held_send_423_same_reference_on_resend_then_release(client, db_session, monkeypatch):
+    from app.db.models.transaction_hold import TransactionHold
+    from app.services import transaction_gate as gate_mod
+    from app.services.payment_hold_service import PaymentHoldService
+
+    monkeypatch.setattr(gate_mod, "_alert", lambda *a, **k: None)
+    monkeypatch.setattr(gate_mod, "_notify_user", lambda *a, **k: None)
+    sender, headers, pin = await _setup(client, db_session)
+    comp = _comp(db_session)
+    PaymentHoldService.place_review(db_session, actor=comp, user_id=sender.id, min_amount=None,
+                                    reason_code="fraud_suspected", note=None)
+    db_session.commit()
+    ref = _ben(db_session, client, sender)
+    first = await client.post(URL, json=_body(ref), headers=_hdrs(headers, pin))
+    assert first.status_code == 423, first.text
+    err = _err(first)
+    assert err["code"] == "TRANSFER_UNDER_REVIEW"
+    assert set(err["details"]) == {"reference", "status", "amount", "created_at"}
+    assert err["details"]["status"] == "under_review" and err["details"]["amount"] == "1000.00"
+    print("HELD_423_JSON", json.dumps(first.json()))
+    # resend with a NEW idempotency key: the same held payment, never a second
+    second = await client.post(URL, json=_body(ref), headers=_hdrs(headers, pin))
+    assert second.status_code == 423
+    assert _err(second)["details"]["reference"] == err["details"]["reference"]
+    assert db_session.query(TransactionHold).count() == 1
+    assert db_session.query(AnchorNipTransfer).count() == 0
+    assert _wallet_balance(db_session, sender) == Decimal("100000.00")
+
+    PaymentHoldService.release(db_session, actor=comp, ref=err["details"]["reference"],
+                               reason="customer confirmed")
+    db_session.commit()
+    ok = await client.post(URL, json=_body(ref), headers=_hdrs(headers, pin))
+    assert ok.status_code == 200, ok.text
+    assert _wallet_balance(db_session, sender) == Decimal("99000.00")
+
+
+@pytest.mark.asyncio
+async def test_wallet_shows_available_balance_and_neutral_hold(client, db_session):
+    from app.services.wallet_hold_service import WalletHoldService
+
+    sender, headers, _pin = await _setup(client, db_session)
+    comp = _comp(db_session)
+    WalletHoldService.place(db_session, actor=comp, user_id=sender.id, amount="2500.00",
+                            reason_code="transfer_recall", note="disputed")
+    WalletHoldService.place(db_session, actor=comp, user_id=sender.id, amount="500.00",
+                            reason_code="law_enforcement_request", note="order",
+                            notify=False, notify_off_reason="court order, do not disclose")
+    db_session.commit()
+    r = await client.get("/api/v1/wallet", headers=headers)
+    data = r.json()["data"]
+    assert data["balance"] == "100000.00"
+    # the silent hold is in neither field (it must not be inferable, N5) ...
+    assert data["available_balance"] == "97500.00"
+    assert data["amount_on_hold"] == "2500.00"
+    # ... but it is still enforced: spending into it gets the plain 402
+    preview = await client.post(PREVIEW_URL, json=_body(_ben(db_session, client, sender),
+                                                       amount="97000.01"), headers=headers)
+    assert preview.status_code == 402 and _err(preview)["code"] == "INSUFFICIENT_BALANCE"

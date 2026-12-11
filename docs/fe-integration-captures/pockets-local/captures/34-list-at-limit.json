@@ -1,0 +1,172 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/pockets",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.3.0+20",
+      "X-App-Platform": "ios"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "enabled": true,
+        "total_saved": "3000.00",
+        "available_balance": "3000.00",
+        "pocket_count": 10,
+        "max_pockets": 10,
+        "can_create": false,
+        "min_deposit": "100.00",
+        "min_target": "1000.00",
+        "pockets": [
+          {
+            "id": "7987c68f-b6b0-4de0-b04c-af6b717ec5f9",
+            "name": "New phone",
+            "colour": "pink",
+            "colour_hex": "#C11574",
+            "balance": "3000.00",
+            "target_amount": "3000.00",
+            "progress_percent": 100,
+            "left_to_save": "0.00",
+            "goal_reached": true,
+            "goal_reached_at": "2026-12-10T09:32:09.137369+00:00",
+            "status": "open",
+            "created_at": "2026-12-10T09:32:09.106943+00:00"
+          },
+          {
+            "id": "b3fbff64-190b-457e-9caf-ba0b43fc71ad",
+            "name": "Goal 2",
+            "colour": "ink",
+            "colour_hex": "#1D2939",
+            "balance": "0.00",
+            "target_amount": "2000.00",
+            "progress_percent": 0,
+            "left_to_save": "2000.00",
+            "goal_reached": false,
+            "goal_reached_at": null,
+            "status": "open",
+            "created_at": "2026-12-10T09:32:09.629722+00:00"
+          },
+          {
+            "id": "92d7da01-f190-4a1b-91b6-70852aa90433",
+            "name": "Goal 3",
+            "colour": "ink",
+            "colour_hex": "#1D2939",
+            "balance": "0.00",
+            "target_amount": "2000.00",
+            "progress_percent": 0,
+            "left_to_save": "2000.00",
+            "goal_reached": false,
+            "goal_reached_at": null,
+            "status": "open",
+            "created_at": "2026-12-10T09:32:09.645314+00:00"
+          },
+          {
+            "id": "f3e56bac-375a-4e53-821c-8f2ee89ae70d",
+            "name": "Goal 4",
+            "colour": "ink",
+            "colour_hex": "#1D2939",
+            "balance": "0.00",
+            "target_amount": "2000.00",
+            "progress_percent": 0,
+            "left_to_save": "2000.00",
+            "goal_reached": false,
+            "goal_reached_at": null,
+            "status": "open",
+            "created_at": "2026-12-10T09:32:09.659040+00:00"
+          },
+          {
+            "id": "bebca576-baa2-43ea-97fe-81f3e709b090",
+            "name": "Goal 5",
+            "colour": "ink",
+            "colour_hex": "#1D2939",
+            "balance": "0.00",
+            "target_amount": "2000.00",
+            "progress_percent": 0,
+            "left_to_save": "2000.00",
+            "goal_reached": false,
+            "goal_reached_at": null,
+            "status": "open",
+            "created_at": "2026-12-10T09:32:09.674075+00:00"
+          },
+          {
+            "id": "a456adef-be1d-4756-96ba-4550e303ba6e",
+            "name": "Goal 6",
+            "colour": "ink",
+            "colour_hex": "#1D2939",
+            "balance": "0.00",
+            "target_amount": "2000.00",
+            "progress_percent": 0,
+            "left_to_save": "2000.00",
+            "goal_reached": false,
+            "goal_reached_at": null,
+            "status": "open",
+            "created_at": "2026-12-10T09:32:09.690643+00:00"
+          },
+          {
+            "id": "f119b459-df56-429e-8738-5f7ea7570b71",
+            "name": "Goal 7",
+            "colour": "ink",
+            "colour_hex": "#1D2939",
+            "balance": "0.00",
+            "target_amount": "2000.00",
+            "progress_percent": 0,
+            "left_to_save": "2000.00",
+            "goal_reached": false,
+            "goal_reached_at": null,
+            "status": "open",
+            "created_at": "2026-12-10T09:32:09.703652+00:00"
+          },
+          {
+            "id": "c1457cb6-7a1f-486f-a515-3c80e358de9c",
+            "name": "Goal 8",
+            "colour": "ink",
+            "colour_hex": "#1D2939",
+            "balance": "0.00",
+            "target_amount": "2000.00",
+            "progress_percent": 0,
+            "left_to_save": "2000.00",
+            "goal_reached": false,
+            "goal_reached_at": null,
+            "status": "open",
+            "created_at": "2026-12-10T09:32:09.719914+00:00"
+          },
+          {
+            "id": "6df1f830-bf1b-4953-82ed-418bd0983192",
+            "name": "Goal 9",
+            "colour": "ink",
+            "colour_hex": "#1D2939",
+            "balance": "0.00",
+            "target_amount": "2000.00",
+            "progress_percent": 0,
+            "left_to_save": "2000.00",
+            "goal_reached": false,
+            "goal_reached_at": null,
+            "status": "open",
+            "created_at": "2026-12-10T09:32:09.736234+00:00"
+          },
+          {
+            "id": "5bd31c72-6074-4c11-b707-24aafabb7a8c",
+            "name": "Goal 10",
+            "colour": "amber",
+            "colour_hex": "#B54708",
+            "balance": "0.00",
+            "target_amount": "2000.00",
+            "progress_percent": 0,
+            "left_to_save": "2000.00",
+            "goal_reached": false,
+            "goal_reached_at": null,
+            "status": "open",
+            "created_at": "2026-12-10T09:32:09.756755+00:00"
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "eac3a6f15af64a4d8f5ef992f8c2cede"
+    }
+  }
+}

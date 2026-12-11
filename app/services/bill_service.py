@@ -90,6 +90,7 @@ from app.integrations.vtpass.schemas import (
     ServiceCatalog,
     SmartcardValidation,
 )
+from app.services import transaction_facts_service as facts
 from app.services.anchor_money_errors import (
     AccountFrozen,
     BalanceMoving,
@@ -140,6 +141,7 @@ from app.services.notification_service import (
     build_bill_context,
 )
 from app.services.refund_router import credit_refund_ex
+from app.services.transaction_gate import TransactionGate
 from app.services.transaction_service import TransactionService
 from app.services.wallet_service import (
     InsufficientBalance,
@@ -1737,6 +1739,15 @@ class BillService:
                 raise PaymentsUnavailable("unknown user")
             anchor.guard_enabled(owner)
 
+        # AML 6b: the transaction gate runs before the tx row exists, so a
+        # held purchase leaves nothing behind (no row, no debit). Stored
+        # restrictions and wallet holds stay with the spend lock and the
+        # available-balance checks of the debit itself.
+        TransactionGate(self._db).enforce(
+            user_id=user_id, rail=tx_type.value, amount=amount,
+            counterparty_key=facts.bill_key(tx_type, meta),
+        )
+
         # 1. Create the tx (pending). Commits immediately. ``amount`` is the
         # full debit; ``fee`` is the part of it the provider never sees.
         tx = self._tx.create(
@@ -1771,7 +1782,9 @@ class BillService:
 
             # 2. Debit wallet. Atomic + row-locked. Raises InsufficientBalance.
             try:
-                self._wallet.debit(user_id=user_id, amount=amount, paystack_rail_only=True)
+                self._wallet.debit(
+                    user_id=user_id, amount=amount, paystack_rail_only=True, respect_holds=True
+                )
             except WalletSpendLocked:
                 # Lost a race with the balance migration after the gate above.
                 self._tx.transition(
@@ -2003,6 +2016,9 @@ class BillService:
             # for the cap path. attempt_credit itself is idempotent on the
             # referee_user_id row (status != pending → early return).
             _maybe_credit_referral(db=self._db, tx=tx, amount=amount)
+            # Earn (plan 8, C2): put this bill's cashback in the user's pot.
+            # After the success commit, best effort, idempotent per bill.
+            _maybe_accrue_cashback(db=self._db, tx=tx)
             return BillResult(tx=tx, response=result)
 
         if tx.type in SOGO_TX_TYPES and result.status == BillDeliveryStatus.pending:
@@ -2255,6 +2271,27 @@ def _persist_delivered_items(
         tx.meta = {**meta, **update}
 
 
+# ── Cashback hook (plan section 8, C2) ──────────────────────────────────
+
+
+def _maybe_accrue_cashback(*, db: Session, tx: Transaction) -> None:
+    """Accrue cashback for a bill that just succeeded. Never raises: the bill is
+    final and committed, so an Earn fault must not turn it into a 500 (the
+    client would retry a paid purchase). A missed accrual is logged with the
+    reference so ops can replay it; ``accrue`` is idempotent."""
+    from app.services.cashback_service import CashbackService  # noqa: PLC0415
+
+    if not settings.CASHBACK_ENABLED:
+        return
+    try:
+        CashbackService(db).accrue(tx)
+    except Exception as exc:  # noqa: BLE001
+        db.rollback()
+        log.error(
+            "cashback: accrue failed tx=%s err=%s", tx.reference, type(exc).__name__,
+        )
+
+
 # ── Referral hook (Sprint 5b/B3) ────────────────────────────────────────
 
 
@@ -2291,6 +2328,11 @@ def _maybe_credit_referral(
             return
 
         settings_svc = AppSettingService(db=db, ttl_seconds=0)
+        # Earn C4: with the handoff's transfer rule only, a bill no longer
+        # qualifies a referral (the hourly Earn sweep credits on the transfer).
+        trigger = (settings_svc.get_str("REFERRAL_TRIGGER", default="bill") or "bill").lower()
+        if trigger == "transfer":
+            return
         # Spec default is 1000; missing → assume the canonical default
         # rather than raising. ops can override mid-flight without redeploy.
         min_naira = settings_svc.get_decimal(

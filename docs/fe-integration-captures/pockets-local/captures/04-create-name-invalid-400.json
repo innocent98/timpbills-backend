@@ -1,0 +1,30 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/pockets",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.3.0+20",
+      "X-App-Platform": "ios",
+      "Idempotency-Key": "<new uuid>"
+    },
+    "body": {
+      "name": "R",
+      "target_amount": "5000",
+      "colour": "green"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "POCKET_NAME_INVALID",
+        "message": "Give your pocket a name of 2 to 30 characters.",
+        "details": null
+      },
+      "request_id": "2b6a9661f49c4326bdbcca63d3241f16"
+    }
+  }
+}

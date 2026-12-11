@@ -1,0 +1,85 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor card client) by scripts/capture_cards.py. Not an Anchor sandbox or live capture. Tokens, PINs, signatures, seeded identity data, user ids and card ids are placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/admin/card-payment-reports?status=open",
+    "headers": {
+      "Cookie": "admin_session=PLACEHOLDER-ADMIN-SESSION; admin_csrf=PLACEHOLDER-CSRF",
+      "X-CSRF-Token": "PLACEHOLDER-CSRF"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "id": "08a62f69-316b-451f-b9e4-88b72ff86186",
+            "payment_id": "6605c870-2dc4-4869-afa7-d54265fcd56d",
+            "reason": "wrong_amount",
+            "note": null,
+            "status": "open",
+            "created_at": "2026-12-10T17:50:54.805572+00:00",
+            "user_id": "00000000-0000-0000-0000-u00000000018",
+            "card_id": "00000000-0000-0000-0000-c00000000015",
+            "resolution_note": null,
+            "admin_id": null,
+            "resolved_at": null,
+            "updated_at": "2026-12-10T17:50:54.805574+00:00",
+            "payment": {
+              "id": "6605c870-2dc4-4869-afa7-d54265fcd56d",
+              "status": "settled",
+              "amount": "1200.00",
+              "amount_settled": "1200.00",
+              "amount_refunded": null,
+              "amount_reversed": null,
+              "spent": "1200.00",
+              "currency": "NGN",
+              "merchant_name": "SPOTIFY",
+              "merchant_category_code": "5815",
+              "merchant_country": "NG",
+              "decline_reason": null,
+              "transaction_date": "2026-12-10T17:50:54.754873+00:00"
+            }
+          },
+          {
+            "id": "74236d96-b322-459c-a64e-6cf19e2f2fc6",
+            "payment_id": "6c599ee5-df1c-45a1-91e0-2b8f2ea2bf3a",
+            "reason": "not_recognised",
+            "note": "I did not make this payment",
+            "status": "open",
+            "created_at": "2026-12-10T17:50:54.767275+00:00",
+            "user_id": "00000000-0000-0000-0000-u00000000018",
+            "card_id": "00000000-0000-0000-0000-c00000000015",
+            "resolution_note": null,
+            "admin_id": null,
+            "resolved_at": null,
+            "updated_at": "2026-12-10T17:50:54.767277+00:00",
+            "payment": {
+              "id": "6c599ee5-df1c-45a1-91e0-2b8f2ea2bf3a",
+              "status": "settled",
+              "amount": "2500.00",
+              "amount_settled": "2500.00",
+              "amount_refunded": null,
+              "amount_reversed": null,
+              "spent": "2500.00",
+              "currency": "NGN",
+              "merchant_name": "NETFLIX.COM",
+              "merchant_category_code": "5815",
+              "merchant_country": "NG",
+              "decline_reason": null,
+              "transaction_date": "2026-12-10T17:50:54.748089+00:00"
+            }
+          }
+        ],
+        "total": 2,
+        "limit": 50,
+        "offset": 0
+      },
+      "error": null,
+      "request_id": "7cd8bca318034955b3723cd325bfe8e8"
+    }
+  }
+}

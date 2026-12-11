@@ -1,0 +1,60 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/pockets",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.3.0+20",
+      "X-App-Platform": "ios"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "enabled": true,
+        "total_saved": "8500.00",
+        "available_balance": "41500.00",
+        "pocket_count": 2,
+        "max_pockets": 10,
+        "can_create": true,
+        "min_deposit": "100.00",
+        "min_target": "1000.00",
+        "pockets": [
+          {
+            "id": "fdff4475-45de-4754-97f9-3570c9392a9a",
+            "name": "House rent",
+            "colour": "violet",
+            "colour_hex": "#5B3FE6",
+            "balance": "5000.00",
+            "target_amount": "100000.00",
+            "progress_percent": 5,
+            "left_to_save": "95000.00",
+            "goal_reached": false,
+            "goal_reached_at": null,
+            "status": "open",
+            "created_at": "2026-12-10T09:32:08.789572+00:00"
+          },
+          {
+            "id": "7987c68f-b6b0-4de0-b04c-af6b717ec5f9",
+            "name": "New phone",
+            "colour": "pink",
+            "colour_hex": "#C11574",
+            "balance": "3500.00",
+            "target_amount": "3000.00",
+            "progress_percent": 100,
+            "left_to_save": "0.00",
+            "goal_reached": true,
+            "goal_reached_at": "2026-12-10T09:32:09.137369+00:00",
+            "status": "open",
+            "created_at": "2026-12-10T09:32:09.106943+00:00"
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "8ea15fbd3f974ed798faabce1ad38844"
+    }
+  }
+}

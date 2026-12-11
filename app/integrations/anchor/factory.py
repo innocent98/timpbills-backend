@@ -1,6 +1,7 @@
 """DI-free Anchor client selection, same env-allowlist rule as sogo/factory.py."""
 
 from app.core.config import settings
+from app.integrations.anchor.cards import AnchorCardClient
 from app.integrations.anchor.client import AnchorClient
 from app.integrations.anchor.fake import FakeAnchorClient
 
@@ -32,6 +33,16 @@ def select_anchor_client() -> AnchorClient | FakeAnchorClient:
     if _is_fake_env():
         return _fake_singleton
     return AnchorClient()
+
+
+def select_anchor_card_client() -> AnchorCardClient | FakeAnchorClient:
+    """The card client. The fake is the same singleton as the money fake, so
+    funding a fake card takes money from the fake deposit account. Besides
+    the dev rule above, ``ANCHOR_CARDS_FAKE`` selects it on staging (settings
+    refuse that flag in production at boot)."""
+    if _is_fake_env() or settings.ANCHOR_CARDS_FAKE:
+        return _fake_singleton
+    return AnchorCardClient()
 
 
 def get_fake_anchor() -> FakeAnchorClient:

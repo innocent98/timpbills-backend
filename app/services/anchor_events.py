@@ -386,6 +386,12 @@ def handle_account_freeze_event(db: Session, payload: dict) -> None:
     check_anchor_freeze.delay(str(acct.user_id))
 
 
+def _card_handlers() -> dict:
+    from app.services.card_events import CARD_EVENT_HANDLERS  # noqa: PLC0415
+
+    return CARD_EVENT_HANDLERS
+
+
 EVENT_HANDLERS = {
     **dict.fromkeys(KYC_EVENT_TYPES, route_identification_event),
     **dict.fromkeys(DOCUMENT_EVENT_TYPES, route_document_event),
@@ -400,4 +406,5 @@ EVENT_HANDLERS = {
     NIP_TRANSFER_SUCCESSFUL_EVENT_TYPE: handle_nip_transfer,
     NIP_TRANSFER_FAILED_EVENT_TYPE: handle_nip_transfer,
     NIP_TRANSFER_REVERSED_EVENT_TYPE: handle_nip_transfer,
+    **_card_handlers(),
 }

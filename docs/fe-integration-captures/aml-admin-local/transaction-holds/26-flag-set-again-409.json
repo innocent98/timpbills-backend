@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/transactions/202612100948TMP97c274C0W5Q49FCQ/flag",
+    "headers": {
+      "X-CSRF-Token": "<csrf-token>"
+    },
+    "body": {
+      "flag_type": "suspicious",
+      "reason": "again"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "FLAG_ALREADY_ACTIVE",
+        "message": "This flag is already set.",
+        "details": {
+          "flag_id": "061a1902-ef37-4549-8a90-bba19a59efd8"
+        }
+      },
+      "request_id": "03ba152b824449b781c1d94658fc1b14"
+    }
+  }
+}

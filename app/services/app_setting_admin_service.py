@@ -124,6 +124,43 @@ EDITABLE_SETTINGS: dict[str, SettingSpec] = {
         "decimal", "20000000.00", "Business customers: most a business account may hold (NGN)",
         min=_MONEY_MIN, max=Decimal("100000000"),
     ),
+    # Virtual cards (plan 2026-12-10-virtual-cards, decisions C3, C5, C6). Read
+    # through ``card_settings``; a bad stored value falls back to the default.
+    "cards_enabled": SettingSpec(
+        "bool", "false", "Virtual cards are open to users (create, fund, reveal)",
+    ),
+    "card_creation_fee": SettingSpec(
+        "decimal", "1000.00", "One time fee to create a virtual card (NGN)",
+        min=Decimal("0"), max=Decimal("10000"),
+    ),
+    "card_monthly_funding_limit": SettingSpec(
+        "decimal", "200000.00", "Most a user can add to their card in a calendar month (NGN)",
+        min=Decimal("1000"), max=Decimal("5000000"),
+    ),
+    "card_min_funding": SettingSpec(
+        "decimal", "100.00", "Smallest amount a user can add to their card (NGN)",
+        min=Decimal("100"), max=Decimal("10000"),
+        ordered=(("card_monthly_funding_limit", "le"),),
+    ),
+    "card_min_tier": SettingSpec(
+        "enum", "tier_2", "Lowest KYC tier that may hold a virtual card",
+        choices=("tier_2", "tier_3"),
+    ),
+    # Savings pockets (plan 4.2, decisions P5 and P6). Defaults equal
+    # ``setting_bounds.POCKET_DEFAULTS``; the feature flag itself is the
+    # ``POCKETS_ENABLED`` env setting, not an app setting.
+    "pockets_max_open": SettingSpec(
+        "int", "10", "Most open savings pockets one user may have",
+        min=Decimal("1"), max=Decimal("50"),
+    ),
+    "pocket_min_deposit": SettingSpec(
+        "decimal", "100.00", "Smallest amount a user may add to a pocket at a time (NGN)",
+        min=Decimal("1"), max=Decimal("100000"),
+    ),
+    "pocket_min_target": SettingSpec(
+        "decimal", "1000.00", "Smallest target a pocket may have (NGN)",
+        min=Decimal("100"), max=Decimal("10000000"),
+    ),
 }
 # ``aml_sla_*`` keys are registered by the cases PR (Task 8), when their meaning
 # exists; registering them here now would be guessing.
