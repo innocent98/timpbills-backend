@@ -309,6 +309,27 @@ def test_watchlist_edit_needs_approval(db_session, comp, boss):
     )
     db_session.refresh(entry)
     assert entry.removed_at is None
+    # A super admin may never remove an entry alone (no break-glass on a removal).
+    own = AdminApprovalService.request(
+        db_session, actor=boss, action_type="watchlist.add",
+        payload={"kind": "name", "value": "Other Person", "list_type": "internal", "note": "n o"},
+        reason="urgent",
+    )
+    AdminApprovalService.approve(
+        db_session, approver=boss, approval_id=own.id, break_glass=True,
+        reason="Urgent police request, second admin unavailable today",
+    )
+    other = db_session.query(WatchlistEntry).filter_by(display="Other Person").one()
+    solo = AdminApprovalService.request(
+        db_session, actor=boss, action_type="watchlist.remove",
+        payload={"entry_id": str(other.id)}, reason="mistake",
+    )
+    with pytest.raises(AdminApprovalError) as exc:
+        AdminApprovalService.approve(
+            db_session, approver=boss, approval_id=solo.id, break_glass=True,
+            reason="Removing my own entry without anyone else today",
+        )
+    assert exc.value.code == "BREAK_GLASS_NOT_ALLOWED"
     AdminApprovalService.approve(db_session, approver=boss, approval_id=removal.id)
     db_session.refresh(entry)
     assert entry.removed_at is not None and entry.removal_approval_id == removal.id
