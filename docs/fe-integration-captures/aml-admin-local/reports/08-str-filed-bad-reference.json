@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/aml/cases/fb5fb34d-6532-4ee1-9a3a-f74d8c48dc22/str-filed",
+    "body": {
+      "str_reference": "<script>"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "ee777023e8224523a68cde71096a75b1",
+      "error": {
+        "code": "STR_REFERENCE_INVALID",
+        "message": "Enter the reference you got when filing.",
+        "details": null
+      }
+    }
+  }
+}

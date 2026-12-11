@@ -9,7 +9,7 @@ Sign-in, step-up, approvals, holds and the audit log are in
 (uvicorn on a scratch Postgres and Redis, this branch, 2026-12-11), not staging: these
 routes are not deployed until the PR merges. Captures and the script that made them:
 `docs/fe-integration-captures/aml-admin-local/screening/` (`capture_aml_screening.py`) and
-`cases/` (`capture_aml_cases.py`).
+`cases/` (`capture_aml_cases.py`) and `reports/` (`capture_aml_reports.py`).
 Ids and timestamps are from that run. The account number is a made-up placeholder
 (`0000012345`); emails are `*.example.com`.
 
@@ -472,6 +472,187 @@ Not captured; these come from the code and tests:
   code and retry the same call.
 - **Files are evidence: there is no delete button.** Say so near the upload control.
 
+## 3. STR package, CTR export and monthly summary (Task 11)
+
+Captures: `docs/fe-integration-captures/aml-admin-local/reports/01..15`
+(`capture_aml_reports.py`, local app, 2026-12-11).
+
+Some steps are **not HTTP calls**, and are labelled:
+- the customer's placeholder BVN and address, the linked alert and the four transactions were
+  inserted into the database. No money moved, and no provider was called.
+- the HTML export (05) is saved as its status, headers and first 400 characters.
+
+Phone numbers, emails and the BVN in the captures are generated placeholders.
+
+### 3.1 What it is, in the console's terms
+
+- **STR package**: everything compliance needs to file a Suspicious Transaction Report on
+  goAML for one case: the customer, 180 days of transactions, alerts, holds, access changes,
+  notes and the case timeline. The JSON is for the screen. `?format=html` is a printable page
+  to save as PDF. We do **not** file anything; the officer files on goAML, then types the
+  goAML reference back in.
+- **CTR export**: every successful transaction of **NGN 5,000,000.00 or more** in a date range
+  (at most 92 days, at most 5,000 rows).
+- **Monthly summary**: the management report for one month. It covers:
+  - alerts by rule and status (the yearly tuning report reads this);
+  - screening outcomes;
+  - cases and their ageing;
+  - holds, restrictions and approvals, with every **break-glass use** listed;
+  - the admin access review.
+
+Every export and view is an audit row (`case.str_export`, `aml.ctr_export`,
+`aml.summary_view`). Recording the goAML reference is `case.str_filed`.
+
+### 3.2 Endpoints (cookie session; all need `aml.export`)
+
+| Method and path | Body or query | Answer | Capture |
+|---|---|---|---|
+| `GET /admin/aml/cases/{id}/str-export` | `?format=json` (default) or `html` | 200 package, or an HTML page; **fresh second factor** | 04, 05 |
+| `POST /admin/aml/cases/{id}/str-filed` | `{"str_reference": "..."}`, CSRF | 200 case summary; **fresh second factor** | 09 |
+| `GET /admin/aml/reports/ctr?from=YYYY-MM-DD&to=YYYY-MM-DD` | | 200 rows | 11 |
+| `GET /admin/aml/reports/summary?month=YYYY-MM` | | 200 report | 13 |
+
+**STR package** (04), `data` verbatim, with the transactions list cut to the linked row:
+
+```json
+{
+  "format": "timpbills-str-package/1",
+  "generated_at": "2026-12-11T13:30:23.243546+00:00",
+  "reporting_entity": {"name": "Timpbills", "registration_number": null,
+                       "compliance_officer": null, "partner_bank": null},
+  "case": {"id": "fb5fb34d-6532-4ee1-9a3a-f74d8c48dc22", "case_number": "AML-2026-0001",
+           "status": "open", "source": "alert", "priority": "high",
+           "opened_at": "2026-12-11T13:30:23.165049+00:00", "decision": null,
+           "decision_reason": null, "decided_at": null, "suspicion_formed_at": null,
+           "str_due_at": null, "str_reference": null, "str_filed_at": null},
+  "subject": {"user_id": "518a8517-5d95-4f02-ac3f-60e0a15dd3d8", "full_name": "Ada Placeholder",
+              "bvn": "*******0000", "kyc_tier": "tier_2", "date_of_birth": null,
+              "address": "1 Placeholder Street, Lagos", "phone": "+2348018110057",
+              "email": "ee367050@capture.example.com", "access_state": "active",
+              "aml_risk_rating": "low",
+              "account_opened_at": "2026-12-11T13:30:23.117731+00:00", "pii": "full"},
+  "narrative": [{"at": "2026-12-11T13:30:23.177026+00:00",
+                 "author_id": "f6de03f1-ccf0-4e2e-af3b-0d3c3f9d2790",
+                 "text": "Large amounts pass straight through to new accounts."}],
+  "transactions": [{"date": "2026-12-01T12:00:00+00:00", "reference": "CAP14424FDBAF",
+                    "type": "p2p_sent", "status": "success", "amount": "7250000.00",
+                    "currency": "NGN", "direction": null, "counterparty_name": null,
+                    "counterparty_account": null, "linked_to_case": true}],
+  "alerts": [{"id": "f74cf71b-f2bb-470d-8ea3-82138d80be89", "rule_code": "R13",
+              "severity": "high", "status": "escalated",
+              "created_at": "2026-12-11T13:30:23.150951+00:00",
+              "context": {"source": "capture placeholder"}}],
+  "actions": {"holds": [], "payment_reviews": [], "access_changes": []},
+  "timeline": [{"kind": "opened", "actor_id": "f6de03f1-ccf0-4e2e-af3b-0d3c3f9d2790",
+                "at": "2026-12-11T13:30:23.171130+00:00",
+                "detail": {"source": "alert", "priority": "high"}}]
+}
+```
+
+The full body, with all 4 transactions and 4 timeline rows, is in capture 04.
+
+**HTML** (05) has these headers, verbatim:
+- `content-type: text/html; charset=utf-8`
+- `cache-control: no-store`
+- `x-content-type-options: nosniff`
+- `content-security-policy: default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'`
+
+Open it in a new tab with the session cookie, or fetch it and show it in a sandboxed iframe.
+**It cannot be framed by the console** (`frame-ancestors 'none'`), so use a new tab and the
+browser's print to PDF.
+
+**CTR** (11), `data` verbatim:
+
+```json
+{"from": "2026-12-01", "to": "2026-12-02", "threshold": "5000000.00",
+ "items": [{"date": "2026-12-01T10:00:00+00:00", "reference": "CAP42715F4154",
+            "type": "p2p_sent", "amount": "5000000.00", "currency": "NGN", "direction": null,
+            "user_id": "518a8517-5d95-4f02-ac3f-60e0a15dd3d8", "customer_name": "Ada Placeholder",
+            "counterparty_name": null, "counterparty_account": null},
+           {"date": "2026-12-01T12:00:00+00:00", "reference": "CAP14424FDBAF",
+            "type": "p2p_sent", "amount": "7250000.00", "currency": "NGN", "direction": null,
+            "user_id": "518a8517-5d95-4f02-ac3f-60e0a15dd3d8", "customer_name": "Ada Placeholder",
+            "counterparty_name": null, "counterparty_account": null}],
+ "truncated": false}
+```
+
+That range also held NGN 4,999,999.99 (left out: under the threshold) and a failed
+NGN 9,000,000.00 (left out: not successful). Exactly NGN 5,000,000.00 is included.
+
+**Summary** (13), `data` verbatim:
+
+```json
+{"month": "2026-12",
+ "period": {"from": "2026-12-01T00:00:00+00:00", "to": "2027-01-01T00:00:00+00:00",
+            "as_of": "2026-12-11T13:30:23.332175+00:00"},
+ "alerts": {"total": 1, "by_rule_and_status": {"R13": {"escalated": 1}}, "shadow": 0,
+            "sla_breaches": 0},
+ "screening": {"total": 0, "by_outcome": {}, "matches_by_resolution": {}},
+ "cases": {"opened": 1, "closed": 0, "closed_by_decision": {}, "open_at_period_end": 1,
+           "ageing": {"0_7_days": 1, "8_30_days": 0, "over_30_days": 0}, "sla_breaches": 0,
+           "str_filed": 1},
+ "holds": {"total": 0, "by_source_and_status": {}},
+ "restrictions": {"total": 0, "by_state_and_reason": {}},
+ "approvals": {"total": 0, "by_action_and_status": {}, "break_glass_uses": []},
+ "admin_access_review": [
+   {"email": "compliance@reports.example.com", "role": "compliance", "is_active": true,
+    "last_login_at": "2026-12-11T13:30:22.949987+00:00"},
+   {"email": "support@reports.example.com", "role": "support", "is_active": true,
+    "last_login_at": "2026-12-11T13:30:23.077109+00:00"}]}
+```
+
+`break_glass_uses` items, which are not live (unit test `test_summary_lists_break_glass_uses`),
+are `{id, action_type, requested_by, decided_by, reason, decision_reason, decided_at}`, with
+admin emails in `requested_by` and `decided_by`.
+
+### 3.3 Errors (exact strings from the captures)
+
+| Status | `code` | `message` | When (capture) |
+|---|---|---|---|
+| 403 | `ADMIN_FORBIDDEN` | `Your role does not allow this action` (`details.permission`: `aml.export`) | support or finance on any report route (03, 15) |
+| 409 | `SUSPICION_NOT_FORMED` | `Record when suspicion formed before recording the STR.` | recording a goAML reference before the STR clock was started (06) |
+| 422 | `STR_REFERENCE_INVALID` | `Enter the reference you got when filing.` | under 3 or over 64 characters, or anything but letters, digits, space and `. / _ -` (08) |
+| 409 | `STR_ALREADY_FILED` | `This case already has a filed STR.` (`details.str_reference`) | recording a second reference (10) |
+| 400 | `INVALID_RANGE` | `The end date is before the start date.` | CTR with `to` before `from` (12) |
+| 400 | `INVALID_MONTH` | `Use a month like 2026-12.` (`details.field`: `month`) | summary month not `YYYY-MM` (14) |
+
+Not captured, from the code: the CTR range is at most 92 days (`INVALID_RANGE`, its own
+message), and `CASE_NOT_FOUND` 404.
+
+### 3.4 Field traps
+
+- **`subject.pii` says how much you see.** With `users.view`, which compliance and super
+  admins have, it is `"full"`: phone, email, date of birth and address. Without it, it is
+  `"masked"`: phone and email are masked, `address` is the string `"on file"` and
+  `date_of_birth` is null. Show a "masked" badge; do not treat `"on file"` as an address.
+- **The BVN is always masked** (`*******` plus the last 4). There is no route that shows it
+  whole.
+- **`reporting_entity` fields are null until set** in settings (`aml_reporting_entity_rc`,
+  `aml_compliance_officer`, `anchor_partner_bank_name`). Show "Not set, add it in settings"
+  instead of blank.
+- **`direction` and the counterparty fields are null** for rows with no transaction facts
+  (older rows and the captured placeholders).
+- **`transactions` has every row of the last 180 days, not only the linked ones.**
+  `linked_to_case: true` marks the case's evidence. Sort or filter by it.
+- **`truncated: true`** on the CTR means the 5,000 row cap was hit. Ask for a shorter range.
+- **The summary counts by when things happened.** It is built at `period.as_of`, so the
+  current month is partial until it ends.
+
+### 3.5 UX instructions for the console
+
+- **Filing is outside the app.** Label the screen "Prepare STR". After the officer files on
+  goAML, ask for the reference with one field and a confirm step. It can be entered **once
+  only**, so show the reference back before submitting.
+- **Recording the reference needs the STR clock started.** If `suspicion_formed_at` is null,
+  show "Record when suspicion formed first", with a link to that action, instead of the
+  reference form.
+- **Exports and reference entry ask for a fresh second factor.** On 401 step-up, prompt and
+  retry.
+- **Show `str_due_at` next to the export button**, in red when overdue, with the filing
+  deadline in words.
+- **Every download is logged.** Say so near the export buttons: "Exports are recorded".
+- Never put anything from these routes in a screen support or finance can open.
+
 ---
 
 ## Verification table
@@ -501,4 +682,11 @@ Not captured; these come from the code and tests:
 | Already limited account gets the AML reason; new evidence blocks a pending lowering | Not live; unit tested | `test_decision_on_an_already_limited_account_records_the_aml_reason`, `test_new_evidence_blocks_a_pending_lowering` |
 | Upload over about 6 MB stopped before the route | Not live; API tested | `test_oversized_upload_refused_before_the_route` |
 | Linked alerts | Inserted in the database for the capture (no alert engine yet, Task 7) | |
+| STR package JSON and HTML (CSP, no-store), audited, support refused | Yes (local app) | reports/03..05 |
+| STR reference needs suspicion, valid characters, once only | Yes (local app) | reports/06..10 |
+| CTR boundary: 4,999,999.99 out, 5,000,000.00 in, failed out; inverted range refused | Yes (local app) | reports/11, 12 |
+| Monthly summary; bad month refused; support refused | Yes (local app) | reports/13..15 |
+| Summary break-glass list | Not live; unit tested | `test_summary_lists_break_glass_uses` |
+| Masked subject without `users.view` | Not live (every role holding `aml.export` also holds `users.view`); unit tested | `test_str_export_masks_contact_details_without_full_pii` |
+| Report transactions and alert | Inserted in the database for the capture; no money moved | |
 

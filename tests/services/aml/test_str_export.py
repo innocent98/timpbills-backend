@@ -184,6 +184,10 @@ def test_str_filed_once(db_session, comp, user):
         db_session, actor=comp, case_id=case.id, reason="Funds pass straight through"
     )
     db_session.commit()
+    for bad in ("<script>", "ab", "GOAML\n1"):
+        with pytest.raises(CaseError) as exc:
+            str_export.record_str_filed(db_session, actor=comp, case_id=case.id, str_reference=bad)
+        assert exc.value.code == "STR_REFERENCE_INVALID"
     str_export.record_str_filed(db_session, actor=comp, case_id=case.id, str_reference="GOAML-0001")
     db_session.commit()
 

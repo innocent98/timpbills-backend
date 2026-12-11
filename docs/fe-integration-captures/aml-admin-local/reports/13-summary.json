@@ -1,0 +1,78 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/aml/reports/summary?month=2026-12",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "month": "2026-12",
+        "period": {
+          "from": "2026-12-01T00:00:00+00:00",
+          "to": "2027-01-01T00:00:00+00:00",
+          "as_of": "2026-12-11T13:30:23.332175+00:00"
+        },
+        "alerts": {
+          "total": 1,
+          "by_rule_and_status": {
+            "R13": {
+              "escalated": 1
+            }
+          },
+          "shadow": 0,
+          "sla_breaches": 0
+        },
+        "screening": {
+          "total": 0,
+          "by_outcome": {},
+          "matches_by_resolution": {}
+        },
+        "cases": {
+          "opened": 1,
+          "closed": 0,
+          "closed_by_decision": {},
+          "open_at_period_end": 1,
+          "ageing": {
+            "0_7_days": 1,
+            "8_30_days": 0,
+            "over_30_days": 0
+          },
+          "sla_breaches": 0,
+          "str_filed": 1
+        },
+        "holds": {
+          "total": 0,
+          "by_source_and_status": {}
+        },
+        "restrictions": {
+          "total": 0,
+          "by_state_and_reason": {}
+        },
+        "approvals": {
+          "total": 0,
+          "by_action_and_status": {},
+          "break_glass_uses": []
+        },
+        "admin_access_review": [
+          {
+            "email": "compliance@reports.example.com",
+            "role": "compliance",
+            "is_active": true,
+            "last_login_at": "2026-12-11T13:30:22.949987+00:00"
+          },
+          {
+            "email": "support@reports.example.com",
+            "role": "support",
+            "is_active": true,
+            "last_login_at": "2026-12-11T13:30:23.077109+00:00"
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "f527481857c54fecb14bf40d83305dca"
+    }
+  }
+}

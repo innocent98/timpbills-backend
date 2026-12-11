@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/aml/cases/fb5fb34d-6532-4ee1-9a3a-f74d8c48dc22/str-filed",
+    "body": {
+      "str_reference": "GOAML-PLACEHOLDER-0002"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "246918a58b914d688af692a14eeadd9c",
+      "error": {
+        "code": "STR_ALREADY_FILED",
+        "message": "This case already has a filed STR.",
+        "details": {
+          "str_reference": "GOAML-PLACEHOLDER-0001"
+        }
+      }
+    }
+  }
+}
