@@ -1,0 +1,32 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor card client) by scripts/capture_cards.py. Not an Anchor sandbox or live capture. Tokens, PINs, signatures, seeded identity data, user ids and card ids are placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/wallet",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "balance": "9000.00",
+        "balance_cap": "500000.00",
+        "currency": "NGN",
+        "provider": "anchor",
+        "card_funding_enabled": false,
+        "frozen_until_bvn": false,
+        "bank_transfers_enabled": false,
+        "spend_locked": false,
+        "spend_locked_reason": null,
+        "available_balance": "9000.00",
+        "amount_on_hold": "0.00"
+      },
+      "error": null,
+      "request_id": "6fda47a21d404cbab9e28d484b34ce50"
+    }
+  }
+}

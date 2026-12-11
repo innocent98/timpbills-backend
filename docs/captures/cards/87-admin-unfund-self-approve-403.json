@@ -1,0 +1,26 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor card client) by scripts/capture_cards.py. Not an Anchor sandbox or live capture. Tokens, PINs, signatures, seeded identity data, user ids and card ids are placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/admin/approvals/065ab48a-1841-4e7e-80a4-7e947c5ba646/approve",
+    "headers": {
+      "Cookie": "admin_session=PLACEHOLDER-ADMIN-SESSION; admin_csrf=PLACEHOLDER-CSRF",
+      "X-CSRF-Token": "PLACEHOLDER-CSRF",
+      "Content-Type": "application/json"
+    },
+    "body": {}
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "APPROVAL_SELF_APPROVE",
+        "message": "A different admin must approve your request.",
+        "details": null
+      },
+      "request_id": "9c74e87066894d23a21b2d0f02b53fdc"
+    }
+  }
+}

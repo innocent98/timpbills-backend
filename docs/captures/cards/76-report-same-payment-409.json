@@ -1,0 +1,27 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor card client) by scripts/capture_cards.py. Not an Anchor sandbox or live capture. Tokens, PINs, signatures, seeded identity data, user ids and card ids are placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/cards/00000000-0000-0000-0000-c00000000015/payments/6c599ee5-df1c-45a1-91e0-2b8f2ea2bf3a/report",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "reason": "other"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "CARD_REPORT_EXISTS",
+        "message": "You have already reported this payment. Our team is looking into it.",
+        "details": null
+      },
+      "request_id": "3c65bf0b448f4a6d9f470a306954ab47"
+    }
+  }
+}

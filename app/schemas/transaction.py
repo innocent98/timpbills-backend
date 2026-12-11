@@ -14,6 +14,9 @@ class TransactionView(BaseModel):
     created_at: datetime
     # Spending category: the sender's pick on a transfer, "bills" for bills, else null.
     category: str | None = None
+    # History title set by the backend: savings pocket rows only ("Saved to
+    # Rent", "Moved from Rent"); null for every other type.
+    label: str | None = None
     meta: dict = {}
 
 

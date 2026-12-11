@@ -1,0 +1,34 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor card client) by scripts/capture_cards.py. Not an Anchor sandbox or live capture. Tokens, PINs, signatures, seeded identity data, user ids and card ids are placeholders. The app's view of a card an admin holds: the same neutral unavailable.",
+  "request": {
+    "method": "GET",
+    "path": "/cards/00000000-0000-0000-0000-c00000000015",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "00000000-0000-0000-0000-c00000000015",
+        "status": "unavailable",
+        "frozen_by_user": true,
+        "last4": "9301",
+        "masked_pan": "506099******9301",
+        "currency": "NGN",
+        "balance": "3000.00",
+        "spent_this_month": "3700.00",
+        "monthly_limit": "200000.00",
+        "monthly_funding_left": "197000.00",
+        "created_at": "2026-12-10T17:50:54.587734+00:00",
+        "activated_at": "2026-12-10T17:50:54.642563+00:00",
+        "message": "Your card is not available right now. Please contact support."
+      },
+      "error": null,
+      "request_id": "f542a9c8e70b4d74bfbbc32c423f0291"
+    }
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor card client) by scripts/capture_cards.py. Not an Anchor sandbox or live capture. Tokens, PINs, signatures, seeded identity data, user ids and card ids are placeholders. Compliance freeze placed directly in the scratch DB (access state restricted, card compliance_frozen_at set): the converge runs in Celery, which this harness does not run; tests/services/test_card_freeze.py proves it.",
+  "request": {
+    "method": "POST",
+    "path": "/cards/00000000-0000-0000-0000-c00000000011/unfreeze",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN",
+      "X-Pin-Token": "PLACEHOLDER-PIN-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 423,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "CARD_UNAVAILABLE",
+        "message": "Your card is not available right now. Please contact support.",
+        "details": null
+      },
+      "request_id": "55fd170e0adc4ed0ab87d715858337e7"
+    }
+  }
+}

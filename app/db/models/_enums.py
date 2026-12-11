@@ -33,6 +33,17 @@ class TransactionType(str, enum.Enum):
     transfer_fee   = "transfer_fee"
     levy           = "levy"
     migration      = "migration"
+    # Virtual cards (plan 2026-12-10-virtual-cards, 4.2). Card payments are
+    # not transactions: they spend the card balance, not the wallet. A fee
+    # refund is an ordinary ``refund`` row (refund_router), like every refund.
+    card_fee        = "card_fee"
+    card_funding    = "card_funding"
+    card_unfunding  = "card_unfunding"
+    # Savings pockets (plan 4.2): money moved between the balance and a pocket
+    # inside the same account. Recorded ``success`` at once; they never change
+    # ``wallets.balance`` and never count toward sending limits.
+    pocket_deposit    = "pocket_deposit"
+    pocket_withdrawal = "pocket_withdrawal"
 
 
 class VirtualAccountStatus(str, enum.Enum):
@@ -241,3 +252,43 @@ class BusinessActorType(str, enum.Enum):
     admin  = "admin"
     anchor = "anchor"
     system = "system"
+
+
+# Moves between the balance and a pocket. No money enters or leaves the account,
+# so statements, spend summaries, cashback, limits, transfer reports and admin
+# money totals leave them out (savings pockets plan 4.3, decision P15). History
+# lists them ("Saved to Rent").
+POCKET_TX_TYPES: frozenset[TransactionType] = frozenset(
+    {TransactionType.pocket_deposit, TransactionType.pocket_withdrawal}
+)
+
+
+class PocketColour(str, enum.Enum):
+    """The five pocket colours of the 2026-12-09 handoff, stored by name."""
+    violet = "violet"
+    green  = "green"
+    amber  = "amber"
+    pink   = "pink"
+    ink    = "ink"
+
+
+# Hex values the app paints for each colour (handoff swatches).
+POCKET_COLOUR_HEX: dict[PocketColour, str] = {
+    PocketColour.violet: "#5B3FE6",
+    PocketColour.green:  "#067647",
+    PocketColour.amber:  "#B54708",
+    PocketColour.pink:   "#C11574",
+    PocketColour.ink:    "#1D2939",
+}
+
+
+class PocketStatus(str, enum.Enum):
+    open   = "open"
+    closed = "closed"
+
+
+class PocketEntryKind(str, enum.Enum):
+    deposit    = "deposit"      # balance -> pocket (user, PIN)
+    withdrawal = "withdrawal"   # pocket -> balance (user)
+    close      = "close"        # pocket deleted; whatever was in it -> balance
+    shortfall  = "shortfall"    # taken back to cover a debit we could not refuse

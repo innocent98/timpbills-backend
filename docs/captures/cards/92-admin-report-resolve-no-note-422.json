@@ -1,0 +1,28 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor card client) by scripts/capture_cards.py. Not an Anchor sandbox or live capture. Tokens, PINs, signatures, seeded identity data, user ids and card ids are placeholders.",
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/card-payment-reports/08a62f69-316b-451f-b9e4-88b72ff86186",
+    "headers": {
+      "Cookie": "admin_session=PLACEHOLDER-ADMIN-SESSION; admin_csrf=PLACEHOLDER-CSRF",
+      "X-CSRF-Token": "PLACEHOLDER-CSRF",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "status": "resolved"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "REASON_REQUIRED",
+        "message": "A resolution note of at least 3 characters is required.",
+        "details": null
+      },
+      "request_id": "ec8e9af8b7854f45b6386e632e071a51"
+    }
+  }
+}

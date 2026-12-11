@@ -41,7 +41,7 @@ Every later task (onboarding API, KYB state machine, admin review, AML additions
 | Enums and CHECK helper | `app/db/models/_enums.py` (`BusinessStatus`, `BusinessRegistrationType`, `BusinessRiskRating`, `BusinessVolumeBand`, `OfficerIdType`, `OfficerIdentityCheck`, `OfficerScreening`, `BusinessDocumentStatus`, `BusinessAccountStatus`, `BusinessActorType`, `values_sql`) |
 | Append only guard | `app/db/models/_append_only.py` |
 | Models | `app/db/models/business.py`, `business_officer.py`, `business_document.py`, `business_verification_event.py`, `business_risk_rating_event.py`, `business_account.py`, `business_ledger_entry.py` |
-| Migration | `alembic/versions/202612250001_business_customers.py` (off `202612200003`) |
+| Migration | `alembic/versions/202612250001_business_customers.py` (off `202612230003`, cards C8; re-chained 2026-12-11) |
 | Switches | `app/services/business_settings.py`, `app/services/app_setting_admin_service.py` (`EDITABLE_SETTINGS`), `app/core/config.py` (`BUSINESS_PRODUCTION_ALLOWED`, `BUSINESS_ANCHOR_MODES_ALLOWED`) |
 | Tests | `tests/business/test_business_models.py`, `tests/business/test_business_settings.py`, `tests/pg/test_business_append_only.py`, factories in `tests/business/_factories.py` (placeholder identity numbers only) |
 
@@ -69,7 +69,7 @@ Every later task (onboarding API, KYB state machine, admin review, AML additions
 
 ### Follow-ups
 - B2 onwards per the plan. B3 seals documents with `sealed_bytes` and enforces the 30 day wait after a rejection.
-- Merge order: this migration chains off `202612200003`; re-chain at merge time behind whatever the lead merges first (#142, #145, #148, #140).
+- Merge order: re-chained 2026-12-11 off `202612230003` (cards C8, develop 9cea024e).
 
 ---
 
