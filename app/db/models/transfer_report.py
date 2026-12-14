@@ -1,20 +1,38 @@
 """Transfer reports: a sender, recipient or request payee flags a P2P
-transfer or money request for ops. A report never moves or holds money.
-``note`` and ``resolution_note`` are never logged.
+transfer or money request for ops. Filing a report never moves or holds money;
+staff may later hold or reverse it (AML Task 9). ``note`` and
+``resolution_note`` are never logged.
 """
 
 import uuid
 
-from sqlalchemy import CheckConstraint, Column, DateTime, Enum, ForeignKey, Index, Text, text
+from sqlalchemy import (
+    CheckConstraint,
+    Column,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Index,
+    Numeric,
+    String,
+    Text,
+    text,
+)
 from sqlalchemy.dialects.postgresql import UUID
 
 from app.db.base import Base
 from app.db.mixins import TimestampMixin
-from app.db.models._enums import TransferReportReason, TransferReportStatus
+from app.db.models._enums import (
+    RecallResolution,
+    TransferReportReason,
+    TransferReportStatus,
+    values_sql,
+)
 
 __all__ = ["TransferReport", "TransferReportReason", "TransferReportStatus"]
 
-_OPEN = text("status = 'open'")
+# "Open" for the one-report-per-target rule is anything not yet resolved.
+_OPEN = text("status <> 'resolved'")
 
 
 class TransferReport(Base, TimestampMixin):
@@ -24,6 +42,10 @@ class TransferReport(Base, TimestampMixin):
             "(transaction_id IS NOT NULL AND money_request_id IS NULL) OR "
             "(transaction_id IS NULL AND money_request_id IS NOT NULL)",
             name="ck_transfer_report_one_target",
+        ),
+        CheckConstraint(
+            f"resolution_code IS NULL OR resolution_code IN ({values_sql(RecallResolution)})",
+            name="ck_transfer_report_resolution_code",
         ),
         Index(
             "uq_transfer_report_open_tx",
@@ -67,3 +89,22 @@ class TransferReport(Base, TimestampMixin):
     )
     resolution_note = Column(Text, nullable=True)
     resolved_at = Column(DateTime(timezone=True), nullable=True)
+    disputed_amount = Column(Numeric(14, 2), nullable=True)
+    assigned_to = Column(
+        UUID(as_uuid=True), ForeignKey("admin_users.id", ondelete="RESTRICT"), nullable=True
+    )
+    sla_due_at = Column(DateTime(timezone=True), nullable=True)
+    first_response_at = Column(DateTime(timezone=True), nullable=True)
+    recipient_contacted_at = Column(DateTime(timezone=True), nullable=True)
+    # No FK: the cases table is not on this branch yet.
+    case_id = Column(UUID(as_uuid=True), nullable=True)
+    hold_id = Column(
+        UUID(as_uuid=True), ForeignKey("wallet_holds.id", ondelete="RESTRICT"), nullable=True
+    )
+    resolution_code = Column(String(32), nullable=True)
+    return_transaction_id = Column(
+        UUID(as_uuid=True), ForeignKey("transactions.id", ondelete="RESTRICT"), nullable=True
+    )
+    reversal_approval_id = Column(
+        UUID(as_uuid=True), ForeignKey("admin_approvals.id", ondelete="RESTRICT"), nullable=True
+    )
