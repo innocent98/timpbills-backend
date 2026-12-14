@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/aml/reports/summary?month=2026-12",
+    "body": null
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "12e58b2862894ea8ae967c1650194b12",
+      "error": {
+        "code": "ADMIN_FORBIDDEN",
+        "message": "Your role does not allow this action",
+        "details": {
+          "permission": "aml.export"
+        }
+      }
+    }
+  }
+}

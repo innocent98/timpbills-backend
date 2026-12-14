@@ -8,7 +8,8 @@ Sign-in, step-up, approvals, holds and the audit log are in
 **Where the bodies come from.** Unless a section says otherwise, every response below was captured against the LOCAL app
 (uvicorn on a scratch Postgres and Redis, this branch, 2026-12-11), not staging: these
 routes are not deployed until the PR merges. Captures and the script that made them:
-`docs/fe-integration-captures/aml-admin-local/screening/` (`capture_aml_screening.py`).
+`docs/fe-integration-captures/aml-admin-local/screening/` (`capture_aml_screening.py`) and
+`cases/` (`capture_aml_cases.py`) and `reports/` (`capture_aml_reports.py`).
 Ids and timestamps are from that run. The account number is a made-up placeholder
 (`0000012345`); emails are `*.example.com`.
 
@@ -42,7 +43,7 @@ shown to a customer.
   `off` (the default, nothing runs), `shadow` (alerts are raised and marked `shadow`, no
   payment is ever paused), `live` (real alerts, and rules R04 and R07 may pause a payment).
 - An alert goes `new` → `in_review` → `closed_false_positive` or `closed_no_action`.
-  `escalated` is set only by opening a case from the alert (Task 8, not in this release).
+  `escalated` is set only by opening a case from the alert (see "Opening a case from an alert").
 - A finding is not raised twice within its own window (a day to 30 days, by rule). R09 on
   one phone raises again for each further account; R08, and R09 on one network address, when
   the count doubles.
@@ -819,6 +820,230 @@ Also, not captured in this run: `PATCH` without a recent second factor returns 4
   that `live` lets R04 and R07 pause customers' payments.
 - Poll the queue about once a minute while it is open; the engine adds rows every 5 minutes.
 
+### Opening a case from an alert (added with Task 8)
+
+`POST /api/v1/admin/aml/alerts/{id}/to-case`, `aml.work`, CSRF header. Body: optional
+`priority` (`low, medium, high`; default from the alert's severity) and `note` (3+ characters).
+It opens a new case for the alert's customer with this alert linked, marks the alert
+`escalated` (final: it can no longer be edited) and answers with the full case, as
+`GET /admin/aml/cases/{id}` does. To add an alert to an **existing** case use the case's
+links route (section 2).
+
+Captured 2026-12-14 on the local app with `capture_aml_to_case.py`. The engine mode row and
+the customer's transactions were written straight to the scratch database and the engine was
+run in the script's process.
+
+`POST /api/v1/admin/aml/alerts/c0203d88-482f-4e31-bbd5-38581ad0cf67/to-case`
+
+Request:
+
+```json
+{
+  "note": "Money is passed straight on"
+}
+```
+
+Response **201** (capture to-case/02):
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": "1e01b060-ab5b-44c2-991f-fd01f4d6e98e",
+    "case_number": "AML-2026-0001",
+    "user_id": "a81cc430-ca1c-4797-87b9-e9b6794937e7",
+    "status": "open",
+    "priority": "high",
+    "source": "alert",
+    "assigned_to": "46e506a0-3e7a-497b-95ce-b281b17f42db",
+    "opened_by": "46e506a0-3e7a-497b-95ce-b281b17f42db",
+    "sla_due_at": "2026-12-15T13:34:41.144004+00:00",
+    "decision": null,
+    "decided_at": null,
+    "suspicion_formed_at": null,
+    "str_due_at": null,
+    "str_reference": null,
+    "str_filed_at": null,
+    "created_at": "2026-12-14T13:34:41.144004+00:00",
+    "updated_at": "2026-12-14T13:34:41.144004+00:00",
+    "closed_at": null,
+    "decision_reason": null,
+    "decided_by": null,
+    "decision_approval_id": null,
+    "retain_until": null,
+    "customer": {
+      "id": "a81cc430-ca1c-4797-87b9-e9b6794937e7",
+      "full_name": "Capture Passthrough",
+      "kyc_level": "tier_3",
+      "access_state": "active",
+      "aml_risk_rating": "low"
+    },
+    "links": [
+      {
+        "id": "2eee2796-e6c0-4d90-8442-ef1a02a17845",
+        "link_type": "alert",
+        "target_id": "c0203d88-482f-4e31-bbd5-38581ad0cf67",
+        "added_by": "46e506a0-3e7a-497b-95ce-b281b17f42db",
+        "created_at": "2026-12-14T13:34:41.151920+00:00"
+      }
+    ],
+    "notes": [
+      {
+        "id": "aff194c0-5c63-4b4a-b0ed-c03d559c51d5",
+        "author_id": "46e506a0-3e7a-497b-95ce-b281b17f42db",
+        "body": "Money is passed straight on",
+        "created_at": "2026-12-14T13:34:41.154669+00:00"
+      }
+    ],
+    "attachments": [],
+    "events": [
+      {
+        "kind": "opened",
+        "actor_id": "46e506a0-3e7a-497b-95ce-b281b17f42db",
+        "detail": {
+          "source": "alert",
+          "priority": "high"
+        },
+        "created_at": "2026-12-14T13:34:41.149542+00:00"
+      },
+      {
+        "kind": "linked",
+        "actor_id": "46e506a0-3e7a-497b-95ce-b281b17f42db",
+        "detail": {
+          "link_type": "alert",
+          "target_id": "c0203d88-482f-4e31-bbd5-38581ad0cf67"
+        },
+        "created_at": "2026-12-14T13:34:41.154640+00:00"
+      },
+      {
+        "kind": "note",
+        "actor_id": "46e506a0-3e7a-497b-95ce-b281b17f42db",
+        "detail": {
+          "note_id": "aff194c0-5c63-4b4a-b0ed-c03d559c51d5"
+        },
+        "created_at": "2026-12-14T13:34:41.157319+00:00"
+      }
+    ]
+  },
+  "error": null,
+  "request_id": "745059a5a41f4ac087dd6ba265b89876"
+}
+```
+
+With this release the alert detail also has `case_id` (the case holding this alert, or
+`null`), `cases` (the customer's cases, newest first, at most 20) and
+`customer.aml_risk_rating` (`low, medium, high`):
+
+`GET /api/v1/admin/aml/alerts/c0203d88-482f-4e31-bbd5-38581ad0cf67`
+
+Response **200** (capture to-case/04, trimmed: 2 `references`, 1 of 6 `recent_transactions`):
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": "c0203d88-482f-4e31-bbd5-38581ad0cf67",
+    "rule_code": "R04",
+    "rule_name": "Money in and straight out again",
+    "user": {
+      "id": "a81cc430-ca1c-4797-87b9-e9b6794937e7",
+      "full_name": "Capture Passthrough"
+    },
+    "severity": "high",
+    "status": "escalated",
+    "shadow": true,
+    "context": {
+      "times": 3,
+      "received": [
+        "600000.00",
+        "600000.00",
+        "600000.00"
+      ],
+      "passed_on": "1650000.00",
+      "references": [
+        "TPCAPa098d5758155",
+        "TPCAP0b4379faabbf"
+      ],
+      "would_hold": true
+    },
+    "assigned_to": null,
+    "due_at": "2026-12-15T13:34:41.055142+00:00",
+    "overdue": false,
+    "created_at": "2026-12-14T13:34:41.055142+00:00",
+    "closed_at": null,
+    "closed_by": null,
+    "closing_note": null,
+    "case_id": "1e01b060-ab5b-44c2-991f-fd01f4d6e98e",
+    "customer": {
+      "id": "a81cc430-ca1c-4797-87b9-e9b6794937e7",
+      "full_name": "Capture Passthrough",
+      "phone_masked": "805 *** 9265",
+      "kyc_level": 3,
+      "bvn_verified": false,
+      "access_state": "active",
+      "aml_risk_rating": "low",
+      "joined_at": "2026-12-08T13:34:41.016997+00:00",
+      "wallet_balance": "250000.00"
+    },
+    "cases": [
+      {
+        "id": "1e01b060-ab5b-44c2-991f-fd01f4d6e98e",
+        "case_number": "AML-2026-0001",
+        "user_id": "a81cc430-ca1c-4797-87b9-e9b6794937e7",
+        "status": "open",
+        "priority": "high",
+        "source": "alert",
+        "assigned_to": "46e506a0-3e7a-497b-95ce-b281b17f42db",
+        "opened_by": "46e506a0-3e7a-497b-95ce-b281b17f42db",
+        "sla_due_at": "2026-12-15T13:34:41.144004+00:00",
+        "decision": null,
+        "decided_at": null,
+        "suspicion_formed_at": null,
+        "str_due_at": null,
+        "str_reference": null,
+        "str_filed_at": null,
+        "created_at": "2026-12-14T13:34:41.144004+00:00",
+        "updated_at": "2026-12-14T13:34:41.144004+00:00",
+        "closed_at": null
+      }
+    ],
+    "recent_transactions": [
+      {
+        "reference": "TPCAP7e299e6d1cd6",
+        "type": "bank_transfer",
+        "status": "success",
+        "amount": "550000.00",
+        "created_at": "2026-12-14T12:24:41.053083+00:00"
+      }
+    ],
+    "other_alerts": [
+      {
+        "id": "9c9830a0-4154-4b3b-933b-2ae95fdb0ba6",
+        "rule_code": "R12",
+        "rule_name": "New account sending a lot",
+        "severity": "low",
+        "status": "new",
+        "shadow": true,
+        "created_at": "2026-12-14T13:34:41.055142+00:00"
+      }
+    ]
+  },
+  "error": null,
+  "request_id": "5fbeb37c84f7471e8d9baa1cb7fa205d"
+}
+```
+
+| Status | `code` | `message` (exact) | When (capture to-case/) |
+|---|---|---|---|
+| 403 | `ADMIN_FORBIDDEN` | Your role does not allow this action | Support or finance (01) |
+| 409 | `ALERT_IN_OTHER_CASE` | That alert is already in another case. | The alert is already in a case (03) |
+| 409 | `ALERT_CLOSED` | This alert is already closed. | The alert is closed (06) |
+| 404 | `ALERT_NOT_FOUND` | Alert not found | Unknown alert (07) |
+
+Not captured (from tests): 422 `ALERT_NO_CUSTOMER`, "That alert is not about a customer.",
+for an R14 system alert. Hide the button when `user` is `null`, and when `status` is not
+`new` or `in_review`; if `case_id` is set, link to that case instead.
+
 ### Verification: monitoring rules and alerts
 
 | Behaviour | Verified live (local app) |
@@ -834,6 +1059,8 @@ Also, not captured in this run: `PATCH` without a recent second factor returns 4
 | `context` for the other rules | **no**: from code |
 | `STEP_UP_REQUIRED` on PATCH | **no**: from code |
 | Celery beat running the engine every 5 minutes | **no**: the engine was called directly |
+| Open a case from an alert, new detail fields and errors | yes (to-case/01 to 07) |
+| `ALERT_NO_CUSTOMER` | **no**: from tests |
 
 ---
 
@@ -1074,6 +1301,404 @@ letters.`, `Enter a phone number of at least 10 digits.`, `Enter a user id.`,
 - Never put any of this in text the customer could see: the customer only ever learns that a
   transfer is being reviewed or cannot be completed.
 
+## 2. Cases and customer risk rating (Task 8)
+
+Captures: `docs/fe-integration-captures/aml-admin-local/cases/01..36` (`capture_aml_cases.py`,
+local app, 2026-12-11). Two steps are not HTTP calls, and are labelled: the linked AML alerts
+were inserted into the database (the alert engine and its screens, Task 7, are not built), and
+the attachment download (17) is saved as status and headers only.
+
+### 2.1 What it is, in the console's terms
+
+A **case** is one investigation into one customer: `AML-2026-0001`. Compliance opens it,
+by hand or from alerts. They add notes, links (alerts, transactions, transfer reports,
+screening rows) and files. When suspicion forms they start the 24-hour STR clock, then
+close the case with a **decision**. Some decisions act on the account:
+- `restrict` and `suspend` apply at once, through the same user access action as the user
+  page;
+- `close_account` sends the 4.1 close for a second admin's approval.
+
+Every customer also has an AML **risk rating**, `low | medium | high`. Raising it applies at
+once. Lowering it from `high` needs a second admin (a super admin).
+
+Notes, the timeline, attachments and the risk history are **append only**: there is no edit or
+delete anywhere. Opening a case detail, downloading a file and every write are audit rows.
+
+### 2.2 Endpoints (cookie session; CSRF header on writes; all need `aml.work`)
+
+| Method and path | Body | Answer | Capture |
+|---|---|---|---|
+| `GET /admin/aml/cases?status=&priority=&user_id=&assigned_to=me&limit=&offset=` | | 200 list, `total` | 01, 06 |
+| `POST /admin/aml/cases` | `user_id`, `source`, `alert_ids[]`, `priority?`, `note?` | 201 case detail | 03 |
+| `GET /admin/aml/cases/{id}` | | 200 detail (audited view) | 07, 24 |
+| `PATCH /admin/aml/cases/{id}` | `status?` (`open`, `investigating`, `pending_decision`), `priority?`, `assigned_to?`, `reason` | 200 case | 08 |
+| `POST /admin/aml/cases/{id}/notes` | `body` | 201 note | 11 |
+| `POST /admin/aml/cases/{id}/links` | `link_type` (`alert`, `transaction`, `report`, `screening`), `target_id` (a transaction is its `reference`) | 201 link | 12 |
+| `POST /admin/aml/cases/{id}/attachments` | multipart `file` (and optional `filename`) | 201 attachment | 14 |
+| `GET /admin/aml/cases/{id}/attachments/{attachment_id}` | | 200 the file; **fresh second factor** | 17 |
+| `POST /admin/aml/cases/{id}/suspicion` | `reason` | 200 case; **fresh second factor** | 19 |
+| `POST /admin/aml/cases/{id}/decision` | `decision`, `reason`, `notify` (default true), `notify_off_reason?` | 200 `{case, access}` or 202 approval; **fresh second factor** | 22, 26, 28 |
+| `GET /admin/aml/users/{id}/risk` | | 200 rating and history | 29, 34 |
+| `POST /admin/aml/users/{id}/risk` | `rating`, `reason` | 200 rating, or 202 approval when lowering from high | 31, 35 |
+
+**List** (06, `GET /aml/cases?status=active&assigned_to=me`; `status=active` means not closed),
+verbatim:
+
+```json
+{
+ "success": true,
+ "data": {
+  "items": [
+   {
+    "id": "c43608d3-6341-4e66-840f-5ca134e16b75",
+    "case_number": "AML-2026-0001",
+    "user_id": "66ded619-8d0b-4a45-8786-f0845e5301f9",
+    "status": "open",
+    "priority": "high",
+    "source": "alert",
+    "assigned_to": "7f078b54-aab2-4526-983a-cadf5328c675",
+    "opened_by": "7f078b54-aab2-4526-983a-cadf5328c675",
+    "sla_due_at": "2026-12-14T13:24:14.431409+00:00",
+    "decision": null,
+    "decided_at": null,
+    "suspicion_formed_at": null,
+    "str_due_at": null,
+    "str_reference": null,
+    "str_filed_at": null,
+    "created_at": "2026-12-11T13:24:14.431409+00:00",
+    "updated_at": "2026-12-11T13:24:14.431409+00:00",
+    "closed_at": null
+   }
+  ],
+  "total": 1,
+  "limit": 50,
+  "offset": 0
+ },
+ "error": null,
+ "request_id": "df4ca960f65f444dac70c916daa99d72"
+}
+```
+
+**Detail** (03, 07, 24) is the same case object plus `decision_reason`, `decided_by`,
+`decision_approval_id`, `retain_until`, and:
+- `customer`: `{id, full_name, kyc_level, access_state, aml_risk_rating}`;
+- `links[]`, `notes[]` (newest first), `attachments[]` (metadata only);
+- `events[]`, the timeline, oldest first: `{kind, actor_id, detail, created_at}`, where `kind`
+  is one of `opened`, `updated`, `linked`, `note`, `attachment`, `attachment_download`,
+  `suspicion_formed`, `decision`, `str_filed`.
+
+The full body is in capture 07.
+
+**Note** (11): `{"body": "Called the bank: the sender account is a known mule."}` gives:
+
+```json
+{"id": "bce9abca-dcca-4c90-804b-1291646fa119", "case_id": "c43608d3-6341-4e66-840f-5ca134e16b75",
+ "author_id": "7f078b54-aab2-4526-983a-cadf5328c675",
+ "body": "Called the bank: the sender account is a known mule.",
+ "created_at": "2026-12-11T13:24:14.522097+00:00"}
+```
+(the `data` of the envelope). A note added through the generic `POST /admin/notes` with
+`target_type: case` lands on the same timeline.
+
+**Attachment upload** (14), `data`:
+
+```json
+{"id": "6dec59dd-81d9-4aba-8f52-8682cd1e18ef", "filename": "bank letter.pdf",
+ "mime": "application/pdf", "size_bytes": 116,
+ "sha256": "a3f34ba11b703f95d5c74771429dc2e7885aa189c86aa3ed0ef9297d348e89dc",
+ "uploaded_by": "7f078b54-aab2-4526-983a-cadf5328c675",
+ "created_at": "2026-12-11T13:24:14.560992+00:00"}
+```
+
+**Download** (17): 200, the raw file. The headers, verbatim:
+`content-type: application/pdf`, `content-disposition: attachment; filename="bank letter.pdf"`,
+`cache-control: no-store` and `x-content-type-options: nosniff`.
+
+**Decision, restrict** (22), `data` (the `case` is trimmed to the changed fields):
+
+```json
+{"case": {"id": "c43608d3-6341-4e66-840f-5ca134e16b75", "case_number": "AML-2026-0001",
+          "status": "closed", "decision": "restrict",
+          "decided_at": "2026-12-11T13:24:14.641840+00:00",
+          "suspicion_formed_at": "2026-12-11T13:24:14.618124+00:00",
+          "str_due_at": "2026-12-12T13:24:14.618124+00:00",
+          "closed_at": "2026-12-11T13:24:14.641840+00:00"},
+ "access": "restricted"}
+```
+
+`access` is one of:
+
+| Value | Meaning |
+|---|---|
+| `none` | The decision does not act on the account (`clear`, `file_str`, `refer_to_anchor`, `refer_to_authorities`). |
+| `restricted` / `suspended` | Applied now. |
+| `already_limited` | The account was already restricted or suspended. The AML reason is now recorded on it, so lifting it needs a second admin. |
+| `close_requested` | 202. See below. |
+| `already_closed` | The account was already closed. |
+
+**Decision, close_account** (26): 202. `data` is
+`{approval_required: true, approval: {...}, case: {...}, access: "close_requested"}`. The
+`approval` is the same object as in the approvals inbox, with `action_type: "user.close"` and
+`summary.close_reason: "aml_alert"`. The case is closed at once, with `decision_approval_id`
+pointing at that approval. The account itself closes only when a second admin approves it.
+
+**Risk** (29), `data`:
+
+```json
+{"user_id": "66ded619-8d0b-4a45-8786-f0845e5301f9", "aml_risk_rating": "high",
+ "history": [{"id": "0d991d6f-3ac8-4934-8941-7b2338968b2b", "from_rating": "low",
+              "to_rating": "high", "source": "case", "reason": "Case AML-2026-0001: restrict",
+              "actor_id": "7f078b54-aab2-4526-983a-cadf5328c675",
+              "case_id": "c43608d3-6341-4e66-840f-5ca134e16b75", "screening_result_id": null,
+              "approval_id": null, "created_at": "2026-12-11T13:24:14.644509+00:00"}]}
+```
+
+Lowering from high (31) answers 202 with `approval.action_type: "user.risk_lower"` and
+`summary: {user_id, to_rating}`. A super admin other than the requester approves it in the
+approvals inbox (33); break-glass is refused for it.
+
+### 2.3 Errors the console must handle (exact strings from the captures)
+
+| Status | `code` | `message` | When (capture) |
+|---|---|---|---|
+| 403 | `ADMIN_FORBIDDEN` | `Your role does not allow this action` (`details.permission`: `aml.work`) | support or finance on any case or risk route, or on case notes (02, 18, 36) |
+| 403 | `ADMIN_FORBIDDEN` | same, `details.permission`: `aml.rules.approve` | compliance approving a risk lowering (32) |
+| 404 | `USER_NOT_FOUND` | `User not found` | opening a case for an unknown customer (04) |
+| 409 | `ALERT_IN_OTHER_CASE` | `That alert is already in another case.` (`details.alert_id`) | linking an alert that is in another case (05) |
+| 422 | `CASE_ASSIGNEE_NOT_ALLOWED` | `That admin cannot work AML cases.` | assigning to support or finance (09) |
+| 422 | `VALIDATION_ERROR` | `Validation failed` (pydantic `details`) | `PATCH` with `status: closed`: only a decision closes (10) |
+| 409 | `CASE_LINK_EXISTS` | `That is already linked to this case.` | the same link twice (13) |
+| 415 | `ATTACHMENT_TYPE_NOT_ALLOWED` | `Upload a PDF, PNG or JPG file.` (`details.allowed`) | wrong type, or bytes that disagree with the stated type (15) |
+| 413 | `ATTACHMENT_TOO_LARGE` | `The file is larger than 5 MB.` (`details.max_bytes`) | over 5 MB (16) |
+| 409 | `SUSPICION_ALREADY_FORMED` | `The STR clock has already started.` (`details.suspicion_formed_at`) | starting the clock twice (20) |
+| 422 | `DECISION_REASON_REQUIRED` | `Write a reason of at least 10 characters.` | a decision without a real reason (21) |
+| 409 | `CASE_CLOSED` | `This case is closed.` | deciding, patching or linking on a closed case (23) |
+| 409 | `RISK_RATING_UNCHANGED` | `The rating is already set to that value.` (`details.aml_risk_rating`) | setting the same rating (30) |
+
+Not captured; these come from the code and tests:
+- An upload body over about 6 MB is stopped before the route. It answers 413
+  `ATTACHMENT_TOO_LARGE` with `details: null` (`test_oversized_upload_refused_before_the_route`).
+- `ATTACHMENT_STORAGE_UNAVAILABLE` 503 `Files cannot be stored right now.`
+- `RISK_RATING_NEW_EVIDENCE` 409, when a super admin approves a lowering after the rating was
+  raised again.
+- `TARGET_OTHER_USER` 422 `That record is about another customer.`
+- `TARGET_NOT_FOUND` 404, `CASE_NOT_FOUND` 404, `ATTACHMENT_NOT_FOUND` 404.
+
+### 2.4 Field traps
+
+- **Two shapes for one case.** List items, `PATCH`, suspicion and decision answers are the
+  *summary*. Detail and open answer the summary plus `customer`, `links`, `notes`,
+  `attachments` and `events`. After a write, refetch the detail rather than merging.
+- **The decision answer nests the case** (`data.case`), and the 202 for `close_account` puts
+  it next to `approval`. Other writes return the case at `data`.
+- **`str_due_at` is null until the clock starts.** `file_str` starts the clock itself if it
+  was not started.
+- **`assigned_to` defaults to the opener.** `opened_by` is always the opener.
+- **A note's `case_id` is `target_id` on the generic notes route.** On the case route it is
+  `case_id`.
+- **`aml_risk_rating` appears in the case detail's `customer`** and in `/risk`. Use `/risk`
+  for the history.
+- **A risk history row can be high → high.** A new trigger on an already high customer is
+  recorded as evidence. Show it as "confirmed high", not as a change.
+
+### 2.5 UX instructions for the console
+
+- **Decisions are final.** Make the decision dialog say so, and demand a reason of 10
+  characters or more before enabling the button. Show `access` back in plain words.
+- `restrict` and `suspend` take effect immediately and **notify the customer with the neutral
+  account notice** unless the admin turns `notify` off and gives `notify_off_reason`.
+  Default the switch to on. When suspicion has formed, suggest turning it off: telling the
+  customer anything could be tipping off.
+- **`close_account` closes the case before the account closes.** Show the linked approval's
+  status on the case page.
+- **Show the STR countdown** from `str_due_at` (24 hours) in red when under 4 hours.
+- **Never show cases, notes, the risk rating or decisions** in any screen support or finance
+  can open, and never in anything the customer sees. Hide the menu for them.
+- **Downloads and decisions ask for a fresh second factor.** On 401 step-up, prompt for the
+  code and retry the same call.
+- **Files are evidence: there is no delete button.** Say so near the upload control.
+
+## 3. STR package, CTR export and monthly summary (Task 11)
+
+Captures: `docs/fe-integration-captures/aml-admin-local/reports/01..15`
+(`capture_aml_reports.py`, local app, 2026-12-11).
+
+Some steps are **not HTTP calls**, and are labelled:
+- the customer's placeholder BVN and address, the linked alert and the four transactions were
+  inserted into the database. No money moved, and no provider was called.
+- the HTML export (05) is saved as its status, headers and first 400 characters.
+
+Phone numbers, emails and the BVN in the captures are generated placeholders.
+
+### 3.1 What it is, in the console's terms
+
+- **STR package**: everything compliance needs to file a Suspicious Transaction Report on
+  goAML for one case: the customer, 180 days of transactions, alerts, holds, access changes,
+  notes and the case timeline. The JSON is for the screen. `?format=html` is a printable page
+  to save as PDF. We do **not** file anything; the officer files on goAML, then types the
+  goAML reference back in.
+- **CTR export**: every successful transaction of **NGN 5,000,000.00 or more** in a date range
+  (at most 92 days, at most 5,000 rows).
+- **Monthly summary**: the management report for one month. It covers:
+  - alerts by rule and status (the yearly tuning report reads this);
+  - screening outcomes;
+  - cases and their ageing;
+  - holds, restrictions and approvals, with every **break-glass use** listed;
+  - the admin access review.
+
+Every export and view is an audit row (`case.str_export`, `aml.ctr_export`,
+`aml.summary_view`). Recording the goAML reference is `case.str_filed`.
+
+### 3.2 Endpoints (cookie session; all need `aml.export`)
+
+| Method and path | Body or query | Answer | Capture |
+|---|---|---|---|
+| `GET /admin/aml/cases/{id}/str-export` | `?format=json` (default) or `html` | 200 package, or an HTML page; **fresh second factor** | 04, 05 |
+| `POST /admin/aml/cases/{id}/str-filed` | `{"str_reference": "..."}`, CSRF | 200 case summary; **fresh second factor** | 09 |
+| `GET /admin/aml/reports/ctr?from=YYYY-MM-DD&to=YYYY-MM-DD` | | 200 rows | 11 |
+| `GET /admin/aml/reports/summary?month=YYYY-MM` | | 200 report | 13 |
+
+**STR package** (04), `data` verbatim, with the transactions list cut to the linked row:
+
+```json
+{
+  "format": "timpbills-str-package/1",
+  "generated_at": "2026-12-11T13:30:23.243546+00:00",
+  "reporting_entity": {"name": "Timpbills", "registration_number": null,
+                       "compliance_officer": null, "partner_bank": null},
+  "case": {"id": "fb5fb34d-6532-4ee1-9a3a-f74d8c48dc22", "case_number": "AML-2026-0001",
+           "status": "open", "source": "alert", "priority": "high",
+           "opened_at": "2026-12-11T13:30:23.165049+00:00", "decision": null,
+           "decision_reason": null, "decided_at": null, "suspicion_formed_at": null,
+           "str_due_at": null, "str_reference": null, "str_filed_at": null},
+  "subject": {"user_id": "518a8517-5d95-4f02-ac3f-60e0a15dd3d8", "full_name": "Ada Placeholder",
+              "bvn": "*******0000", "kyc_tier": "tier_2", "date_of_birth": null,
+              "address": "1 Placeholder Street, Lagos", "phone": "+2348018110057",
+              "email": "ee367050@capture.example.com", "access_state": "active",
+              "aml_risk_rating": "low",
+              "account_opened_at": "2026-12-11T13:30:23.117731+00:00", "pii": "full"},
+  "narrative": [{"at": "2026-12-11T13:30:23.177026+00:00",
+                 "author_id": "f6de03f1-ccf0-4e2e-af3b-0d3c3f9d2790",
+                 "text": "Large amounts pass straight through to new accounts."}],
+  "transactions": [{"date": "2026-12-01T12:00:00+00:00", "reference": "CAP14424FDBAF",
+                    "type": "p2p_sent", "status": "success", "amount": "7250000.00",
+                    "currency": "NGN", "direction": null, "counterparty_name": null,
+                    "counterparty_account": null, "linked_to_case": true}],
+  "alerts": [{"id": "f74cf71b-f2bb-470d-8ea3-82138d80be89", "rule_code": "R13",
+              "severity": "high", "status": "escalated",
+              "created_at": "2026-12-11T13:30:23.150951+00:00",
+              "context": {"source": "capture placeholder"}}],
+  "actions": {"holds": [], "payment_reviews": [], "access_changes": []},
+  "timeline": [{"kind": "opened", "actor_id": "f6de03f1-ccf0-4e2e-af3b-0d3c3f9d2790",
+                "at": "2026-12-11T13:30:23.171130+00:00",
+                "detail": {"source": "alert", "priority": "high"}}]
+}
+```
+
+The full body, with all 4 transactions and 4 timeline rows, is in capture 04.
+
+**HTML** (05) has these headers, verbatim:
+- `content-type: text/html; charset=utf-8`
+- `cache-control: no-store`
+- `x-content-type-options: nosniff`
+- `content-security-policy: default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'`
+
+Open it in a new tab with the session cookie, or fetch it and show it in a sandboxed iframe.
+**It cannot be framed by the console** (`frame-ancestors 'none'`), so use a new tab and the
+browser's print to PDF.
+
+**CTR** (11), `data` verbatim:
+
+```json
+{"from": "2026-12-01", "to": "2026-12-02", "threshold": "5000000.00",
+ "items": [{"date": "2026-12-01T10:00:00+00:00", "reference": "CAP42715F4154",
+            "type": "p2p_sent", "amount": "5000000.00", "currency": "NGN", "direction": null,
+            "user_id": "518a8517-5d95-4f02-ac3f-60e0a15dd3d8", "customer_name": "Ada Placeholder",
+            "counterparty_name": null, "counterparty_account": null},
+           {"date": "2026-12-01T12:00:00+00:00", "reference": "CAP14424FDBAF",
+            "type": "p2p_sent", "amount": "7250000.00", "currency": "NGN", "direction": null,
+            "user_id": "518a8517-5d95-4f02-ac3f-60e0a15dd3d8", "customer_name": "Ada Placeholder",
+            "counterparty_name": null, "counterparty_account": null}],
+ "truncated": false}
+```
+
+That range also held NGN 4,999,999.99 (left out: under the threshold) and a failed
+NGN 9,000,000.00 (left out: not successful). Exactly NGN 5,000,000.00 is included.
+
+**Summary** (13), `data` verbatim:
+
+```json
+{"month": "2026-12",
+ "period": {"from": "2026-12-01T00:00:00+00:00", "to": "2027-01-01T00:00:00+00:00",
+            "as_of": "2026-12-11T13:30:23.332175+00:00"},
+ "alerts": {"total": 1, "by_rule_and_status": {"R13": {"escalated": 1}}, "shadow": 0,
+            "sla_breaches": 0},
+ "screening": {"total": 0, "by_outcome": {}, "matches_by_resolution": {}},
+ "cases": {"opened": 1, "closed": 0, "closed_by_decision": {}, "open_at_period_end": 1,
+           "ageing": {"0_7_days": 1, "8_30_days": 0, "over_30_days": 0}, "sla_breaches": 0,
+           "str_filed": 1},
+ "holds": {"total": 0, "by_source_and_status": {}},
+ "restrictions": {"total": 0, "by_state_and_reason": {}},
+ "approvals": {"total": 0, "by_action_and_status": {}, "break_glass_uses": []},
+ "admin_access_review": [
+   {"email": "compliance@reports.example.com", "role": "compliance", "is_active": true,
+    "last_login_at": "2026-12-11T13:30:22.949987+00:00"},
+   {"email": "support@reports.example.com", "role": "support", "is_active": true,
+    "last_login_at": "2026-12-11T13:30:23.077109+00:00"}]}
+```
+
+`break_glass_uses` items, which are not live (unit test `test_summary_lists_break_glass_uses`),
+are `{id, action_type, requested_by, decided_by, reason, decision_reason, decided_at}`, with
+admin emails in `requested_by` and `decided_by`.
+
+### 3.3 Errors (exact strings from the captures)
+
+| Status | `code` | `message` | When (capture) |
+|---|---|---|---|
+| 403 | `ADMIN_FORBIDDEN` | `Your role does not allow this action` (`details.permission`: `aml.export`) | support or finance on any report route (03, 15) |
+| 409 | `SUSPICION_NOT_FORMED` | `Record when suspicion formed before recording the STR.` | recording a goAML reference before the STR clock was started (06) |
+| 422 | `STR_REFERENCE_INVALID` | `Enter the reference you got when filing.` | under 3 or over 64 characters, or anything but letters, digits, space and `. / _ -` (08) |
+| 409 | `STR_ALREADY_FILED` | `This case already has a filed STR.` (`details.str_reference`) | recording a second reference (10) |
+| 400 | `INVALID_RANGE` | `The end date is before the start date.` | CTR with `to` before `from` (12) |
+| 400 | `INVALID_MONTH` | `Use a month like 2026-12.` (`details.field`: `month`) | summary month not `YYYY-MM` (14) |
+
+Not captured, from the code: the CTR range is at most 92 days (`INVALID_RANGE`, its own
+message), and `CASE_NOT_FOUND` 404.
+
+### 3.4 Field traps
+
+- **`subject.pii` says how much you see.** With `users.view`, which compliance and super
+  admins have, it is `"full"`: phone, email, date of birth and address. Without it, it is
+  `"masked"`: phone and email are masked, `address` is the string `"on file"` and
+  `date_of_birth` is null. Show a "masked" badge; do not treat `"on file"` as an address.
+- **The BVN is always masked** (`*******` plus the last 4). There is no route that shows it
+  whole.
+- **`reporting_entity` fields are null until set** in settings (`aml_reporting_entity_rc`,
+  `aml_compliance_officer`, `anchor_partner_bank_name`). Show "Not set, add it in settings"
+  instead of blank.
+- **`direction` and the counterparty fields are null** for rows with no transaction facts
+  (older rows and the captured placeholders).
+- **`transactions` has every row of the last 180 days, not only the linked ones.**
+  `linked_to_case: true` marks the case's evidence. Sort or filter by it.
+- **`truncated: true`** on the CTR means the 5,000 row cap was hit. Ask for a shorter range.
+- **The summary counts by when things happened.** It is built at `period.as_of`, so the
+  current month is partial until it ends.
+
+### 3.5 UX instructions for the console
+
+- **Filing is outside the app.** Label the screen "Prepare STR". After the officer files on
+  goAML, ask for the reference with one field and a confirm step. It can be entered **once
+  only**, so show the reference back before submitting.
+- **Recording the reference needs the STR clock started.** If `suspicion_formed_at` is null,
+  show "Record when suspicion formed first", with a link to that action, instead of the
+  reference form.
+- **Exports and reference entry ask for a fresh second factor.** On 401 step-up, prompt and
+  retry.
+- **Show `str_due_at` next to the export button**, in red when overdue, with the filing
+  deadline in words.
+- **Every download is logged.** Say so near the export buttons: "Exports are recorded".
+- Never put anything from these routes in a screen support or finance can open.
+
 ---
 
 ## Verification table
@@ -1094,3 +1719,20 @@ letters.`, `Enter a phone number of at least 10 digits.`, `Enter a user id.`,
 | Onboarding screening after BVN | Not live: setting off by default, no provider; unit tested | `test_onboarding_screen_is_off_by_default_and_never_raises` |
 | Expired entry ignored | Not live; unit tested | `test_expired_entry_ignored` |
 | Staging | Not yet: routes deploy to staging when the PR merges | |
+| Open, list, detail, patch, note, link a case | Yes (local app) | cases/01..13 |
+| Upload (PDF accepted, wrong type and over 5 MB refused), audited download headers | Yes (local app; body not stored) | cases/14..17 |
+| Support cannot read cases, case notes or risk | Yes (local app) | cases/02, 18, 36 |
+| STR clock once; decision needs a reason; restrict applies; closed case refuses | Yes (local app) | cases/19..24 |
+| close_account opens the user.close approval | Yes (local app) | cases/26 |
+| Risk: raise by case, same value refused, lowering needs a super admin | Yes (local app) | cases/29..35 |
+| Already limited account gets the AML reason; new evidence blocks a pending lowering | Not live; unit tested | `test_decision_on_an_already_limited_account_records_the_aml_reason`, `test_new_evidence_blocks_a_pending_lowering` |
+| Upload over about 6 MB stopped before the route | Not live; API tested | `test_oversized_upload_refused_before_the_route` |
+| Linked alerts | Inserted in the database for the capture (no alert engine yet, Task 7) | |
+| STR package JSON and HTML (CSP, no-store), audited, support refused | Yes (local app) | reports/03..05 |
+| STR reference needs suspicion, valid characters, once only | Yes (local app) | reports/06..10 |
+| CTR boundary: 4,999,999.99 out, 5,000,000.00 in, failed out; inverted range refused | Yes (local app) | reports/11, 12 |
+| Monthly summary; bad month refused; support refused | Yes (local app) | reports/13..15 |
+| Summary break-glass list | Not live; unit tested | `test_summary_lists_break_glass_uses` |
+| Masked subject without `users.view` | Not live (every role holding `aml.export` also holds `users.view`); unit tested | `test_str_export_masks_contact_details_without_full_pii` |
+| Report transactions and alert | Inserted in the database for the capture; no money moved | |
+

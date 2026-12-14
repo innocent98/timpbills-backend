@@ -192,3 +192,39 @@ def test_alert_never_in_customer_apis():
     for path in (root / "services/aml").rglob("*.py"):
         text = path.read_text()
         assert "notification_service" not in text and "notify_user" not in text, path
+
+
+@pytest.mark.asyncio
+async def test_alert_to_case_escalates_it_once(admin_ctx, login_admin):
+    client, db, _ = admin_ctx
+    seed_rules(db)
+    user = make_user(db)
+    alert = _alert(db, user, severity="high")
+    csrf = await login_admin(role=AdminRole.compliance)
+    url = f"{API}/aml/alerts/{alert.id}/to-case"
+    r = await client.post(url, json={"note": "Looks like layering"}, headers=_h(csrf))
+    assert r.status_code == 201, r.text
+    case = r.json()["data"]
+    assert case["source"] == "alert" and case["priority"] == "high"
+    detail = (await client.get(f"{API}/aml/alerts/{alert.id}")).json()["data"]
+    assert detail["status"] == "escalated" and detail["case_id"] == case["id"]
+    assert [c["id"] for c in detail["cases"]] == [case["id"]]
+    assert detail["customer"]["aml_risk_rating"] == "low"
+    r = await client.post(url, json={}, headers=_h(csrf))
+    assert r.status_code == 409 and r.json()["error"]["code"] == "ALERT_IN_OTHER_CASE"
+
+
+@pytest.mark.asyncio
+async def test_a_closed_or_system_alert_cannot_become_a_case(admin_ctx, login_admin):
+    client, db, _ = admin_ctx
+    seed_rules(db)
+    closed = _alert(db, make_user(db))
+    closed.status = "closed_no_action"
+    db.commit()
+    system = _alert(db, None, rule="R14", severity="high")
+    csrf = await login_admin(role=AdminRole.compliance)
+    for alert, code in ((closed, "ALERT_CLOSED"), (system, "ALERT_NO_CUSTOMER")):
+        r = await client.post(f"{API}/aml/alerts/{alert.id}/to-case", json={}, headers=_h(csrf))
+        assert r.json()["error"]["code"] == code, r.text
+    r = await client.post(f"{API}/aml/alerts/nope/to-case", json={}, headers=_h(csrf))
+    assert r.status_code == 404

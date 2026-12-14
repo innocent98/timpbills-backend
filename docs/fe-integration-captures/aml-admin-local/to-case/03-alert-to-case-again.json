@@ -1,0 +1,20 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/aml/alerts/c0203d88-482f-4e31-bbd5-38581ad0cf67/to-case",
+    "body": {}
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "e2f20d3a1ffe4539b571c83abd88cf37",
+      "error": {
+        "code": "ALERT_IN_OTHER_CASE",
+        "message": "That alert is already in another case.",
+        "details": null
+      }
+    }
+  }
+}

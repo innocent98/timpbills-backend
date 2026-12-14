@@ -181,6 +181,7 @@ GOLDEN = {
     ("POST", "/api/v1/admin/broadcasts/{broadcast_id}/test"): "broadcasts.manage",
     ("POST", "/api/v1/admin/broadcasts/{broadcast_id}/submit"): "broadcasts.manage",
     ("POST", "/api/v1/admin/broadcasts/{broadcast_id}/cancel"): "broadcasts.manage",
+    ("POST", "/api/v1/admin/aml/alerts/{alert_id}/to-case"): "aml.work",
     # AML Task 10: watch list and screening (compliance and super admin only)
     ("GET", "/api/v1/admin/aml/watchlist"): "aml.work",
     ("POST", "/api/v1/admin/aml/watchlist"): "aml.rules.request",
@@ -188,6 +189,22 @@ GOLDEN = {
     ("GET", "/api/v1/admin/aml/screening"): "aml.work",
     ("GET", "/api/v1/admin/aml/screening/{result_id}"): "aml.work",
     ("POST", "/api/v1/admin/aml/screening/{result_id}/resolve"): "aml.work",
+    ("GET", "/api/v1/admin/aml/cases"): "aml.work",
+    ("POST", "/api/v1/admin/aml/cases"): "aml.work",
+    ("GET", "/api/v1/admin/aml/cases/{case_id}"): "aml.work",
+    ("PATCH", "/api/v1/admin/aml/cases/{case_id}"): "aml.work",
+    ("POST", "/api/v1/admin/aml/cases/{case_id}/notes"): "aml.work",
+    ("POST", "/api/v1/admin/aml/cases/{case_id}/links"): "aml.work",
+    ("POST", "/api/v1/admin/aml/cases/{case_id}/attachments"): "aml.work",
+    ("GET", "/api/v1/admin/aml/cases/{case_id}/attachments/{attachment_id}"): "aml.work",
+    ("POST", "/api/v1/admin/aml/cases/{case_id}/suspicion"): "aml.work",
+    ("POST", "/api/v1/admin/aml/cases/{case_id}/decision"): "aml.work",
+    ("GET", "/api/v1/admin/aml/users/{user_id}/risk"): "aml.work",
+    ("POST", "/api/v1/admin/aml/users/{user_id}/risk"): "aml.work",
+    ("GET", "/api/v1/admin/aml/cases/{case_id}/str-export"): "aml.export",
+    ("POST", "/api/v1/admin/aml/cases/{case_id}/str-filed"): "aml.export",
+    ("GET", "/api/v1/admin/aml/reports/ctr"): "aml.export",
+    ("GET", "/api/v1/admin/aml/reports/summary"): "aml.export",
 }
 
 
@@ -242,6 +259,7 @@ REPRESENTATIVE = {
     "funds.hold": ("GET", f"{API}/wallet-holds", None),
     "cards.read": ("GET", f"{API}/users/{U}/cards", None),
     "cards.freeze": ("POST", f"{API}/cards/{U}/compliance-freeze", {"reason": "abc"}),
+    "aml.export": ("GET", f"{API}/aml/reports/summary?month=bogus", None),
 }
 
 
