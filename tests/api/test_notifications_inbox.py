@@ -12,7 +12,9 @@ from tests.api.statement_fixtures import login_caller
 
 client = statement_fixtures.client  # the shared async client fixture
 URL = "/api/v1/notifications"
-KEYS = {"id", "type", "title", "body", "reference", "read", "read_at", "created_at"}
+KEYS = {
+    "id", "type", "title", "body", "reference", "destination", "read", "read_at", "created_at",
+}
 
 
 def _data(r, status=200):

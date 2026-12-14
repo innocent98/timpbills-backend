@@ -44,9 +44,29 @@ services:
       - ./app:/app/app
       - ./pyproject.toml:/app/pyproject.toml
     env_file: .env
-    environment:
+    environment: &app-environment
       DATABASE_URL: postgresql://${POSTGRES_USER:-timpbills}:${POSTGRES_PASSWORD:-timpbills_dev}@db:5432/${POSTGRES_DB:-timpbills}
       REDIS_URL: redis://redis:6379/0
+    depends_on:
+      api:
+        condition: service_started
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Broadcast notifications only; see docker-compose.prod.yml.
+  broadcast-worker:
+    image: timpbills-backend:dev
+    command: celery -A app.workers.celery_app worker -l info -Q broadcasts --pool=threads --concurrency=1
+    container_name: timpbills_broadcast_worker
+    init: true
+    volumes:
+      - ./app:/app/app
+      - ./pyproject.toml:/app/pyproject.toml
+    env_file: .env
+    environment: *app-environment
     depends_on:
       api:
         condition: service_started

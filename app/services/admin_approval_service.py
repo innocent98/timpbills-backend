@@ -77,6 +77,11 @@ class ActionSpec:
     # for the same intent (a freshly salted password hash). Without this, the
     # pending-duplicate guard never matches a repeated request.
     unhashed_fields: frozenset[str] = frozenset()
+    # Optional hooks for a target that shows its own approval state (a broadcast
+    # is "waiting for approval"). Both run inside the service's transaction.
+    on_requested: Callable[[Session, AdminApproval], None] | None = None
+    # Called when a request is refused, withdrawn or expires.
+    on_closed: Callable[[Session, AdminApproval], None] | None = None
 
 
 def _actions() -> dict[str, ActionSpec]:
@@ -138,6 +143,8 @@ class AdminApprovalService:
                 "The same request is already waiting for approval.",
             ) from None
         try:
+            if spec.on_requested is not None:
+                spec.on_requested(db, approval)
             target_type, target_id = spec.target(clean)
             AdminAuditService.record(
                 db, actor=actor, action="approval.requested", target_type=target_type,
@@ -295,6 +302,8 @@ class AdminApprovalService:
                     raise _forbidden(needed)
             approval.status = "rejected"
             approval.decided_by, approval.decided_at, approval.decision_reason = actor.id, now, reason
+            if spec.on_closed is not None:
+                spec.on_closed(db, approval)
             target_type, target_id = spec.target(approval.payload)
             AdminAuditService.record(
                 db, actor=actor, action="approval.rejected", target_type=target_type,
@@ -335,6 +344,8 @@ class AdminApprovalService:
         spec = _actions()[approval.action_type]
         approval.status = "expired"
         approval.decided_at = now
+        if spec.on_closed is not None:
+            spec.on_closed(db, approval)
         target_type, target_id = spec.target(approval.payload)
         AdminAuditService.record(
             db, actor=None, action="approval.expired", target_type=target_type,

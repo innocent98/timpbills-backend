@@ -1,0 +1,23 @@
+{
+  "_note": "Captured from the running app (local uvicorn and Celery worker, scratch DB, FAKE push) by scripts/capture_broadcasts.py. Not a staging or live capture.",
+  "request": {
+    "method": "POST",
+    "path": "/admin/broadcasts/PLACEHOLDER-ID-1/test",
+    "headers": {
+      "X-CSRF-Token": "PLACEHOLDER-CSRF"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "devices": 1,
+        "delivered": 1
+      },
+      "error": null,
+      "request_id": "PLACEHOLDER"
+    }
+  }
+}
