@@ -4,6 +4,7 @@ All under ``/admin/aml`` and all need ``aml.work`` (compliance and super
 admin). Support and finance never see cases (tipping off).
 
 * ``GET /cases``, ``POST /cases`` (open), ``GET /cases/{id}`` (an audited view)
+* ``POST /alerts/{id}/to-case`` opens a case from one alert
 * ``PATCH /cases/{id}`` (status, priority, assignee, with a reason)
 * ``POST /cases/{id}/notes`` (append only), ``POST /cases/{id}/links``
 * ``POST /cases/{id}/attachments`` (multipart: PDF, PNG or JPG, 5 MB) and
@@ -123,6 +124,13 @@ class CaseOpenRequest(BaseModel):
     user_id: str = Field(min_length=1, max_length=64)
     source: Literal["alert", "manual", "transfer_report", "anchor_request", "law_enforcement"]
     alert_ids: list[str] = Field(default_factory=list, max_length=50)
+    priority: Literal["low", "medium", "high"] | None = None
+    note: str | None = Field(default=None, max_length=4000)
+
+
+class AlertToCaseRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     priority: Literal["low", "medium", "high"] | None = None
     note: str | None = Field(default=None, max_length=4000)
 
@@ -252,6 +260,28 @@ async def open_case(body: CaseOpenRequest, request: Request, admin: _Work, db: _
             user_id=body.user_id,
             source=body.source,
             alert_ids=body.alert_ids,
+            note=body.note,
+            priority=body.priority,
+            request=request,
+        )
+        db.commit()
+    except CaseError as exc:
+        raise _rollback_and_raise(db, exc) from None
+    return success(case_detail(db, case), request_id=_rid(request))
+
+
+@router.post(
+    "/alerts/{alert_id}/to-case", response_model=None, status_code=201, dependencies=_WRITE_DEPS
+)
+async def open_case_from_alert(
+    alert_id: str, body: AlertToCaseRequest, request: Request, admin: _Work, db: _Db
+):
+    """A new case for the alert's customer, holding this alert."""
+    try:
+        case = CaseService.open_from_alert(
+            db,
+            actor=admin,
+            alert_id=alert_id,
             note=body.note,
             priority=body.priority,
             request=request,

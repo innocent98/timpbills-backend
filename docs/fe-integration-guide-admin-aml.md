@@ -43,7 +43,7 @@ shown to a customer.
   `off` (the default, nothing runs), `shadow` (alerts are raised and marked `shadow`, no
   payment is ever paused), `live` (real alerts, and rules R04 and R07 may pause a payment).
 - An alert goes `new` → `in_review` → `closed_false_positive` or `closed_no_action`.
-  `escalated` is set only by opening a case from the alert (Task 8, not in this release).
+  `escalated` is set only by opening a case from the alert (see "Opening a case from an alert").
 - A finding is not raised twice within its own window (a day to 30 days, by rule). R09 on
   one phone raises again for each further account; R08, and R09 on one network address, when
   the count doubles.
@@ -820,6 +820,230 @@ Also, not captured in this run: `PATCH` without a recent second factor returns 4
   that `live` lets R04 and R07 pause customers' payments.
 - Poll the queue about once a minute while it is open; the engine adds rows every 5 minutes.
 
+### Opening a case from an alert (added with Task 8)
+
+`POST /api/v1/admin/aml/alerts/{id}/to-case`, `aml.work`, CSRF header. Body: optional
+`priority` (`low, medium, high`; default from the alert's severity) and `note` (3+ characters).
+It opens a new case for the alert's customer with this alert linked, marks the alert
+`escalated` (final: it can no longer be edited) and answers with the full case, as
+`GET /admin/aml/cases/{id}` does. To add an alert to an **existing** case use the case's
+links route (section 2).
+
+Captured 2026-12-14 on the local app with `capture_aml_to_case.py`. The engine mode row and
+the customer's transactions were written straight to the scratch database and the engine was
+run in the script's process.
+
+`POST /api/v1/admin/aml/alerts/c0203d88-482f-4e31-bbd5-38581ad0cf67/to-case`
+
+Request:
+
+```json
+{
+  "note": "Money is passed straight on"
+}
+```
+
+Response **201** (capture to-case/02):
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": "1e01b060-ab5b-44c2-991f-fd01f4d6e98e",
+    "case_number": "AML-2026-0001",
+    "user_id": "a81cc430-ca1c-4797-87b9-e9b6794937e7",
+    "status": "open",
+    "priority": "high",
+    "source": "alert",
+    "assigned_to": "46e506a0-3e7a-497b-95ce-b281b17f42db",
+    "opened_by": "46e506a0-3e7a-497b-95ce-b281b17f42db",
+    "sla_due_at": "2026-12-15T13:34:41.144004+00:00",
+    "decision": null,
+    "decided_at": null,
+    "suspicion_formed_at": null,
+    "str_due_at": null,
+    "str_reference": null,
+    "str_filed_at": null,
+    "created_at": "2026-12-14T13:34:41.144004+00:00",
+    "updated_at": "2026-12-14T13:34:41.144004+00:00",
+    "closed_at": null,
+    "decision_reason": null,
+    "decided_by": null,
+    "decision_approval_id": null,
+    "retain_until": null,
+    "customer": {
+      "id": "a81cc430-ca1c-4797-87b9-e9b6794937e7",
+      "full_name": "Capture Passthrough",
+      "kyc_level": "tier_3",
+      "access_state": "active",
+      "aml_risk_rating": "low"
+    },
+    "links": [
+      {
+        "id": "2eee2796-e6c0-4d90-8442-ef1a02a17845",
+        "link_type": "alert",
+        "target_id": "c0203d88-482f-4e31-bbd5-38581ad0cf67",
+        "added_by": "46e506a0-3e7a-497b-95ce-b281b17f42db",
+        "created_at": "2026-12-14T13:34:41.151920+00:00"
+      }
+    ],
+    "notes": [
+      {
+        "id": "aff194c0-5c63-4b4a-b0ed-c03d559c51d5",
+        "author_id": "46e506a0-3e7a-497b-95ce-b281b17f42db",
+        "body": "Money is passed straight on",
+        "created_at": "2026-12-14T13:34:41.154669+00:00"
+      }
+    ],
+    "attachments": [],
+    "events": [
+      {
+        "kind": "opened",
+        "actor_id": "46e506a0-3e7a-497b-95ce-b281b17f42db",
+        "detail": {
+          "source": "alert",
+          "priority": "high"
+        },
+        "created_at": "2026-12-14T13:34:41.149542+00:00"
+      },
+      {
+        "kind": "linked",
+        "actor_id": "46e506a0-3e7a-497b-95ce-b281b17f42db",
+        "detail": {
+          "link_type": "alert",
+          "target_id": "c0203d88-482f-4e31-bbd5-38581ad0cf67"
+        },
+        "created_at": "2026-12-14T13:34:41.154640+00:00"
+      },
+      {
+        "kind": "note",
+        "actor_id": "46e506a0-3e7a-497b-95ce-b281b17f42db",
+        "detail": {
+          "note_id": "aff194c0-5c63-4b4a-b0ed-c03d559c51d5"
+        },
+        "created_at": "2026-12-14T13:34:41.157319+00:00"
+      }
+    ]
+  },
+  "error": null,
+  "request_id": "745059a5a41f4ac087dd6ba265b89876"
+}
+```
+
+With this release the alert detail also has `case_id` (the case holding this alert, or
+`null`), `cases` (the customer's cases, newest first, at most 20) and
+`customer.aml_risk_rating` (`low, medium, high`):
+
+`GET /api/v1/admin/aml/alerts/c0203d88-482f-4e31-bbd5-38581ad0cf67`
+
+Response **200** (capture to-case/04, trimmed: 2 `references`, 1 of 6 `recent_transactions`):
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": "c0203d88-482f-4e31-bbd5-38581ad0cf67",
+    "rule_code": "R04",
+    "rule_name": "Money in and straight out again",
+    "user": {
+      "id": "a81cc430-ca1c-4797-87b9-e9b6794937e7",
+      "full_name": "Capture Passthrough"
+    },
+    "severity": "high",
+    "status": "escalated",
+    "shadow": true,
+    "context": {
+      "times": 3,
+      "received": [
+        "600000.00",
+        "600000.00",
+        "600000.00"
+      ],
+      "passed_on": "1650000.00",
+      "references": [
+        "TPCAPa098d5758155",
+        "TPCAP0b4379faabbf"
+      ],
+      "would_hold": true
+    },
+    "assigned_to": null,
+    "due_at": "2026-12-15T13:34:41.055142+00:00",
+    "overdue": false,
+    "created_at": "2026-12-14T13:34:41.055142+00:00",
+    "closed_at": null,
+    "closed_by": null,
+    "closing_note": null,
+    "case_id": "1e01b060-ab5b-44c2-991f-fd01f4d6e98e",
+    "customer": {
+      "id": "a81cc430-ca1c-4797-87b9-e9b6794937e7",
+      "full_name": "Capture Passthrough",
+      "phone_masked": "805 *** 9265",
+      "kyc_level": 3,
+      "bvn_verified": false,
+      "access_state": "active",
+      "aml_risk_rating": "low",
+      "joined_at": "2026-12-08T13:34:41.016997+00:00",
+      "wallet_balance": "250000.00"
+    },
+    "cases": [
+      {
+        "id": "1e01b060-ab5b-44c2-991f-fd01f4d6e98e",
+        "case_number": "AML-2026-0001",
+        "user_id": "a81cc430-ca1c-4797-87b9-e9b6794937e7",
+        "status": "open",
+        "priority": "high",
+        "source": "alert",
+        "assigned_to": "46e506a0-3e7a-497b-95ce-b281b17f42db",
+        "opened_by": "46e506a0-3e7a-497b-95ce-b281b17f42db",
+        "sla_due_at": "2026-12-15T13:34:41.144004+00:00",
+        "decision": null,
+        "decided_at": null,
+        "suspicion_formed_at": null,
+        "str_due_at": null,
+        "str_reference": null,
+        "str_filed_at": null,
+        "created_at": "2026-12-14T13:34:41.144004+00:00",
+        "updated_at": "2026-12-14T13:34:41.144004+00:00",
+        "closed_at": null
+      }
+    ],
+    "recent_transactions": [
+      {
+        "reference": "TPCAP7e299e6d1cd6",
+        "type": "bank_transfer",
+        "status": "success",
+        "amount": "550000.00",
+        "created_at": "2026-12-14T12:24:41.053083+00:00"
+      }
+    ],
+    "other_alerts": [
+      {
+        "id": "9c9830a0-4154-4b3b-933b-2ae95fdb0ba6",
+        "rule_code": "R12",
+        "rule_name": "New account sending a lot",
+        "severity": "low",
+        "status": "new",
+        "shadow": true,
+        "created_at": "2026-12-14T13:34:41.055142+00:00"
+      }
+    ]
+  },
+  "error": null,
+  "request_id": "5fbeb37c84f7471e8d9baa1cb7fa205d"
+}
+```
+
+| Status | `code` | `message` (exact) | When (capture to-case/) |
+|---|---|---|---|
+| 403 | `ADMIN_FORBIDDEN` | Your role does not allow this action | Support or finance (01) |
+| 409 | `ALERT_IN_OTHER_CASE` | That alert is already in another case. | The alert is already in a case (03) |
+| 409 | `ALERT_CLOSED` | This alert is already closed. | The alert is closed (06) |
+| 404 | `ALERT_NOT_FOUND` | Alert not found | Unknown alert (07) |
+
+Not captured (from tests): 422 `ALERT_NO_CUSTOMER`, "That alert is not about a customer.",
+for an R14 system alert. Hide the button when `user` is `null`, and when `status` is not
+`new` or `in_review`; if `case_id` is set, link to that case instead.
+
 ### Verification: monitoring rules and alerts
 
 | Behaviour | Verified live (local app) |
@@ -835,6 +1059,8 @@ Also, not captured in this run: `PATCH` without a recent second factor returns 4
 | `context` for the other rules | **no**: from code |
 | `STEP_UP_REQUIRED` on PATCH | **no**: from code |
 | Celery beat running the engine every 5 minutes | **no**: the engine was called directly |
+| Open a case from an alert, new detail fields and errors | yes (to-case/01 to 07) |
+| `ALERT_NO_CUSTOMER` | **no**: from tests |
 
 ---
 

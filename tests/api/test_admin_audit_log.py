@@ -412,6 +412,11 @@ def _open_case(db):
     return case
 
 
+def _case_alert_to_case(db):
+    path, _ = _case_aml_alert_update(db)
+    return f"{path}/to-case", {"note": "Looks like layering"}
+
+
 def _case_case_open(db):
     return f"{API}/aml/cases", {"user_id": str(_plain_user(db).id), "source": "manual"}
 
@@ -460,6 +465,7 @@ WRITE_CASES = {
     ("PATCH", "/api/v1/admin/aml/alerts/{alert_id}"): (
         "aml.alert.update", _case_aml_alert_update),
     ("POST", "/api/v1/admin/aml/cases"): ("case.open", _case_case_open),
+    ("POST", "/api/v1/admin/aml/alerts/{alert_id}/to-case"): ("case.open", _case_alert_to_case),
     ("PATCH", "/api/v1/admin/aml/cases/{case_id}"): ("case.update", _case_case_patch),
     ("POST", "/api/v1/admin/aml/cases/{case_id}/notes"): ("case.note", _case_case_note),
     ("POST", "/api/v1/admin/aml/cases/{case_id}/links"): ("case.link", _case_case_link),

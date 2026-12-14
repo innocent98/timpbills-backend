@@ -29,7 +29,7 @@ from app.core.sealed_bytes import open_bytes, seal_bytes
 from app.db.models._enums import UserAccessState
 from app.db.models.admin_note import AdminNote
 from app.db.models.admin_user import AdminUser
-from app.db.models.aml_alert import AmlAlert
+from app.db.models.aml_alert import ALERT_OPEN_STATUSES, AmlAlert
 from app.db.models.aml_case import (
     ATTACHMENT_MAX_BYTES,
     CASE_DECISIONS,
@@ -292,6 +292,45 @@ class CaseService:
         )
         db.flush()
         return case
+
+    @staticmethod
+    def open_from_alert(
+        db: Session,
+        *,
+        actor: AdminUser,
+        alert_id: UUID | str,
+        note: str | None = None,
+        priority: str | None = None,
+        request: Any = None,
+    ) -> AmlCase:
+        """``open`` for one alert still waiting for review. The alert row is
+        locked so it cannot be closed while the case takes it."""
+        aid = _uuid(alert_id, "ALERT_NOT_FOUND", "Alert not found")
+        alert = (
+            db.query(AmlAlert)
+            .filter(AmlAlert.id == aid)
+            .with_for_update()
+            .populate_existing()
+            .first()
+        )
+        if alert is None:
+            raise CaseError("ALERT_NOT_FOUND", 404, "Alert not found")
+        if alert.status == "escalated":
+            raise CaseError("ALERT_IN_OTHER_CASE", 409, "That alert is already in another case.")
+        if alert.status not in ALERT_OPEN_STATUSES:
+            raise CaseError("ALERT_CLOSED", 409, "This alert is already closed.")
+        if alert.user_id is None:
+            raise CaseError("ALERT_NO_CUSTOMER", 422, "That alert is not about a customer.")
+        return CaseService.open(
+            db,
+            actor=actor,
+            user_id=alert.user_id,
+            source="alert",
+            alert_ids=[aid],
+            note=note,
+            priority=priority,
+            request=request,
+        )
 
     # ── update ─────────────────────────────────────────────────────────────
 

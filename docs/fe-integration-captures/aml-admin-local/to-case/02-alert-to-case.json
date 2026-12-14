@@ -1,0 +1,94 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/aml/alerts/c0203d88-482f-4e31-bbd5-38581ad0cf67/to-case",
+    "body": {
+      "note": "Money is passed straight on"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "1e01b060-ab5b-44c2-991f-fd01f4d6e98e",
+        "case_number": "AML-2026-0001",
+        "user_id": "a81cc430-ca1c-4797-87b9-e9b6794937e7",
+        "status": "open",
+        "priority": "high",
+        "source": "alert",
+        "assigned_to": "46e506a0-3e7a-497b-95ce-b281b17f42db",
+        "opened_by": "46e506a0-3e7a-497b-95ce-b281b17f42db",
+        "sla_due_at": "2026-12-15T13:34:41.144004+00:00",
+        "decision": null,
+        "decided_at": null,
+        "suspicion_formed_at": null,
+        "str_due_at": null,
+        "str_reference": null,
+        "str_filed_at": null,
+        "created_at": "2026-12-14T13:34:41.144004+00:00",
+        "updated_at": "2026-12-14T13:34:41.144004+00:00",
+        "closed_at": null,
+        "decision_reason": null,
+        "decided_by": null,
+        "decision_approval_id": null,
+        "retain_until": null,
+        "customer": {
+          "id": "a81cc430-ca1c-4797-87b9-e9b6794937e7",
+          "full_name": "Capture Passthrough",
+          "kyc_level": "tier_3",
+          "access_state": "active",
+          "aml_risk_rating": "low"
+        },
+        "links": [
+          {
+            "id": "2eee2796-e6c0-4d90-8442-ef1a02a17845",
+            "link_type": "alert",
+            "target_id": "c0203d88-482f-4e31-bbd5-38581ad0cf67",
+            "added_by": "46e506a0-3e7a-497b-95ce-b281b17f42db",
+            "created_at": "2026-12-14T13:34:41.151920+00:00"
+          }
+        ],
+        "notes": [
+          {
+            "id": "aff194c0-5c63-4b4a-b0ed-c03d559c51d5",
+            "author_id": "46e506a0-3e7a-497b-95ce-b281b17f42db",
+            "body": "Money is passed straight on",
+            "created_at": "2026-12-14T13:34:41.154669+00:00"
+          }
+        ],
+        "attachments": [],
+        "events": [
+          {
+            "kind": "opened",
+            "actor_id": "46e506a0-3e7a-497b-95ce-b281b17f42db",
+            "detail": {
+              "source": "alert",
+              "priority": "high"
+            },
+            "created_at": "2026-12-14T13:34:41.149542+00:00"
+          },
+          {
+            "kind": "linked",
+            "actor_id": "46e506a0-3e7a-497b-95ce-b281b17f42db",
+            "detail": {
+              "link_type": "alert",
+              "target_id": "c0203d88-482f-4e31-bbd5-38581ad0cf67"
+            },
+            "created_at": "2026-12-14T13:34:41.154640+00:00"
+          },
+          {
+            "kind": "note",
+            "actor_id": "46e506a0-3e7a-497b-95ce-b281b17f42db",
+            "detail": {
+              "note_id": "aff194c0-5c63-4b4a-b0ed-c03d559c51d5"
+            },
+            "created_at": "2026-12-14T13:34:41.157319+00:00"
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "745059a5a41f4ac087dd6ba265b89876"
+    }
+  }
+}

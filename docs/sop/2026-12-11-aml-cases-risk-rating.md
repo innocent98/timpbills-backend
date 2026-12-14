@@ -102,4 +102,5 @@ off the customer.
   `close_account` with the approval id; the console shows the approval's status).
 - `retain_until` uses case closure; N11 also counts account closure (whichever is later):
   Task 11's retention note covers it, nothing is purged by code.
-- Task 7 alert screens: open a case straight from an alert.
+- `POST /admin/aml/alerts/{id}/to-case` (added 2026-12-14 on the re-stack) opens a case from one
+  open alert; alert detail now shows `case_id`, the customer's cases and risk rating.

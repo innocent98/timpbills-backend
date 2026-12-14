@@ -172,6 +172,7 @@ GOLDEN = {
     ("GET", "/api/v1/admin/aml/alerts"): "aml.work",
     ("GET", "/api/v1/admin/aml/alerts/{alert_id}"): "aml.work",
     ("PATCH", "/api/v1/admin/aml/alerts/{alert_id}"): "aml.work",
+    ("POST", "/api/v1/admin/aml/alerts/{alert_id}/to-case"): "aml.work",
     # AML Task 10: watch list and screening (compliance and super admin only)
     ("GET", "/api/v1/admin/aml/watchlist"): "aml.work",
     ("POST", "/api/v1/admin/aml/watchlist"): "aml.rules.request",
