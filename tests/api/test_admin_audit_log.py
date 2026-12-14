@@ -13,9 +13,17 @@ import pytest
 
 from app.api.deps import get_email_provider
 from app.core.security import hash_password
-from app.db.models._enums import TransactionStatus, TransactionType
+from app.db.models._enums import (
+    BookDirection,
+    BookPurpose,
+    BookStatus,
+    TransactionStatus,
+    TransactionType,
+    TransferReportReason,
+)
 from app.db.models.admin_audit_log import AdminAuditLog
 from app.db.models.admin_user import AdminUser
+from app.db.models.anchor_book_transfer import AnchorBookTransfer
 from app.db.models.transaction import Transaction
 from app.db.models.user import User
 from app.integrations.email.fake import FakeEmailClient
@@ -92,6 +100,76 @@ def _case_drift(db):
 def _case_report(db):
     _a, _b, r1, _r2 = _seed_reports(db)
     return f"{API}/transfer-reports/{r1.id}/resolve", {"resolution_note": "sorted out"}
+
+
+def _recall_report(db):
+    """A report on a completed user to user transfer (AML Task 9)."""
+    from app.services.transfer_report_service import TransferReportService
+
+    sender, recipient = _funded_user(db), _funded_user(db)
+    tx = Transaction(
+        user_id=sender.id,
+        reference=f"AUD-{sender.id.hex[:20]}",
+        type=TransactionType.p2p_sent,
+        status=TransactionStatus.success,
+        amount=Decimal("100.00"),
+        meta={},
+    )
+    db.add(tx)
+    db.commit()
+    got = Transaction(
+        user_id=recipient.id,
+        reference=f"AUD-{recipient.id.hex[:20]}",
+        type=TransactionType.p2p_received,
+        status=TransactionStatus.success,
+        amount=Decimal("100.00"),
+        meta={"counterparty_reference": tx.reference},
+    )
+    db.add(got)
+    db.commit()
+    db.add(
+        AnchorBookTransfer(
+            user_id=sender.id,
+            counterparty_user_id=recipient.id,
+            transaction_id=tx.id,
+            direction=BookDirection.transfer,
+            purpose=BookPurpose.p2p,
+            status=BookStatus.completed,
+            amount_kobo=10_000,
+            base_reference=f"{tx.reference.lower()}-t",
+            recipient_transaction_id=got.id,
+        )
+    )
+    db.commit()
+    return TransferReportService(db).report_transaction(
+        sender, tx.reference, TransferReportReason.wrong_person, None
+    )
+
+
+def _case_report_status(db):
+    report = _recall_report(db)
+    return f"{API}/transfer-reports/{report.id}/status", {"status": "investigating"}
+
+
+def _case_report_contact(db):
+    report = _recall_report(db)
+    return f"{API}/transfer-reports/{report.id}/contact-recipient", None
+
+
+def _case_report_hold(db):
+    report = _recall_report(db)
+    return f"{API}/transfer-reports/{report.id}/hold", {
+        "note": "disputed",
+        "confirmed_unintended_recipient": True,
+    }
+
+
+def _case_report_decision(db):
+    report = _recall_report(db)
+    return f"{API}/transfer-reports/{report.id}/decision", {
+        "resolution_code": "no_action",
+        "note": "intended payment",
+    }
 
 
 def _case_update_user(db):
@@ -393,6 +471,14 @@ WRITE_CASES = {
         "anchor.drift_acknowledge", _case_drift),
     ("POST", "/api/v1/admin/transfer-reports/{report_id}/resolve"): (
         "transfer_report.resolve", _case_report),
+    ("POST", "/api/v1/admin/transfer-reports/{report_id}/status"): (
+        "transfer_report.status", _case_report_status),
+    ("POST", "/api/v1/admin/transfer-reports/{report_id}/contact-recipient"): (
+        "transfer_report.contact_recipient", _case_report_contact),
+    ("POST", "/api/v1/admin/transfer-reports/{report_id}/hold"): (
+        ("funds.hold", "transfer_report.hold"), _case_report_hold),
+    ("POST", "/api/v1/admin/transfer-reports/{report_id}/decision"): (
+        "transfer_report.decision", _case_report_decision),
     ("PATCH", "/api/v1/admin/users/{user_id}"): ("user.update", _case_update_user),
     ("POST", "/api/v1/admin/users/{user_id}/restrict"): ("user.restrict", _case_restrict),
     ("POST", "/api/v1/admin/users/{user_id}/suspend"): ("user.suspend", _case_suspend),
