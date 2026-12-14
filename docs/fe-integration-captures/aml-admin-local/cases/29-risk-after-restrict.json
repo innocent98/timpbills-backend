@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/aml/users/66ded619-8d0b-4a45-8786-f0845e5301f9/risk",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "user_id": "66ded619-8d0b-4a45-8786-f0845e5301f9",
+        "aml_risk_rating": "high",
+        "history": [
+          {
+            "id": "0d991d6f-3ac8-4934-8941-7b2338968b2b",
+            "from_rating": "low",
+            "to_rating": "high",
+            "source": "case",
+            "reason": "Case AML-2026-0001: restrict",
+            "actor_id": "7f078b54-aab2-4526-983a-cadf5328c675",
+            "case_id": "c43608d3-6341-4e66-840f-5ca134e16b75",
+            "screening_result_id": null,
+            "approval_id": null,
+            "created_at": "2026-12-11T13:24:14.644509+00:00"
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "3ef3704cbb974c0cb82dcc05cabcc358"
+    }
+  }
+}

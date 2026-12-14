@@ -9,7 +9,7 @@ a returned amount and the transfer it reversed. The new enum values stay
 (Postgres cannot drop one).
 
 Revision ID: 202612270001
-Revises: 202612250007
+Revises: 202612260002
 Create Date: 2026-12-14
 """
 
@@ -20,7 +20,7 @@ from alembic import op
 from app.utils.business_hours import add_business_hours
 
 revision = "202612270001"
-down_revision = "202612250007"
+down_revision = "202612260002"
 branch_labels = None
 depends_on = None
 

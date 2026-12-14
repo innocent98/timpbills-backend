@@ -15,12 +15,14 @@ from sqlalchemy.orm import Session
 
 from app.db.models.admin_user import AdminUser
 from app.db.models.aml_alert import ALERT_OPEN_STATUSES, AmlAlert
+from app.db.models.aml_case import AmlCase, AmlCaseLink
 from app.db.models.aml_rule import AmlRule
 from app.db.models.transaction import Transaction
 from app.db.models.user import User
 from app.db.models.wallet import Wallet
 from app.services.admin_audit_service import AdminAuditService
 from app.services.admin_permissions import has_permission
+from app.services.aml.case_service import case_summary
 from app.utils.masking import mask_phone
 
 # ``escalated`` is set only by opening a case from the alert (Task 8).
@@ -99,7 +101,14 @@ def alert_detail(db: Session, alert: AmlAlert, *, now: datetime) -> dict:
     masked; there is no BVN, NIN, email or account number here."""
     names = rule_names(db)
     out = alert_dict(alert, names=names, users=user_names(db, [alert.user_id]), now=now)
+    linked = (
+        db.query(AmlCaseLink.case_id)
+        .filter(AmlCaseLink.link_type == "alert", AmlCaseLink.target_id == str(alert.id))
+        .first()
+    )
+    out["case_id"] = str(linked[0]) if linked else None
     out["customer"] = None
+    out["cases"] = []
     out["recent_transactions"] = []
     out["other_alerts"] = []
     if alert.user_id is None:
@@ -115,9 +124,17 @@ def alert_detail(db: Session, alert: AmlAlert, *, now: datetime) -> dict:
         "kyc_level": user.kyc_level.numeric,
         "bvn_verified": user.bvn_bidx is not None,
         "access_state": user.access_state.value,
+        "aml_risk_rating": user.aml_risk_rating or "low",
         "joined_at": _iso(user.created_at),
         "wallet_balance": str(Decimal(wallet.balance if wallet else 0).quantize(Decimal("0.01"))),
     }
+    out["cases"] = [
+        case_summary(c)
+        for c in db.query(AmlCase)
+        .filter(AmlCase.user_id == user.id)
+        .order_by(AmlCase.created_at.desc())
+        .limit(20)
+    ]
     out["recent_transactions"] = [
         {
             "reference": t.reference,

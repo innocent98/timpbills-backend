@@ -1,0 +1,63 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/aml/cases",
+    "body": {
+      "user_id": "772902f7-bbe8-4a02-9669-72b5540e5770",
+      "source": "manual"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "3b43e174-b89d-4e86-b015-568a9bb4f620",
+        "case_number": "AML-2026-0003",
+        "user_id": "772902f7-bbe8-4a02-9669-72b5540e5770",
+        "status": "open",
+        "priority": "medium",
+        "source": "manual",
+        "assigned_to": "7f078b54-aab2-4526-983a-cadf5328c675",
+        "opened_by": "7f078b54-aab2-4526-983a-cadf5328c675",
+        "sla_due_at": "2026-12-16T13:24:14.816631+00:00",
+        "decision": null,
+        "decided_at": null,
+        "suspicion_formed_at": null,
+        "str_due_at": null,
+        "str_reference": null,
+        "str_filed_at": null,
+        "created_at": "2026-12-11T13:24:14.816631+00:00",
+        "updated_at": "2026-12-11T13:24:14.816631+00:00",
+        "closed_at": null,
+        "decision_reason": null,
+        "decided_by": null,
+        "decision_approval_id": null,
+        "retain_until": null,
+        "customer": {
+          "id": "772902f7-bbe8-4a02-9669-72b5540e5770",
+          "full_name": "Cy Placeholder",
+          "kyc_level": "tier_2",
+          "access_state": "active",
+          "aml_risk_rating": "low"
+        },
+        "links": [],
+        "notes": [],
+        "attachments": [],
+        "events": [
+          {
+            "kind": "opened",
+            "actor_id": "7f078b54-aab2-4526-983a-cadf5328c675",
+            "detail": {
+              "source": "manual",
+              "priority": "medium"
+            },
+            "created_at": "2026-12-11T13:24:14.818676+00:00"
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "356d814c410b44e589ef31de9297ed77"
+    }
+  }
+}

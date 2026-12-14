@@ -391,6 +391,13 @@ class KycService:
         if upgraded and user is not None:
             from app.services.wallet_service import WalletService  # noqa: PLC0415
             WalletService(db=self._db).clear_spend_lock_if_within_cap(user_id=user.id)
+        # AML screening (plan 4.7, Task 10): after a BVN pass, behind the
+        # ``aml_screening_enabled`` setting (default off). It commits its own
+        # row and swallows its own errors: screening never changes the KYC
+        # outcome, and the customer is never told about it (tipping off).
+        if record.verification_type == "bvn" and user is not None:
+            from app.services.aml.screening import ScreeningService  # noqa: PLC0415
+            ScreeningService.screen_after_bvn(self._db, user)
         if was_pending and user is not None:
             _notify_kyc_verification_result(user=user, record=record)
         return record

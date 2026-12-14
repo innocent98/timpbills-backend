@@ -1,0 +1,26 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/aml/screening/61f4cc60-555c-4bc9-8ba2-79de34244b3f/resolve",
+    "body": {
+      "resolution": "false_positive",
+      "note": "Changed my mind"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "4515981a916f46f6ad8d809c1e9ad658",
+      "error": {
+        "code": "SCREENING_NOT_OPEN",
+        "message": "Only an open match can be resolved.",
+        "details": {
+          "resolution": "confirmed",
+          "outcome": "match"
+        }
+      }
+    }
+  }
+}

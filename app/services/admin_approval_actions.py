@@ -347,6 +347,25 @@ def _rule_execute(
         raise _rule_error(exc) from None
 
 
+# ----- watchlist.add / watchlist.remove (AML Task 10) ------------------------
+def _watchlist(name: str):
+    def call(*args):
+        from app.services.aml import watchlist_service  # noqa: PLC0415
+
+        return getattr(watchlist_service, name)(*args)
+
+    return call
+
+
+def _risk(name: str):
+    def call(*args):
+        from app.services.aml import risk_rating  # noqa: PLC0415
+
+        return getattr(risk_rating, name)(*args)
+
+    return call
+
+
 def _p(permission: str):
     return lambda payload: permission
 
@@ -443,6 +462,35 @@ ACTIONS: dict[str, ActionSpec] = {
         summarize=recall_reversal.summarize,
         target=lambda p: ("transfer_report", p["report_id"]),
         view_permission="recall.decide",
+        # break-glass as elsewhere (N2): super admin, written reason, flagged.
+    ),
+    # The internal watch list (plan 4.7, 4.8: compliance asks, a super admin
+    # approves). The payload holds the keyed hash and a masked value only.
+    "watchlist.add": ActionSpec(
+        request_permission=_p("aml.rules.request"), approve_permission=_p("aml.rules.approve"),
+        validate=_watchlist("validate_add"), execute=_watchlist("execute_add"),
+        summarize=_watchlist("summarize_add"),
+        target=lambda p: ("watchlist", p["value_key"][:64]),
+        view_permission="aml.work",
+    ),
+    "watchlist.remove": ActionSpec(
+        request_permission=_p("aml.rules.request"), approve_permission=_p("aml.rules.approve"),
+        validate=_watchlist("validate_remove"), execute=_watchlist("execute_remove"),
+        summarize=lambda p: {"entry_id": p["entry_id"], "kind": p["kind"], "display": p["display"]},
+        target=lambda p: ("watchlist", p["entry_id"]),
+        view_permission="aml.work",
+        # Removing an entry weakens a control: two different people always. Adding
+        # only adds protection, so break-glass stays allowed there (N2).
+        allow_break_glass=False,
+    ),
+    "user.risk_lower": ActionSpec(
+        request_permission=_p("aml.work"), approve_permission=_p("aml.rules.approve"),
+        validate=_risk("validate_lower"), execute=_risk("execute_lower"),
+        summarize=lambda p: {"user_id": p["user_id"], "to_rating": p["to_rating"]},
+        target=lambda p: ("user", p["user_id"]),
+        view_permission="aml.work",
+        # Lowering a high rating weakens monitoring: two different people always.
+        allow_break_glass=False,
     ),
     "admin.reset_2fa": ActionSpec(
         request_permission=_p("admins.manage"), approve_permission=_p("admins.approve"),
