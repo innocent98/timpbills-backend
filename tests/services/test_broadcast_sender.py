@@ -3,6 +3,7 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
 
+import httpx
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -19,7 +20,8 @@ from app.db.models.user import KycLevel, User
 from app.integrations.push.fake import FakePushClient
 from app.integrations.push.fcm import DeadFCMToken, PushTemporaryFailure
 from app.services.broadcast_audience import reach
-from app.services.broadcast_sender import BroadcastSender
+from app.services.broadcast_sender import MAX_ATTEMPTS, BroadcastSender
+from app.services.broadcast_service import BroadcastService
 
 NOON = datetime(2026, 12, 14, 11, 0, tzinfo=UTC)  # 12:00 in Lagos
 
@@ -325,3 +327,63 @@ def test_reach_counts(db):
         "not_opted_in": 1,
         "weekly_limit_reached": 0,
     }
+
+
+def _six(db):
+    names = [f"u{i}" for i in range(6)]
+    for name in names:
+        make_user(db, name)
+    return names
+
+
+def test_a_slow_fcm_is_never_sent_again(db):
+    """A read timeout may have been delivered, so a retry could repeat it."""
+    names = _six(db)
+    b = make_broadcast(db)
+    slow = PushTemporaryFailure("fcm network error")
+    slow.__cause__ = httpx.ReadTimeout("slow")
+    run(db, ScriptedPush({f"{n}-0": slow for n in names}))
+    assert set(statuses(db, b).values()) == {"failed"}
+    later = ScriptedPush()
+    run(db, later, now=NOON + timedelta(minutes=1))
+    assert later.sent == []
+    db.refresh(b)
+    assert b.status == "sent"
+
+
+def test_retries_after_an_outage_are_limited(db):
+    names = _six(db)
+    b = make_broadcast(db)
+    down = ScriptedPush({f"{n}-0": PushTemporaryFailure("fcm 503") for n in names})
+    for minute in range(MAX_ATTEMPTS - 1):
+        run(db, down, now=NOON + timedelta(minutes=minute))
+    assert set(statuses(db, b).values()) == {"pending"}
+    run(db, down, now=NOON + timedelta(minutes=MAX_ATTEMPTS))
+    assert set(statuses(db, b).values()) == {"failed"}
+    run(db, down, now=NOON + timedelta(minutes=MAX_ATTEMPTS + 1))
+    db.refresh(b)
+    assert b.status == "sent"
+
+
+def test_a_wrong_fcm_project_keeps_every_token(db):
+    names = _six(db)
+    b = make_broadcast(db)
+    wrong = DeadFCMToken("fcm 404 NOT_FOUND: Requested entity was not found.")
+    run(db, ScriptedPush({f"{n}-0": wrong for n in names}))
+    assert db.query(PushToken).count() == 6
+    assert set(statuses(db, b).values()) == {"pending"}
+
+
+def test_cancel_during_a_send_leaves_nothing_waiting(db):
+    _six(db)
+    b = make_broadcast(db)
+    admin = db.query(AdminUser).one()
+
+    class CancelWhileDown(ScriptedPush):
+        async def send(self, **kwargs):
+            if db.get(Broadcast, b.id).status != "cancelled":
+                BroadcastService(db).cancel(actor=admin, broadcast_id=b.id, reason="stop it")
+            raise PushTemporaryFailure("fcm 503")
+
+    run(db, CancelWhileDown(), batch_size=5)
+    assert set(statuses(db, b).values()) == {"skipped"}

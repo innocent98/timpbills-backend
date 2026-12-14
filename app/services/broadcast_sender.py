@@ -12,12 +12,15 @@ never sent again.
 """
 
 import asyncio
+import re
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import func, insert, literal, or_, select, text
+import httpx
+from google.auth.exceptions import GoogleAuthError
+from sqlalchemy import case, func, insert, literal, or_, select, text
 from sqlalchemy.orm import Session
 
 from app.core.logger import log
@@ -27,7 +30,7 @@ from app.db.models.notification_preference import NotificationPreference
 from app.db.models.push_token import PushToken
 from app.db.models.user import User
 from app.integrations.push.base import BasePushClient
-from app.integrations.push.fcm import DeadFCMToken
+from app.integrations.push.fcm import DeadFCMToken, PushTemporaryFailure
 from app.services import broadcast_audience as audience
 from app.services.admin_audit_service import AdminAuditService
 from app.services.broadcast_rules import in_promotion_window
@@ -36,13 +39,35 @@ BATCH_SIZE = 100
 CONCURRENT_SENDS = 20
 # A batch this large with nothing accepted means FCM, not the devices (C7).
 OUTAGE_THRESHOLD = 5
+# Outage retries per person, one a minute. Then the row is marked failed.
+MAX_ATTEMPTS = 10
 STALE_AFTER = timedelta(minutes=10)
 # One claim at a time across workers, so the weekly cap cannot be overshot.
 _PROMOTION_LOCK_KEY = 7_201_214_001
-# Only these mean the device registration is gone (C6).
-_GONE = ("UNREGISTERED", "NOT_FOUND")
+# Only FCM's own UNREGISTERED means the registration is gone (C6). A bare
+# NOT_FOUND is also what a wrong FCM project id returns, for every token.
+_GONE = re.compile(r"fcm \d{3} UNREGISTERED\b")
 
 _MORE, _DONE, _BLOCKED = "more", "done", "blocked"
+
+
+def _never_delivered(exc: Exception) -> bool:
+    """True only when the message certainly did not reach the device, so sending
+    it again cannot show it twice (C5). A read or write timeout may have."""
+    if isinstance(exc, PushTemporaryFailure):
+        # No cause means FCM answered with a 5xx.
+        return exc.__cause__ is None or isinstance(exc.__cause__, httpx.ConnectError)
+    # RuntimeError: FCM answered and refused. The rest failed before sending.
+    return isinstance(
+        exc,
+        (
+            RuntimeError,
+            httpx.ConnectError,
+            httpx.ConnectTimeout,
+            httpx.PoolTimeout,
+            GoogleAuthError,
+        ),
+    )
 
 
 def push_data(broadcast: Broadcast) -> dict[str, str]:
@@ -280,7 +305,7 @@ class BroadcastSender:
         limit = asyncio.Semaphore(CONCURRENT_SENDS)
 
         async def one(job: dict) -> dict:
-            outcome = {"ok": 0, "gone": []}
+            outcome = {"ok": 0, "gone": [], "unsure": False}
             for token in job["tokens"]:
                 async with limit:
                     try:
@@ -293,11 +318,12 @@ class BroadcastSender:
                         )
                         outcome["ok"] += 1
                     except DeadFCMToken as exc:
-                        if any(code in str(exc) for code in _GONE):
+                        if _GONE.match(str(exc)):
                             outcome["gone"].append(token)
                         else:
                             log.warning("broadcast: push refused user=%s", job["user_id"])
                     except Exception as exc:  # noqa: BLE001 - one device never stops the batch
+                        outcome["unsure"] |= not _never_delivered(exc)
                         log.warning(
                             "broadcast: push failed user=%s err=%s",
                             job["user_id"],
@@ -311,14 +337,35 @@ class BroadcastSender:
         outage = len(jobs) >= OUTAGE_THRESHOLD and not any(o["ok"] or o["gone"] for o in outcomes)
         results: dict[str, list[UUID]] = {}
         for job, outcome in zip(jobs, outcomes, strict=True):
-            status = "pending" if outage else ("sent" if outcome["ok"] else "failed")
+            if outcome["ok"]:
+                status = "sent"
+            elif outage and not outcome["unsure"]:
+                status = "retry"
+            else:
+                status = "failed"
             results.setdefault(status, []).append(job["user_id"])
+        retry = results.pop("retry", [])
+        rows = self._db.query(BroadcastRecipient).filter(
+            BroadcastRecipient.broadcast_id == broadcast_id
+        )
         try:
+            # Broadcast first, then its rows: the same lock order as cancel.
+            cancelled = self._locked(broadcast_id).status == "cancelled"
             for status, user_ids in results.items():
-                self._db.query(BroadcastRecipient).filter(
-                    BroadcastRecipient.broadcast_id == broadcast_id,
-                    BroadcastRecipient.user_id.in_(user_ids),
-                ).update({"status": status}, synchronize_session=False)
+                rows.filter(BroadcastRecipient.user_id.in_(user_ids)).update(
+                    {"status": status}, synchronize_session=False
+                )
+            if retry:
+                again = case(
+                    (BroadcastRecipient.attempts + 1 >= MAX_ATTEMPTS, "failed"), else_="pending"
+                )
+                rows.filter(BroadcastRecipient.user_id.in_(retry)).update(
+                    {
+                        "status": "skipped" if cancelled else again,
+                        "attempts": BroadcastRecipient.attempts + 1,
+                    },
+                    synchronize_session=False,
+                )
             gone = [token for o in outcomes for token in o["gone"]]
             if gone:
                 self._db.query(PushToken).filter(PushToken.fcm_token.in_(gone)).delete(
@@ -328,11 +375,11 @@ class BroadcastSender:
         except Exception:
             self._db.rollback()
             raise
-        if outage:
+        if retry:
             log.error(
                 "broadcast: nothing accepted by FCM, will retry broadcast=%s batch=%s",
                 broadcast_id,
-                len(jobs),
+                len(retry),
             )
             return _BLOCKED
         return _MORE

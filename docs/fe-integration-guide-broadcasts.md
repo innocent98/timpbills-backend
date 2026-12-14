@@ -414,7 +414,8 @@ Status `200`, capture `23-get-sent.json`:
 at least one device (not "opened", not even "shown"). `no_device` and `push_off` people
 **still have the inbox entry**. `failed` = FCM refused every device. `skipped_limit` =
 hit the weekly promotion cap at send time. `skipped` = account closed, suspended or
-opted out after the audience was frozen. `pending` includes rows being sent right now.
+opted out after the audience was frozen, or still waiting when the broadcast was
+cancelled. `failed` can include a push that timed out and may still have arrived. `pending` includes rows being sent right now.
 All are 0 until sending starts.
 
 ### PATCH /admin/broadcasts/{id} (draft only)

@@ -76,6 +76,7 @@ def upgrade() -> None:
         _fk("user_id", "users.id", primary_key=True),
         sa.Column("status", sa.String(16), nullable=False, server_default="pending"),
         _ts("claimed_at"),
+        sa.Column("attempts", sa.SmallInteger(), nullable=False, server_default="0"),
     )
     op.create_index(
         "ix_broadcast_recipients_status", "broadcast_recipients", ["broadcast_id", "status"]

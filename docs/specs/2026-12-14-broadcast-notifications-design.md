@@ -34,8 +34,8 @@ Also approved: compose title and message, optionally open an app screen from a f
 | C3 | "Per week" is a rolling 7 days, counted when the message is handed to the user (inbox written). | A calendar week would allow 4 in two days (Sunday, Monday). |
 | C4 | Skip suspended, closed, deletion-pending, deactivated and anonymised accounts. **Restricted accounts are included.** Eligibility is re-checked at each batch. | A restricted user still uses the app; status can change between approval and send. |
 | C5 | Push is **at most once**, the inbox entry **exactly once**. A crash mid-batch leaves those users counted as failed rather than re-sent. | A duplicate broadcast to everyone is worse than a few misses. |
-| C6 | A dead device token is deleted only on FCM `UNREGISTERED` / `NOT_FOUND`, not `INVALID_ARGUMENT`. | A malformed payload also returns `INVALID_ARGUMENT`; deleting on it could wipe every user's device in one broadcast. |
-| C7 | If a whole batch (5 or more users) is refused by FCM, the batch goes back to pending and is retried on the next minute tick. | An FCM outage or bad credential must not burn through the audience. The admin can stop the broadcast. |
+| C6 | A dead device token is deleted only on FCM `UNREGISTERED`, not `NOT_FOUND` or `INVALID_ARGUMENT`. (Narrowed after review.) | A wrong FCM project id returns `NOT_FOUND`, and a malformed payload `INVALID_ARGUMENT`, for every token. Deleting on either could wipe every user's device in one broadcast. |
+| C7 | If a whole batch (5 or more users) is refused by FCM, the batch goes back to pending and is retried on the next minute tick, at most 10 times. A send that timed out after the request left is never retried. (Tightened after review.) | An FCM outage or bad credential must not burn through the audience, and a slow FCM that did deliver must not repeat the message (C5). The admin can stop the broadcast. |
 | C8 | Cancel also stops a send in progress. Delivered messages stay. Cancel needs no second approval. | Stopping harm should be easy. |
 | C9 | "Send a test to yourself" goes only to the app account whose **verified email equals the admin's email**. It is not mandatory; the approver sees whether a test was sent. | Letting an admin type any phone number would let one person push any text to any user with no approval. |
 | C10 | A broadcast writes no `notification_logs` rows; counts live on `broadcast_recipients`. | One row per user per broadcast would drown the delivery log. |
@@ -50,7 +50,7 @@ Migration (chained on the current alembic head):
 - `notification_preferences.announcements boolean not null default true`.
 - `notifications.destination varchar(32) null`.
 - `broadcasts`: `id`, `type` (`announcement` | `promotion`), `title varchar(65)`, `body varchar(240)`, `destination varchar(32) null`, `status`, `scheduled_at null` (null means as soon as approved), `created_by` (admin), `approval_id null`, `approved_by null`, `approved_at null`, `test_sent_at null`, `started_at null`, `completed_at null`, `cancelled_at null`, `cancelled_by null`, `cancel_reason null`, `created_at`, `updated_at`.
-- `broadcast_recipients`: PK (`broadcast_id`, `user_id`), `status`, `claimed_at null`. Index (`broadcast_id`, `status`) and (`user_id`, `claimed_at`).
+- `broadcast_recipients`: PK (`broadcast_id`, `user_id`), `status`, `claimed_at null`, `attempts`. Index (`broadcast_id`, `status`) and (`user_id`, `claimed_at`).
 
 Statuses: `draft` → `pending_approval` → `scheduled` → `sending` → `sent`; `cancelled` from any state before `sent`.
 

@@ -23,8 +23,9 @@ preferences and no inbox entry.
 | Approval | Existing `AdminApprovalService` (`broadcast.send`), payload frozen at submit; a changed broadcast is refused as stale. Break-glass self approval covers the one-admin period |
 | Types | `announcement` (new `announcements` preference, default on) and `promotion` (existing `promotions`, default off) |
 | Limits | Promotions: 2 per person per rolling 7 days, 8am to 8pm Lagos. Postgres advisory lock so two promotions cannot both pass the cap |
-| Outage | A batch of 5 or more with nothing accepted goes back to `pending` and is retried next minute |
-| Dead tokens | Deleted only on FCM `UNREGISTERED` / not found |
+| Outage | A batch of 5 or more with nothing accepted goes back to `pending` and is retried next minute, at most 10 times. A read or write timeout is never retried (the push may have arrived), so it counts as `failed` |
+| Dead tokens | Deleted only on FCM `UNREGISTERED` |
+| Cancel | Rows still waiting become `skipped`; a batch already in flight records its own result |
 
 Turning announcements off stops the push only; the inbox entry is still written. Not
 opting in to promotions means nothing at all.
@@ -70,5 +71,6 @@ opting in to promotions means nothing at all.
 
 - Email as a second channel.
 - Audience groups.
-- Transactional push still treats FCM `INVALID_ARGUMENT` as a dead token (behaviour from
-  before this change; broadcasts do not).
+- Transactional push still treats FCM `NOT_FOUND` and `INVALID_ARGUMENT` as a dead token
+  (behaviour from before this change; broadcasts do not). A wrong `FCM_PROJECT_ID` could
+  delete tokens that way.

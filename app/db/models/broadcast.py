@@ -6,7 +6,7 @@ the send resumable and countable, and carries the promotion weekly cap.
 
 import uuid
 
-from sqlalchemy import Column, DateTime, ForeignKey, Index, String
+from sqlalchemy import Column, DateTime, ForeignKey, Index, SmallInteger, String
 from sqlalchemy.dialects.postgresql import UUID
 
 from app.db.base import Base
@@ -61,3 +61,5 @@ class BroadcastRecipient(Base):
     status = Column(String(16), nullable=False, default="pending", server_default="pending")
     # Set when the inbox entry is written; counts toward the weekly promotion cap.
     claimed_at = Column(DateTime(timezone=True), nullable=True)
+    # Times it was put back after FCM accepted nothing.
+    attempts = Column(SmallInteger, nullable=False, default=0, server_default="0")

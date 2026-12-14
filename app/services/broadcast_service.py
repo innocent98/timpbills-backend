@@ -147,24 +147,27 @@ class BroadcastService:
         reason = (reason or "").strip()
         if len(reason) < rules.REASON_MIN:
             raise BroadcastError("REASON_REQUIRED", 422, "Say why, in at least 3 characters.")
-        broadcast = self.get(broadcast_id)
-        if broadcast.status not in _CANCELLABLE:
-            raise _not_cancellable(broadcast)
-        if broadcast.status == "pending_approval" and broadcast.approval_id:
-            # Close the request first (approval then broadcast is the lock order
-            # everywhere), so nobody can approve a cancelled message.
+        broadcast = locked(self._db, broadcast_id)
+        # A waiting request is closed first, so nobody can approve a cancelled
+        # message. Approval then broadcast is the lock order everywhere, so let
+        # go of the row, reject, and look again (it may have been resubmitted).
+        for _ in range(3):
+            if broadcast.status != "pending_approval" or not broadcast.approval_id:
+                break
+            approval_id = broadcast.approval_id
+            self._db.commit()
             try:
                 AdminApprovalService.reject(
                     self._db,
                     actor=actor,
-                    approval_id=broadcast.approval_id,
+                    approval_id=approval_id,
                     reason=reason,
                     request=request,
                 )
             except AdminApprovalError as exc:
                 if exc.code != "APPROVAL_NOT_PENDING":
                     raise
-        broadcast = locked(self._db, broadcast_id)
+            broadcast = locked(self._db, broadcast_id)
         if broadcast.status not in _CANCELLABLE:
             raise _not_cancellable(broadcast)
         before = {"status": broadcast.status}
@@ -172,6 +175,11 @@ class BroadcastService:
         broadcast.cancelled_at = datetime.now(UTC)
         broadcast.cancelled_by = actor.id
         broadcast.cancel_reason = reason[:500]
+        # Nothing is left waiting. A batch already in flight records its own result.
+        self._db.query(BroadcastRecipient).filter(
+            BroadcastRecipient.broadcast_id == broadcast_id,
+            BroadcastRecipient.status.in_(("pending", "sending")),
+        ).update({"status": "skipped"}, synchronize_session=False)
         self._audit(
             actor,
             "broadcast.cancelled",
