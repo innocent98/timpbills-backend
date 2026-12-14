@@ -43,7 +43,7 @@ from app.integrations.anchor.errors import AnchorUnavailable
 from app.integrations.anchor.fake import FakeAnchorClient
 from app.integrations.email.factory import get_fake_singleton
 from app.main import app
-from app.services import notification_service
+from app.services import notification_service, recall_reversal
 from app.services.aml.rules.base import first_paid, load_events
 from app.services.anchor_money_service import AnchorMoneyService
 from app.services.earn_program import is_transfer_to_someone_else
@@ -737,6 +737,24 @@ async def test_reversal_releases_the_hold_of_a_sibling_report(env):
     # The holding report is left for staff to close; it holds nothing now.
     assert _row(env, holding).status is TransferReportStatus.open
     assert (await _decide(env, holding, code="duplicate")).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_the_unique_index_alone_stops_a_second_reversal(env, monkeypatch):
+    """The last backstop, with the application check taken away."""
+    mine = _report(env)
+    theirs = _report(env, env.b, _recipient_reference(env))
+    first = await _request(env, mine)
+    second = await _request(env, theirs)
+    assert (await _approve(env, first)).status_code == 200
+    env.fake.set_balance(DEP_B, 500_000)
+    env.db.query(Wallet).filter_by(user_id=env.b).update({"balance": Decimal("5000.00")})
+    env.db.commit()
+    monkeypatch.setattr(recall_reversal, "_clear_earlier_attempts", lambda *args: None)
+    r = await _approve(env, second)
+    assert _err(r)[:2] == (409, "RECALL_ALREADY_REVERSED")
+    assert len(_returns(env)) == 1 and _anchor_books(env) == 1
+    assert env.db.get(AdminApproval, UUID(second)).status == "pending"
 
 
 @pytest.mark.asyncio
