@@ -45,3 +45,16 @@ async def test_betting_logo_route_serves_registered_files_only(client):
     assert r.headers["x-content-type-options"] == "nosniff"
     for name in ["betway.png", "README.md", "..%2f..%2fapp%2fmain.py"]:
         assert (await client.get(f"/static/betting-logos/{name}")).status_code == 404
+
+
+def test_shipped_logos_are_pngs_named_by_operator_slug():
+    files = sorted(betting_logos.LOGO_DIR.glob("*.png"))
+    assert [f.stem for f in files] == [
+        "1xbet",
+        "betking",
+        "betway",
+        "livescorebet",
+        "sportybet",
+    ]
+    for f in files:
+        assert f.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), f.name

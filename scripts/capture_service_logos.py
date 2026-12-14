@@ -5,10 +5,8 @@ Betting ``logo_url`` and the cable list's ``streaming`` entries.
 Runs the app locally (uvicorn) against a SCRATCH Postgres + Redis with the FAKE
 providers. It never talks to Sogo. Bodies go to ``docs/captures/service-logos/``.
 
-No betting logo files ship today, so the first pass is the real current shape
-(every ``logo_url`` null). For the second pass the script writes a placeholder
-``bet9ja.png`` (not a real logo), captures the URL and file shapes, and removes
-it again.
+The shipped betting logo files are captured as they are: operators with a file
+get a ``logo_url``, the rest get null. Nothing is written into the app.
 
     DATABASE_URL=postgresql://test_user:test_password@localhost:55489/scratch \\
     REDIS_URL=redis://localhost:56489/0 SECRET_KEY=capture-secret \\
@@ -20,7 +18,6 @@ The scratch DB must already be migrated (``alembic upgrade head``).
 
 from __future__ import annotations
 
-import base64
 import json
 import os
 import signal
@@ -36,14 +33,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 OUT = ROOT / "docs" / "captures" / "service-logos"
-LOGO = ROOT / "app" / "static" / "betting_logos" / "bet9ja.png"
 PORT = int(os.environ.get("SIM_PORT", "8029"))
 HOST = f"http://127.0.0.1:{PORT}"
 PHONE, PASSWORD, PIN = "+2348000000001", "Test1234!", "1357"
-# A 1x1 transparent PNG.
-PLACEHOLDER_PNG = base64.b64decode(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
-)
 _counter = 0
 
 
@@ -160,30 +152,17 @@ def main() -> int:
 
     redis.Redis.from_url(os.environ["REDIS_URL"]).flushdb()
     seed()
-    if LOGO.exists():
-        raise RuntimeError(f"{LOGO.name} already exists; this script only writes a placeholder")
     with httpx.Client(timeout=20) as client:
         server = start_server()
         try:
-            providers(client, "providers-no-logo-files", "No logo file exists, as shipped.")
+            rows = providers(client, "providers", "The logo files shipped in this repo.")
             logo_file(client, "logo-file-missing", "/static/betting-logos/bet9ja.png",
                       "No file for this operator.")
             cable_providers(client)
+            url = next(p["logo_url"] for p in rows if p["slug"] == "sportybet")
+            logo_file(client, "logo-file", url.replace(HOST, ""), "No auth needed.")
         finally:
             stop(server)
-        try:
-            LOGO.write_bytes(PLACEHOLDER_PNG)
-            server = start_server()
-            try:
-                rows = providers(client, "providers-with-one-logo",
-                                 "A placeholder bet9ja.png (not a real logo) was added for this pass.")
-                url = next(p["logo_url"] for p in rows if p["slug"] == "bet9ja")
-                logo_file(client, "logo-file", url.replace(HOST, ""),
-                          "The 1x1 placeholder; no auth needed.")
-            finally:
-                stop(server)
-        finally:
-            LOGO.unlink(missing_ok=True)
     return 0
 
 

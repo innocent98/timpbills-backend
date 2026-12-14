@@ -54,14 +54,11 @@ On staging (`stg-02`) it is `{"enabled": ["showmax", "waec", "jamb", "gift_card"
   {"slug": "bangbet", "name": "BangBet", "init": "BA"}, "... 7 more, alphabetical"
 ]}}
 ```
-**`logo_url` (added 2026-12-14).** Each provider now also carries `logo_url`: our own hosted logo, or `null` when we have no file for that site. Sogo sends no logos, and **no logo files ship yet, so today every value is `null`**. Captured from the running app with the fake providers (`docs/captures/service-logos/`, not staging):
+**`logo_url` (added 2026-12-14).** Each provider now also carries `logo_url`: our own hosted logo, or `null` when we have no file for that site. Sogo sends no logos. Files ship for `sportybet`, `betking`, `1xbet`, `betway` and `livescorebet`; the other nine are `null` today. Never hard-code which ones have a logo. Captured from the running app with the fake providers (`docs/captures/service-logos/01-providers.json`, not staging):
 
 ```json
 {"slug": "bet9ja", "name": "Bet9ja", "init": "BE", "logo_url": null}
-```
-With a file present (`03`, a placeholder was added for the capture):
-```json
-{"slug": "bet9ja", "name": "Bet9ja", "init": "BE", "logo_url": "http://127.0.0.1:8029/static/betting-logos/bet9ja.png?v=497790947d"}
+{"slug": "sportybet", "name": "SportyBet", "init": "SP", "logo_url": "http://127.0.0.1:8029/static/betting-logos/sportybet.png?v=fb501ffa4c"}
 ```
 The URL is public (no auth). `?v=` changes when the file changes. A missing file answers 404 `NOT_FOUND`. Show `init` while the image loads, when `logo_url` is null and when it fails. The older captures below predate the field.
 

@@ -1,7 +1,7 @@
 # Service logos: betting sites and Showmax
 
 ## What shipped
-`GET /bills/betting/providers` returns `logo_url` per site, and the logo files are served at `/static/betting-logos/{slug}.png`. No logo files are included yet, so every value is `null` until files are added.
+`GET /bills/betting/providers` returns `logo_url` per site, and the logo files are served at `/static/betting-logos/{slug}.png`. Logo files ship for SportyBet, BetKing, 1xBet, Betway and LiveScore Bet; the other nine sites are `null`.
 
 `GET /bills/cable/providers` also returns a new `streaming` list with Showmax and its VTPass image.
 
@@ -27,16 +27,17 @@ The app showed a plain 'SM' tile for Showmax: the cable list leaves Showmax out 
 | `app/api/v1/endpoints/betting.py`, `app/schemas/betting.py` | `logo_url` |
 | `app/api/v1/endpoints/bills.py`, `app/schemas/bills.py` | `streaming` on the cable list |
 | `app/integrations/vtpass/fake.py` | Showmax in the fake TV catalog |
-| `app/static/betting_logos/README.md` | slugs and naming |
+| `app/static/betting_logos/` | five PNG files; README with slugs, naming and each file's source URL |
 | `scripts/capture_service_logos.py`, `docs/captures/service-logos/` | evidence |
 
 No migration and no config.
 
 ## Verification
-`tests/api/test_betting_logos.py`, plus the betting, bank logo, favourites and frequent banks tests (93 passed); Showmax and cable tests (52 passed). Response shapes captured from the running app with the fake providers. Not checked on staging.
+`tests/api/test_betting_logos.py`, plus the betting, bank logo, favourites and frequent banks tests (93 passed); Showmax and cable tests (52 passed). Response shapes captured from the running app with the fake providers. A test checks the shipped files are PNGs named by slug, and each of the five was looked at. Not checked on staging.
 
 ## Operate / roll back
 Add a logo: commit `app/static/betting_logos/<slug>.png` and deploy (the registry loads once per process). Roll back by reverting; the app treats a missing `logo_url` as `null` and a missing `streaming` as empty.
 
 ## Follow-ups
-Logo files for the operators, once their source is approved.
+Nine sites still have no file. Bet9ja refused the download (403); bangbet and naijabet offer only ICO or SVG; the others did not answer or refused the size check. Use a file from the operator, or one someone saves by hand.
+- 1xBet's file is 100x100 and taken from an event-logo path: replace it if the operator supplies a better one.
