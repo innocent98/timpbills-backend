@@ -25,8 +25,8 @@ Decisions:
 
 - **R04 high** means 3 episodes each with a credit of at least ₦500,000. The plan says
   "3 or more times and ₦500,000 or more"; a total would always be met by three ₦200,000 credits.
-- **R04 keeps pausing** payments that take from a completed episode until a payment a reviewer
-  released has gone through. An episode can also be completed where the gate is not asked
+- **R04 keeps pausing** payments that take from a completed episode, unless a payment a
+  reviewer released went through and is part of that same episode. An episode can also be completed where the gate is not asked
   (card spend, shadow mode, a rule error), so "already complete" alone is not a reason to stop.
 - **R08, and R09 on a network address, alert again only when the count doubles**, because a
   mobile network address can be shared by thousands of accounts. R09 on one phone alerts for

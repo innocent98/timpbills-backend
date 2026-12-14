@@ -298,3 +298,26 @@ def test_no_second_hold_once_a_released_payment_went_through(aml_db, quiet_gate)
     assert _check(aml_db, u, amount="450000", key=bank(4)).outcome == "allow"
     tx(aml_db, u, 450000, NOW, TransactionType.bank_transfer, cp=bank(4))
     assert _check(aml_db, u, amount="1000", key=bank(6)).outcome == "allow"
+
+
+def test_a_release_elsewhere_does_not_clear_an_unreviewed_episode(aml_db, quiet_gate):
+    u = make_user(aml_db)
+    _two_episodes_and_a_fresh_credit(aml_db, u)
+    tx(aml_db, u, 450000, ago(minutes=10), TransactionType.bank_transfer, cp=bank(4))
+    # A released payment that is not part of this episode (another amount, or it failed).
+    aml_db.add(
+        TransactionHold(
+            reference="H-OTHER",
+            user_id=u.id,
+            rail="bank",
+            amount=Decimal("123000"),
+            fingerprint="f" * 64,
+            source="rule",
+            rule_code="R04",
+            status="released",
+            release_used_at=ago(minutes=5),
+        )
+    )
+    aml_db.commit()
+    set_setting(aml_db, "aml_engine_mode", "live")
+    assert _check(aml_db, u, amount="1000", key=bank(5)).outcome == "hold"
