@@ -40,7 +40,6 @@ from app.services.aml.rules.base import (
     refs,
 )
 
-
 # The released payment's row is written in the request that used the release.
 _SENT_WITHIN = timedelta(minutes=5)
 
