@@ -107,7 +107,8 @@ class PinService:
 
     def _record_lockout(self, user_id: UUID) -> None:
         """A durable row for monitoring (AML rule R08): the Redis counters
-        expire. It never changes what the caller sees."""
+        expire. It never changes what the caller sees. Committed here because
+        the request ends in InvalidPin; every caller has only read by now."""
         try:
             self._db.add(SecurityEvent(user_id=user_id, kind="pin_locked"))
             self._db.commit()

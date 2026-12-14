@@ -1,7 +1,10 @@
 """R09 one device or address shared by accounts."""
 
+import hashlib
+
 from app.db.models.user_device import UserDevice
-from tests.services.aml._data import ago, alerts, make_user, person, run, tx
+from app.services.transaction_facts_service import keyed_tag
+from tests.services.aml._data import ago, alerts, make_user, person, run, set_setting, tx
 
 
 def _on_device(db, n, device="device-abc"):
@@ -41,3 +44,27 @@ def test_r09_shared_address_is_low(aml_db):
     [a] = alerts(aml_db, "R09")
     assert a.severity == "low" and a.context["shared"] == "ip"
     assert "102.0.0.7" not in f"{a.context}{a.dedupe_key}"
+
+
+def test_r09_a_busy_address_alerts_again_only_when_the_count_doubles(aml_db):
+    def join(n):
+        for i in range(n):
+            tx(aml_db, make_user(aml_db), 100, ago(minutes=2), cp=person(i), ip="102.0.0.7")
+
+    def rerun():
+        set_setting(aml_db, "aml_engine_cursor", ago(hours=2).isoformat())
+        run(aml_db)
+
+    join(5)
+    rerun()
+    for _ in range(4):
+        join(1)
+        rerun()
+    assert len(alerts(aml_db, "R09")) == 1
+    join(1)  # ten accounts
+    rerun()
+    assert sorted(a.context["accounts"] for a in alerts(aml_db, "R09")) == [5, 10]
+
+
+def test_r09_the_address_tag_is_keyed_not_a_plain_hash():
+    assert keyed_tag("102.0.0.7") != hashlib.sha256(b"102.0.0.7").hexdigest()[:16]

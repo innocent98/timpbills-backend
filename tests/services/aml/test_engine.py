@@ -232,3 +232,56 @@ def test_live_gate_holds_the_pass_through_payment(aml_db, quiet_gate):
     set_setting(aml_db, "aml_engine_mode", "live")
     assert _check(aml_db, u, amount="450000", key=bank(4)).outcome == "hold"
     assert aml_db.query(TransactionHold).one().rule_code == "R04"
+
+
+def test_a_rule_that_keeps_failing_stops_holding_the_cursor_after_48_hours(aml_db, monkeypatch):
+    def boom(self, db, window):
+        raise RuntimeError("x")
+
+    monkeypatch.setattr(velocity.VelocityValue, "evaluate", boom)
+    run(aml_db)
+    run(aml_db, now=NOW + timedelta(minutes=5))
+    run(aml_db, now=NOW + timedelta(hours=47))
+    assert read_cursor(aml_db) is None
+    later = NOW + timedelta(hours=49)
+    run(aml_db, now=later)
+    assert read_cursor(aml_db) == later
+
+
+def test_a_failing_rule_is_mailed_once_a_day(aml_db, monkeypatch):
+    def boom(self, db, window):
+        raise RuntimeError("x")
+
+    monkeypatch.setattr(velocity.VelocityValue, "evaluate", boom)
+    for minutes in (0, 5, 10):
+        run(aml_db, now=NOW + timedelta(minutes=minutes))
+    run(aml_db, now=NOW + timedelta(days=1))
+    assert [k for k, _ in aml_db.ops_sent].count("aml_rules_failed") == 2
+
+
+def test_a_rule_row_the_code_no_longer_accepts_can_still_be_repaired(aml_db):
+    aml_db.get(AmlRule, "R01").params = {"per_hour": 0, "gone": 1, "per_day": 30}
+    aml_db.commit()
+    payload = rule_service.build_change(aml_db, "R01", {"params": {"per_hour": 5}})
+    assert payload["params"] == {"per_hour": 5, "per_day": 30}
+
+
+def test_no_hold_once_the_episode_is_already_complete(aml_db, quiet_gate):
+    u = make_user(aml_db)
+    for d in (4, 2):
+        start = NOW - timedelta(days=d, hours=2)
+        tx(aml_db, u, 500000, start, TransactionType.wallet_funding, cp=bank(3))
+        tx(
+            aml_db,
+            u,
+            450000,
+            start + timedelta(minutes=5),
+            TransactionType.bank_transfer,
+            cp=bank(4),
+        )
+    tx(aml_db, u, 500000, ago(minutes=20), TransactionType.wallet_funding, cp=bank(3))
+    # The third episode is already complete (released by a reviewer, say).
+    tx(aml_db, u, 450000, ago(minutes=10), TransactionType.bank_transfer, cp=bank(4))
+    set_setting(aml_db, "aml_engine_mode", "live")
+    assert _check(aml_db, u, amount="1000", key=bank(5)).outcome == "allow"
+    assert _check(aml_db, u, amount="50000", key=bank(5)).outcome == "allow"

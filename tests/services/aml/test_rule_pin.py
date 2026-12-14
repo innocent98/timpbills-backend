@@ -5,7 +5,7 @@ from datetime import timedelta
 import pytest
 
 from app.db.models.customer_security import SecurityEvent
-from tests.services.aml._data import ago, alerts, make_user, person, run, tx
+from tests.services.aml._data import ago, alerts, make_user, person, run, set_setting, tx
 
 
 def _events(db, user, kind, count, detail=None, **when):
@@ -76,3 +76,12 @@ def test_r15_silent_under_100k_without_a_signal_or_when_it_was_turned_on(aml_db)
     tx(aml_db, w, 100000, ago(hours=1), cp=person(1))
     run(aml_db)
     assert alerts(aml_db, "R15") == []
+
+
+def test_r08_alerts_again_when_it_gets_much_worse(aml_db):
+    u = make_user(aml_db)
+    for added, expected in ((3, 1), (2, 1), (1, 2)):
+        _events(aml_db, u, "pin_locked", added, hours=1)
+        set_setting(aml_db, "aml_engine_cursor", ago(hours=2).isoformat())
+        run(aml_db)
+        assert len(alerts(aml_db, "R08")) == expected

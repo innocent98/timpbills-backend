@@ -115,6 +115,12 @@ def bank_key(account_number: str | None) -> str | None:
     return f"bank:{mac[:32]}"
 
 
+def keyed_tag(value: str) -> str:
+    """A short keyed hash for grouping a device id or IP address without
+    storing it (AML rule R09)."""
+    return hmac.new(_hash_key(), f"tag|{value}".encode(), hashlib.sha256).hexdigest()[:16]
+
+
 # What a purchase is for: who receives it and which product. A release of a
 # held purchase must cover only that exact purchase (Task 6b review finding),
 # so the gate fingerprints a keyed hash of these, never the raw values.

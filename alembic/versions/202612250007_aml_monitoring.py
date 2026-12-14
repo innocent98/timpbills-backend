@@ -162,6 +162,22 @@ def _admin_fk(name: str) -> sa.Column:
 
 
 def upgrade() -> None:
+    # The engine asks for everything new since its last run, across users.
+    # Built first and CONCURRENTLY so payments keep writing; dropping first
+    # clears the half built index a failed attempt would leave behind.
+    with op.get_context().autocommit_block():
+        op.drop_index(
+            "ix_transactions_created_at",
+            table_name="transactions",
+            postgresql_concurrently=True,
+            if_exists=True,
+        )
+        op.create_index(
+            "ix_transactions_created_at",
+            "transactions",
+            ["created_at"],
+            postgresql_concurrently=True,
+        )
     op.create_table(
         "aml_alerts",
         sa.Column("id", _UUID, primary_key=True),
@@ -224,12 +240,16 @@ def upgrade() -> None:
             for code, name, description, severity, action, params in SEED
         ],
     )
-    # The engine asks for everything new since its last run, across users.
-    op.create_index("ix_transactions_created_at", "transactions", ["created_at"])
 
 
 def downgrade() -> None:
-    op.drop_index("ix_transactions_created_at", table_name="transactions")
+    with op.get_context().autocommit_block():
+        op.drop_index(
+            "ix_transactions_created_at",
+            table_name="transactions",
+            postgresql_concurrently=True,
+            if_exists=True,
+        )
     op.drop_table("aml_rules")
     op.drop_index("ix_aml_alerts_rule_created", table_name="aml_alerts")
     op.drop_index("ix_aml_alerts_user_created", table_name="aml_alerts")

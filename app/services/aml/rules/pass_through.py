@@ -6,8 +6,9 @@ for one episode only, so one large payment cannot answer for two credits.
 
 * ``min_times`` episodes within ``window_days``: medium alert.
 * ``high_times`` episodes, each with a credit of at least ``high_min_inbound``:
-  high, and (N6) the gate holds the payment that completes the third one. The
-  plan says "3 or more times and ₦500,000 or more"; read per credit, because a
+  high, and (N6) the gate holds the payment that completes the third one (and
+  any later payment that completes another). A payment after an episode is
+  already complete is not held: it changes nothing. The plan says "3 or more times and ₦500,000 or more"; read per credit, because a
   total would always be met by three ₦200,000 credits.
 """
 
@@ -22,8 +23,11 @@ from uuid import UUID
 from pydantic import Field, model_validator
 from sqlalchemy.orm import Session
 
+from app.db.models.transaction import Transaction
 from app.services.aml.alert_service import AlertCandidate
 from app.services.aml.rules.base import (
+    CREDIT_TYPES,
+    NOT_MONEY,
     Event,
     Rule,
     RuleParams,
@@ -148,13 +152,29 @@ class PassThrough(Rule):
         now: datetime,
     ) -> dict | None:
         p = params
+        # This runs inside every gated payment, so ask the cheap question first:
+        # did a large credit arrive recently enough for this payment to pass it on?
+        if (
+            db.query(Transaction.id)
+            .filter(
+                Transaction.user_id == user_id,
+                Transaction.created_at >= now - timedelta(minutes=p.within_minutes),
+                Transaction.type.in_(CREDIT_TYPES),
+                Transaction.amount >= p.high_min_inbound,
+                Transaction.status.notin_(NOT_MONEY),
+            )
+            .first()
+            is None
+        ):
+            return None
         events = load_events(db, [user_id], now - self._lookback(p), now).get(user_id, [])
         pending = Event(
             tx_id=None, user_id=user_id, at=now, type=None, amount=amount, is_spend=True
         )
+        already = {e.credit.tx_id for e in episodes(events, p)}
         found = episodes([*events, pending], p)
-        current = [e for e in found if pending in e.spends]
-        if not any(e.credit.amount >= p.high_min_inbound for e in current):
+        completed_now = [e for e in found if pending in e.spends and e.credit.tx_id not in already]
+        if not any(e.credit.amount >= p.high_min_inbound for e in completed_now):
             return None
         big = [e for e in _recent(found, now, p) if e.credit.amount >= p.high_min_inbound]
         if len(big) < p.high_times:

@@ -64,12 +64,21 @@ def _params(code: str, raw: Any) -> dict:
 
 
 def _state(row: AmlRule) -> dict:
+    """What is stored now, not re-validated: a row the current model rejects
+    must still be editable, or it could never be repaired."""
     return {
         "enabled": bool(row.enabled),
         "severity": row.severity,
         "action": row.action,
-        "params": _params(row.code, row.params),
+        "params": dict(row.params),
     }
+
+
+def _known_params(row: AmlRule) -> dict:
+    """Stored thresholds the rule still has, with defaults for any it gained."""
+    rule = REGISTRY[row.code]
+    fields = rule.params_model.model_fields
+    return {**rule.defaults(), **{k: v for k, v in row.params.items() if k in fields}}
 
 
 def validate_payload(db: Session, payload: dict, *, lock: bool = False) -> tuple[AmlRule, dict]:
@@ -120,6 +129,7 @@ def build_change(db: Session, code: str, changes: dict) -> dict:
     thresholds keep their current values."""
     row = _get(db, code)
     payload = {"code": row.code, "version": row.version, **_state(row)}
+    payload["params"] = _known_params(row)
     for key in ("enabled", "severity", "action"):
         if changes.get(key) is not None:
             payload[key] = changes[key]

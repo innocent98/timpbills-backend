@@ -22,6 +22,7 @@ from app.services.aml.rules.base import (
     Window,
     aware,
     chunks,
+    doubling_step,
     naira,
     refs,
 )
@@ -81,7 +82,11 @@ class Lockouts(Rule):
                 if pins >= p.pin_lockouts or faces >= p.face_failures:
                     yield window.candidate(
                         user_id=uid,
-                        subject=str(uid),
+                        # Alert again if it gets much worse, not only once.
+                        subject=(
+                            f"{uid}:{doubling_step(pins, p.pin_lockouts)}"
+                            f":{doubling_step(faces, p.face_failures)}"
+                        ),
                         at=items[-1][1],
                         cooldown=span,
                         context={"pin_lockouts": pins, "failed_face_checks": faces},

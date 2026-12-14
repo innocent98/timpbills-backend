@@ -8,8 +8,9 @@ Mode (setting ``aml_engine_mode``, changed through the approval flow):
 
 A run looks at what is new since the stored cursor (with an overlap, because a
 row can commit after a later one) and writes everything in one commit. A rule
-that fails is skipped with an ops alert and the cursor stays where it was, so
-its window is looked at again; after ``MAX_LOOKBACK`` it moves on regardless.
+that fails is skipped with an ops alert (once a day) and the cursor stays where
+it was, so its window is looked at again; once rules have been failing for
+``MAX_LOOKBACK`` the cursor moves on regardless.
 Reruns are safe: the dedupe key and the cooldown stop a second alert.
 
 The engine never moves or blocks money. It only writes alerts.
@@ -35,6 +36,8 @@ from app.services.aml.rules.base import LAGOS, Window, aware
 MODE_KEY = "aml_engine_mode"
 CURSOR_KEY = "aml_engine_cursor"
 OVERDUE_KEY = "aml_overdue_notified_on"
+FAILING_KEY = "aml_engine_failing_since"
+FAILED_NOTICE_KEY = "aml_rules_failed_notified"
 MODES = ("off", "shadow", "live")
 
 OVERLAP = timedelta(minutes=10)
@@ -100,6 +103,7 @@ def raise_once(
         seen = (
             db.query(AmlAlert.id)
             .filter(
+                AmlAlert.rule_code == candidate.rule_code,  # indexed with created_at
                 AmlAlert.dedupe_key.like(f"{subject}:{mode}:%"),
                 AmlAlert.created_at > now - candidate.cooldown,
             )
@@ -117,7 +121,7 @@ class Engine:
         mode = engine_mode(db)
         if mode == "off":
             # Forget the cursor, so switching on again is not read as a gap.
-            db.query(AppSetting).filter(AppSetting.key == CURSOR_KEY).delete()
+            db.query(AppSetting).filter(AppSetting.key.in_([CURSOR_KEY, FAILING_KEY])).delete()
             db.commit()
             return RunReport(mode)
         if (
@@ -172,10 +176,22 @@ class Engine:
             report.raised.extend(raised)
 
         notices: list[tuple[str, str]] = []
+        today = now.astimezone(LAGOS).date().isoformat()
         if not report.failed_rules:
+            db.query(AppSetting).filter(AppSetting.key == FAILING_KEY).delete()
             _put(db, CURSOR_KEY, now.isoformat())
         else:
-            notices.append(("aml_rules_failed", f"rules={','.join(report.failed_rules)}"))
+            failing = db.get(AppSetting, FAILING_KEY)
+            if failing is None:
+                _put(db, FAILING_KEY, now.isoformat())
+            elif now - aware(datetime.fromisoformat(failing.value)) >= MAX_LOOKBACK:
+                # Waiting longer recovers nothing and re-reads everything each run.
+                _put(db, CURSOR_KEY, now.isoformat())
+            names = ",".join(report.failed_rules)
+            told_failed = db.get(AppSetting, FAILED_NOTICE_KEY)
+            if told_failed is None or told_failed.value != f"{today} {names}":
+                _put(db, FAILED_NOTICE_KEY, f"{today} {names}")
+                notices.append(("aml_rules_failed", f"rules={names}"))
         high = sum(
             1
             for a in report.raised
@@ -187,7 +203,6 @@ class Engine:
         health = [a.context.get("check") for a in report.raised if a.rule_code == "R14"]
         if health:
             notices.append(("aml_health", f"checks={','.join(map(str, health))}"))
-        today = now.astimezone(LAGOS).date().isoformat()
         overdue = (
             db.query(AmlAlert.id)
             .filter(

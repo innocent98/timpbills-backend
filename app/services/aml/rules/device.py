@@ -2,12 +2,12 @@
 
 The device alert is about the device, not one person: it names the most recent
 account and lists the others. Device ids and IP addresses are stored only as a
-short hash, in the key and the context.
+keyed hash, in the key and the context: a plain hash of an IP address can be
+reversed by hashing every address.
 """
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Iterable
 from datetime import timedelta
 from typing import Literal
@@ -19,13 +19,10 @@ from sqlalchemy.orm import Session
 from app.db.models.transaction_fact import TransactionFact
 from app.db.models.user_device import UserDevice
 from app.services.aml.alert_service import AlertCandidate
-from app.services.aml.rules.base import Rule, RuleParams, Window, aware, chunks
+from app.services.aml.rules.base import Rule, RuleParams, Window, aware, chunks, doubling_step
+from app.services.transaction_facts_service import keyed_tag
 
 _LISTED = 20
-
-
-def _tag(value: str) -> str:
-    return hashlib.sha256(value.encode()).hexdigest()[:16]
 
 
 class DeviceParams(RuleParams):
@@ -98,8 +95,9 @@ class SharedDevice(Rule):
                     latest_at = window.now
                 yield window.candidate(
                     user_id=latest_user,
-                    # The count is in the subject: one more account is news.
-                    subject=f"{kind}:{_tag(value)}:{len(rows)}",
+                    # A mobile network address can be shared by thousands of
+                    # accounts: report it again only when the count doubles.
+                    subject=f"{kind}:{keyed_tag(value)}:{doubling_step(len(rows), least)}",
                     at=aware(latest_at),
                     severity=severity,
                     cooldown=span,

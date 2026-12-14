@@ -212,6 +212,19 @@ def within(events: list[Event], end: datetime, span: timedelta) -> list[Event]:
     return [e for e in events if end - span < e.at <= end]
 
 
+def doubling_step(count: int, least: int) -> int:
+    """The largest ``least * 2^k`` that ``count`` reached (0 below ``least``).
+
+    Used in a finding's subject when a count keeps growing: it is news again
+    when it doubles, not every time it rises by one."""
+    if count < least:
+        return 0
+    step = least
+    while step * 2 <= count:
+        step *= 2
+    return step
+
+
 def refs(events: Iterable[Event], limit: int = 20) -> list[str]:
     return [e.reference for e in events if e.reference][-limit:]
 
