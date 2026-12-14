@@ -59,6 +59,7 @@ from app.integrations.anchor.business_schemas import (
     OfficerInput,
 )
 from app.integrations.anchor.errors import AnchorError
+from app.services import business_freeze_service, business_risk_service, business_screening
 from app.services.business_review_reasons import PARTNER_CHANGE_REASON
 from app.services.business_state import KYB_IN_FLIGHT, can_move, transition
 
@@ -263,6 +264,8 @@ class BusinessKybService:
         return approved is not None and approved >= round_start.created_at
 
     def _checks_open(self, b: Business) -> bool:
+        if business_screening.business_name_status(self._db, b.id) in _OPEN_SCREENING:
+            return True
         return any(
             o.screening in _OPEN_SCREENING or o.identity_check in _FAILED_IDENTITY
             for o in self._officers(b)
@@ -529,6 +532,10 @@ class BusinessKybService:
         )
         if target == S.verified:
             b.verified_at = datetime.now(UTC)
+            business_risk_service.apply_rules(self._db, b)
+            business_risk_service.schedule_first_review(b)
+            # Suspended while Anchor was checking: it never becomes payable.
+            business_freeze_service.apply_state(self._db, b)
         elif target == S.changes_requested:
             # Anchor's own text stays in the internal note (Task B5).
             b.review_reason_codes = [PARTNER_CHANGE_REASON]

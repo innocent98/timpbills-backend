@@ -118,7 +118,7 @@ async def test_rule_change_needs_a_second_admin(admin_ctx, login_admin):
 
     r = await client.get(f"{API}/aml/rules")
     data = r.json()["data"]
-    assert data["engine_mode"] == "off" and len(data["rules"]) == 14
+    assert data["engine_mode"] == "off" and len(data["rules"]) == 18
 
     body = {"params": {"per_hour": 6}, "reason": "too many misses"}
     r = await client.put(f"{API}/aml/rules/R01", json=body, headers=_h(csrf))

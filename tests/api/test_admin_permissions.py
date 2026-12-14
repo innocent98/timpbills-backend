@@ -151,6 +151,12 @@ GOLDEN = {
     ("POST", "/api/v1/admin/businesses/{business_id}/officers/{officer_id}/screening"): (
         "business.review"
     ),
+    ("POST", "/api/v1/admin/businesses/{business_id}/screening"): "business.review",
+    ("POST", "/api/v1/admin/businesses/{business_id}/rescreen"): "business.review",
+    ("POST", "/api/v1/admin/businesses/{business_id}/risk-rating"): "business.review",
+    ("POST", "/api/v1/admin/businesses/{business_id}/suspend"): "business.suspend",
+    ("POST", "/api/v1/admin/businesses/{business_id}/reactivate"): "business.suspend",
+    ("POST", "/api/v1/admin/businesses/{business_id}/complete-review"): "business.approve",
     # AML Task 6b: holds, flags, notes, timeline
     ("GET", "/api/v1/admin/holds"): "payments.hold",
     ("POST", "/api/v1/admin/holds"): "payments.hold",
@@ -268,6 +274,7 @@ REPRESENTATIVE = {
     "business.view": ("GET", f"{API}/businesses?status=bogus", None),
     "business.review": ("POST", f"{API}/businesses/{U}/claim", None),
     "business.approve": ("POST", f"{API}/businesses/{U}/approve", {"note": "abc"}),
+    "business.suspend": ("POST", f"{API}/businesses/{U}/reactivate", {"note": "abc"}),
     "payments.hold": ("GET", f"{API}/holds", None),
     "funds.hold": ("GET", f"{API}/wallet-holds", None),
     "cards.read": ("GET", f"{API}/users/{U}/cards", None),

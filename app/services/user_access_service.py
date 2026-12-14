@@ -39,6 +39,7 @@ from app.db.models.user_access_event import UserAccessEvent
 from app.services.admin_audit_service import AdminAuditService
 from app.services.anchor_freeze_service import enqueue_sync as enqueue_anchor_freeze_sync
 from app.services.biometric_revocation import delete_biometric_key
+from app.services.business_freeze_service import enqueue_sync as enqueue_business_freeze_sync
 from app.services.card_freeze_service import enqueue_sync as enqueue_card_freeze_sync
 
 ACCESS_REASON_CODES = (
@@ -250,6 +251,7 @@ class UserAccessService:
             raise
         enqueue_anchor_freeze_sync(user.id)
         enqueue_card_freeze_sync(user.id)
+        enqueue_business_freeze_sync(user.id)
         if notify:
             notify_access_change(user, to_state)
         return event
@@ -310,6 +312,7 @@ class UserAccessService:
             raise
         enqueue_anchor_freeze_sync(user.id)
         enqueue_card_freeze_sync(user.id)
+        enqueue_business_freeze_sync(user.id)
         if notify:
             notify_access_change(user, _A)
         return event
@@ -466,5 +469,6 @@ class UserAccessService:
             uid = user.id
             after_commit.append(lambda: enqueue_anchor_freeze_sync(uid))
             after_commit.append(lambda: enqueue_card_freeze_sync(uid))
+            after_commit.append(lambda: enqueue_business_freeze_sync(uid))
             if p["notify"]:
                 after_commit.append(lambda: notify_access_change(user, to_state))

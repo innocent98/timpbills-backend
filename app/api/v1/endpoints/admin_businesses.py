@@ -5,10 +5,12 @@ Permissions: ``business.view`` (support, compliance, super admin) reads the
 queue and the profile; ``business.review`` (compliance, super admin) claims,
 asks for changes, rejects, decides screening matches and downloads
 documents; ``business.approve`` approves; a business with a PEP officer
-needs ``business.approve_pep`` or a second approver. Every write and every
-document download writes the chained admin audit row in the same
-transaction. Approve, reject, screening decisions and downloads need a fresh
-second factor (step up). Officer identity numbers are masks only.
+needs ``business.approve_pep`` or a second approver. ``business.suspend``
+(compliance, super admin) suspends and reactivates; ``business.approve``
+completes a periodic review. Every write and every document download writes
+the chained admin audit row in the same transaction. Approve, reject,
+screening decisions, suspend, reactivate and downloads need a fresh second
+factor (step up). Officer identity numbers are masks only.
 """
 
 from __future__ import annotations
@@ -27,10 +29,13 @@ from app.api.deps import (
     require_permission,
     require_step_up,
 )
+from app.db.models.admin_approval import AdminApproval
 from app.db.models.admin_user import AdminUser
 from app.services.admin_approval_service import AdminApprovalError, AdminApprovalService
 from app.services.business_admin_service import BusinessAdminError, BusinessAdminService
+from app.services.business_compliance_service import BusinessComplianceService, ComplianceError
 from app.services.business_review_reasons import CHANGE_REASONS, REJECT_REASONS
+from app.services.business_risk_service import BusinessRiskError, change_rating
 from app.utils.responses import success
 
 router = APIRouter(prefix="/admin/businesses", tags=["admin-businesses"])
@@ -71,11 +76,43 @@ class ScreeningDecisionRequest(BaseModel):
     note: str = Field(min_length=3, max_length=1000)
 
 
+class NameScreeningDecisionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    decision: Literal["false_positive", "sanctions"]
+    note: str = Field(min_length=3, max_length=1000)
+
+
+class RiskRatingRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    rating: Literal["low", "medium", "high"]
+    reason: str = Field(min_length=10, max_length=1000)
+
+
+class SuspendRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason_code: str = Field(max_length=40)
+    note: str = Field(min_length=3, max_length=1000)
+
+
+class NoteRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    note: str = Field(min_length=3, max_length=1000)
+
+
 def _rid(request: Request) -> str | None:
     return getattr(request.state, "request_id", None)
 
 
-def _http(exc: BusinessAdminError | AdminApprovalError) -> HTTPException:
+_ACTION_ERRORS = (ComplianceError, BusinessRiskError, AdminApprovalError)
+
+
+def _http(
+    exc: BusinessAdminError | AdminApprovalError | ComplianceError | BusinessRiskError,
+) -> HTTPException:
     detail: dict = {"code": exc.code, "message": exc.message}
     if exc.details:
         detail["details"] = exc.details
@@ -292,5 +329,147 @@ async def decide_screening(
             request=request,
         )
     except BusinessAdminError as exc:
+        raise _http(exc) from exc
+    return success(_detail(db, admin, business_id), request_id=_rid(request))
+
+
+def _pending(db: Session, approval: AdminApproval, admin: AdminUser) -> dict:
+    return {
+        "outcome": "approval_requested",
+        "approval": AdminApprovalService.serialize(db, approval, viewer=admin),
+    }
+
+
+@router.post("/{business_id}/screening", response_model=None, dependencies=_WRITE_DEPS)
+async def decide_name_screening(
+    business_id: UUID,
+    body: NameScreeningDecisionRequest,
+    request: Request,
+    admin: Annotated[AdminUser, Depends(require_permission("business.review"))],
+    _step_up: Annotated[AdminUser, Depends(require_step_up())],
+    db: Annotated[Session, Depends(get_db)],
+) -> dict:
+    """Decide an open match on the business name. ``sanctions`` confirms it: an
+    AML case on the owner, and the business is rejected (not yet verified) or
+    suspended (verified)."""
+    try:
+        BusinessComplianceService(db).name_screening_decision(
+            admin, business_id, decision=body.decision, note=body.note, request=request
+        )
+    except _ACTION_ERRORS as exc:
+        raise _http(exc) from exc
+    return success(_detail(db, admin, business_id), request_id=_rid(request))
+
+
+@router.post("/{business_id}/rescreen", response_model=None, dependencies=_WRITE_DEPS)
+async def rescreen_business(
+    business_id: UUID,
+    request: Request,
+    admin: Annotated[AdminUser, Depends(require_permission("business.review"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> dict:
+    """Screen the officers and the business name again."""
+    try:
+        BusinessComplianceService(db).rescreen(admin, business_id, request=request)
+    except _ACTION_ERRORS as exc:
+        raise _http(exc) from exc
+    return success(_detail(db, admin, business_id), request_id=_rid(request))
+
+
+@router.post("/{business_id}/risk-rating", response_model=None, dependencies=_WRITE_DEPS)
+async def set_risk_rating(
+    business_id: UUID,
+    body: RiskRatingRequest,
+    request: Request,
+    response: Response,
+    admin: Annotated[AdminUser, Depends(require_permission("business.review"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> dict:
+    """200: the rating changed. 202: lowering a high rating, a
+    ``business.risk_lower`` request now waits for a second admin."""
+    try:
+        approval = change_rating(
+            db,
+            actor=admin,
+            business_id=business_id,
+            rating=body.rating,
+            reason=body.reason,
+            request=request,
+        )
+    except _ACTION_ERRORS as exc:
+        raise _http(exc) from exc
+    if approval is not None:
+        response.status_code = 202
+        return success(_pending(db, approval, admin), request_id=_rid(request))
+    return success(
+        {"outcome": "done", "business": _detail(db, admin, business_id)},
+        request_id=_rid(request),
+    )
+
+
+@router.post("/{business_id}/suspend", response_model=None, dependencies=_WRITE_DEPS)
+async def suspend_business(
+    business_id: UUID,
+    body: SuspendRequest,
+    request: Request,
+    admin: Annotated[AdminUser, Depends(require_permission("business.suspend"))],
+    _step_up: Annotated[AdminUser, Depends(require_step_up())],
+    db: Annotated[Session, Depends(get_db)],
+) -> dict:
+    """The business stops receiving at once; the account freeze at Anchor is
+    queued. The owner's personal wallet is not touched."""
+    try:
+        BusinessComplianceService(db).suspend(
+            admin, business_id, reason_code=body.reason_code, note=body.note, request=request
+        )
+    except _ACTION_ERRORS as exc:
+        raise _http(exc) from exc
+    return success(_detail(db, admin, business_id), request_id=_rid(request))
+
+
+@router.post("/{business_id}/reactivate", response_model=None, dependencies=_WRITE_DEPS)
+async def reactivate_business(
+    business_id: UUID,
+    body: NoteRequest,
+    request: Request,
+    response: Response,
+    admin: Annotated[AdminUser, Depends(require_permission("business.suspend"))],
+    _step_up: Annotated[AdminUser, Depends(require_step_up())],
+    db: Annotated[Session, Depends(get_db)],
+) -> dict:
+    """200: the compliance hold is lifted (an owner who is suspended keeps the
+    business suspended). 202: the reason it was suspended for needs a second
+    admin (``business.reactivate``)."""
+    try:
+        approval = BusinessComplianceService(db).reactivate(
+            admin, business_id, note=body.note, request=request
+        )
+    except _ACTION_ERRORS as exc:
+        raise _http(exc) from exc
+    if approval is not None:
+        response.status_code = 202
+        return success(_pending(db, approval, admin), request_id=_rid(request))
+    return success(
+        {"outcome": "done", "business": _detail(db, admin, business_id)},
+        request_id=_rid(request),
+    )
+
+
+@router.post("/{business_id}/complete-review", response_model=None, dependencies=_WRITE_DEPS)
+async def complete_review(
+    business_id: UUID,
+    body: NoteRequest,
+    request: Request,
+    admin: Annotated[AdminUser, Depends(require_permission("business.approve"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> dict:
+    """Finish a periodic review, or the review of a change made after
+    verification (``under_review`` goes back to ``active``). Screens again
+    first. A business with a PEP officer also needs ``business.approve_pep``."""
+    try:
+        BusinessComplianceService(db).complete_review(
+            admin, business_id, note=body.note, request=request
+        )
+    except _ACTION_ERRORS as exc:
         raise _http(exc) from exc
     return success(_detail(db, admin, business_id), request_id=_rid(request))

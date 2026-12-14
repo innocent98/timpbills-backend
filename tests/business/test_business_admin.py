@@ -145,7 +145,7 @@ def test_every_business_admin_route_has_permission():
         assert perms and all(p.startswith("business.") for p in perms), (r.path, perms)
         if r.methods & {"POST", "PUT", "PATCH", "DELETE"}:
             assert _has(r.dependant, require_admin_csrf), r.path
-    assert seen == 9
+    assert seen == 15
 
 
 def test_business_permission_matrix():
@@ -611,9 +611,10 @@ async def test_screening_decisions(admin_ctx, login_admin, queued):
             f"{url}/{uuid.uuid4()}/screening", json={"decision": "pep", "note": "x y"}, headers=CSRF
         )
     ).status_code == 404
-    # A confirmed sanctions match keeps approval blocked.
+    # A confirmed sanctions match rejects a business that is not yet verified.
+    assert db.get(Business, b.id).status == "rejected"
     r = await client.post(f"{API}/{b.id}/approve", json={"note": "abc"}, headers=CSRF)
-    assert r.json()["error"]["code"] == "BUSINESS_SCREENING_OPEN"
+    assert r.json()["error"]["code"] == "BUSINESS_NOT_IN_REVIEW"
     rows = db.query(AdminAuditLog).filter_by(action="business.screening_decision").all()
     assert {r.target_id for r in rows} == {str(o1.id), str(o2.id)}
 

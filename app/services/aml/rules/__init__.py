@@ -2,6 +2,7 @@
 the screening hook itself (Task 10), so it is not evaluated here."""
 
 from app.services.aml.rules.base import Rule
+from app.services.aml.rules.business import EarlyInflow, InflowOverDeclared, NewPayers, OwnerPays
 from app.services.aml.rules.device import SharedDevice
 from app.services.aml.rules.dormant import Dormant, NewAccount
 from app.services.aml.rules.health import Health
@@ -30,6 +31,10 @@ REGISTRY: dict[str, Rule] = {
         NewAccount(),
         Health(),
         ProtectionOff(),
+        InflowOverDeclared(),
+        NewPayers(),
+        OwnerPays(),
+        EarlyInflow(),
     )
 }
 

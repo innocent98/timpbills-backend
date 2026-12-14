@@ -124,6 +124,12 @@ class Business(TimestampMixin, Base):
     # Task B7. Claim for opening the business account: set and committed
     # before the Anchor call, cleared after; a stale claim may be taken over.
     account_open_started_at = Column(DateTime(timezone=True), nullable=True)
+    # Task B6. A suspension placed by compliance (only an admin lifts it; the
+    # owner being suspended or closed is read live from ``users``).
+    compliance_suspended_at = Column(DateTime(timezone=True), nullable=True)
+    compliance_suspend_reason = Column(String(40), nullable=True)
+    # The state to go back to when the last suspension ends.
+    suspended_from = Column(String(32), nullable=True)
     # Bumped by a merchant QR reset (Task B8); old codes then resolve inactive.
     merchant_epoch = Column(SmallInteger, nullable=False, default=0, server_default="0")
 

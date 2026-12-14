@@ -11,7 +11,7 @@
 | B3 Onboarding API | `feature/business-onboarding-api` | #159 | Merged to develop (0009b96d) |
 | B4 KYB with Anchor, webhooks, sweeper | `feature/business-kyb-state` | #161 | Merged to develop (f7e130e9) |
 | B5 Admin review API and permissions | `feature/business-admin-review` | #165 | Merged to develop (34cb26b5) |
-| B6 AML additions | `feature/business-aml` | none | **Waiting** for AML Tasks 8, 10, 11 (lead 12, 2026-12-11: no stubs) |
+| B6 AML additions | `feature/business-aml` | PR to develop | PR open, not merged |
 | B7 Business account and ledger | `feature/business-accounts` | #174 | PR open, not merged |
 | B8 Merchant QR and paying a business | `feature/business-merchant-qr` | PR pending (builds on #174) | PR open, not merged |
 
@@ -293,6 +293,58 @@ Rejected alternatives: calling `send_to_anchor` inside the approve request (a sl
 - A lost Celery enqueue has no automatic backstop: the console shows `kyb_send_queued: false` and the reviewer approves again.
 - Open decisions carried (not blocking): K2 dual role officers as two Anchor entries; `OWNERSHIP_OVER_100` allowed transiently after verification.
 - Rebase note: the stack's admin pin tables (GOLDEN, WRITE_CASES) will need the routes develop added since; resolve at re chain time.
+
+---
+
+## B6: AML additions for business accounts
+
+### What shipped
+Screening of directors, owners and the business name; a business risk rating that rules raise and two admins lower; suspend, reactivate and an account freeze that lifts only our own; a periodic review; the ₦10,000,000 corporate line in the large transaction export; and four alert only monitoring rules (R16 to R19). Branch `feature/business-aml`, migration `202612290001` (on `202612280001`).
+
+### Why
+Anchor requires AML before live access (decision B11 to B13, plan 4.3 and 4.7). Until now officers were never screened (`screening: not_run`), no admin could suspend a business, and large business money was invisible to the reports.
+
+### How
+- **Screening** (`business_screening.py`): every officer and the registered name go through the AML `ScreeningService` when an officer is added or changed, at submit, on a name change, on rescreen and at each review. A match blocks submit (`BUSINESS_DETAILS_PENDING` or `OFFICER_DETAILS_PENDING`, neutral words) and approval. A decided entry is not raised again for the same person (matched by BVN blind index). Screening never sets anything a customer can read.
+- **Confirmed sanctions** (`business_compliance_service.confirmed_sanctions`): risk high, AML case on the **owner** with the R13 alerts (cases are kept on a person), and the business is rejected (not yet verified) or suspended (verified). It can never be reactivated while the match stands.
+- **Risk** (`business_risk_service.py`): high for a PEP officer, a foreign officer, a screening match, a high risk industry (betting, money transfer, real estate, used cars) or registration under 6 months. Rules only raise. Lowering high needs a second admin (`business.risk_lower`); the reasons that admin saw are accepted, a new one raises again, and new evidence after the request makes the approval fail (`RISK_RATING_NEW_EVIDENCE`).
+- **Suspension** (`business_freeze_service.py`): a business is suspended while compliance holds it or its owner is suspended or closed (an owner who is only restricted keeps receiving). `apply_state` moves the status in the caller's transaction; `converge` freezes the account at the partner under the account row lock, claims only a freeze we placed and lifts only that one. Run after every owner access change, after suspend or reactivate, and daily at 03:53.
+- **Reactivate**: direct only for the reasons users are lifted for directly; anything else needs a second admin (`business.reactivate`), bound to that suspension (`APPROVAL_STALE` if suspended again since).
+- **Periodic review** (`business_review_service.py`, daily 04:07): recompute risk, set a missing review date, and once per due date screen again and raise alert `R20` on the owner. High risk yearly, others every three years. `complete-review` also returns an `under_review` business to `active` (there was no path back before).
+- **Cash report**: `GET /admin/aml/reports/ctr` adds business account money of ₦10,000,000 or more (inclusive) with `account_type: "business"`; personal rows keep ₦5,000,000. One large merchant payment can show on both sides, on purpose.
+- **Rules** (`services/aml/rules/business.py`): R16 received more than the declared monthly band in 30 days; R17 many payers who joined in the last 7 days; R18 the owner paying their own business 3 times in a week; R19 ₦1,000,000 or more within 90 days of CAC registration. High risk businesses have tighter thresholds. They follow `aml_engine_mode`; with it off nothing is raised.
+- Rejected: an AML case with the business as its subject (the case table needs a user; the business id is in the note and alert context); a new "review task" table (an alert already has owner, due date and queue).
+
+### What's involved
+| Area | Files |
+|---|---|
+| Services | `app/services/business_screening.py`, `business_risk_service.py`, `business_freeze_service.py`, `business_compliance_service.py`, `business_review_service.py` (all new) |
+| Hooks | `business_service.py`, `business_admin_service.py`, `business_kyb.py`, `user_access_service.py` |
+| AML | `aml/screening.py` (`ignore`, `alert_context`), `aml/watchlist_service.py` (business rows are decided on the business), `aml/rules/business.py`, `aml/alert_admin.py` (R20), `aml/str_export.py` |
+| Admin | `api/v1/endpoints/admin_businesses.py` (6 new routes), `admin_permissions.py` (`business.suspend`: compliance, super admin), `admin_approval_actions.py` (2 actions, no break glass) |
+| Worker | `workers/tasks/business_tasks.py`, `workers/celery_app.py` (2 daily beats) |
+| Model, migration | `businesses.compliance_suspended_at`, `compliance_suspend_reason`, `suspended_from`; `business` added as a screening subject; rules R16 to R19 seeded |
+
+### Verification
+- `tests/business/test_business_aml.py` (19), including the plan's nine B6 tests (`test_merchant_payment_writes_both_facts` is in the B8 file).
+- Neighbours (bounded): `tests/business/`, screening, STR export, case service, AML alerts, watch list, reports, admin permissions, audit log, user access.
+- Updated pins: 6 routes in the permission table and audit write cases, business route count 9 to 15, rule count 14 to 18.
+- Migration: one head; upgrade, downgrade, upgrade on a scratch Postgres 16.
+- Imports and the new tests also run on Python 3.11 (CI's version).
+
+### Operate / roll back
+- **B6 does not lift the 503 `PAYMENTS_UNAVAILABLE` on staging.** That refusal comes from the business partner client still being the fake while the payer money client is real (see B8, "Fake mode"). Lifting it needs `BUSINESS_ANCHOR_MODES_ALLOWED` to include `sandbox` and the setting `business_anchor_mode=sandbox`, which needs Adebayo's go.
+- Alerts only appear when `aml_engine_mode` is `shadow` or `live`; screening, suspension, the report and R20 work whatever it is.
+- Screening uses the provider set for AML (`noop` today) plus the internal watch list. With `noop`, only the watch list finds anything.
+- Businesses that existed before this: the daily run rates them and sets a review date; officers still `not_run` are screened at approve.
+- Roll back: revert the PR. The downgrade fails while business **name** screening rows exist (they are evidence); it removes R16 to R19 and the three columns.
+
+### Follow-ups
+- Admin console: rescreen, name screening decision, risk rating and history, suspend, reactivate, complete review (FE guide admin section).
+- A director who is also a Timpbills user with a confirmed match is handled through the case; their personal account is not held automatically.
+- Officer changes made after verification are not sent to the partner again (B18).
+- The declared industry list has no crypto or jewellery value; compliance raises those by hand.
+- A missed freeze queue is repaired by the daily run, so up to a day late at the partner; the payment check reads the owner live, so no money gets in meanwhile.
 
 ---
 

@@ -336,6 +336,8 @@ class ScreeningService:
         actor_id: UUID | None = None,
         provider: ScreeningProvider | None = None,
         now: datetime | None = None,
+        ignore: frozenset[str] = frozenset(),
+        alert_context: dict | None = None,
     ) -> ScreeningResult:
         """Screen one person through the provider and the watch list, record
         the result (flushed, not committed) and raise R13 on a match. A
@@ -362,6 +364,10 @@ class ScreeningService:
         subject_user = user_id if subject_type == "user" else None
         keys = _identity_keys(name=name, ids=ids, subject_user=subject_user)
         matches.extend(_entry_match(e) for e in watchlist_hits(db, keys, now=now))
+        # Already decided by compliance for this subject (business officers).
+        matches = [
+            m for m in matches if f"{m.source}|{m.kind}|{m.entry_id or m.display}" not in ignore
+        ]
 
         outcome = "match" if matches else ("error" if provider_failed else "clear")
         result = ScreeningResult(
@@ -379,7 +385,10 @@ class ScreeningService:
         db.add(result)
         db.flush()
         if matches:
-            result.alert_id = _raise_r13(db, result, matches, now).id
+            alert = _raise_r13(db, result, matches, now)
+            if alert_context and alert.context.get("screening_result_id") == str(result.id):
+                alert.context = {**alert.context, **alert_context}
+            result.alert_id = alert.id
             db.flush()
         log.info(
             "aml_screening result=%s subject=%s context=%s provider=%s outcome=%s",

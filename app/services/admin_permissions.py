@@ -51,6 +51,7 @@ ALL_PERMISSIONS: frozenset[str] = frozenset({
     "business.view",              # queue and profile; screening details need business.review
     "business.review",            # claim, request changes, reject, screening decisions, documents
     "business.approve",           # approve a business with no PEP officer (sends it to Anchor)
+    "business.suspend",           # suspend and reactivate a business
     "business.approve_pep",       # approve a business with a PEP officer directly
     "business.approve_pep.request",  # ask a second person to approve a PEP business
     "business.approve_pep.approve",
@@ -76,6 +77,7 @@ PERMISSIONS: dict[AdminRole, frozenset[str]] = {
         "approvals.break_glass",
         "business.view", "business.review", "business.approve", "business.approve_pep",
         "business.approve_pep.approve",
+        "business.suspend",
         "broadcasts.manage", "broadcasts.approve",
     }),
     _C: frozenset({
@@ -86,6 +88,7 @@ PERMISSIONS: dict[AdminRole, frozenset[str]] = {
         "settings.view", "settings.limits.request",
         "anchor.view", "audit.view", "audit.view_own", "approvals.view", "approvals.view_own",
         "business.view", "business.review", "business.approve",
+        "business.suspend",
         "business.approve_pep.request", "business.approve_pep.approve",
     }),
     _U: frozenset({

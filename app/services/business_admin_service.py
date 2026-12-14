@@ -53,6 +53,10 @@ from app.db.models.business_account import BusinessAccount
 from app.db.models.business_document import BusinessDocument, document_seal_owner
 from app.db.models.business_officer import BusinessOfficer, mask_last4
 from app.db.models.business_verification_event import BusinessVerificationEvent
+from app.db.models.user import User
+from app.services import business_freeze_service as freeze
+from app.services import business_risk_service as risk
+from app.services import business_screening as screening
 from app.services import business_settings
 from app.services.admin_audit_service import AdminAuditService
 from app.services.admin_permissions import has_permission
@@ -98,6 +102,8 @@ _CLOCK_EVENT = or_(
     ),
 )
 _OVERDUE_SCAN_CAP = 1000
+# Verified businesses have a periodic review (B13).
+_REVIEWED = (S.verified.value, S.active.value, S.under_review.value, S.suspended.value)
 _EXTENSIONS = {"application/pdf": "pdf", "image/png": "png", "image/jpeg": "jpg"}
 
 
@@ -145,6 +151,11 @@ def review_due_at(status: str, risk: str, submitted_at: datetime | None) -> date
     if status not in _ON_THE_CLOCK or submitted_at is None:
         return None
     return add_business_days(_aware(submitted_at), SLA_BUSINESS_DAYS.get(risk, 3))  # type: ignore[arg-type]
+
+
+def _periodic_due(b: Business, now: datetime) -> bool:
+    due = _aware(b.next_review_at)
+    return b.status in _REVIEWED and due is not None and due <= now
 
 
 def enqueue_kyb_send(business_id: uuid.UUID, admin_id: uuid.UUID | None) -> bool:
@@ -279,11 +290,17 @@ class BusinessAdminService:
         stmt = stmt.order_by(clock.c.started_at.asc().nulls_last(), Business.created_at)
         if overdue:
             # The clock skips weekends, so it is filtered here, not in SQL.
-            stmt = stmt.where(Business.status.in_(_ON_THE_CLOCK)).limit(_OVERDUE_SCAN_CAP)
+            stmt = stmt.where(
+                or_(
+                    Business.status.in_(_ON_THE_CLOCK),
+                    and_(Business.status.in_(_REVIEWED), Business.next_review_at <= now),
+                )
+            ).limit(_OVERDUE_SCAN_CAP)
             rows = [
                 (b, at)
                 for b, at in self._db.execute(stmt).all()
-                if (due := review_due_at(b.status, b.risk_rating, at)) is not None and now > due
+                if _periodic_due(b, now)
+                or ((due := review_due_at(b.status, b.risk_rating, at)) is not None and now > due)
             ]
             total, page = len(rows), rows[offset : offset + limit]
         else:
@@ -322,7 +339,9 @@ class BusinessAdminService:
                 "submitted_at": _iso(submitted_event.created_at) if submitted_event else None,
                 "review_started_at": _iso(started_at),
                 "review_due_at": _iso(due),
-                "overdue": bool(due is not None and now > due),
+                "overdue": bool(due is not None and now > due) or _periodic_due(b, now),
+                "periodic_review_due": _periodic_due(b, now),
+                "next_review_at": _iso(b.next_review_at),
                 "claimed_by": (
                     admins.get(claim.actor_admin_id)
                     if claim is not None and b.status == S.in_review.value
@@ -471,7 +490,8 @@ class BusinessAdminService:
                 "submitted_at": _iso(submitted.created_at) if submitted else None,
                 "review_started_at": _iso(clock_start),
                 "review_due_at": _iso(due),
-                "overdue": bool(due is not None and now > due),
+                "overdue": bool(due is not None and now > due) or _periodic_due(b, now),
+                "periodic_review_due": _periodic_due(b, now),
                 "claimed_by": (
                     admins.get(claim.actor_admin_id)
                     if claim is not None and claim.actor_admin_id and b.status == S.in_review.value
@@ -533,6 +553,7 @@ class BusinessAdminService:
             "permissions": {
                 "can_review": can_review,
                 "can_approve": has_permission(viewer.role, "business.approve"),
+                "can_suspend": has_permission(viewer.role, "business.suspend"),
                 "can_approve_pep": has_permission(viewer.role, "business.approve_pep"),
                 "can_request_pep_approval": has_permission(
                     viewer.role, "business.approve_pep.request"
@@ -541,6 +562,16 @@ class BusinessAdminService:
         }
         if can_review:
             body["risk_reasons"] = b.risk_reasons
+            body["risk_history"] = risk.history(self._db, b.id)
+            body["name_screening"] = screening.business_name_status(self._db, b.id)
+            body["compliance_hold"] = (
+                {
+                    "since": _iso(b.compliance_suspended_at),
+                    "reason_code": b.compliance_suspend_reason,
+                }
+                if b.compliance_suspended_at is not None
+                else None
+            )
             body["has_pep_officer"] = any(o.is_pep for o in officers)
         if audit:
             AdminAuditService.record(
@@ -775,6 +806,13 @@ class BusinessAdminService:
     def check_approvable(self, b: Business) -> list[BusinessOfficer]:
         """Why this business cannot be approved now, else its officers."""
         self._require_in_review(b)
+        owner = self._db.get(User, b.owner_user_id)
+        if freeze.owner_blocks(owner) or b.compliance_suspended_at is not None:
+            raise _err(
+                "BUSINESS_OWNER_NOT_ACTIVE",
+                409,
+                "The owner or the business is suspended. Lift that before approving.",
+            )
         if b.anchor_create_attempted_at is not None and b.anchor_customer_id is None:
             raise _err(
                 "BUSINESS_ANCHOR_CREATE_UNKNOWN",
@@ -782,13 +820,26 @@ class BusinessAdminService:
                 "An earlier send to our partner was never answered. Check it with them first.",
             )
         officers = self._officers(b)
+        name_status = screening.business_name_status(self._db, b.id)
         open_matches = [str(o.id) for o in officers if o.screening in _OPEN_SCREENING]
+        if name_status in _OPEN_SCREENING:
+            open_matches.append("name")
         if open_matches:
             raise _err(
                 "BUSINESS_SCREENING_OPEN",
                 409,
                 "Decide every screening match before approving.",
                 officer_ids=open_matches,
+            )
+        unscreened = [str(o.id) for o in officers if o.screening == OfficerScreening.not_run.value]
+        if name_status == OfficerScreening.not_run.value:
+            unscreened.append("name")
+        if unscreened:
+            raise _err(
+                "BUSINESS_SCREENING_PENDING",
+                409,
+                "Some screening has not run. Screen again, then approve.",
+                officer_ids=unscreened,
             )
         failed = [str(o.id) for o in officers if o.identity_check in _FAILED_IDENTITY]
         if failed:
@@ -835,6 +886,12 @@ class BusinessAdminService:
         if not business_settings.business_enabled(self._db):
             raise _err("FEATURE_DISABLED", 409, "Business customers are switched off here.")
         b = self._lock(business_id)
+        if b.status == S.in_review.value:
+            # Kept whatever happens next: a match found now is evidence.
+            screening.screen_missing(self._db, b, actor_id=admin.id)
+            risk.apply_rules(self._db, b)
+            self._db.commit()
+            b = self._lock(business_id)
         try:
             officers = self.check_approvable(b)
         except BusinessAdminError:
@@ -881,8 +938,8 @@ class BusinessAdminService:
         ``false_positive``: not this person (cleared). ``pep``: a politically
         exposed person, which is not a refusal (cleared, marked PEP, so
         approval needs ``business.approve_pep``). ``sanctions``: a confirmed
-        match; approval stays blocked and compliance rejects (Task B6 adds the
-        automatic reject and the AML case)."""
+        match: the business is rejected (or suspended once verified), an AML
+        case is opened on the owner and the risk goes high."""
         if decision not in SCREENING_DECISIONS:
             raise _err(
                 "DECISION_UNKNOWN", 422, "Unknown decision.", allowed=list(SCREENING_DECISIONS)
@@ -900,7 +957,24 @@ class BusinessAdminService:
                 "There is no open screening match for this officer.",
                 screening=o.screening,
             )
+        if decision == "sanctions" and self._sending(b):
+            self._db.rollback()
+            raise _err(
+                "BUSINESS_SEND_IN_PROGRESS",
+                409,
+                "This business is being sent to our partner. Try again shortly.",
+            )
         before = {"screening": o.screening, "is_pep": bool(o.is_pep)}
+        rows = screening.resolve_rows(
+            self._db,
+            subject_type=screening.OFFICER_SUBJECT,
+            subject_ids=screening.officer_subject_ids(self._db, o),
+            resolution=(
+                screening.FALSE_POSITIVE if decision == "false_positive" else screening.CONFIRMED
+            ),
+            admin_id=admin.id,
+            note=note,
+        )
         if decision == "sanctions":
             o.screening = OfficerScreening.confirmed_match.value
         else:
@@ -924,5 +998,15 @@ class BusinessAdminService:
             reason=note,
             request=request,
         )
+        if decision == "sanctions":
+            from app.services.business_compliance_service import (  # noqa: PLC0415
+                confirmed_sanctions,
+            )
+
+            confirmed_sanctions(self._db, admin, b, rows, note=note, request=request)
+        else:
+            risk.apply_rules(self._db, b)
         self._db.commit()
+        if decision == "sanctions":
+            freeze.enqueue_business(business_id)
         return o

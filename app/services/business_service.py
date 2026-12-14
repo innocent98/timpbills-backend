@@ -59,6 +59,8 @@ from app.db.models.user import User
 from app.db.models.wallet import Wallet
 from app.integrations.anchor.business_schemas import INDUSTRIES
 from app.schemas.business import BusinessCreate, BusinessUpdate, OfficerCreate, OfficerUpdate
+from app.services import business_risk_service as risk
+from app.services import business_screening as screening
 from app.services import business_settings
 from app.services.business_kyb import AWAITED_UPLOAD_REASON, awaited_document_types
 from app.services.business_review_reasons import customer_reasons
@@ -120,6 +122,7 @@ _MISSING_TEXT = {
     "DOCUMENT_MISSING": "Upload this document.",
     "OFFICER_DETAILS_MISMATCH": "Some details for this person do not match our records.",
     "OFFICER_DETAILS_PENDING": "We are still checking some details. Please try again later.",
+    "BUSINESS_DETAILS_PENDING": "We are still checking some details. Please try again later.",
 }
 
 
@@ -328,10 +331,15 @@ class BusinessService:
             self._check_industry(changes["industry"])
         if changes.get("expected_monthly_volume") is not None:
             changes["expected_monthly_volume"] = changes["expected_monthly_volume"].value
+        old_name = b.legal_name
         for key, value in changes.items():
             if value is None and key not in ("trading_name", "website"):
                 continue
             setattr(b, key, value)
+        self._db.flush()
+        if b.legal_name != old_name:
+            screening.screen_business_name(self._db, b)
+        risk.apply_rules(self._db, b)
         self._finish_edit(b, user, "profile_changed")
         self._db.commit()
         self._db.refresh(b)
@@ -472,8 +480,22 @@ class BusinessService:
         ).scalar_one_or_none()
         if earlier is not None:
             officer.screening = earlier
+        # Nor drop an accepted PEP, which needs the higher approval.
+        officer.is_pep = (
+            self._db.execute(
+                select(BusinessOfficer.id)
+                .where(BusinessOfficer.business_id == b.id)
+                .where(BusinessOfficer.bvn_bidx == bvn_bidx)
+                .where(BusinessOfficer.is_pep.is_(True))
+                .limit(1)
+            ).scalar_one_or_none()
+            is not None
+        )
         self._db.add(officer)
         self._check_structure(b)
+        self._db.flush()
+        screening.screen_officer(self._db, b, officer)
+        risk.apply_rules(self._db, b)
         self._finish_edit(b, user, "officers_changed")
         self._db.commit()
         self._db.refresh(officer)
@@ -524,6 +546,9 @@ class BusinessService:
                 nin = decrypt_pii(o.nin_ciphertext)
             self._run_identity_check(o, bvn=decrypt_pii(o.bvn_ciphertext), nin=nin)
         self._check_structure(b)
+        self._db.flush()
+        screening.screen_officer(self._db, b, o)
+        risk.apply_rules(self._db, b)
         self._finish_edit(b, user, "officers_changed")
         self._db.commit()
         self._db.refresh(o)
@@ -541,6 +566,7 @@ class BusinessService:
             )
         o.removed_at = datetime.now(UTC)
         self._check_structure(b)
+        risk.apply_rules(self._db, b)
         self._finish_edit(b, user, "officers_changed")
         self._db.commit()
 
@@ -669,6 +695,8 @@ class BusinessService:
             elif o.screening in _OPEN_SCREENING:
                 # Tipping off: the customer is told only that a check is pending.
                 missing.append(_missing("OFFICER_DETAILS_PENDING", officer_id=str(o.id)))
+        if screening.business_name_status(self._db, b.id) in _OPEN_SCREENING:
+            missing.append(_missing("BUSINESS_DETAILS_PENDING"))
         return missing
 
     def _officer_missing(
@@ -698,6 +726,14 @@ class BusinessService:
         return missing
 
     def submit(self, user: User, business_id: uuid.UUID, required_types: list[str]) -> Business:
+        b = self.owned(user, business_id, for_update=True)
+        if BusinessStatus(b.status) not in EDITABLE:
+            raise _err(*NOT_EDITABLE, current_status=b.status)
+        # Screen everyone first and keep the result even when the submit is
+        # refused: a match must reach compliance.
+        screening.screen_all(self._db, b)
+        risk.apply_rules(self._db, b)
+        self._db.commit()
         b = self.owned(user, business_id, for_update=True)
         if BusinessStatus(b.status) not in EDITABLE:
             raise _err(*NOT_EDITABLE, current_status=b.status)
