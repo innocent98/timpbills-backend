@@ -137,6 +137,11 @@ class NotificationEvent(str, Enum):
     account_restricted              = "account_restricted"
     account_suspended               = "account_suspended"
     account_reactivated             = "account_reactivated"
+    # Admin broadcasts (spec 2026-12-14). Sent by BroadcastSender, never by
+    # ``dispatch``: listed here so the inbox type and the preference gate have
+    # one source of truth.
+    announcement                    = "announcement"
+    promotion                       = "promotion"
     # Virtual cards (plan 2026-12-10-virtual-cards).
     card_ready                      = "card_ready"
     card_creation_failed            = "card_creation_failed"
@@ -180,6 +185,7 @@ class NotificationCategory(str, Enum):
     transaction_alerts = "transaction_alerts"
     referral_updates = "referral_updates"
     promotions = "promotions"
+    announcements = "announcements"
     # Always-on security alerts. Deliberately has NO NotificationPreference
     # column and is never user-toggleable: neither push nor email gating
     # consults user preferences for it, so an attacker with a live session
@@ -192,6 +198,8 @@ class NotificationCategory(str, Enum):
 # entirely — tests/services/test_notification_gating.py pins coverage so a
 # new event without a category entry breaks loudly at CI.
 EVENT_CATEGORY: dict[NotificationEvent, NotificationCategory] = {
+    NotificationEvent.announcement:                NotificationCategory.announcements,
+    NotificationEvent.promotion:                   NotificationCategory.promotions,
     NotificationEvent.bill_success:                NotificationCategory.transaction_alerts,
     NotificationEvent.bill_failure_refund:         NotificationCategory.transaction_alerts,
     NotificationEvent.wallet_funded:               NotificationCategory.transaction_alerts,
@@ -267,6 +275,7 @@ class _ResolvedPrefs:
     referral_updates:    bool = True
     promotions:          bool = False
     email_notifications: bool = True
+    announcements:       bool = True
 
     def push_allowed(self, category: NotificationCategory) -> bool:
         if category is NotificationCategory.transaction_alerts:
@@ -275,6 +284,8 @@ class _ResolvedPrefs:
             return self.referral_updates
         if category is NotificationCategory.promotions:
             return self.promotions
+        if category is NotificationCategory.announcements:
+            return self.announcements
         return True  # security: never preference-gated
 
     @property
@@ -398,12 +409,15 @@ def _resolve_prefs(db: "Session | None", user_id: str) -> _ResolvedPrefs:
         referral_updates=bool(row.referral_updates),
         promotions=bool(row.promotions),
         email_notifications=bool(row.email_notifications),
+        announcements=bool(row.announcements),
     )
 
 
 # Maps event → (email_template_name, push_title_template, push_body_key)
 # None means "no email for this event" / "no push for this event".
 _EMAIL_TEMPLATES: dict[NotificationEvent, str | None] = {
+    NotificationEvent.announcement:                None,
+    NotificationEvent.promotion:                   None,
     NotificationEvent.bill_success:                "bill_success",
     NotificationEvent.bill_failure_refund:         "bill_failure_refund",
     NotificationEvent.wallet_funded:               "wallet_funded",
@@ -520,6 +534,8 @@ class _PushCopy:
 def _push_copy(event: NotificationEvent, ctx: dict[str, Any]) -> _PushCopy | None:
     """Short push copy per event. Kept compact because push notifications
     are truncated aggressively by iOS/Android on the lock screen."""
+    if event in (NotificationEvent.announcement, NotificationEvent.promotion):
+        return _PushCopy(title=ctx["title"], body=ctx["body"])
     if event is NotificationEvent.bill_success:
         if ctx.get("partial"):
             return _PushCopy(

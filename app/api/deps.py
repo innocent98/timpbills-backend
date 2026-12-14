@@ -30,6 +30,7 @@ from app.services.admin_permissions import ALL_PERMISSIONS, has_permission
 from app.services.admin_session_store import AdminSessionStore
 from app.services.app_build_tracker import record_last_seen
 from app.services.auth_service import AuthService
+from app.services.bank_suggest_service import BankSuggestService
 from app.services.bank_transfer_lookup_service import BankTransferLookupService
 from app.services.betting_service import BettingService
 from app.services.epin_service import EpinService
@@ -793,6 +794,13 @@ def get_bank_transfer_lookup_service(
     redis: Redis = Depends(get_redis),
 ) -> BankTransferLookupService:
     return BankTransferLookupService(db, select_anchor_client(), redis)
+
+
+def get_bank_suggest_service(
+    db: Session = Depends(get_db),
+    redis: Redis = Depends(get_redis),
+) -> BankSuggestService:
+    return BankSuggestService(db, select_anchor_client(), redis)
 
 
 def get_money_request_service(

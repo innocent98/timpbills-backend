@@ -1,0 +1,53 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_bank_suggest.py. Not a staging or live capture: the fake names any account at any bank. Tokens, signed refs and seeded identity data are replaced by placeholders. Fifth counted call in the minute (cached answers).",
+  "request": {
+    "method": "POST",
+    "path": "/transfers/bank/suggest",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": {
+      "account_number": "0000014579"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "enabled": true,
+        "suggestions": [
+          {
+            "route": "bank",
+            "bank_code": "000014",
+            "bank_name": "ACCESS BANK",
+            "logo_url": "http://127.0.0.1:8021/static/bank-logos/000014.png?v=8dfb27c112",
+            "account_name": "TEST ACCOUNT NAME",
+            "beneficiary_ref": "PLACEHOLDER-BENEFICIARY-REF",
+            "expires_in": 600
+          },
+          {
+            "route": "bank",
+            "bank_code": "000016",
+            "bank_name": "FIRST BANK OF NIGERIA",
+            "logo_url": "http://127.0.0.1:8021/static/bank-logos/000016.png?v=03a892a813",
+            "account_name": "TEST ACCOUNT NAME",
+            "beneficiary_ref": "PLACEHOLDER-BENEFICIARY-REF",
+            "expires_in": 600
+          },
+          {
+            "route": "bank",
+            "bank_code": "000004",
+            "bank_name": "UNITED BANK FOR AFRICA",
+            "logo_url": "http://127.0.0.1:8021/static/bank-logos/000004.png?v=e00a9547af",
+            "account_name": "TEST ACCOUNT NAME",
+            "beneficiary_ref": "PLACEHOLDER-BENEFICIARY-REF",
+            "expires_in": 600
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "d8349b25d5d74da0b6d2fa2d04b74867"
+    }
+  }
+}

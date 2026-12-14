@@ -63,6 +63,7 @@ def _prefs_payload(prefs: NotificationPreference) -> NotificationPreferenceRespo
         referral_updates=prefs.referral_updates,
         promotions=prefs.promotions,
         email_notifications=prefs.email_notifications,
+        announcements=prefs.announcements,
     )
 
 

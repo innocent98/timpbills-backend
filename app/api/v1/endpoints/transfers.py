@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import (
     get_anchor_money_service,
+    get_bank_suggest_service,
     get_bank_transfer_lookup_service,
     get_db,
     get_idempotency_service,
@@ -38,6 +39,8 @@ from app.schemas.bank_transfers import (
     BankRouteResponse,
     BankSendRequest,
     BankSendResponse,
+    BankSuggestRequest,
+    BankSuggestResponse,
     TimpbillsRouteResponse,
 )
 from app.schemas.money_requests import MoneyRequestCreate, MoneyRequestOut
@@ -63,6 +66,7 @@ from app.services.anchor_money_service import AnchorMoneyService, P2POutcome
 from app.services.anchor_rollout import anchor_enabled_for
 from app.services.bank_logos import bank_logo_url
 from app.services.bank_out_gate import guard_bank_out
+from app.services.bank_suggest_service import BankSuggestService
 from app.services.bank_transfer_fee_service import BankTransferFeeService
 from app.services.bank_transfer_lookup_service import BankTransferLookupService
 from app.services.business_payment_service import business_payment_service_for
@@ -263,6 +267,33 @@ async def resolve_bank_account(
     else:
         logo = bank_logo_url(body.bank_code, str(request.base_url))
         data = BankRouteResponse(**result, logo_url=logo).model_dump(mode="json")
+    return success(data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.post("/bank/suggest", response_model=None, status_code=200)
+# Backstop only: the coded LOOKUP_LIMIT at 5 per minute comes from Redis.
+@limiter.limit("10/minute", key_func=per_user_or_ip)
+async def suggest_banks(
+    request: Request,
+    body: BankSuggestRequest,
+    user: User = Depends(require_full_auth_gates),
+    svc: BankSuggestService = Depends(get_bank_suggest_service),
+    p2p: P2PRecipientService = Depends(get_p2p_recipient_service),
+    db: Session = Depends(get_db),
+):
+    """Which banks a typed account number answers at, with the holder's name.
+    A POST so the number stays out of access logs. Off by default."""
+    try:
+        _bank_lookup_gate(db, p2p, user)
+        enabled = svc.enabled()
+        rows = await svc.suggest(user, body.account_number) if enabled else []
+    except BANK_LOOKUP_ERRORS as exc:
+        raise http_error(exc) from None
+    base = str(request.base_url)
+    data = BankSuggestResponse(
+        enabled=enabled,
+        suggestions=[{**r, "logo_url": bank_logo_url(r["bank_code"], base)} for r in rows],
+    ).model_dump(mode="json", exclude_none=True)
     return success(data, request_id=getattr(request.state, "request_id", None))
 
 

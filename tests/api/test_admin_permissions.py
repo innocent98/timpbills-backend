@@ -178,6 +178,15 @@ GOLDEN = {
     ("GET", "/api/v1/admin/aml/alerts"): "aml.work",
     ("GET", "/api/v1/admin/aml/alerts/{alert_id}"): "aml.work",
     ("PATCH", "/api/v1/admin/aml/alerts/{alert_id}"): "aml.work",
+    ("GET", "/api/v1/admin/broadcasts"): "broadcasts.manage",
+    ("POST", "/api/v1/admin/broadcasts"): "broadcasts.manage",
+    ("GET", "/api/v1/admin/broadcasts/meta"): "broadcasts.manage",
+    ("GET", "/api/v1/admin/broadcasts/reach"): "broadcasts.manage",
+    ("GET", "/api/v1/admin/broadcasts/{broadcast_id}"): "broadcasts.manage",
+    ("PATCH", "/api/v1/admin/broadcasts/{broadcast_id}"): "broadcasts.manage",
+    ("POST", "/api/v1/admin/broadcasts/{broadcast_id}/test"): "broadcasts.manage",
+    ("POST", "/api/v1/admin/broadcasts/{broadcast_id}/submit"): "broadcasts.manage",
+    ("POST", "/api/v1/admin/broadcasts/{broadcast_id}/cancel"): "broadcasts.manage",
     ("POST", "/api/v1/admin/aml/alerts/{alert_id}/to-case"): "aml.work",
     # AML Task 10: watch list and screening (compliance and super admin only)
     ("GET", "/api/v1/admin/aml/watchlist"): "aml.work",
@@ -229,6 +238,7 @@ U = uuid.UUID("00000000-0000-0000-0000-0000000000aa")
 # permission -> (method, path, json) that resolves to 404/400/422 when allowed
 REPRESENTATIVE = {
     "aml.work": ("GET", f"{API}/aml/alerts?status=bogus", None),
+    "broadcasts.manage": ("GET", f"{API}/broadcasts/meta", None),
     "aml.rules.request": ("PUT", f"{API}/aml/rules/NOPE", {"reason": "abc"}),
     "users.view": ("GET", f"{API}/users", None),
     "users.edit": ("PATCH", f"{API}/users/{U}", {"full_name": "Zed Zed"}),

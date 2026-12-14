@@ -13,6 +13,8 @@ class InboxNotificationOut(BaseModel):
     body: str
     # Deep-link key (transaction / request reference); same as push data.reference.
     reference: str | None
+    # App screen to open (broadcasts only); null otherwise.
+    destination: str | None
     read: bool
     read_at: datetime | None
     created_at: datetime
@@ -25,6 +27,7 @@ class InboxNotificationOut(BaseModel):
             title=row.title,
             body=row.body,
             reference=row.reference,
+            destination=row.destination,
             read=row.read_at is not None,
             read_at=row.read_at,
             created_at=row.created_at,
