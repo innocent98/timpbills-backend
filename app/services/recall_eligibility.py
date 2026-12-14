@@ -18,9 +18,11 @@ from app.db.models._enums import (
     BookDirection,
     BookPurpose,
     BookStatus,
+    RecallResolution,
     SpendLockReason,
     TransactionStatus,
     TransactionType,
+    TransferReportStatus,
     WalletProvider,
 )
 from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
@@ -34,7 +36,7 @@ from app.db.models.wallet import Wallet
 from app.db.models.wallet_hold import WalletHold
 from app.services.anchor_book_events import REVISIT_WINDOW
 from app.services.app_setting_service import AppSettingService
-from app.services.recall_reference import is_return
+from app.services.recall_reference import is_return, not_return
 from app.services.user_access_errors import NO_SIGN_IN_STATES
 from app.services.wallet_hold_service import is_active
 from app.services.wallet_service import WalletService
@@ -43,6 +45,13 @@ FORCED_SETTING = "recall_forced_reversal_enabled"
 _COMPLETED = (BookStatus.completed, BookStatus.late_completed)
 _UNRESOLVED = (BookStatus.queued, BookStatus.sending)
 ZERO = Decimal("0.00")
+# A transfer back that is under way counts as much as one that has landed.
+_SENT_BACK = (TransactionStatus.pending, TransactionStatus.processing, TransactionStatus.success)
+# ``failure_reason`` values that do NOT mean Anchor told us it failed: the sweep
+# found nothing (the transfer may still land), or nothing was recorded. Any other
+# value on a failed transfer row is Anchor's own FAILED or REVERSED answer, or
+# ``not_sent``. ``anchor_transfer_id`` proves nothing: a PENDING answer sets it.
+_UNSEEN = (None, "not_found")
 
 # Plain admin text for every reason a recall is refused.
 BLOCKED_MESSAGES = {
@@ -53,6 +62,8 @@ BLOCKED_MESSAGES = {
     "already_a_return": "This is itself a returned transfer and cannot be reversed.",
     "forced_disabled": "Forced reversal is switched off.",
     "already_reversed": "This transfer has already been reversed.",
+    "already_refunded": "Timpbills has already refunded this transfer.",
+    "already_returned": "The recipient has already sent this money back.",
     "reversal_in_progress": "A reversal of this transfer is being sent.",
     "previous_attempt_unconfirmed": (
         "An earlier attempt is not confirmed yet. Wait up to 24 hours before trying again."
@@ -162,13 +173,16 @@ def attempts(
     )
 
 
+def window_over(attempt: TransferReversal, now: datetime) -> bool:
+    return now - _aware(attempt.created_at) >= REVISIT_WINDOW
+
+
 def certainly_not_sent(attempt: TransferReversal, row: AnchorBookTransfer, now: datetime) -> bool:
     """A failed attempt may be replaced only when no money can still move: Anchor
-    answered for it, we never sent it, or the late completion window is over."""
+    answered that it failed, we never sent it, or the late completion window is
+    over."""
     return row.status == BookStatus.failed and (
-        row.anchor_transfer_id is not None
-        or row.failure_reason == "not_sent"
-        or now - _aware(attempt.created_at) >= REVISIT_WINDOW
+        row.failure_reason not in _UNSEEN or window_over(attempt, now)
     )
 
 
@@ -248,26 +262,97 @@ def recall_hold(db: Session, report: TransferReport, now: datetime) -> WalletHol
     return hold if hold is not None and is_active(hold, now) else None
 
 
-def transfer_holds(db: Session, transfer: Transfer) -> list[WalletHold]:
-    """Recall holds placed from ANY report on this transfer, released or not.
-    ``transfer`` must not be blocked."""
+# ── everything about one original transfer ──────────────────────────────────
+
+
+def _on_transfer(transfer: Transfer):
+    """Reports about this transfer: from the sender's side, the recipient's side,
+    or a money request it paid. ``transfer`` must not be blocked."""
     paid_requests = select(MoneyRequest.id).where(
         MoneyRequest.pay_transaction_id == transfer.sender_tx.id
     )
+    return or_(
+        TransferReport.transaction_id.in_(
+            [transfer.sender_tx.id, transfer.row.recipient_transaction_id]
+        ),
+        TransferReport.money_request_id.in_(paid_requests),
+    )
+
+
+def reports_on(db: Session, transfer: Transfer) -> list[TransferReport]:
+    return (
+        db.query(TransferReport)
+        .filter(_on_transfer(transfer))
+        .order_by(TransferReport.created_at, TransferReport.id)
+        .populate_existing()
+        .all()
+    )
+
+
+def transfer_holds(db: Session, transfer: Transfer) -> list[WalletHold]:
+    """Recall holds placed from ANY report on this transfer, released or not."""
     return (
         db.query(WalletHold)
         .join(TransferReport, TransferReport.hold_id == WalletHold.id)
+        .filter(_on_transfer(transfer))
+        .populate_existing()
+        .all()
+    )
+
+
+def sent_back(db: Session, transfer: Transfer) -> Decimal:
+    """What the recipient has already transferred to the original sender since.
+    A transfer counts unless a report has tied it to a DIFFERENT original."""
+    original = transfer.sender_tx
+    later = (
+        db.query(Transaction)
+        .join(
+            AnchorBookTransfer,
+            (AnchorBookTransfer.transaction_id == Transaction.id)
+            & (AnchorBookTransfer.direction == BookDirection.transfer),
+        )
         .filter(
-            or_(
-                TransferReport.transaction_id.in_(
-                    [transfer.sender_tx.id, transfer.row.recipient_transaction_id]
-                ),
-                TransferReport.money_request_id.in_(paid_requests),
-            )
+            Transaction.user_id == transfer.recipient_id,
+            Transaction.type == TransactionType.p2p_sent,
+            Transaction.status.in_(_SENT_BACK),
+            AnchorBookTransfer.purpose == BookPurpose.p2p,
+            AnchorBookTransfer.counterparty_user_id == transfer.sender_id,
+            not_return(Transaction.reference),
         )
         .populate_existing()
         .all()
     )
+    total = ZERO
+    for tx in later:
+        # Compared here, not in SQL: the same value on SQLite and Postgres.
+        if _aware(tx.created_at) < _aware(original.created_at):
+            continue
+        linked = db.query(TransferReport).filter(TransferReport.return_transaction_id == tx.id)
+        others = (find_transfer(db, report).sender_tx for report in linked.all())
+        if any(other is not None and other.id != original.id for other in others):
+            continue
+        total += Decimal(tx.amount)
+    return total.quantize(ZERO)
+
+
+def recoverable(db: Session, transfer: Transfer) -> Decimal:
+    """The most that may still be held or taken back for this transfer."""
+    left = Decimal(transfer.sender_tx.amount) - sent_back(db, transfer)
+    return max(left, ZERO).quantize(ZERO)
+
+
+def recovery_blocker(db: Session, transfer: Transfer) -> str | None:
+    """Never recover the same money twice. A completed reversal is caught by
+    ``attempt_blocker``; this covers the other ways it got back."""
+    if any(
+        report.status is TransferReportStatus.resolved
+        and report.resolution_code == RecallResolution.refunded_by_us.value
+        for report in reports_on(db, transfer)
+    ):
+        return "already_refunded"
+    if recoverable(db, transfer) <= 0:
+        return "already_returned"
+    return None
 
 
 def recipient_funds(
@@ -293,10 +378,15 @@ def recipient_funds(
     return free.quantize(ZERO), pockets.quantize(ZERO)
 
 
-def default_amount(report: TransferReport, transfer: Transfer) -> Decimal | None:
+def default_amount(db: Session, report: TransferReport, transfer: Transfer) -> Decimal | None:
+    """The disputed sum (or the transfer), no more than is still recoverable."""
     if report.disputed_amount is not None:
-        return Decimal(report.disputed_amount)
-    return Decimal(transfer.sender_tx.amount) if transfer.sender_tx is not None else None
+        value = Decimal(report.disputed_amount)
+    elif transfer.sender_tx is not None:
+        value = Decimal(transfer.sender_tx.amount)
+    else:
+        return None
+    return value if transfer.blocked else min(value, recoverable(db, transfer))
 
 
 def forced_blocker(
@@ -315,6 +405,7 @@ def forced_blocker(
         return "forced_disabled"
     blocker = (
         attempt_blocker(db, transfer.sender_tx.id, now)
+        or recovery_blocker(db, transfer)
         or sender_blocker(db, transfer.sender_id)
         or recipient_blocker(db, transfer.recipient_id)
     )

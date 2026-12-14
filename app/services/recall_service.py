@@ -52,16 +52,21 @@ from app.services.recall_eligibility import (
     forced_enabled,
     recall_hold,
     recipient_funds,
+    recoverable,
+    reports_on,
+    sent_back,
     transfer_holds,
 )
 from app.services.recall_reference import is_return
 from app.services.recall_reversal import (
     ACTION,
     check_amount,
+    check_recovery,
     lock_report,
     not_possible,
     pending_approval,
     reversal_view,
+    too_high,
 )
 from app.services.wallet_hold_service import (
     WalletHoldService,
@@ -165,6 +170,29 @@ def _people(db: Session, report: TransferReport, transfer: Transfer) -> tuple[di
     return _person(db, sender_id), _person(db, recipient_id)
 
 
+def _other_reports(db: Session, report: TransferReport, transfer: Transfer) -> list[dict]:
+    """Other reports on the same original transfer, oldest first."""
+    if not transfer.blocked:
+        found = reports_on(db, transfer)
+    else:
+        column, value = (
+            (TransferReport.money_request_id, report.money_request_id)
+            if report.money_request_id is not None
+            else (TransferReport.transaction_id, report.transaction_id)
+        )
+        found = db.query(TransferReport).filter(column == value).all()
+    return [
+        {
+            "id": str(other.id),
+            "status": other.status.value,
+            "resolution_code": other.resolution_code,
+            "created_at": other.created_at.isoformat(),
+        }
+        for other in found
+        if other.id != report.id
+    ]
+
+
 def detail(
     db: Session, money: AnchorMoneyService, item: dict, report: TransferReport, viewer: AdminUser
 ) -> dict:
@@ -175,7 +203,7 @@ def detail(
     tx = transfer.sender_tx
     if tx is None and report.transaction_id is not None:
         tx = db.get(Transaction, report.transaction_id)
-    amount = default_amount(report, transfer)
+    amount = default_amount(db, report, transfer)
 
     free = Decimal("0.00")
     hold = recall_hold(db, report, now)
@@ -187,16 +215,26 @@ def detail(
             held = Decimal(hold.amount)
             blocks_return = spendable < held <= spendable + held and free >= held
     blocked = forced_blocker(db, money, report, transfer, amount, now)
+    reversal = reversal_view(db, report, transfer, now)
+    if not decides:
+        # A freeze is a compliance action: support only learns "unavailable".
+        if blocked == "recipient_account_frozen":
+            blocked = "recipient_unavailable"
+        if (reversal["failure_code"] or "").startswith("ACCOUNT_FROZEN"):
+            reversal["failure_code"] = None
     recall = {
         "reversible": blocked is None,
         "blocked_reason": blocked,
         "message": BLOCKED_MESSAGES[blocked] if blocked else REVERSIBLE_MESSAGE,
-        "recipient_can_cover": transfer.recipient_id is not None and free >= amount,
-        "hold_blocks_voluntary_return": blocks_return,
+        "recipient_can_cover": transfer.recipient_id is not None and 0 < amount <= free,
     }
+    extra: dict = {}
     if decides:
         covered = min(free, amount) if transfer.recipient_id is not None else Decimal("0.00")
         recall["recoverable_amount"] = str(max(covered, Decimal("0.00")).quantize(Decimal("0.01")))
+        recall["hold_blocks_voluntary_return"] = blocks_return
+        recall["sent_back_amount"] = None if transfer.blocked else str(sent_back(db, transfer))
+        extra["earlier_reports"] = _other_reports(db, report, transfer)
     sender, recipient = _people(db, report, transfer)
     any_hold = db.get(WalletHold, report.hold_id) if decides and report.hold_id else None
     return {
@@ -214,7 +252,8 @@ def detail(
         "recipient": recipient,
         "recall": recall,
         "hold": hold_dict(any_hold, now) if any_hold is not None else None,
-        "reversal": reversal_view(db, report, transfer, now),
+        "reversal": reversal,
+        **extra,
     }
 
 
@@ -354,9 +393,11 @@ def place_hold(
         raise _refuse("RECALL_REVERSAL_IN_PROGRESS", BLOCKED_MESSAGES[blocker])
     if blocker == "already_reversed":
         raise not_possible(blocker)
-    value = amount if amount is not None else default_amount(report, transfer)
-    if value > Decimal(transfer.sender_tx.amount):
-        raise _refuse("RECALL_AMOUNT_TOO_HIGH", "The amount is more than the transfer.")
+    check_recovery(db, transfer)
+    value = amount if amount is not None else default_amount(db, report, transfer)
+    cap = recoverable(db, transfer)
+    if value > cap:
+        raise too_high(cap)
     if any(is_active(h, now) for h in transfer_holds(db, transfer)):
         raise _refuse("RECALL_ALREADY_HELD", "Money for this transfer is already on hold.")
     hold = WalletHoldService.place(
@@ -516,8 +557,12 @@ def _request_reversal(db, money, actor, report, transfer, note, amount, request,
         raise not_possible(transfer.blocked)
     if not forced_enabled(db):
         raise not_possible("forced_disabled")
+    check_recovery(db, transfer)
     value = check_amount(
-        report, transfer, amount if amount is not None else default_amount(report, transfer)
+        db,
+        report,
+        transfer,
+        amount if amount is not None else default_amount(db, report, transfer),
     )
     blocker = forced_blocker(db, money, report, transfer, value, now)
     if blocker:

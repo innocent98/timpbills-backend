@@ -6,6 +6,8 @@ serialise them: what is proven here is the database side.
 """
 
 import asyncio
+import threading
+from datetime import UTC, datetime
 from decimal import Decimal
 
 import pytest
@@ -153,3 +155,40 @@ def test_two_approvals_for_one_transfer_at_once(pg, race, fake_anchor, world):
     _assert_reversed_once(pg, fake_anchor, world)
     statuses = sorted(a.status for a in pg.factory().query(AdminApproval).all())
     assert statuses == ["executed", "pending"]
+
+
+def test_an_approval_waits_for_a_deletion_in_progress(pg, race, fake_anchor, world):
+    """Account deletion holds the sender's user row, then takes the wallet. The
+    reversal must wait for it and then refuse, never credit the deleted account
+    and never deadlock."""
+    refusals: list[str] = []
+    locked = threading.Event()
+
+    async def delete_sender(r):
+        user = r.session.query(User).filter(User.id == world["a"]).with_for_update().one()
+        r.sync()
+        locked.set()
+        await asyncio.sleep(1.0)
+        r.session.query(Wallet).filter(Wallet.user_id == world["a"]).with_for_update().one()
+        user.is_active = False
+        user.deleted_at = datetime.now(UTC)
+        r.session.commit()
+
+    approve = _approve(fake_anchor, world["approvals"][0], world["approvers"][0], refusals)
+
+    async def approve_after_the_lock(r):
+        class _Ready:
+            session, redis = r.session, r.redis
+
+            @staticmethod
+            def sync():
+                r.sync()
+                assert locked.wait(10)
+
+        await approve(_Ready)
+
+    outcomes = race(delete_sender, approve_after_the_lock)
+    assert [o.error for o in outcomes] == [None, None]
+    assert refusals == ["RECALL_NOT_POSSIBLE"]
+    db = pg.factory()
+    assert db.query(TransferReversal).count() == 0

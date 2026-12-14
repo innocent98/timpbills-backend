@@ -67,8 +67,11 @@ from app.services.recall_eligibility import (
     forced_enabled,
     recipient_blocker,
     recipient_funds,
+    recoverable,
+    recovery_blocker,
     sender_blocker,
     transfer_holds,
+    window_over,
 )
 from app.services.recall_reference import RETURN_PREFIX
 from app.services.transaction_service import TransactionService
@@ -115,6 +118,20 @@ def not_possible(reason: str) -> AdminApprovalError:
     return _refuse("RECALL_NOT_POSSIBLE", BLOCKED_MESSAGES[reason], {"reason": reason})
 
 
+def too_high(cap: Decimal) -> AdminApprovalError:
+    return _refuse(
+        "RECALL_AMOUNT_TOO_HIGH",
+        "The amount is more than can still be recovered.",
+        {"recoverable": str(cap)},
+    )
+
+
+def check_recovery(db: Session, transfer: Transfer) -> None:
+    blocker = recovery_blocker(db, transfer)
+    if blocker:
+        raise not_possible(blocker)
+
+
 def _aware(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=UTC)
 
@@ -142,8 +159,9 @@ def _open_report(db: Session, report_id: str) -> TransferReport:
     return report
 
 
-def check_amount(report: TransferReport, transfer: Transfer, raw: Any) -> Decimal:
-    """Above zero, two decimals, no more than the transfer or the disputed sum."""
+def check_amount(db: Session, report: TransferReport, transfer: Transfer, raw: Any) -> Decimal:
+    """Above zero, two decimals, no more than is still recoverable or than the
+    disputed sum."""
     try:
         amount = Decimal(str(raw))
     except InvalidOperation:
@@ -154,6 +172,9 @@ def check_amount(report: TransferReport, transfer: Transfer, raw: Any) -> Decima
             "Enter an amount above zero with at most two decimal places.",
             status=422,
         )
+    cap = recoverable(db, transfer)
+    if amount > cap:
+        raise too_high(cap)
     ceiling = Decimal(transfer.sender_tx.amount)
     if report.disputed_amount is not None:
         ceiling = min(ceiling, Decimal(report.disputed_amount))
@@ -192,7 +213,8 @@ def validate(db: Session, payload: dict, actor: AdminUser) -> dict:
         raise not_possible(transfer.blocked)
     if not forced_enabled(db):
         raise not_possible("forced_disabled")
-    amount = check_amount(report, transfer, payload["amount"])
+    check_recovery(db, transfer)
+    amount = check_amount(db, report, transfer, payload["amount"])
     return {
         "report_id": str(report.id),
         "amount": str(amount),
@@ -229,7 +251,8 @@ def execute(db: Session, approval: AdminApproval, approver: AdminUser, ctx: Exec
     original = transfer.sender_tx
     if original.reference != approval.payload["original_reference"]:
         raise _refuse("RECALL_NOT_POSSIBLE", "The reported transfer has changed. Ask again.")
-    amount = check_amount(report, transfer, approval.payload["amount"])
+    check_recovery(db, transfer)
+    amount = check_amount(db, report, transfer, approval.payload["amount"])
     _clear_earlier_attempts(db, original.id, now)
 
     sender_id, recipient_id = transfer.sender_id, transfer.recipient_id
@@ -239,6 +262,7 @@ def execute(db: Session, approval: AdminApproval, approver: AdminUser, ctx: Exec
             "APPROVAL_CONTEXT_MISSING",
             "This request can only be approved from the approvals screen.",
         )
+    _lock_parties(db, sender_id, recipient_id)
     blocker = sender_blocker(db, sender_id) or recipient_blocker(db, recipient_id)
     if blocker:
         raise not_possible(blocker)
@@ -335,6 +359,21 @@ def execute(db: Session, approval: AdminApproval, approver: AdminUser, ctx: Exec
     )
 
 
+def _lock_parties(db: Session, *user_ids: UUID) -> None:
+    """Both user rows, before any wallet. Account deletion takes the user then
+    the wallet, and the rows written here reference both users, so the other
+    order deadlocks and a deletion could slip past ``sender_blocker``. ``FOR NO
+    KEY UPDATE``: ordinary inserts for these users are not held up."""
+    (
+        db.query(User)
+        .filter(User.id.in_(user_ids))
+        .order_by(User.id)
+        .with_for_update(key_share=True)
+        .populate_existing()
+        .all()
+    )
+
+
 def _deposit(db: Session, user_id: UUID) -> str:
     return (
         db.query(AnchorAccount.deposit_account_id).filter(AnchorAccount.user_id == user_id).scalar()
@@ -381,7 +420,10 @@ async def _confirm_failed_attempts(db: Session, money: AnchorMoneyService, trans
             status = await money.book_attempt_status(row.base_reference, row.last_attempt)
         except (AnchorUnavailable, AnchorError):
             raise _refuse("RECALL_UNAVAILABLE", "Try again in a moment.", status=503) from None
-        if status not in (None, "FAILED", "REVERSED"):
+        # "No record" is only believed for a row we never sent, or once the
+        # late completion window is over: a lookup can miss a live transfer.
+        absent_ok = row.failure_reason == "not_sent" or window_over(attempt, datetime.now(UTC))
+        if status not in ("FAILED", "REVERSED") and not (status is None and absent_ok):
             raise _refuse(
                 "RECALL_PREVIOUS_UNCONFIRMED", BLOCKED_MESSAGES["previous_attempt_unconfirmed"]
             )
@@ -425,19 +467,32 @@ async def approve_and_send(
                 # holds lock rows then the chain, so this must too.
                 lock_report(db, report.id)
                 find_transfer(db, report, lock=True)
+                _lock_parties(db, transfer.sender_id, recipient_id)
                 WalletService(db=db).lock_wallets((transfer.sender_id, recipient_id))
             approval = _approve()
             send: PendingSend = ctx.pending_send
-            await money.deliver_p2p(
-                row_id=send.row_id,
-                tx_id=send.tx_id,
-                tx_ref=send.tx_ref,
-                base_reference=send.base_reference,
-                source_account_id=send.source_account_id,
-                destination_account_id=send.destination_account_id,
-                amount=send.amount,
-                note=NARRATION,
-            )
+            try:
+                await money.deliver_p2p(
+                    row_id=send.row_id,
+                    tx_id=send.tx_id,
+                    tx_ref=send.tx_ref,
+                    base_reference=send.base_reference,
+                    source_account_id=send.source_account_id,
+                    destination_account_id=send.destination_account_id,
+                    amount=send.amount,
+                    note=NARRATION,
+                )
+            except Exception as exc:  # noqa: BLE001
+                # The approval has committed, so the approver must not get a
+                # 500. The row stays for the sweep. Type only: a database error
+                # message carries its parameters.
+                db.rollback()
+                log.error(
+                    "recall_send_unfinished approval_id=%s reference=%s err=%s",
+                    approval_id,
+                    send.tx_ref,
+                    type(exc).__name__,
+                )
     except _LockBusy:
         raise _refuse(
             "PAYMENT_IN_PROGRESS",
@@ -482,7 +537,16 @@ def complete_reversal(db: Session, reversal_tx_id: UUID, now: datetime) -> None:
         log.error("recall_completed_without_reversal tx_id=%s", reversal_tx_id)
         return
     if attempt.dead_at is not None:
-        log.error("recall_retired_attempt_landed reversal_id=%s", attempt.id)
+        # An attempt we gave up on moved money after all: the recipient may have
+        # been debited twice. A person has to look.
+        from app.workers.tasks.aml_tasks import ops_alert  # noqa: PLC0415
+
+        ops_alert(
+            "recall_retired_attempt_landed",
+            f"report_id={attempt.report_id} reversal_id={attempt.id} "
+            f"reversal_transaction_id={reversal_tx_id}",
+            hint="Check every reversal attempt for this report at Anchor for a double debit.",
+        )
     report = lock_report(db, attempt.report_id)
     approval = db.get(AdminApproval, attempt.approval_id)
     decider = db.get(AdminUser, approval.decided_by)

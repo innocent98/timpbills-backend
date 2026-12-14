@@ -1171,7 +1171,8 @@ class AdminService:
 
     def transfer_report_items(self, rows: list, *, show_recall: bool) -> list[dict]:
         """One list item per report. ``show_recall`` (``recall.decide``) adds
-        the case and hold ids; support never sees them."""
+        the case and hold ids and the disputed amount (only a hold sets it);
+        support never sees them."""
         from app.db.models.money_request import MoneyRequest
 
         now = datetime.now(UTC)
@@ -1236,13 +1237,16 @@ class AdminService:
                     "sla_overdue": _sla_overdue(r, now),
                     "first_response_at": _utc_iso(r.first_response_at),
                     "resolution_code": r.resolution_code,
-                    "disputed_amount": str(Decimal(r.disputed_amount).quantize(Decimal("0.01")))
-                    if r.disputed_amount is not None
-                    else None,
                     "hold_id": str(r.hold_id) if show_recall and r.hold_id else None,
                     "case_id": str(r.case_id) if show_recall and r.case_id else None,
                 }
             )
+            if show_recall:
+                items[-1]["disputed_amount"] = (
+                    str(Decimal(r.disputed_amount).quantize(Decimal("0.01")))
+                    if r.disputed_amount is not None
+                    else None
+                )
         return items
 
     def resolve_transfer_report(

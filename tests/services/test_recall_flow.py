@@ -21,6 +21,7 @@ from app.core.security import hash_password
 from app.db.models._enums import (
     BookDirection,
     BookStatus,
+    MoneyRequestStatus,
     TransactionStatus,
     TransactionType,
     TransferReportReason,
@@ -34,6 +35,7 @@ from app.db.models.aml_case import AmlCase
 from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
 from app.db.models.anchor_book_transfer import AnchorBookTransfer
 from app.db.models.app_setting import AppSetting
+from app.db.models.money_request import MoneyRequest
 from app.db.models.transaction import Transaction
 from app.db.models.transfer_report import TransferReport
 from app.db.models.transfer_reversal import TransferReversal
@@ -450,7 +452,47 @@ async def test_detail_view_hides_aml_data_from_support(env):
     await _as(env, "sup", AdminRole.support)
     data = (await env.client.get(f"{BASE}/{report_id}")).json()["data"]
     assert data["hold"] is None and data["hold_id"] is None and data["case_id"] is None
-    assert "recoverable_amount" not in data["recall"]
+    for key in ("recoverable_amount", "sent_back_amount", "hold_blocks_voluntary_return"):
+        assert key not in data["recall"], key
+    assert "disputed_amount" not in data and "earlier_reports" not in data
+    listed = (await env.client.get(BASE)).json()["data"]["items"][0]
+    assert "disputed_amount" not in listed
+    headers = await _as(env, "sup", AdminRole.support)
+    r = await env.client.post(
+        f"{BASE}/{report_id}/status", json={"status": "investigating"}, headers=headers
+    )
+    assert "disputed_amount" not in r.json()["data"]
+
+
+@pytest.mark.asyncio
+async def test_support_cannot_tell_a_compliance_freeze_from_an_unavailable_account(env):
+    _enable(env)
+    report_id = _report(env)
+    env.db.query(AnchorAccount).filter(AnchorAccount.user_id == env.b).update(
+        {"compliance_frozen_at": datetime.now(UTC)}
+    )
+    env.db.commit()
+    await _as(env)
+    recall = (await env.client.get(f"{BASE}/{report_id}")).json()["data"]["recall"]
+    assert recall["blocked_reason"] == "recipient_account_frozen"
+    await _as(env, "sup", AdminRole.support)
+    recall = (await env.client.get(f"{BASE}/{report_id}")).json()["data"]["recall"]
+    assert recall["blocked_reason"] == "recipient_unavailable"
+    assert "frozen" not in recall["message"]
+
+
+@pytest.mark.asyncio
+async def test_support_does_not_see_a_frozen_failure_code(env):
+    report_id = _report(env)
+    approval_id = await _request(env, report_id)
+    env.fake.freeze(DEP_B)
+    assert (await _approve(env, approval_id)).status_code == 200
+    await _as(env)
+    reversal = (await env.client.get(f"{BASE}/{report_id}")).json()["data"]["reversal"]
+    assert reversal["failure_code"] == "ACCOUNT_FROZEN"
+    await _as(env, "sup", AdminRole.support)
+    reversal = (await env.client.get(f"{BASE}/{report_id}")).json()["data"]["reversal"]
+    assert reversal["state"] == "failed" and reversal["failure_code"] is None
 
 
 @pytest.mark.asyncio
@@ -1005,8 +1047,9 @@ async def test_crash_between_commit_and_send_is_never_re_sent(env, monkeypatch):
         raise RuntimeError("process died")
 
     monkeypatch.setattr(env.money, "deliver_p2p", crash)
-    with pytest.raises(RuntimeError):
-        await _approve(env, approval_id)
+    r = await _approve(env, approval_id)
+    assert r.status_code == 200, r.text
+    assert r.json()["data"]["reversal"]["state"] == "sending"
     monkeypatch.undo()
     env.db.expire_all()
     assert env.db.get(AdminApproval, UUID(approval_id)).status == "executed"
@@ -1110,3 +1153,294 @@ async def test_reversal_is_left_out_of_limits_recents_and_rules(env):
     again = _report(env, env.b, debit.reference)
     r = await _decide(env, again)
     assert _err(r) == (409, "RECALL_NOT_POSSIBLE", {"reason": "already_a_return"})
+
+
+# ── never recover the same money twice ──────────────────────────────────────
+
+
+def _balance(env, user_id, naira: str) -> None:
+    env.db.query(Wallet).filter_by(user_id=user_id).update({"balance": Decimal(naira)})
+    env.db.commit()
+    deposit = DEP_A if user_id == env.a else DEP_B
+    env.fake.set_balance(deposit, int(Decimal(naira) * 100))
+
+
+async def _send(env, sender, recipient, amount: str, key: str) -> str:
+    result = await env.money.send_p2p(
+        sender_id=sender,
+        recipient_id=recipient,
+        amount=Decimal(amount),
+        narration=None,
+        idem_key=key,
+    )
+    return result.tx_reference
+
+
+async def _detail(env, report_id, name="c1") -> dict:
+    await _as(env, name)
+    r = await env.client.get(f"{BASE}/{report_id}")
+    assert r.status_code == 200, r.text
+    return r.json()["data"]
+
+
+ALREADY_RETURNED = (409, "RECALL_NOT_POSSIBLE", {"reason": "already_returned"})
+ALREADY_REFUNDED = (409, "RECALL_NOT_POSSIBLE", {"reason": "already_refunded"})
+
+
+@pytest.mark.asyncio
+async def test_a_voluntarily_returned_transfer_cannot_be_recovered_again(env):
+    _balance(env, env.b, "3100.00")
+    first = _report(env)
+    back = await _send(env, env.b, env.a, "1000.00", "k2")
+    r = await _decide(env, first, code="returned_by_recipient", return_reference=back)
+    assert r.status_code == 200, r.text
+
+    second = _report(env)
+    _enable(env)
+    assert _err(await _decide(env, second)) == ALREADY_RETURNED
+    assert _err(await _hold(env, second)) == ALREADY_RETURNED
+    assert _returns(env) == [] and env.db.query(WalletHold).count() == 0
+
+    data = await _detail(env, second)
+    assert data["recall"]["blocked_reason"] == "already_returned"
+    assert data["recall"]["sent_back_amount"] == "1000.00"
+    assert data["recall"]["recoverable_amount"] == "0.00"
+    assert data["recall"]["recipient_can_cover"] is False
+    (earlier,) = data["earlier_reports"]
+    assert earlier["id"] == first and earlier["created_at"]
+    assert earlier["status"] == "resolved"
+    assert earlier["resolution_code"] == "returned_by_recipient"
+
+
+@pytest.mark.asyncio
+async def test_money_sent_back_after_the_request_stops_the_approval(env):
+    """No decision links it: the transfer back counts by itself."""
+    _balance(env, env.b, "3100.00")
+    report_id = _report(env)
+    approval_id = await _request(env, report_id)
+    await _send(env, env.b, env.a, "1000.00", "k2")
+    assert _err(await _approve(env, approval_id)) == ALREADY_RETURNED
+    assert _returns(env) == []
+    assert env.db.get(AdminApproval, UUID(approval_id)).status == "pending"
+
+
+@pytest.mark.asyncio
+async def test_money_sent_back_in_part_caps_the_hold_and_the_reversal(env):
+    _balance(env, env.b, "3100.00")
+    report_id = _report(env)
+    stale = await _request(env, report_id)
+    await _send(env, env.b, env.a, "400.00", "k2")
+    over = (409, "RECALL_AMOUNT_TOO_HIGH", {"recoverable": "600.00"})
+    assert _err(await _approve(env, stale)) == over
+    headers = await _as(env, "c2")
+    r = await env.client.post(
+        f"{APPROVALS}/{stale}/reject", json={"reason": "part came back"}, headers=headers
+    )
+    assert r.status_code == 200, r.text
+
+    assert _err(await _hold(env, report_id, amount="700.00")) == over
+    r = await _hold(env, report_id)
+    assert r.status_code == 200, r.text
+    assert r.json()["data"]["hold"]["amount"] == "600.00"
+    assert _err(await _decide(env, report_id, amount="600.01")) == over
+    approval_id = await _request(env, report_id, note="the rest")
+    assert env.db.get(AdminApproval, UUID(approval_id)).payload["amount"] == "600.00"
+    r = await _approve(env, approval_id)
+    assert r.status_code == 200, r.text
+    # 3100 - 400 sent back - 600 reversed.
+    assert _wallet(env, env.b).balance == Decimal("2100.00")
+
+
+@pytest.mark.asyncio
+async def test_a_return_linked_to_another_transfer_does_not_count(env):
+    _balance(env, env.b, "3100.00")
+    other_original = await _send(env, env.a, env.b, "1000.00", "k2")
+    mine = _report(env)
+    theirs = _report(env, env.a, other_original)
+    back = await _send(env, env.b, env.a, "1000.00", "k3")
+    r = await _decide(env, theirs, code="returned_by_recipient", return_reference=back)
+    assert r.status_code == 200, r.text
+
+    _enable(env)
+    data = await _detail(env, mine)
+    assert data["recall"]["sent_back_amount"] == "0.00"
+    assert data["recall"]["reversible"] is True and data["earlier_reports"] == []
+    assert (await _decide(env, mine)).status_code == 202
+
+
+@pytest.mark.asyncio
+async def test_a_refunded_transfer_cannot_be_recovered(env):
+    mine = _report(env)
+    theirs = _report(env, env.b, _recipient_reference(env))
+    approval_id = await _request(env, mine)
+    r = await _decide(env, theirs, code="refunded_by_us")
+    assert r.status_code == 200, r.text
+
+    assert _err(await _approve(env, approval_id)) == ALREADY_REFUNDED
+    again = _report(env, env.b, _recipient_reference(env))
+    assert _err(await _decide(env, again)) == ALREADY_REFUNDED
+    assert _err(await _hold(env, again)) == ALREADY_REFUNDED
+    assert _returns(env) == []
+
+
+@pytest.mark.asyncio
+async def test_a_refund_on_a_money_request_report_blocks_the_transfer(env):
+    req = MoneyRequest(
+        requester_id=env.b,
+        payee_id=env.a,
+        amount=NAIRA,
+        status=MoneyRequestStatus.paid,
+        expires_at=datetime.now(UTC) + timedelta(days=1),
+        pay_transaction_id=env.original_id,
+    )
+    env.db.add(req)
+    env.db.flush()
+    env.db.add(
+        TransferReport(
+            reporter_user_id=env.a,
+            money_request_id=req.id,
+            reason=TransferReportReason.wrong_person,
+            status=TransferReportStatus.resolved,
+            resolution_code="refunded_by_us",
+        )
+    )
+    env.db.commit()
+    _enable(env)
+    assert _err(await _decide(env, _report(env))) == ALREADY_REFUNDED
+
+
+# ── only a failure Anchor told us about may be retried at once ──────────────
+
+
+@pytest.mark.asyncio
+async def test_pending_then_absent_is_not_retried_early(env):
+    """The reviewer's probe: PENDING at Anchor, then a lookup that finds nothing."""
+    _balance(env, env.b, "3100.00")
+    report_id = _report(env)
+    approval_id = await _request(env, report_id)
+    create, lookup = env.fake.create_book_transfer, env.fake.get_transfer_by_reference
+
+    async def pending(**kwargs):
+        sent = (await create(**kwargs)).model_copy(update={"status": "PENDING"})
+        env.fake._transfers[kwargs["reference"]] = sent
+        return sent
+
+    async def blind(reference):
+        return None
+
+    env.fake.create_book_transfer = pending
+    r = await _approve(env, approval_id)
+    assert r.json()["data"]["reversal"]["state"] == "sending"
+    env.fake.create_book_transfer = create
+    env.fake.get_transfer_by_reference = blind
+    env.clock["now"] += timedelta(minutes=10)
+    await env.money.settle(_reversal_row(env).id)
+    row = _reversal_row(env)
+    assert (row.status, row.failure_reason) == (BookStatus.failed, "not_found")
+    assert row.anchor_transfer_id is not None
+
+    unconfirmed = (409, "RECALL_NOT_POSSIBLE", {"reason": "previous_attempt_unconfirmed"})
+    assert _err(await _decide(env, report_id, note="again")) == unconfirmed
+    assert len(_returns(env)) == 1
+
+    # Past the window it may be asked, but Anchor still showing it refuses.
+    env.db.query(TransferReversal).update({"created_at": datetime.now(UTC) - timedelta(hours=25)})
+    env.db.commit()
+    env.fake.get_transfer_by_reference = lookup
+    second = await _request(env, report_id, note="a day later")
+    assert _err(await _approve(env, second))[:2] == (409, "RECALL_PREVIOUS_UNCONFIRMED")
+
+
+@pytest.mark.asyncio
+async def test_a_blind_lookup_does_not_confirm_a_recent_failure(env):
+    report_id = _report(env)
+    first = await _request(env, report_id)
+    env.fake.freeze(DEP_B)
+    assert (await _approve(env, first)).status_code == 200
+    env.fake.unfreeze(DEP_B)
+    second = await _request(env, report_id, note="again")
+
+    async def blind(reference):
+        return None
+
+    env.fake.get_transfer_by_reference = blind
+    assert _err(await _approve(env, second))[:2] == (409, "RECALL_PREVIOUS_UNCONFIRMED")
+    assert env.db.query(TransferReversal).count() == 1
+
+
+@pytest.mark.asyncio
+async def test_a_send_that_never_left_us_is_retried_at_once(env):
+    report_id = _report(env)
+    first = await _request(env, report_id)
+    lookup = env.fake.get_transfer_by_reference
+
+    async def down(reference):
+        raise AnchorUnavailable(503, "x")
+
+    env.fake.get_transfer_by_reference = down
+    r = await _approve(env, first)
+    env.fake.get_transfer_by_reference = lookup
+    assert r.json()["data"]["reversal"]["state"] == "failed"
+    assert _reversal_row(env).failure_reason == "not_sent"
+
+    second = await _request(env, report_id, note="again")
+    r = await _approve(env, second)
+    assert r.status_code == 200, r.text
+    assert r.json()["data"]["reversal"]["state"] == "completed"
+
+
+# ── after the approval has committed ────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_a_completion_error_after_approval_answers_sending(env, monkeypatch):
+    report_id = _report(env)
+    approval_id = await _request(env, report_id)
+
+    def boom(*args):
+        raise RuntimeError("deadlock detected")
+
+    monkeypatch.setattr(recall_reversal, "complete_reversal", boom)
+    r = await _approve(env, approval_id)
+    monkeypatch.undo()
+    assert r.status_code == 200, r.text
+    assert r.json()["data"]["status"] == "executed"
+    assert r.json()["data"]["reversal"]["state"] == "sending"
+    assert _row(env, report_id).status is TransferReportStatus.open
+    assert _wallet(env, env.b).balance == Decimal("1100.00")
+
+    env.clock["now"] += timedelta(minutes=10)
+    await env.money.settle(_reversal_row(env).id)
+    assert _reversal_row(env).status is BookStatus.completed
+    assert _row(env, report_id).status is TransferReportStatus.resolved
+    assert _wallet(env, env.b).balance == Decimal("100.00") and _anchor_books(env) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_retired_attempt_that_lands_alerts_ops(env, monkeypatch):
+    monkeypatch.setattr(settings, "OPS_ALERT_EMAIL", "ops@timp.test")
+    _balance(env, env.b, "5000.00")
+    report_id = _report(env)
+    first = await _request(env, report_id)
+    await _send_unknown(env, first, reaches_anchor=True)
+    old_row = _reversal_row(env).id
+    lookup = env.fake.get_transfer_by_reference
+
+    async def blind(reference):
+        return None
+
+    env.fake.get_transfer_by_reference = blind
+    env.clock["now"] += timedelta(minutes=10)
+    await env.money.settle(old_row)
+    env.db.query(TransferReversal).update({"created_at": datetime.now(UTC) - timedelta(hours=25)})
+    env.db.commit()
+    second = await _request(env, report_id, note="nothing moved")
+    assert (await _approve(env, second)).status_code == 200
+    env.fake.get_transfer_by_reference = lookup
+
+    mail = get_fake_singleton()
+    mail.sent.clear()
+    await env.money.revisit_failed_transfer(old_row, env.clock["now"])
+    (alert,) = [m for m in mail.sent if m.to == "ops@timp.test"]
+    assert report_id in alert.code_or_body
+    assert "Ada" not in alert.code_or_body and "1000.00" not in alert.code_or_body
