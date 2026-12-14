@@ -346,6 +346,81 @@ def _rule_execute(
         raise _rule_error(exc) from None
 
 
+# ----- broadcast.send (broadcast notifications, spec 2026-12-14) --------------
+def _broadcast(db: Session, raw: Any) -> Any:
+    from app.services.broadcast_rules import BroadcastError  # noqa: PLC0415
+    from app.services.broadcast_service import locked  # noqa: PLC0415
+
+    try:
+        return locked(db, UUID(str(raw)))
+    except ValueError:
+        raise AdminApprovalError(
+            "APPROVAL_PAYLOAD_INVALID", 422, "broadcast_id is not valid."
+        ) from None
+    except BroadcastError as exc:
+        raise _as_approval(exc) from None
+
+
+def _broadcast_validate(db: Session, payload: dict, actor: AdminUser) -> dict:
+    from datetime import UTC, datetime  # noqa: PLC0415
+
+    from app.services import broadcast_rules  # noqa: PLC0415
+    from app.services.broadcast_service import frozen_payload  # noqa: PLC0415
+
+    _only(payload, {"broadcast_id"})
+    broadcast = _broadcast(db, payload["broadcast_id"])
+    if broadcast.status != "draft":
+        raise AdminApprovalError(
+            "BROADCAST_NOT_DRAFT", 409, "Only a draft can be submitted for approval."
+        )
+    # A scheduled time may have passed since the draft was saved.
+    scheduled = broadcast.scheduled_at
+    if scheduled is not None and scheduled.tzinfo is None:
+        scheduled = scheduled.replace(tzinfo=UTC)
+    try:
+        broadcast_rules.clean_copy(broadcast.title, broadcast.body)
+        broadcast_rules.clean_schedule(scheduled, broadcast.type, datetime.now(UTC))
+    except broadcast_rules.BroadcastError as exc:
+        raise _as_approval(exc) from None
+    return frozen_payload(broadcast)
+
+
+def _broadcast_requested(db: Session, approval: AdminApproval) -> None:
+    broadcast = _broadcast(db, approval.payload["broadcast_id"])
+    broadcast.status = "pending_approval"
+    broadcast.approval_id = approval.id
+
+
+def _broadcast_closed(db: Session, approval: AdminApproval) -> None:
+    broadcast = _broadcast(db, approval.payload["broadcast_id"])
+    if broadcast.status == "pending_approval" and broadcast.approval_id == approval.id:
+        broadcast.status = "draft"
+
+
+def _broadcast_execute(
+    db: Session, approval: AdminApproval, approver: AdminUser, ctx: ExecContext
+) -> None:
+    from datetime import UTC, datetime  # noqa: PLC0415
+
+    from app.services.broadcast_service import frozen_payload  # noqa: PLC0415
+    from app.workers.tasks.broadcast_tasks import enqueue_run  # noqa: PLC0415
+
+    broadcast = _broadcast(db, approval.payload["broadcast_id"])
+    if (
+        broadcast.status != "pending_approval"
+        or broadcast.approval_id != approval.id
+        or frozen_payload(broadcast) != approval.payload
+    ):
+        raise AdminApprovalError(
+            "APPROVAL_STALE", 409, "This broadcast changed since the request. Submit it again."
+        )
+    broadcast.status = "scheduled"
+    broadcast.approved_by = approver.id
+    broadcast.approved_at = datetime.now(UTC)
+    # Start at once; the beat tick covers a lost message or a later send time.
+    ctx.after_commit.append(enqueue_run)
+
+
 # ----- watchlist.add / watchlist.remove (AML Task 10) ------------------------
 def _watchlist(name: str):
     def call(*args):
@@ -451,6 +526,13 @@ ACTIONS: dict[str, ActionSpec] = {
         target=lambda p: ("card", p["card_id"]),
         view_permission="cards.freeze",
         allow_break_glass=False,
+    ),
+    "broadcast.send": ActionSpec(
+        request_permission=_p("broadcasts.manage"), approve_permission=_p("broadcasts.approve"),
+        validate=_broadcast_validate, execute=_broadcast_execute,
+        summarize=lambda p: dict(p),
+        target=lambda p: ("broadcast", p["broadcast_id"]),
+        on_requested=_broadcast_requested, on_closed=_broadcast_closed,
     ),
     # The internal watch list (plan 4.7, 4.8: compliance asks, a super admin
     # approves). The payload holds the keyed hash and a masked value only.

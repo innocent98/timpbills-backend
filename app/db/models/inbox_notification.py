@@ -37,4 +37,6 @@ class InboxNotification(TimestampMixin, Base):
     body = Column(Text, nullable=False)
     # Transaction / request reference for the deep link; null when none.
     reference = Column(String(128), nullable=True)
+    # App screen code a broadcast opens (spec 2026-12-14 section 7); else null.
+    destination = Column(String(32), nullable=True)
     read_at = Column(DateTime(timezone=True), nullable=True)

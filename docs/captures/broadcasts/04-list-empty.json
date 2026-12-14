@@ -1,0 +1,23 @@
+{
+  "_note": "Captured from the running app (local uvicorn and Celery worker, scratch DB, FAKE push) by scripts/capture_broadcasts.py. Not a staging or live capture.",
+  "request": {
+    "method": "GET",
+    "path": "/admin/broadcasts",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [],
+        "total": 0,
+        "limit": 25,
+        "offset": 0
+      },
+      "error": null,
+      "request_id": "PLACEHOLDER"
+    }
+  }
+}

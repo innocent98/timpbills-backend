@@ -18,6 +18,7 @@ class NotificationPreferenceResponse(BaseModel):
     referral_updates: bool
     promotions: bool
     email_notifications: bool
+    announcements: bool
 
 
 class NotificationPreferenceUpdate(BaseModel):
@@ -27,3 +28,4 @@ class NotificationPreferenceUpdate(BaseModel):
     referral_updates: bool | None = None
     promotions: bool | None = None
     email_notifications: bool | None = None
+    announcements: bool | None = None

@@ -111,6 +111,7 @@ async def test_get_creates_default_row_on_first_read(client):
         "referral_updates": True,
         "promotions": False,
         "email_notifications": True,
+        "announcements": True,
     }
 
 
@@ -200,3 +201,13 @@ async def test_patch_requires_auth(client):
         json={"transaction_alerts": False},
     )
     assert r.status_code == 401, r.text
+
+
+@pytest.mark.asyncio
+async def test_announcements_can_be_switched_off(client):
+    headers = await _seed_user(client, email="np5@test.co", phone="+2348055555505")
+    url = "/api/v1/users/me/notification-preferences"
+    r = await client.patch(url, json={"announcements": False}, headers=headers)
+    assert r.status_code == 200, r.text
+    assert r.json()["data"]["announcements"] is False
+    assert (await client.get(url, headers=headers)).json()["data"]["announcements"] is False

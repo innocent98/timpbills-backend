@@ -12,6 +12,7 @@ from app.api.v1.endpoints import (
     admin_approvals,
     admin_audit,
     admin_auth,
+    admin_broadcasts,
     admin_businesses,
     admin_cards,
     admin_holds,
@@ -93,6 +94,7 @@ api_router.include_router(admin_settings.router)
 api_router.include_router(admin_user_access.router)
 api_router.include_router(admin_aml.router)
 api_router.include_router(admin_aml_alerts.router)
+api_router.include_router(admin_broadcasts.router)
 api_router.include_router(admin_aml_cases.router)
 api_router.include_router(admin_aml_reports.router)
 api_router.include_router(admin_businesses.router)

@@ -1,0 +1,90 @@
+{
+  "_note": "Captured from the running app (local uvicorn and Celery worker, scratch DB, FAKE push) by scripts/capture_broadcasts.py. Not a staging or live capture.",
+  "request": {
+    "method": "GET",
+    "path": "/admin/broadcasts/PLACEHOLDER-ID-5",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "PLACEHOLDER-ID-5",
+        "type": "promotion",
+        "title": "Weekend offer",
+        "body": "Buy airtime this weekend.",
+        "destination": null,
+        "status": "draft",
+        "scheduled_at": null,
+        "created_at": "2026-12-14T14:24:02.036755+00:00",
+        "created_by": {
+          "id": "PLACEHOLDER-ID-2",
+          "email": "composer@example.com",
+          "full_name": "Composer"
+        },
+        "approved_by": null,
+        "approved_at": null,
+        "test_sent_at": null,
+        "started_at": null,
+        "completed_at": null,
+        "cancelled_at": null,
+        "cancelled_by": null,
+        "cancel_reason": null,
+        "counts": {
+          "recipients": 0,
+          "sent": 0,
+          "failed": 0,
+          "no_device": 0,
+          "push_off": 0,
+          "skipped_limit": 0,
+          "skipped": 0,
+          "pending": 0
+        },
+        "approval": {
+          "id": "PLACEHOLDER-ID-6",
+          "action_type": "broadcast.send",
+          "summary": {
+            "body": "Buy airtime this weekend.",
+            "type": "promotion",
+            "title": "Weekend offer",
+            "destination": null,
+            "broadcast_id": "PLACEHOLDER-ID-5",
+            "scheduled_at": null
+          },
+          "redacted": false,
+          "status": "rejected",
+          "reason": "weekend",
+          "requested_by": {
+            "id": "PLACEHOLDER-ID-2",
+            "email": "composer@example.com",
+            "full_name": "Composer"
+          },
+          "requested_at": "2026-12-14T14:24:02.074463+00:00",
+          "expires_at": "2026-12-15T14:24:02.074463+00:00",
+          "decided_by": {
+            "id": "PLACEHOLDER-ID-2",
+            "email": "composer@example.com",
+            "full_name": "Composer"
+          },
+          "decided_at": "2026-12-14T14:24:02.097892+00:00",
+          "decision_reason": "change the wording",
+          "self_approved": false,
+          "executed_at": null,
+          "you_can_approve": false,
+          "you_can_reject": false
+        },
+        "reach": {
+          "recipients": 1,
+          "push_recipients": 1,
+          "devices": 1,
+          "not_opted_in": 3,
+          "weekly_limit_reached": 0
+        }
+      },
+      "error": null,
+      "request_id": "PLACEHOLDER"
+    }
+  }
+}
