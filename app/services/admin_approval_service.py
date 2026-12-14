@@ -55,6 +55,11 @@ class ExecContext:
     # Side effects that must not run unless the approval commits (customer
     # notifications). Run in order after the commit; a failure is logged only.
     after_commit: list = field(default_factory=list)
+    # Forced reversal (AML Task 9): the money service, whose money lock the
+    # caller holds, and what the caller must send once the approval commits.
+    money: Any = None
+    money_lock_user_id: Any = None
+    pending_send: Any = None
 
 
 @dataclass(frozen=True)
@@ -77,6 +82,9 @@ class ActionSpec:
     # for the same intent (a freshly salted password hash). Without this, the
     # pending-duplicate guard never matches a repeated request.
     unhashed_fields: frozenset[str] = frozenset()
+    # Writes that belong in the request's own commit (AML Task 9 links the
+    # request to its report).
+    on_requested: Callable[[Session, AdminApproval], None] | None = None
 
 
 def _actions() -> dict[str, ActionSpec]:
@@ -138,6 +146,8 @@ class AdminApprovalService:
                 "The same request is already waiting for approval.",
             ) from None
         try:
+            if spec.on_requested is not None:
+                spec.on_requested(db, approval)
             target_type, target_id = spec.target(clean)
             AdminAuditService.record(
                 db, actor=actor, action="approval.requested", target_type=target_type,
@@ -347,7 +357,13 @@ class AdminApprovalService:
     @staticmethod
     def _locked(db: Session, approval_id: UUID) -> AdminApproval:
         approval = (
-            db.query(AdminApproval).filter(AdminApproval.id == approval_id).with_for_update().first()
+            db.query(AdminApproval)
+            .filter(AdminApproval.id == approval_id)
+            .with_for_update()
+            # A caller may already have read the row: the check must see the
+            # status as it is under the lock, not the identity map's copy.
+            .populate_existing()
+            .first()
         )
         if approval is None:
             raise AdminApprovalError("APPROVAL_NOT_FOUND", 404, "Approval request not found.")

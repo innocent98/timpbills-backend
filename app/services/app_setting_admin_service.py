@@ -85,6 +85,11 @@ EDITABLE_SETTINGS: dict[str, SettingSpec] = {
         "bool", "true",
         "Lets a super admin approve their own request with a written reason (until a second approver exists)",
     ),
+    "recall_forced_reversal_enabled": SettingSpec(
+        "bool", "false",
+        "Lets compliance reverse a transfer without the recipient's consent (two approvals)",
+        request_permission="aml.rules.request", approve_permission="aml.rules.approve",
+    ),
     "aml_engine_mode": SettingSpec(
         "enum", "off", "AML monitoring engine mode",
         choices=("off", "shadow", "live"),

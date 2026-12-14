@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models.admin_approval import AdminApproval
 from app.db.models.admin_user import AdminRole, AdminUser
+from app.services import recall_reversal
 from app.services.admin_approval_service import (
     ActionSpec,
     AdminApprovalError,
@@ -432,6 +433,16 @@ ACTIONS: dict[str, ActionSpec] = {
         target=lambda p: ("card", p["card_id"]),
         view_permission="cards.freeze",
         allow_break_glass=False,
+    ),
+    # AML Task 9: created only by the report decision route, executed only by
+    # the approve route while it holds the recipient's money lock.
+    recall_reversal.ACTION: ActionSpec(
+        request_permission=_p("recall.decide"), approve_permission=_p("recall.decide"),
+        validate=recall_reversal.validate, execute=recall_reversal.execute,
+        on_requested=recall_reversal.on_requested,
+        summarize=recall_reversal.summarize,
+        target=lambda p: ("transfer_report", p["report_id"]),
+        view_permission="recall.decide",
     ),
     "admin.reset_2fa": ActionSpec(
         request_permission=_p("admins.manage"), approve_permission=_p("admins.approve"),

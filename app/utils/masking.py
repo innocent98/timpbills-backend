@@ -102,6 +102,8 @@ def without_delivered_items(meta: dict | None) -> dict:
 # customer. Admin views (``mask_tx_meta``) keep them.
 INTERNAL_META_KEYS = frozenset({
     "needs_ops_review",
+    # The transfer report behind a returned transfer (AML Task 9).
+    "recall_report_id",
     "ops_alerts",
     "ops_review_resolved",
     "last_requery_at",

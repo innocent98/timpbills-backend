@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import (
     get_admin_session_store,
+    get_anchor_money_service,
     get_bill_service,
     get_db,
     require_admin,
@@ -23,6 +24,7 @@ from app.api.deps import (
     require_step_up,
 )
 from app.db.models.admin_user import AdminUser
+from app.services import recall_reversal
 from app.services.admin_approval_actions import DIRECT_ACTIONS
 from app.services.admin_approval_service import (
     AdminApprovalError,
@@ -30,6 +32,7 @@ from app.services.admin_approval_service import (
     ExecContext,
 )
 from app.services.admin_session_store import AdminSessionStore
+from app.services.anchor_money_service import AnchorMoneyService
 from app.services.bill_service import BillService
 from app.utils.responses import success
 
@@ -176,15 +179,26 @@ async def approve_approval(
     db: Annotated[Session, Depends(get_db)],
     bill_svc: Annotated[BillService, Depends(get_bill_service)],
     store: Annotated[AdminSessionStore, Depends(get_admin_session_store)],
+    money: Annotated[AnchorMoneyService, Depends(get_anchor_money_service)],
 ):
+    extra: dict = {}
     try:
-        approval = AdminApprovalService.approve(
-            db, approver=admin, approval_id=approval_id, reason=body.reason,
-            break_glass=body.break_glass, ctx=ExecContext(request=request, bill_svc=bill_svc),
-        )
+        pending = AdminApprovalService.get(db, approval_id)
+        if pending.action_type == recall_reversal.ACTION:
+            # Money leaves a customer's account: the recipient's money lock is
+            # taken before approving and held while the transfer is sent.
+            approval, extra = await recall_reversal.approve_and_send(
+                db, money, approver=admin, approval=pending, reason=body.reason,
+                break_glass=body.break_glass, request=request,
+            )
+        else:
+            approval = AdminApprovalService.approve(
+                db, approver=admin, approval_id=approval_id, reason=body.reason,
+                break_glass=body.break_glass,
+                ctx=ExecContext(request=request, bill_svc=bill_svc),
+            )
     except AdminApprovalError as exc:
         _raise(exc)
-    extra: dict = {}
     if approval.action_type == "admin.reset_2fa":
         # The reset is committed; end the admin's sessions now so nobody stays
         # signed in on the old factor. A Redis failure here must not hide that the

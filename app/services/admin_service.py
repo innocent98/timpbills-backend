@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 if TYPE_CHECKING:
@@ -55,6 +55,7 @@ from app.services.card_funding_guard import (
     is_card_funding_on_anchor,
 )
 from app.services.earn_service import EarnService
+from app.services.wallet_hold_service import notify_user
 from app.utils.email import normalize_email
 from app.utils.masking import mask_tx_meta
 from app.utils.phone import InvalidPhoneFormat, normalize_to_e164
@@ -73,6 +74,25 @@ _CSV_FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
 def _csv_cell(value) -> str:
     text = "" if value is None else str(value)
     return f"'{text}" if text.startswith(_CSV_FORMULA_START) else text
+
+
+def _utc_iso(value: datetime | None) -> str | None:
+    """ISO with an offset (SQLite hands back naive UTC)."""
+    if value is None:
+        return None
+    return (value if value.tzinfo else value.replace(tzinfo=UTC)).isoformat()
+
+
+def _sla_overdue(report, now: datetime) -> bool:
+    """Answered late, or still unanswered past its response time."""
+    due = report.sla_due_at
+    if due is None:
+        return False
+    due = due if due.tzinfo else due.replace(tzinfo=UTC)
+    answered = report.first_response_at
+    if answered is None:
+        return report.status is not TransferReportStatus.resolved and now > due
+    return (answered if answered.tzinfo else answered.replace(tzinfo=UTC)) > due
 
 
 @dataclass(frozen=True)
@@ -1113,16 +1133,32 @@ class AdminService:
         }
 
     def list_transfer_reports(
-        self, *, limit: int, offset: int, status: TransferReportStatus | None = None
+        self,
+        *,
+        limit: int,
+        offset: int,
+        status: TransferReportStatus | None = None,
+        overdue: bool = False,
+        show_recall: bool = False,
     ) -> dict:
         """P2P transfer and money request reports, newest first. Carries the
         reporter and counterparty ids, never names; the note is admin only."""
-        from app.db.models.money_request import MoneyRequest
         from app.db.models.transfer_report import TransferReport
 
         query = self._db.query(TransferReport)
         if status is not None:
             query = query.filter(TransferReport.status == status)
+        if overdue:
+            query = query.filter(
+                or_(
+                    and_(
+                        TransferReport.first_response_at.is_(None),
+                        TransferReport.status != TransferReportStatus.resolved,
+                        TransferReport.sla_due_at < datetime.now(UTC),
+                    ),
+                    TransferReport.first_response_at > TransferReport.sla_due_at,
+                )
+            )
         total = query.count()
         rows = (
             query.order_by(TransferReport.created_at.desc(), TransferReport.id.desc())
@@ -1130,6 +1166,15 @@ class AdminService:
             .offset(offset)
             .all()
         )
+        items = self.transfer_report_items(rows, show_recall=show_recall)
+        return {"items": items, "total": total, "limit": limit, "offset": offset}
+
+    def transfer_report_items(self, rows: list, *, show_recall: bool) -> list[dict]:
+        """One list item per report. ``show_recall`` (``recall.decide``) adds
+        the case and hold ids; support never sees them."""
+        from app.db.models.money_request import MoneyRequest
+
+        now = datetime.now(UTC)
         tx_ids = [r.transaction_id for r in rows if r.transaction_id is not None]
         req_ids = [r.money_request_id for r in rows if r.money_request_id is not None]
         txs = (
@@ -1186,9 +1231,19 @@ class AdminService:
                     "resolved_at": r.resolved_at.isoformat() if r.resolved_at else None,
                     "resolved_by": str(r.resolved_by) if r.resolved_by else None,
                     "resolution_note": r.resolution_note,
+                    "assigned_to": str(r.assigned_to) if r.assigned_to else None,
+                    "sla_due_at": _utc_iso(r.sla_due_at),
+                    "sla_overdue": _sla_overdue(r, now),
+                    "first_response_at": _utc_iso(r.first_response_at),
+                    "resolution_code": r.resolution_code,
+                    "disputed_amount": str(Decimal(r.disputed_amount).quantize(Decimal("0.01")))
+                    if r.disputed_amount is not None
+                    else None,
+                    "hold_id": str(r.hold_id) if show_recall and r.hold_id else None,
+                    "case_id": str(r.case_id) if show_recall and r.case_id else None,
                 }
             )
-        return {"items": items, "total": total, "limit": limit, "offset": offset}
+        return items
 
     def resolve_transfer_report(
         self, *, report_id: str, resolution_note: str, admin: "AdminUser", request=None
@@ -1211,13 +1266,17 @@ class AdminService:
         )
         if r is None:
             raise ValueError("REPORT_NOT_FOUND")
-        if r.status is not TransferReportStatus.open:
+        if r.status is TransferReportStatus.resolved:
             raise ValueError("REPORT_NOT_OPEN")
+        from app.services.recall_service import check_plain_resolve  # noqa: PLC0415
+
+        check_plain_resolve(self._db, r, datetime.now(UTC))
         status_before = r.status.value
         r.status = TransferReportStatus.resolved
         r.resolved_by = admin.id
         r.resolved_at = datetime.now(UTC)
         r.resolution_note = resolution_note
+        r.first_response_at = r.first_response_at or r.resolved_at
         try:
             AdminAuditService.record(
                 self._db,
@@ -1235,6 +1294,7 @@ class AdminService:
             self._db.rollback()
             raise
         log.info("transfer_report_resolved report_id=%s admin_id=%s", r.id, admin.id)
+        notify_user(self._db, r.reporter_user_id, "transfer_report_resolved")
         return {
             "id": str(r.id),
             "status": r.status.value,

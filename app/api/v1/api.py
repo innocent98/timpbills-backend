@@ -13,6 +13,7 @@ from app.api.v1.endpoints import (
     admin_cards,
     admin_holds,
     admin_pockets,
+    admin_recall,
     admin_security,
     admin_settings,
     admin_tx_controls,
@@ -91,6 +92,7 @@ api_router.include_router(admin_user_access.router)
 api_router.include_router(admin_aml_alerts.router)
 api_router.include_router(admin_businesses.router)
 api_router.include_router(admin_holds.router)
+api_router.include_router(admin_recall.router)
 api_router.include_router(admin_tx_controls.router)
 api_router.include_router(admin_cards.router)
 api_router.include_router(admin_pockets.router)

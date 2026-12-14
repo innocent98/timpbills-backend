@@ -90,13 +90,14 @@ class TransactionService:
         amount: Decimal,
         meta: dict,
         counterparty: facts.Counterparty | None = None,
+        reference_prefix: str = "TMPI",
     ) -> Transaction:
         """The recipient's row of a user to user transfer: created only once
         Anchor says COMPLETED, directly ``success`` (a recipient never sees a
         half-done row). Flush only; the caller commits it with the mirror moves."""
         tx = Transaction(
             user_id=user_id,
-            reference=new_transaction_reference(user_id=str(user_id), prefix="TMPI"),
+            reference=new_transaction_reference(user_id=str(user_id), prefix=reference_prefix),
             type=TransactionType.p2p_received,
             status=TransactionStatus.success,
             amount=amount,
