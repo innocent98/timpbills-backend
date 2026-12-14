@@ -1,0 +1,55 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/api/v1/admin/aml/alerts/49e1ac6d-4859-49cc-b5c7-bc7032079629",
+    "body": {
+      "status": "in_review",
+      "assigned_to": "4a3e8800-1cba-470b-a398-1df121bde692"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "49e1ac6d-4859-49cc-b5c7-bc7032079629",
+        "rule_code": "R04",
+        "rule_name": "Money in and straight out again",
+        "user": {
+          "id": "c5ca523a-8eb6-4733-bc6c-9091d73b2b10",
+          "full_name": "Capture Passthrough"
+        },
+        "severity": "high",
+        "status": "in_review",
+        "shadow": true,
+        "context": {
+          "times": 3,
+          "received": [
+            "600000.00",
+            "600000.00",
+            "600000.00"
+          ],
+          "passed_on": "1650000.00",
+          "references": [
+            "TPCAP335cc699a7ab",
+            "TPCAP06c7b4cf59cd",
+            "TPCAP60d9911ff935",
+            "TPCAP4ab892729a17",
+            "TPCAP90c11a9909b7",
+            "TPCAP8a52bbc243c1"
+          ],
+          "would_hold": true
+        },
+        "assigned_to": "4a3e8800-1cba-470b-a398-1df121bde692",
+        "due_at": "2026-12-15T13:19:47.398659+00:00",
+        "overdue": false,
+        "created_at": "2026-12-14T13:19:47.398659+00:00",
+        "closed_at": null,
+        "closed_by": null,
+        "closing_note": null
+      },
+      "error": null,
+      "request_id": "13c77f4c82b6469c99b7fcc2084b526b"
+    }
+  }
+}

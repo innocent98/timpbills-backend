@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/api/v1/admin/aml/alerts/49e1ac6d-4859-49cc-b5c7-bc7032079629",
+    "body": {
+      "status": "in_review"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "4d1b0c304b0842f38482c4d50c4e40f1",
+      "error": {
+        "code": "ALERT_UNCHANGED",
+        "message": "Nothing to change.",
+        "details": null
+      }
+    }
+  }
+}

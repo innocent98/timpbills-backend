@@ -1,0 +1,824 @@
+# FE integration guide: admin AML (watch list, screening, cases, reporting)
+
+For the admin console (`/platform-admin`, marketing repo). AML plan
+`docs/superpowers/plans/2026-12-10-aml-admin-backoffice.md`. Sign-in, step-up, approvals,
+holds and the audit log are in `docs/fe-integration-guide-admin-security.md`; this guide
+only adds the AML screens.
+
+---
+
+## Monitoring rules and alerts (Task 7)
+
+**Where the bodies come from.** Every JSON block in this section was captured against the
+LOCAL app (uvicorn on a scratch Postgres and Redis, branch `feature/aml-monitoring-engine`,
+2026-12-14), not staging: these routes are not deployed until the PR merges. Captures and
+the script that made them: `docs/fe-integration-captures/aml-admin-local/alerts/`
+(`capture_aml_alerts.py`). Two things in that run are **not** HTTP calls: the customers'
+transactions were inserted straight into the scratch database, and the engine was run in
+the script's process instead of by the 5 minute Celery beat. All names, account numbers and
+emails are made up.
+
+**Who sees this.** Only roles with `aml.work` (compliance, super admin). Support and finance
+get 403 on every route here (tipping off: they must not learn that a customer is being looked
+at). Hide the AML menu for them; `GET /admin/me` lists the permissions. Nothing here is ever
+shown to a customer.
+
+### What it is, in the console's terms
+
+- **Rules** (14 of them) look at customers' money movements every 5 minutes and raise
+  **alerts**. Thresholds are editable, with a second admin's approval.
+- The **engine mode** says whether anything happens at all:
+  `off` (the default, nothing runs), `shadow` (alerts are raised and marked `shadow`, no
+  payment is ever paused), `live` (real alerts, and rules R04 and R07 may pause a payment).
+- An alert goes `new` → `in_review` → `closed_false_positive` or `closed_no_action`.
+  `escalated` is set only by opening a case from the alert (Task 8, not in this release).
+- A finding is not raised twice within its own window (a day to 30 days, by rule). R08 and
+  R09 raise again when their count doubles.
+- **Deadlines** (`due_at`): high 1 business day, medium 3 business days, low 7 days.
+- A paused payment shows up in the existing **Holds** queue (source `rule`), and also as an
+  alert whose context has `held_before_send: true`. Release or reject it from Holds; closing
+  the alert does not release the money.
+
+### Endpoints (cookie session; CSRF header on writes)
+
+| Method and path | Permission | Notes |
+|---|---|---|
+| `GET /api/v1/admin/aml/rules` | `aml.work` | rules, thresholds, engine mode |
+| `PUT /api/v1/admin/aml/rules/{code}` | `aml.rules.request` | always **202** with an approval |
+| `GET /api/v1/admin/aml/alerts` | `aml.work` | filters: `status` (`new, in_review, escalated, closed_false_positive, closed_no_action, open`), `severity`, `rule`, `user_id`, `assigned_to`, `shadow`, `overdue`, `limit` (1 to 100, default 50), `offset` |
+| `GET /api/v1/admin/aml/alerts/{id}` | `aml.work` | each read is written to the audit log |
+| `PATCH /api/v1/admin/aml/alerts/{id}` | `aml.work` + fresh step-up | assign, start review, close |
+| `PUT /api/v1/admin/settings/aml_engine_mode` | `aml.rules.request` | the existing settings route; needs approval |
+
+Approving a rule or mode change goes through the existing
+`POST /api/v1/admin/approvals/{id}/approve` and `/reject`, and needs `aml.rules.approve`
+(super admin only).
+
+### Rules
+
+`GET /api/v1/admin/aml/rules`
+
+Response **200** (capture 01 trimmed: R01 and R04 of 14 rules):
+
+```json
+{
+  "success": true,
+  "data": {
+    "engine_mode": "off",
+    "last_full_run_at": null,
+    "rules": [
+      {
+        "code": "R01",
+        "name": "Many transfers in a short time",
+        "description": "Money sent many times within one hour or within 24 hours.",
+        "enabled": true,
+        "severity": "medium",
+        "action": "alert",
+        "can_hold": false,
+        "params": {
+          "per_day": 30,
+          "per_hour": 10
+        },
+        "version": 1,
+        "updated_by": null,
+        "updated_at": "2026-12-14T13:19:27.293783+00:00"
+      },
+      {
+        "code": "R04",
+        "name": "Money in and straight out again",
+        "description": "Large credits mostly sent on within an hour, repeatedly in a week.",
+        "enabled": true,
+        "severity": "medium",
+        "action": "hold",
+        "can_hold": true,
+        "params": {
+          "min_times": 2,
+          "high_times": 3,
+          "min_inbound": "200000",
+          "out_percent": 80,
+          "window_days": 7,
+          "within_minutes": 60,
+          "high_min_inbound": "500000"
+        },
+        "version": 1,
+        "updated_by": null,
+        "updated_at": "2026-12-14T13:19:27.293783+00:00"
+      }
+    ]
+  },
+  "error": null,
+  "request_id": "5602b6680e9b4f8195dffca933a06c90"
+}
+```
+
+The 14 rules as seeded (from capture 29; R01 was edited during the run, so it shows
+`per_hour: 8`, the starting value is 10):
+
+| Code | Name | Severity | Can pause a payment | Thresholds |
+|---|---|---|---|---|
+| R01 | Many transfers in a short time | medium | no | `{"per_day": 30, "per_hour": 8}` |
+| R02 | Daily limit nearly used up again and again | medium | no | `{"days": 3, "window_days": 7, "percent_of_daily": 90}` |
+| R03 | Transfers just under the limit | medium | no | `{"low_percent": 90, "high_percent": 100, "window_hours": 24, "min_transfers": 3}` |
+| R04 | Money in and straight out again | medium | yes | `{"min_times": 2, "high_times": 3, "min_inbound": "200000", "out_percent": 80, "window_days": 7, "within_minutes": 60, "high_min_inbound": "500000"}` |
+| R05 | Many new recipients | medium | no | `{"min_new": 5, "window_hours": 24}` |
+| R06 | Quiet account suddenly active | medium | no | `{"min_amount": "100000", "dormant_days": 90, "window_hours": 24}` |
+| R07 | One large amount | medium | yes | `{"high_amount": "3000000", "medium_amount": "1000000"}` |
+| R08 | Repeated wrong PINs or failed face checks | high | no | `{"window_days": 7, "pin_lockouts": 3, "face_failures": 5}` |
+| R09 | Device or address shared by accounts | high | no | `{"ip_users": 5, "ip_severity": "low", "device_users": 3, "ip_window_hours": 24, "device_window_days": 30}` |
+| R10 | Transfers to unrelated names | low | no | `{"min_names": 3, "min_total": "200000", "window_days": 7}` |
+| R11 | Money from many senders | medium | no | `{"min_senders": 10, "window_hours": 24}` |
+| R12 | New account sending a lot | low | no | `{"min_out": "50000", "max_age_days": 7, "window_hours": 24}` |
+| R14 | Monitoring health | high | no | `{"cursor_max_age_minutes": 15}` |
+| R15 | Protection turned off, then a large amount sent | medium | no | `{"min_amount": "100000", "window_hours": 24}` |
+
+R13 (screening match) is not in this list: it has no thresholds and arrives with the
+screening release. An alert for it has `rule_name` "Screening match".
+
+### Turning the engine on
+
+`PUT /api/v1/admin/settings/aml_engine_mode`
+
+Request:
+
+```json
+{
+  "value": "shadow",
+  "reason": "Start the seven day shadow run"
+}
+```
+
+Response **202** (capture 04):
+
+```json
+{
+  "success": true,
+  "data": {
+    "approval_required": true,
+    "approval": {
+      "id": "743d59df-a214-4b36-afe5-c4f89569f639",
+      "action_type": "setting.change",
+      "summary": {
+        "setting": "aml_engine_mode",
+        "new_value": "shadow"
+      },
+      "redacted": false,
+      "status": "pending",
+      "reason": "Start the seven day shadow run",
+      "requested_by": {
+        "id": "4a3e8800-1cba-470b-a398-1df121bde692",
+        "email": "compliance@alerts.example.com",
+        "full_name": "Compliance Capture"
+      },
+      "requested_at": "2026-12-14T13:19:47.208948+00:00",
+      "expires_at": "2026-12-15T13:19:47.208948+00:00",
+      "decided_by": null,
+      "decided_at": null,
+      "decision_reason": null,
+      "self_approved": false,
+      "executed_at": null,
+      "you_can_approve": false,
+      "you_can_reject": true
+    }
+  },
+  "error": null,
+  "request_id": "f8b064ce945c4de2b7dc3f6b30f69fb1"
+}
+```
+
+The super admin then approves it:
+
+`POST /api/v1/admin/approvals/743d59df-a214-4b36-afe5-c4f89569f639/approve`
+
+Request:
+
+```json
+{
+  "reason": "Agreed"
+}
+```
+
+Response **200** (capture 05):
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": "743d59df-a214-4b36-afe5-c4f89569f639",
+    "action_type": "setting.change",
+    "summary": {
+      "setting": "aml_engine_mode",
+      "new_value": "shadow"
+    },
+    "redacted": false,
+    "status": "executed",
+    "reason": "Start the seven day shadow run",
+    "requested_by": {
+      "id": "4a3e8800-1cba-470b-a398-1df121bde692",
+      "email": "compliance@alerts.example.com",
+      "full_name": "Compliance Capture"
+    },
+    "requested_at": "2026-12-14T13:19:47.208948+00:00",
+    "expires_at": "2026-12-15T13:19:47.208948+00:00",
+    "decided_by": {
+      "id": "14e92952-c97b-4644-81d6-a8ad1c41056d",
+      "email": "boss@alerts.example.com",
+      "full_name": "Boss Capture"
+    },
+    "decided_at": "2026-12-14T13:19:47.233237+00:00",
+    "decision_reason": "Agreed",
+    "self_approved": false,
+    "executed_at": "2026-12-14T13:19:47.233237+00:00",
+    "you_can_approve": false,
+    "you_can_reject": false
+  },
+  "error": null,
+  "request_id": "e0d84c0bf1b440c4863fa47015089763"
+}
+```
+
+### Alert queue
+
+Before the engine has raised anything:
+
+Response **200** (capture 03):
+
+```json
+{
+  "success": true,
+  "data": {
+    "items": [],
+    "total": 0,
+    "limit": 50,
+    "offset": 0,
+    "counts": {
+      "open": 0,
+      "overdue": 0
+    }
+  },
+  "error": null,
+  "request_id": "e3df27026f974867bc1b036487762118"
+}
+```
+
+With alerts:
+
+`GET /api/v1/admin/aml/alerts`
+
+Response **200** (capture 06 trimmed: 2 entries of each `references`):
+
+```json
+{
+  "success": true,
+  "data": {
+    "items": [
+      {
+        "id": "3218beff-4095-469b-ac82-903f9e51a605",
+        "rule_code": "R12",
+        "rule_name": "New account sending a lot",
+        "user": {
+          "id": "c5ca523a-8eb6-4733-bc6c-9091d73b2b10",
+          "full_name": "Capture Passthrough"
+        },
+        "severity": "low",
+        "status": "new",
+        "shadow": true,
+        "context": {
+          "money_out": "550000.00",
+          "references": [
+            "TPCAP8a52bbc243c1"
+          ],
+          "account_age_days": 5
+        },
+        "assigned_to": null,
+        "due_at": "2026-12-21T13:19:47.398659+00:00",
+        "overdue": false,
+        "created_at": "2026-12-14T13:19:47.398659+00:00",
+        "closed_at": null,
+        "closed_by": null,
+        "closing_note": null
+      },
+      {
+        "id": "49e1ac6d-4859-49cc-b5c7-bc7032079629",
+        "rule_code": "R04",
+        "rule_name": "Money in and straight out again",
+        "user": {
+          "id": "c5ca523a-8eb6-4733-bc6c-9091d73b2b10",
+          "full_name": "Capture Passthrough"
+        },
+        "severity": "high",
+        "status": "new",
+        "shadow": true,
+        "context": {
+          "times": 3,
+          "received": [
+            "600000.00",
+            "600000.00",
+            "600000.00"
+          ],
+          "passed_on": "1650000.00",
+          "references": [
+            "TPCAP335cc699a7ab",
+            "TPCAP06c7b4cf59cd"
+          ],
+          "would_hold": true
+        },
+        "assigned_to": null,
+        "due_at": "2026-12-15T13:19:47.398659+00:00",
+        "overdue": false,
+        "created_at": "2026-12-14T13:19:47.398659+00:00",
+        "closed_at": null,
+        "closed_by": null,
+        "closing_note": null
+      },
+      {
+        "id": "e94d4569-03ef-45b8-95b2-e0e60ff9be8c",
+        "rule_code": "R01",
+        "rule_name": "Many transfers in a short time",
+        "user": {
+          "id": "f83df923-522b-436b-b0f7-e5d0efc03dc4",
+          "full_name": "Capture Busy"
+        },
+        "severity": "medium",
+        "status": "new",
+        "shadow": true,
+        "context": {
+          "last_hour": 10,
+          "references": [
+            "TPCAPfd5f0759f292",
+            "TPCAPb1b2f13c861b"
+          ],
+          "last_24_hours": 10,
+          "total_24_hours": "15000.00"
+        },
+        "assigned_to": null,
+        "due_at": "2026-12-17T13:19:47.398659+00:00",
+        "overdue": false,
+        "created_at": "2026-12-14T13:19:47.398659+00:00",
+        "closed_at": null,
+        "closed_by": null,
+        "closing_note": null
+      }
+    ],
+    "total": 3,
+    "limit": 50,
+    "offset": 0,
+    "counts": {
+      "open": 0,
+      "overdue": 0
+    }
+  },
+  "error": null,
+  "request_id": "564174bc7dfc4f609b754df39eea0fcf"
+}
+```
+
+Filters combine, for example `GET /api/v1/admin/aml/alerts?severity=high&status=open&shadow=true`
+
+### One alert
+
+`GET /api/v1/admin/aml/alerts/49e1ac6d-4859-49cc-b5c7-bc7032079629`
+
+Response **200** (capture 10 trimmed: 2 of 6 `references` and 2 of 6 `recent_transactions`):
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": "49e1ac6d-4859-49cc-b5c7-bc7032079629",
+    "rule_code": "R04",
+    "rule_name": "Money in and straight out again",
+    "user": {
+      "id": "c5ca523a-8eb6-4733-bc6c-9091d73b2b10",
+      "full_name": "Capture Passthrough"
+    },
+    "severity": "high",
+    "status": "new",
+    "shadow": true,
+    "context": {
+      "times": 3,
+      "received": [
+        "600000.00",
+        "600000.00",
+        "600000.00"
+      ],
+      "passed_on": "1650000.00",
+      "references": [
+        "TPCAP335cc699a7ab",
+        "TPCAP06c7b4cf59cd"
+      ],
+      "would_hold": true
+    },
+    "assigned_to": null,
+    "due_at": "2026-12-15T13:19:47.398659+00:00",
+    "overdue": false,
+    "created_at": "2026-12-14T13:19:47.398659+00:00",
+    "closed_at": null,
+    "closed_by": null,
+    "closing_note": null,
+    "customer": {
+      "id": "c5ca523a-8eb6-4733-bc6c-9091d73b2b10",
+      "full_name": "Capture Passthrough",
+      "phone_masked": "804 *** 9674",
+      "kyc_level": 3,
+      "bvn_verified": false,
+      "access_state": "active",
+      "joined_at": "2026-12-08T13:19:47.285409+00:00",
+      "wallet_balance": "250000.00"
+    },
+    "recent_transactions": [
+      {
+        "reference": "TPCAP8a52bbc243c1",
+        "type": "bank_transfer",
+        "status": "success",
+        "amount": "550000.00",
+        "created_at": "2026-12-14T12:09:47.325237+00:00"
+      },
+      {
+        "reference": "TPCAP90c11a9909b7",
+        "type": "wallet_funding",
+        "status": "success",
+        "amount": "600000.00",
+        "created_at": "2026-12-14T11:49:47.323251+00:00"
+      }
+    ],
+    "other_alerts": [
+      {
+        "id": "3218beff-4095-469b-ac82-903f9e51a605",
+        "rule_code": "R12",
+        "rule_name": "New account sending a lot",
+        "severity": "low",
+        "status": "new",
+        "shadow": true,
+        "created_at": "2026-12-14T13:19:47.398659+00:00"
+      }
+    ]
+  },
+  "error": null,
+  "request_id": "bfd6088866254100b51310b318a4bc84"
+}
+```
+
+`customer.wallet_balance` and every amount are strings with 2 decimals.
+`recent_transactions` holds at most 20, `other_alerts` at most 20.
+
+### Working an alert
+
+Both calls need a fresh step-up (see Errors). `assigned_to: null` unassigns; leave a field
+out to keep it. The PATCH answer is the alert without `customer`, `recent_transactions` and
+`other_alerts`: refetch the detail if you need them.
+
+`PATCH /api/v1/admin/aml/alerts/49e1ac6d-4859-49cc-b5c7-bc7032079629`
+
+Request:
+
+```json
+{
+  "status": "in_review",
+  "assigned_to": "4a3e8800-1cba-470b-a398-1df121bde692"
+}
+```
+
+Response **200** (capture 12 trimmed: 2 of 6 `references`):
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": "49e1ac6d-4859-49cc-b5c7-bc7032079629",
+    "rule_code": "R04",
+    "rule_name": "Money in and straight out again",
+    "user": {
+      "id": "c5ca523a-8eb6-4733-bc6c-9091d73b2b10",
+      "full_name": "Capture Passthrough"
+    },
+    "severity": "high",
+    "status": "in_review",
+    "shadow": true,
+    "context": {
+      "times": 3,
+      "received": [
+        "600000.00",
+        "600000.00",
+        "600000.00"
+      ],
+      "passed_on": "1650000.00",
+      "references": [
+        "TPCAP335cc699a7ab",
+        "TPCAP06c7b4cf59cd"
+      ],
+      "would_hold": true
+    },
+    "assigned_to": "4a3e8800-1cba-470b-a398-1df121bde692",
+    "due_at": "2026-12-15T13:19:47.398659+00:00",
+    "overdue": false,
+    "created_at": "2026-12-14T13:19:47.398659+00:00",
+    "closed_at": null,
+    "closed_by": null,
+    "closing_note": null
+  },
+  "error": null,
+  "request_id": "13c77f4c82b6469c99b7fcc2084b526b"
+}
+```
+
+Closing:
+
+`PATCH /api/v1/admin/aml/alerts/3218beff-4095-469b-ac82-903f9e51a605`
+
+Request:
+
+```json
+{
+  "status": "closed_false_positive",
+  "closing_note": "Checked with the customer"
+}
+```
+
+Response **200** (capture 18):
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": "3218beff-4095-469b-ac82-903f9e51a605",
+    "rule_code": "R12",
+    "rule_name": "New account sending a lot",
+    "user": {
+      "id": "c5ca523a-8eb6-4733-bc6c-9091d73b2b10",
+      "full_name": "Capture Passthrough"
+    },
+    "severity": "low",
+    "status": "closed_false_positive",
+    "shadow": true,
+    "context": {
+      "money_out": "550000.00",
+      "references": [
+        "TPCAP8a52bbc243c1"
+      ],
+      "account_age_days": 5
+    },
+    "assigned_to": null,
+    "due_at": "2026-12-21T13:19:47.398659+00:00",
+    "overdue": false,
+    "created_at": "2026-12-14T13:19:47.398659+00:00",
+    "closed_at": "2026-12-14T13:19:47.566592+00:00",
+    "closed_by": "4a3e8800-1cba-470b-a398-1df121bde692",
+    "closing_note": "Checked with the customer"
+  },
+  "error": null,
+  "request_id": "3db3be9c2e0244609dcdb2ce11f9a0bd"
+}
+```
+
+### Customer timeline
+
+The existing user timeline now includes `kind: "aml_alert"` items, **only** for admins with
+`aml.work`. Support and finance get the same route without them.
+
+`GET /api/v1/admin/users/c5ca523a-8eb6-4733-bc6c-9091d73b2b10/timeline?limit=6`
+
+Response **200** (capture 20 trimmed: `items` shows 3 of 6):
+
+```json
+{
+  "success": true,
+  "data": {
+    "user_id": "c5ca523a-8eb6-4733-bc6c-9091d73b2b10",
+    "items": [
+      {
+        "at": "2026-12-14T13:19:47.398659+00:00",
+        "kind": "aml_alert",
+        "id": "3218beff-4095-469b-ac82-903f9e51a605",
+        "rule_code": "R12",
+        "severity": "low",
+        "status": "closed_false_positive",
+        "shadow": true
+      },
+      {
+        "at": "2026-12-14T13:19:47.398659+00:00",
+        "kind": "aml_alert",
+        "id": "49e1ac6d-4859-49cc-b5c7-bc7032079629",
+        "rule_code": "R04",
+        "severity": "high",
+        "status": "in_review",
+        "shadow": true
+      },
+      {
+        "at": "2026-12-14T12:09:47.325237+00:00",
+        "kind": "transaction",
+        "reference": "TPCAP8a52bbc243c1",
+        "type": "bank_transfer",
+        "status": "success",
+        "amount": "550000.00"
+      }
+    ]
+  },
+  "error": null,
+  "request_id": "637602c7fe0b4f858e6b36c52f4b256b"
+}
+```
+
+### Changing a threshold
+
+Send only what changes; unnamed thresholds keep their values. The approval's `summary` shows
+the full new state, so render that for the approver.
+
+`PUT /api/v1/admin/aml/rules/R01`
+
+Request:
+
+```json
+{
+  "params": {
+    "per_hour": 8
+  },
+  "reason": "Catch bursts earlier"
+}
+```
+
+Response **202** (capture 21):
+
+```json
+{
+  "success": true,
+  "data": {
+    "approval_required": true,
+    "approval": {
+      "id": "19e1ca33-d000-4a54-b43f-f360cc8f386b",
+      "action_type": "aml.rule.update",
+      "summary": {
+        "rule": "R01",
+        "enabled": true,
+        "severity": "medium",
+        "action": "alert",
+        "params": {
+          "per_day": 30,
+          "per_hour": 8
+        }
+      },
+      "redacted": false,
+      "status": "pending",
+      "reason": "Catch bursts earlier",
+      "requested_by": {
+        "id": "4a3e8800-1cba-470b-a398-1df121bde692",
+        "email": "compliance@alerts.example.com",
+        "full_name": "Compliance Capture"
+      },
+      "requested_at": "2026-12-14T13:19:47.652981+00:00",
+      "expires_at": "2026-12-15T13:19:47.652981+00:00",
+      "decided_by": null,
+      "decided_at": null,
+      "decision_reason": null,
+      "self_approved": false,
+      "executed_at": null,
+      "you_can_approve": false,
+      "you_can_reject": true
+    }
+  },
+  "error": null,
+  "request_id": "a5089403bd664430ac58140081f0f984"
+}
+```
+
+`POST /api/v1/admin/approvals/19e1ca33-d000-4a54-b43f-f360cc8f386b/approve`
+
+Request:
+
+```json
+{}
+```
+
+Response **200** (capture 28):
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": "19e1ca33-d000-4a54-b43f-f360cc8f386b",
+    "action_type": "aml.rule.update",
+    "summary": {
+      "rule": "R01",
+      "enabled": true,
+      "severity": "medium",
+      "action": "alert",
+      "params": {
+        "per_day": 30,
+        "per_hour": 8
+      }
+    },
+    "redacted": false,
+    "status": "executed",
+    "reason": "Catch bursts earlier",
+    "requested_by": {
+      "id": "4a3e8800-1cba-470b-a398-1df121bde692",
+      "email": "compliance@alerts.example.com",
+      "full_name": "Compliance Capture"
+    },
+    "requested_at": "2026-12-14T13:19:47.652981+00:00",
+    "expires_at": "2026-12-15T13:19:47.652981+00:00",
+    "decided_by": {
+      "id": "14e92952-c97b-4644-81d6-a8ad1c41056d",
+      "email": "boss@alerts.example.com",
+      "full_name": "Boss Capture"
+    },
+    "decided_at": "2026-12-14T13:19:47.712261+00:00",
+    "decision_reason": null,
+    "self_approved": false,
+    "executed_at": "2026-12-14T13:19:47.712261+00:00",
+    "you_can_approve": false,
+    "you_can_reject": false
+  },
+  "error": null,
+  "request_id": "d1b7484ad0174fddbdb839886490eb95"
+}
+```
+
+### `context` by rule
+
+`context` is the evidence and its keys depend on `rule_code`. Money values are strings.
+`references` are transaction references (at most 20), link each to the transaction screen.
+
+| Rule | Keys | Seen live |
+|---|---|---|
+| R01 | `last_hour`, `last_24_hours`, `total_24_hours`, `references` | yes |
+| R02 | `days` (dates), `daily_limit`, `totals` (one per day) | no, from code |
+| R03 | `count`, `per_transfer_limit`, `total`, `references` | no, from code |
+| R04 | `times`, `received` (amounts), `passed_on`, `references`, `would_hold` | yes |
+| R05 | `new_recipients`, `references` | no, from code |
+| R06 | `quiet_days`, `money_in`, `money_out`, `references` | no, from code |
+| R07 | `amount`, `direction` (`in` or `out`), `first_time_recipient`, `would_hold`, `references` | no, from code |
+| R08 | `pin_lockouts`, `failed_face_checks` | no, from code |
+| R09 | `shared` (`device` or `ip`), `accounts`, `user_ids` (at most 20) | no, from code |
+| R10 | `different_names`, `total`, `references` | no, from code |
+| R11 | `senders`, `references` | no, from code |
+| R12 | `account_age_days`, `money_out`, `references` | yes |
+| R14 | `check` (`missing_facts`, `engine_gap`, `freeze_mismatch`) with `count` or `minutes_since_last_full_run`. `user` is `null`. | no, from code |
+| R15 | `signals` (`new_device`, `protection_changed`), `money_out`, `references` | no, from code |
+
+A payment the gate paused (R04 or R07) has a different `context`: the finding plus `rail`,
+`amount` and `held_before_send: true`, and for R07 no `references` (from code, not captured).
+
+### Errors the console must handle
+
+| Status | `code` | `message` (exact) | `details` | When (capture) |
+|---|---|---|---|---|
+| 403 | `ADMIN_FORBIDDEN` | Your role does not allow this action | `{"permission": "aml.work"}` | Support or finance opens any AML screen (02) |
+| 400 | `INVALID_FILTER` | Invalid status | `{"field": "status"}` | A filter value that does not exist (08) |
+| 404 | `ALERT_NOT_FOUND` | Alert not found | `null` | Unknown alert id (also a malformed id) (11) |
+| 422 | `REASON_REQUIRED` | Say why in at least 3 characters to close an alert. | `null` | Closing without a note of 3+ characters (13) |
+| 422 | `NOTE_ONLY_ON_CLOSE` | A closing note is only saved when the alert is closed. | `null` | Sending `closing_note` without a closing status (14) |
+| 409 | `ALERT_UNCHANGED` | Nothing to change. | `null` | The PATCH would change nothing (15) |
+| 422 | `ASSIGNEE_INVALID` | That person cannot work on alerts. | `null` | Assignee is not an active admin with `aml.work` (16) |
+| 422 | `VALIDATION_ERROR` | Validation failed | a list of field errors (see capture) | Setting `escalated` by hand (17) |
+| 409 | `ALERT_CLOSED` | This alert is already closed. | `null` | Editing a closed (or escalated) alert (19) |
+| 409 | `APPROVAL_ALREADY_PENDING` | The same request is already waiting for approval. | `null` | The same rule change is already pending (22) |
+| 403 | `ADMIN_FORBIDDEN` | Your role does not allow this action | `{"permission": "aml.rules.approve"}` | Compliance approving (needs super admin) (23) |
+| 422 | `RULE_INVALID` | Those rule settings are not valid. | `{"fields": ["per_hour"]}` | A threshold out of range or unknown (24) |
+| 422 | `RULE_ACTION_NOT_SUPPORTED` | This rule can only raise alerts. It cannot pause payments. | `null` | `action: hold` on a rule that cannot hold (25) |
+| 409 | `RULE_UNCHANGED` | Those are already the current values. | `null` | Nothing differs from the current rule (26) |
+| 404 | `RULE_NOT_FOUND` | That rule does not exist. | `null` | Unknown rule code (27) |
+
+Also, not captured in this run: `PATCH` without a recent second factor returns 403
+`STEP_UP_REQUIRED`, "Confirm with your authenticator code to continue", with
+`details.max_age_seconds` 300 (from `app/api/deps.py`; the flow is in the security guide).
+
+### Field traps
+
+- **`counts` ignores shadow alerts.** It counts live open alerts only, whatever the filters.
+  During a shadow run the list has rows while `counts.open` is 0 (capture 06). Show
+  `total` for the list you asked for, and `counts` only as the live work badge.
+- **`overdue` is never true for a shadow alert**, and `overdue=true` returns live ones only.
+- `user` is `null` for R14 system alerts, and `customer` is then `null` in the detail with
+  empty `recent_transactions` and `other_alerts`.
+- `rule_name` falls back to the code if a rule has no name.
+- `phone_masked` is the only phone ever returned. There is no BVN, NIN, email or account
+  number anywhere here.
+- `assigned_to` and `closed_by` are admin ids, not names.
+- `engine_mode` is on `GET /aml/rules`, not on the alerts list.
+- `last_full_run_at` is `null` when the engine is off or has not finished a run.
+
+### UX instructions for the console
+
+- Show the engine mode on the alerts screen. In `off`, say that no monitoring is running.
+  In `shadow`, label the queue "Practice run: nothing is paused" and badge each shadow row.
+- Sort and highlight by `severity` and `due_at`; show `overdue` clearly.
+- Closing needs a written reason; keep the submit button off until it has 3 characters.
+- Before a rule change or a switch to `live`, say that a second admin must approve it, and
+  that `live` lets R04 and R07 pause customers' payments.
+- Poll the queue about once a minute while it is open; the engine adds rows every 5 minutes.
+
+## Verification table
+
+| Behaviour | Verified live (local app) |
+|---|---|
+| Rules list, engine off and after a run | yes (01, 29) |
+| Mode change by approval, `off` to `shadow` | yes (04, 05) |
+| Mode `live` and a paused payment | **no**: covered by unit tests only |
+| Queue, filters, empty queue | yes (03, 06, 07) |
+| Alert detail, assign, close, errors | yes (10 to 19) |
+| Timeline alert items | yes (20) |
+| Rule change, approval and errors | yes (21 to 28) |
+| `context` for R01, R04, R12 | yes (06, 10) |
+| `context` for the other rules | **no**: from code |
+| `STEP_UP_REQUIRED` on PATCH | **no**: from code |
+| Celery beat running the engine every 5 minutes | **no**: the engine was called directly |
