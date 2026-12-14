@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/api/v1/admin/settings/EARN_REFERRAL_MILESTONES",
+    "body": {
+      "value": "1:500",
+      "reason": "capture"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "SETTING_INVALID",
+        "message": "Friends must be between 2 and 1000.",
+        "details": {
+          "key": "EARN_REFERRAL_MILESTONES"
+        }
+      },
+      "request_id": "9a98f294f95a40f29b2abbb245191d98"
+    }
+  }
+}

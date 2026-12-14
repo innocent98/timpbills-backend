@@ -2,6 +2,8 @@
 
 The contract for the app's Earn tab (C5). It grows with each backend step; each section says which step shipped it and how far it was verified.
 
+**2026-12-14:** referral milestones, cashback line fields and the invite amounts changed. `docs/fe-integration-guide-rewards.md` replaces what this guide says about `referral.milestones[]` and the milestone amounts.
+
 | Step | What the app gets | State |
 |---|---|---|
 | C2 | Cashback accrues on successful bills into the user's Earn pot | Shipped, **no endpoint yet** |
@@ -304,7 +306,7 @@ and in the same response the 3 friend bonus is in the pot:
 
 **UX the app must surface:** milestone bonuses are added by the hourly Earn sweep, so a milestone can show `reached: true, paid: false` for up to an hour. Show it as "on its way", not as missing. Under the transfer rule (below) the friend's reward arrives about a day after their transfer; do not show it as failed in the meantime.
 
-**Which action qualifies a friend** is a backend setting (`REFERRAL_TRIGGER`, decided 2026-12-10 as D1; default `bill`), and `rules[0]` always states the active rule. The milestone amounts (3, 5 and 10 friends for ₦3,000, ₦5,000 and ₦15,000) are decided too (D2):
+**Which action qualifies a friend** is a backend setting (`REFERRAL_TRIGGER`, decided 2026-12-10 as D1; default `bill`), and `rules[0]` always states the active rule. There are no milestone bonuses by default (changed 2026-12-14, see the rewards guide):
 - `bill` (default, today's rule): the friend's first bill of ₦1,000 or more. Paid at once.
 - `transfer` (the handoff's rule): the friend's first transfer of ₦5,000 or more, within 30 days of signing up, **to someone other than themselves and other than the referrer** (money passed back to the referrer does not count). The friend needs a verified BVN. A transfer counts once it has stood 24 hours without being reversed, and the hourly sweep then pays, so the reward arrives about a day after the transfer; `rules[]` says so.
 - `both`: whichever comes first.

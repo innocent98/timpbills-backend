@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/api/v1/admin/rewards/cashback/card",
+    "body": {
+      "enabled": true,
+      "reason": "capture"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "CASHBACK_RULE_INVALID",
+        "message": "Cashback for this service is not built yet, so it stays off.",
+        "details": {
+          "field": "enabled"
+        }
+      },
+      "request_id": "08abc120b7c44e8da319818c6a9dcd80"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/api/v1/admin/rewards/cashback/airtime",
+    "body": {
+      "rate": "2",
+      "reason": "capture"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "SETTING_UNCHANGED",
+        "message": "That is already the current value.",
+        "details": null
+      },
+      "request_id": "f4caee9aae1448d295fb0e277015e331"
+    }
+  }
+}

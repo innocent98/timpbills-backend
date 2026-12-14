@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/approvals/7b70bd72-f339-49fe-8ec0-cdb7a1a5b260/approve",
+    "body": {
+      "reason": "agreed"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "7b70bd72-f339-49fe-8ec0-cdb7a1a5b260",
+        "action_type": "setting.change",
+        "summary": {
+          "setting": "EARN_REFERRAL_MILESTONES",
+          "new_value": "5:500"
+        },
+        "redacted": false,
+        "status": "executed",
+        "reason": "capture",
+        "requested_by": {
+          "id": "d2741da2-e692-42c4-baf8-e675dd89a8b9",
+          "email": "maker@rewards.example.com",
+          "full_name": "Rewards Capture"
+        },
+        "requested_at": "2026-12-14T15:40:34.379835+00:00",
+        "expires_at": "2026-12-15T15:40:34.379835+00:00",
+        "decided_by": {
+          "id": "eb10113b-b0d4-46ea-9690-8fdee5eb584f",
+          "email": "checker@rewards.example.com",
+          "full_name": "Rewards Capture"
+        },
+        "decided_at": "2026-12-14T15:40:34.401406+00:00",
+        "decision_reason": "agreed",
+        "self_approved": false,
+        "executed_at": "2026-12-14T15:40:34.401406+00:00",
+        "you_can_approve": false,
+        "you_can_reject": false
+      },
+      "error": null,
+      "request_id": "ce0aed2dd0c244dca13663bfdea7848b"
+    }
+  }
+}
