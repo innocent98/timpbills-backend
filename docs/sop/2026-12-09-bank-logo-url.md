@@ -82,9 +82,22 @@ To remove a logo, delete the file and deploy: that bank goes back to `null`.
 
 **Roll back:** delete a file (and its `SOURCES.md` row) and deploy; that bank goes back to `null`.
 
+## More logos (branch `feature/send-shortcuts`, 2026-12-14)
+
+**What shipped:** 26 more files, 64 codes in all, including Union `000018`, Titan `000025`, Citi, Standard Chartered, RMB, the merchant banks, Moniepoint `090405`, the larger microfinance banks, HopePSB and the payment companies Anchor lists.
+
+**Why:** Adebayo asked for OPay-like bank logos on the send screens (2026-12-14) and allowed established open source Nigerian logo sets with their licence noted, on top of bank sites and Wikimedia.
+
+**How:** same handling as above (fresh folder, verified raster images only, re-encoded to 256x256 PNG). The sets used are `ichtrojan/nigerian-banks` and `wovenfinance/cdn`, both MIT. A set's licence gives no trademark right in the marks. `SOURCES.md` records the URL and source size for each file.
+
+**`090405`:** the Anchor sandbox lists it as "ROLEZ MICROFINANCE BANK". Globus Bank's published bank list gives it to Moniepoint MFB, so it carries the Moniepoint mark. Check the name in the live list before launch.
+
+**Skipped:** AB Microfinance Bank `090270` (SVG only). npfmicrofinancebank.com served gambling content on 2026-12-14, so nothing was taken from it.
+
+**Verification:** `tests/services/test_bank_logos.py` (8 passed) and a contact sheet of the 26 files checked by eye.
+
 ## Follow-ups
 
 - Frequent banks: done in #115. Recents and favourites (#109): add once it merges (same helper, read time).
-- Union Bank (`000018`) and Titan Trust (`000025`) logos: get the file from Adebayo or design (the site blocks automated download).
 - Higher-resolution sources for Wema (250x150 JPEG), Fidelity (200x50) and Access (127x169) would sharpen them; they read fine at avatar size.
 - Check the URL host on the first staging response (expected `https://` plus the API host).
