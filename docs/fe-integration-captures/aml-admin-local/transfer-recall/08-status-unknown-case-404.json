@@ -1,0 +1,26 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/transfer-reports/edcff61c-cf52-4e2e-8265-aa20afe64246/status",
+    "headers": {
+      "X-CSRF-Token": "<csrf-token>"
+    },
+    "body": {
+      "status": "investigating",
+      "case_id": "66a6ab2d-46b1-45d8-b609-052115a3b799"
+    }
+  },
+  "response": {
+    "status": 404,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "CASE_NOT_FOUND",
+        "message": "Case not found",
+        "details": null
+      },
+      "request_id": "e6fa66f1b59c43228b5e0e8b46ad3de1"
+    }
+  }
+}

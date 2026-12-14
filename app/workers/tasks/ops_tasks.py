@@ -1,4 +1,5 @@
-"""Ops alert email: a plain-text message to ``settings.OPS_ALERT_EMAIL``.
+"""Ops alert email: a plain-text message to ``settings.OPS_ALERT_EMAIL``, or to
+the compliance mailbox (``COMPLIANCE_ALERT_EMAIL``, falling back to ops).
 
 Best effort by design: an alert channel that can fail the request which raised
 the alert would be worse than no channel. Callers pass ids and enums only (no
@@ -14,7 +15,16 @@ from app.workers.tasks.notification_tasks import _run_async
 
 @celery_app.task(name="app.workers.tasks.ops_tasks.send_ops_email")
 def send_ops_email(*, subject: str, body: str) -> None:
-    to = (settings.OPS_ALERT_EMAIL or "").strip()
+    _send((settings.OPS_ALERT_EMAIL or "").strip(), subject, body)
+
+
+@celery_app.task(name="app.workers.tasks.ops_tasks.send_compliance_email")
+def send_compliance_email(*, subject: str, body: str) -> None:
+    to = (settings.COMPLIANCE_ALERT_EMAIL or "").strip()
+    _send(to or (settings.OPS_ALERT_EMAIL or "").strip(), subject, body)
+
+
+def _send(to: str, subject: str, body: str) -> None:
     if not to:
         return
     from app.integrations.email.factory import select_email_client  # noqa: PLC0415

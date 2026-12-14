@@ -25,6 +25,7 @@ from app.db.models.transaction import Transaction
 from app.db.models.transaction_fact import TransactionFact
 from app.services.aml.alert_service import AlertCandidate
 from app.services.outbound_limit_service import COUNTED_TYPES
+from app.services.recall_reference import not_return
 from app.services.transaction_facts_service import DIRECTION_BY_TYPE, IN, OUT
 
 LAGOS = ZoneInfo("Africa/Lagos")
@@ -113,6 +114,8 @@ def load_events(
                 Transaction.created_at >= start,
                 Transaction.created_at <= end,
                 Transaction.status.notin_(NOT_MONEY),
+                # Both legs of a forced reversal (AML Task 9).
+                not_return(Transaction.reference),
             )
             .order_by(Transaction.created_at, Transaction.id)
             .all()
@@ -148,6 +151,7 @@ def first_paid(db: Session, user_id: UUID, keys: Iterable[str]) -> dict[str, dat
                 TransactionFact.direction == OUT,
                 TransactionFact.counterparty_key.in_(batch),
                 Transaction.status.notin_(NOT_MONEY),
+                not_return(Transaction.reference),
             )
             .order_by(TransactionFact.created_at)
             .all()

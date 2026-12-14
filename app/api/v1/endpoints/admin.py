@@ -902,12 +902,18 @@ async def admin_transfer_report_list(
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     status: str | None = Query(default=None),
+    overdue: bool = Query(default=False),
 ):
-    """Transfer reports. ``status`` is open or resolved (default all); other
-    values are 400 ``INVALID_FILTER``."""
+    """Transfer reports. ``status`` is one of the report statuses (default all);
+    other values are 400 ``INVALID_FILTER``. ``overdue`` keeps only reports past
+    their response time."""
     status_enum = parse_enum_or_400(TransferReportStatus, status, field="status")
     data = AdminService(db=db).list_transfer_reports(
-        limit=limit, offset=offset, status=status_enum
+        limit=limit,
+        offset=offset,
+        status=status_enum,
+        overdue=overdue,
+        show_recall=has_permission(admin.role, "recall.decide"),
     )
     return success(data, request_id=getattr(request.state, "request_id", None))
 
@@ -924,7 +930,8 @@ async def admin_transfer_report_resolve(
     admin: Annotated[AdminUser, Depends(require_permission("reports.resolve"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    """Resolve an open report with a note. Moves no money."""
+    """Resolve an open report with a note. Moves no money. A report with a
+    hold, a waiting reversal or a reversal behind it takes a recall decision."""
     try:
         data = AdminService(db=db).resolve_transfer_report(
             report_id=report_id,
@@ -932,6 +939,11 @@ async def admin_transfer_report_resolve(
             admin=admin,
             request=request,
         )
+    except AdminApprovalError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=exc.status, detail={"code": exc.code, "message": exc.message}
+        ) from exc
     except ValueError as exc:
         code = str(exc)
         if code == "REPORT_NOT_FOUND":

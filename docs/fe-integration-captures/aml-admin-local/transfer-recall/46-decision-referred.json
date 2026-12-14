@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/transfer-reports/c56dd7a9-9eb1-4f59-9cb2-e7f5623749ac/decision",
+    "headers": {
+      "X-CSRF-Token": "<csrf-token>"
+    },
+    "body": {
+      "resolution_code": "referred_to_anchor",
+      "note": "Sent to Anchor"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "c56dd7a9-9eb1-4f59-9cb2-e7f5623749ac",
+        "status": "resolved",
+        "reason": "wrong_person",
+        "note": "Wrong account",
+        "reporter_user_id": "5128e5a5-6225-4b59-91b3-8873d366a5f2",
+        "counterparty_user_id": null,
+        "transaction_reference": "202612141620TMP5128e5ZERNK1335D",
+        "money_request_id": null,
+        "created_at": "2026-12-14T15:20:08.538668+00:00",
+        "resolved_at": "2026-12-14T15:20:08.619216+00:00",
+        "resolved_by": "0c5e962e-3e5f-44f5-9831-5d76b83b42d5",
+        "resolution_note": "Sent to Anchor",
+        "assigned_to": null,
+        "sla_due_at": "2026-12-15T11:20:08.538333+00:00",
+        "sla_overdue": false,
+        "first_response_at": "2026-12-14T15:20:08.619216+00:00",
+        "resolution_code": "referred_to_anchor",
+        "hold_id": null,
+        "case_id": null,
+        "disputed_amount": null
+      },
+      "error": null,
+      "request_id": "791721b915724469bce5e4305afda389"
+    }
+  }
+}

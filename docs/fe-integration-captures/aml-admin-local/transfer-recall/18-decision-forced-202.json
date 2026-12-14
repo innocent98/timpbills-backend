@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/transfer-reports/edcff61c-cf52-4e2e-8265-aa20afe64246/decision",
+    "headers": {
+      "X-CSRF-Token": "<csrf-token>"
+    },
+    "body": {
+      "resolution_code": "forced_reversal",
+      "note": "Recipient agreed on a call"
+    }
+  },
+  "response": {
+    "status": 202,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "80fdee06-c953-4748-afd9-d05767cfe071",
+        "action_type": "recall.forced_reversal",
+        "summary": {
+          "report_id": "edcff61c-cf52-4e2e-8265-aa20afe64246",
+          "amount": "5000.00",
+          "original_reference": "202612141620TMPT5128e5HKDQ7DXPQM"
+        },
+        "redacted": false,
+        "status": "pending",
+        "reason": "Recipient agreed on a call",
+        "requested_by": {
+          "id": "0c5e962e-3e5f-44f5-9831-5d76b83b42d5",
+          "email": "comp@recall.example.com",
+          "full_name": "Comp Capture"
+        },
+        "requested_at": "2026-12-14T15:20:06.880185+00:00",
+        "expires_at": "2026-12-15T15:20:06.880185+00:00",
+        "decided_by": null,
+        "decided_at": null,
+        "decision_reason": null,
+        "self_approved": false,
+        "executed_at": null,
+        "you_can_approve": false,
+        "you_can_reject": true
+      },
+      "error": null,
+      "request_id": "28e975c5deb7422287b382d11ff83bb3"
+    }
+  }
+}

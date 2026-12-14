@@ -1,0 +1,23 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/transfer-reports/edcff61c-cf52-4e2e-8265-aa20afe64246/contact-recipient",
+    "headers": {
+      "X-CSRF-Token": "<csrf-token>"
+    },
+    "body": {}
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "RECALL_ALREADY_CONTACTED",
+        "message": "The recipient was contacted in the last 24 hours.",
+        "details": null
+      },
+      "request_id": "08b0dedd6c2f43d38819d90c8665d22b"
+    }
+  }
+}

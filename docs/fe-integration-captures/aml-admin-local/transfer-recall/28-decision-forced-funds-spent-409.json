@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/transfer-reports/5a0cdd00-171d-461e-b460-9795510b012f/decision",
+    "headers": {
+      "X-CSRF-Token": "<csrf-token>"
+    },
+    "body": {
+      "resolution_code": "forced_reversal",
+      "note": "Recipient agreed on a call"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "RECALL_NOT_POSSIBLE",
+        "message": "The recipient no longer has enough money.",
+        "details": {
+          "reason": "funds_spent"
+        }
+      },
+      "request_id": "05bc93a8bfcd42adbe52b2612fc52f6b"
+    }
+  }
+}

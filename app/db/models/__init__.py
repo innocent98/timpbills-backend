@@ -54,6 +54,7 @@ from app.db.models.transaction_hold import (  # noqa: F401
     TransactionHold,
 )
 from app.db.models.transfer_report import TransferReport  # noqa: F401
+from app.db.models.transfer_reversal import TransferReversal  # noqa: F401
 from app.db.models.user_access_event import UserAccessEvent  # noqa: F401
 from app.db.models.user_device import UserDevice  # noqa: F401
 from app.db.models.virtual_account import VirtualAccount  # noqa: F401

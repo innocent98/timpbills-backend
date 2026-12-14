@@ -159,6 +159,12 @@ class NotificationEvent(str, Enum):
     # Savings pockets (decision P12): money moved back from pockets to cover a
     # balance correction. Neutral words, push and inbox only.
     pocket_shortfall                = "pocket_shortfall"
+    # AML Task 9: transfer reports and returned transfers. Copy is in RECALL_COPY.
+    transfer_report_received        = "transfer_report_received"
+    transfer_report_resolved        = "transfer_report_resolved"
+    transfer_review_recipient       = "transfer_review_recipient"
+    transfer_return_debited         = "transfer_return_debited"
+    transfer_return_credited        = "transfer_return_credited"
 
 
 # ─── Notification categories (Sprint 5c · Task 5.2) ─────────────────────────
@@ -247,6 +253,11 @@ EVENT_CATEGORY: dict[NotificationEvent, NotificationCategory] = {
     NotificationEvent.funds_on_hold: NotificationCategory.security,
     NotificationEvent.funds_hold_released: NotificationCategory.security,
     NotificationEvent.pocket_shortfall: NotificationCategory.transaction_alerts,
+    NotificationEvent.transfer_report_received: NotificationCategory.transaction_alerts,
+    NotificationEvent.transfer_report_resolved: NotificationCategory.transaction_alerts,
+    NotificationEvent.transfer_review_recipient: NotificationCategory.security,
+    NotificationEvent.transfer_return_debited: NotificationCategory.security,
+    NotificationEvent.transfer_return_credited: NotificationCategory.security,
 }
 
 
@@ -326,6 +337,35 @@ ACCESS_COPY: dict[NotificationEvent, tuple[str, str]] = {
         "Your full balance is available again.",
     ),
 }
+
+
+# AML Task 9, (title, body). Never a reason and no dashes. Kept apart from
+# ACCESS_COPY: the recipient notice has to say the payment is being reviewed.
+RECALL_COPY: dict[NotificationEvent, tuple[str, str]] = {
+    NotificationEvent.transfer_report_received: (
+        "We received your report",
+        "We received your report about a transfer and will update you.",
+    ),
+    NotificationEvent.transfer_report_resolved: (
+        "Your report has been closed",
+        "We have finished looking into your report. Please contact support if you have questions.",
+    ),
+    NotificationEvent.transfer_review_recipient: (
+        "A payment you received is being reviewed",
+        "A payment you received is being reviewed. Support will contact you.",
+    ),
+    NotificationEvent.transfer_return_debited: (
+        "Money was returned from your wallet",
+        "Money from a transfer you received has been returned to the sender. "
+        "Please contact support if you have questions.",
+    ),
+    NotificationEvent.transfer_return_credited: (
+        "Money is back in your wallet",
+        "Money from your transfer has been returned to your wallet.",
+    ),
+}
+# Events whose push body and email subject are the same words every time.
+_FIXED_COPY = {**ACCESS_COPY, **RECALL_COPY}
 
 
 def _resolve_prefs(db: "Session | None", user_id: str) -> _ResolvedPrefs:
@@ -430,6 +470,11 @@ _EMAIL_TEMPLATES: dict[NotificationEvent, str | None] = {
     NotificationEvent.transfer_blocked: "transfer_blocked",
     NotificationEvent.funds_on_hold: "funds_on_hold",
     NotificationEvent.funds_hold_released: "funds_hold_released",
+    NotificationEvent.transfer_report_received: "transfer_report_received",
+    NotificationEvent.transfer_report_resolved: "transfer_report_resolved",
+    NotificationEvent.transfer_review_recipient: "transfer_review_recipient",
+    NotificationEvent.transfer_return_debited: "transfer_return_debited",
+    NotificationEvent.transfer_return_credited: "transfer_return_credited",
 }
 
 
@@ -648,8 +693,8 @@ def _push_copy(event: NotificationEvent, ctx: dict[str, Any]) -> _PushCopy | Non
         )
     if event is NotificationEvent.app_update_required:
         return _app_update_push(ctx)
-    if event in ACCESS_COPY:
-        title, body = ACCESS_COPY[event]
+    if event in _FIXED_COPY:
+        title, body = _FIXED_COPY[event]
         return _PushCopy(title=title, body=body)
     if event is NotificationEvent.pocket_shortfall:
         return _PushCopy(
@@ -1123,8 +1168,8 @@ def _email_subject(event: NotificationEvent, ctx: dict[str, Any]) -> str:
         return "Your old Timpbills account number stops soon"
     if event is NotificationEvent.frozen_balance_reminder:
         return "Your Timpbills balance is waiting for you"
-    if event in ACCESS_COPY:
-        return ACCESS_COPY[event][0]
+    if event in _FIXED_COPY:
+        return _FIXED_COPY[event][0]
     if event is NotificationEvent.app_update_required:
         if ctx.get("reminder"):
             return f"Reminder: please update Timpbills before {ctx['date']}"

@@ -308,6 +308,8 @@ class Settings(BaseSettings):
     # Mailbox for ops alerts that need a human (transfer reports today). Unset
     # means no ops email: the ERROR log line that Sentry picks up remains.
     OPS_ALERT_EMAIL: str | None = None
+    # Compliance mailbox for new transfer reports; OPS_ALERT_EMAIL when unset.
+    COMPLIANCE_ALERT_EMAIL: str | None = None
 
     # Force fake providers (useful for local dev without real keys)
     FORCE_FAKE_PROVIDERS: bool = False

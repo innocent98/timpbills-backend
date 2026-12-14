@@ -1,0 +1,92 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/transfer-reports/edcff61c-cf52-4e2e-8265-aa20afe64246",
+    "headers": null,
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "edcff61c-cf52-4e2e-8265-aa20afe64246",
+        "status": "awaiting_recipient",
+        "reason": "wrong_person",
+        "note": "I picked the wrong contact",
+        "reporter_user_id": "5128e5a5-6225-4b59-91b3-8873d366a5f2",
+        "counterparty_user_id": "08e94ed3-a363-4b23-ad68-cdb97ef299d4",
+        "transaction_reference": "202612141620TMPT5128e5HKDQ7DXPQM",
+        "money_request_id": null,
+        "created_at": "2026-12-14T15:20:06.625756+00:00",
+        "resolved_at": null,
+        "resolved_by": null,
+        "resolution_note": null,
+        "assigned_to": null,
+        "sla_due_at": "2026-12-15T11:20:06.624995+00:00",
+        "sla_overdue": false,
+        "first_response_at": "2026-12-14T15:20:06.738545+00:00",
+        "resolution_code": null,
+        "hold_id": "aaec35f9-3333-4702-b271-0f9cd79badce",
+        "case_id": null,
+        "disputed_amount": "5000.00",
+        "transfer": {
+          "reference": "202612141620TMPT5128e5HKDQ7DXPQM",
+          "amount": "5000.00",
+          "created_at": "2026-12-14T15:20:06.470744+00:00",
+          "status": "success",
+          "type": "p2p_sent"
+        },
+        "sender": {
+          "id": "5128e5a5-6225-4b59-91b3-8873d366a5f2",
+          "name": "Ada Demo",
+          "email": "ada@recall.example.com",
+          "phone": "+2348000000501"
+        },
+        "recipient": {
+          "id": "08e94ed3-a363-4b23-ad68-cdb97ef299d4",
+          "name": "Bola Demo",
+          "email": "bola@recall.example.com",
+          "phone": "+2348000000502"
+        },
+        "recall": {
+          "reversible": true,
+          "blocked_reason": null,
+          "message": "This transfer can be reversed with a second approval.",
+          "recipient_can_cover": true,
+          "recoverable_amount": "5000.00",
+          "hold_blocks_voluntary_return": true,
+          "sent_back_amount": "0.00",
+          "sent_back_payments": []
+        },
+        "hold": {
+          "id": "aaec35f9-3333-4702-b271-0f9cd79badce",
+          "kind": "wallet",
+          "user_id": "08e94ed3-a363-4b23-ad68-cdb97ef299d4",
+          "amount": "5000.00",
+          "reason_code": "transfer_recall",
+          "note": "Wrong person, money still there",
+          "case_id": null,
+          "notify": true,
+          "status": "active",
+          "placed_by": "0c5e962e-3e5f-44f5-9831-5d76b83b42d5",
+          "created_at": "2026-12-14T15:20:06.819579+00:00",
+          "expires_at": "2026-12-28T15:20:06.819579+00:00",
+          "released_at": null,
+          "released_by": null,
+          "release_reason": null
+        },
+        "reversal": {
+          "state": "pending_approval",
+          "reference": null,
+          "amount": "5000.00",
+          "failure_code": null,
+          "approval_id": "80fdee06-c953-4748-afd9-d05767cfe071"
+        },
+        "earlier_reports": []
+      },
+      "error": null,
+      "request_id": "0a0e620859334e049429450335c80883"
+    }
+  }
+}
