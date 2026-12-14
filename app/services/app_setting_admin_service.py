@@ -194,7 +194,7 @@ EDITABLE_SETTINGS: dict[str, SettingSpec] = {
     rewards.FRIEND_GETS_KEY: _reward(
         "int",
         rewards.DEFAULT_FRIEND_GETS,
-        "Welcome amount the invited friend gets when they qualify (NGN, 0 for none)",
+        "Welcome amount the invited friend gets when they qualify, 0 for none (NGN)",
         min=Decimal("0"),
         max=Decimal("5000"),
     ),
@@ -223,8 +223,7 @@ EDITABLE_SETTINGS: dict[str, SettingSpec] = {
     rewards.MILESTONES_KEY: _reward(
         "milestones",
         rewards.DEFAULT_MILESTONES,
-        "One off bonuses on top of the per friend reward, as friends:amount (empty for none). "
-        "Anyone who already has that many friends is paid within an hour",
+        "One off bonuses on top of the per friend reward",
     ),
     rewards.TASK_TRANSFER_ENABLED_KEY: _reward(
         "bool",
