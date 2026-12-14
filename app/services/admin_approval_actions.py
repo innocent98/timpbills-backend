@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models.admin_approval import AdminApproval
 from app.db.models.admin_user import AdminRole, AdminUser
-from app.services import recall_reversal
+from app.services import cashback_rule_service, recall_reversal
 from app.services.admin_approval_service import (
     ActionSpec,
     AdminApprovalError,
@@ -35,6 +35,7 @@ from app.services.app_setting_admin_service import (
     AppSettingAdminService,
     SettingError,
 )
+from app.services.cashback_rule_service import CashbackRuleError
 
 
 def _only(payload: dict, keys: set[str]) -> None:
@@ -82,6 +83,30 @@ def _setting_execute(db: Session, approval: AdminApproval, approver: AdminUser, 
             reason=approval.reason, approval_id=approval.id, request=ctx.request,
         )
     except SettingError as exc:
+        raise AdminApprovalError(exc.code, exc.status, exc.message, exc.details) from None
+
+
+# ----- cashback.rule.update --------------------------------------------------
+def _cashback_validate(db: Session, payload: dict, actor: AdminUser) -> dict:
+    try:
+        return cashback_rule_service.validate(db, payload)
+    except CashbackRuleError as exc:
+        raise AdminApprovalError(exc.code, exc.status, exc.message, exc.details) from None
+
+
+def _cashback_execute(
+    db: Session, approval: AdminApproval, approver: AdminUser, ctx: ExecContext
+) -> None:
+    try:
+        cashback_rule_service.apply_change(
+            db,
+            actor=approver,
+            payload=approval.payload,
+            reason=approval.reason,
+            approval_id=approval.id,
+            request=ctx.request,
+        )
+    except CashbackRuleError as exc:
         raise AdminApprovalError(exc.code, exc.status, exc.message, exc.details) from None
 
 
@@ -462,6 +487,14 @@ ACTIONS: dict[str, ActionSpec] = {
                              "params": p["params"]},
         target=lambda p: ("aml_rule", p["code"]),
         view_permission="aml.work",
+    ),
+    cashback_rule_service.ACTION: ActionSpec(
+        request_permission=_p("settings.limits.request"),
+        approve_permission=_p("settings.limits.approve"),
+        validate=_cashback_validate,
+        execute=_cashback_execute,
+        summarize=lambda p: {"cashback_line": p["service_key"], "mode": p["mode"], **p["changes"]},
+        target=lambda p: ("cashback_rule", p["service_key"]),
     ),
     "refund.large": ActionSpec(
         request_permission=_p("refund.large.request"), approve_permission=_p("refund.large.approve"),

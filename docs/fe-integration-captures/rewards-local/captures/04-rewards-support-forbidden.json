@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/rewards",
+    "body": null
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "ADMIN_FORBIDDEN",
+        "message": "Your role does not allow this action",
+        "details": {
+          "permission": "settings.view"
+        }
+      },
+      "request_id": "4fe6542574f54afd83d361aef0c347fb"
+    }
+  }
+}

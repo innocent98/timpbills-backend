@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/approvals/d0115b6b-135c-4768-8313-f0adfde03910/approve",
+    "body": {
+      "reason": "agreed"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "d0115b6b-135c-4768-8313-f0adfde03910",
+        "action_type": "cashback.rule.update",
+        "summary": {
+          "cashback_line": "airtime",
+          "mode": "percent",
+          "rate": "1.50",
+          "daily_cap": "150.00"
+        },
+        "redacted": false,
+        "status": "executed",
+        "reason": "capture",
+        "requested_by": {
+          "id": "f4cbff7a-2aa4-4224-aea5-d8bf9be5030e",
+          "email": "maker@rewards.example.com",
+          "full_name": "Rewards Capture"
+        },
+        "requested_at": "2026-12-14T16:05:12.613325+00:00",
+        "expires_at": "2026-12-15T16:05:12.613325+00:00",
+        "decided_by": {
+          "id": "562fa9a9-6f01-4225-9271-4017992bcf8a",
+          "email": "checker@rewards.example.com",
+          "full_name": "Rewards Capture"
+        },
+        "decided_at": "2026-12-14T16:05:12.652538+00:00",
+        "decision_reason": "agreed",
+        "self_approved": false,
+        "executed_at": "2026-12-14T16:05:12.652538+00:00",
+        "you_can_approve": false,
+        "you_can_reject": false
+      },
+      "error": null,
+      "request_id": "bfd97ca07092450398b8528606a78407"
+    }
+  }
+}

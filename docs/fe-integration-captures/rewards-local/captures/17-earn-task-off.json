@@ -1,0 +1,120 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/earn",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "totals": {
+          "cashback": "0.00",
+          "referral": "0.00",
+          "bonus": "0.00",
+          "total": "0.00"
+        },
+        "can_move": false,
+        "cashback_enabled": true,
+        "cashback_lines": [
+          {
+            "service": "airtime_data",
+            "services": [
+              "airtime"
+            ],
+            "rate_label": "1.5%",
+            "text": "Airtime: up to 1.5% of what you pay, up to ₦150 a day together with Data."
+          },
+          {
+            "service": "airtime_data",
+            "services": [
+              "data"
+            ],
+            "rate_label": "2%",
+            "text": "Data: up to 2% of what you pay, up to ₦150 a day together with Airtime."
+          },
+          {
+            "service": "electricity",
+            "services": [
+              "electricity"
+            ],
+            "rate_label": "₦50",
+            "text": "Electricity: up to ₦50 on each token of ₦5,000 or more."
+          },
+          {
+            "service": "cable",
+            "services": [
+              "cable"
+            ],
+            "rate_label": "1%",
+            "text": "Cable TV: up to 1% on each renewal."
+          },
+          {
+            "service": "all",
+            "services": [],
+            "rate_label": "",
+            "text": "Paid into Earn when the payment succeeds. Removed if it is reversed or refunded."
+          }
+        ],
+        "referral": {
+          "enabled": true,
+          "code": "ZXKDE8",
+          "invited": 3,
+          "joined": 3,
+          "per_friend": "100.00",
+          "friend_gets": "50.00",
+          "earned_total": "300.00",
+          "milestones": [
+            {
+              "count": 1,
+              "reward": "100.00",
+              "bonus": false,
+              "bonus_reward": "0.00",
+              "reached": true,
+              "paid": true
+            },
+            {
+              "count": 3,
+              "reward": "300.00",
+              "bonus": false,
+              "bonus_reward": "0.00",
+              "reached": true,
+              "paid": true
+            },
+            {
+              "count": 5,
+              "reward": "1000.00",
+              "bonus": true,
+              "bonus_reward": "500.00",
+              "reached": false,
+              "paid": false
+            },
+            {
+              "count": 10,
+              "reward": "1500.00",
+              "bonus": false,
+              "bonus_reward": "0.00",
+              "reached": false,
+              "paid": false
+            }
+          ],
+          "next_text": "2 more friends to earn another ₦700, including a ₦500 one off bonus",
+          "rules": [
+            "You get ₦100 for each friend who signs up with your code and pays a bill of ₦1,000 or more.",
+            "Your friend gets ₦50 at the same time.",
+            "One off bonus on top: ₦500 when 5 friends qualify. Bonuses go into Earn. You do not get one you had already passed when it started.",
+            "Each person can only be referred once."
+          ]
+        },
+        "tasks_enabled": true,
+        "tasks": [],
+        "tasks_progress": "0/0",
+        "week": "2026-W51",
+        "tasks_reset_at": "2026-12-20T23:00:00Z"
+      },
+      "error": null,
+      "request_id": "7f46dd5c630f422e98a6c2f6e13fd1cc"
+    }
+  }
+}

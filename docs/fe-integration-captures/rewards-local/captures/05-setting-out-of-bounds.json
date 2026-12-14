@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/api/v1/admin/settings/REFERRAL_REWARD_REFERRER_NAIRA",
+    "body": {
+      "value": "0",
+      "reason": "capture"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "SETTING_INVALID",
+        "message": "Must be at least 1.",
+        "details": {
+          "key": "REFERRAL_REWARD_REFERRER_NAIRA"
+        }
+      },
+      "request_id": "bc659ab404f34cee889cddcf392e994c"
+    }
+  }
+}

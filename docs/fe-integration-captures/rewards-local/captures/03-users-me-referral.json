@@ -1,0 +1,69 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/users/me/referral",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "code": "ZXKDE8",
+        "share_url": "https://timpbills.com/r/ZXKDE8",
+        "lifetime_earned_naira": 300,
+        "stats": {
+          "joined_count": 3,
+          "paid_count": 3,
+          "pending_count": 0,
+          "voided_count": 0
+        },
+        "recent_activity": [
+          {
+            "id": "d7a697c0-0b6b-4100-88d3-8f6b11c3b14f",
+            "status": "credited",
+            "referee_display_name": "Friend 2.",
+            "amount_naira": 100,
+            "credited_at": "2026-12-14T16:05:12.258533Z",
+            "created_at": "2026-12-14T16:05:12.258684Z"
+          },
+          {
+            "id": "2fdfcf94-62b6-4686-9db3-187054fa949c",
+            "status": "credited",
+            "referee_display_name": "Friend 1.",
+            "amount_naira": 100,
+            "credited_at": "2026-12-14T16:05:12.156303Z",
+            "created_at": "2026-12-14T16:05:12.241567Z"
+          },
+          {
+            "id": "5f1701be-2a9f-4763-a2e1-faea1ff5ddab",
+            "status": "credited",
+            "referee_display_name": "Friend 0.",
+            "amount_naira": 100,
+            "credited_at": "2026-12-14T16:05:12.050695Z",
+            "created_at": "2026-12-14T16:05:12.138885Z"
+          }
+        ],
+        "config": {
+          "referrer_reward_naira": 100,
+          "referee_reward_naira": 50,
+          "min_tx_amount_naira": 1000,
+          "daily_cap": 5,
+          "lifetime_cap_naira": 50000,
+          "clawback_window_days": 7
+        },
+        "text": {
+          "banner": "You get ₦100 for each friend who signs up with your code and pays a bill of ₦1,000 or more.",
+          "share": "Join me on Timpbills. Sign up with my code and pay a bill of ₦1,000 or more to get ₦50.",
+          "rules": [
+            "You get ₦100 for each friend who signs up with your code and pays a bill of ₦1,000 or more.",
+            "Your friend gets ₦50 at the same time.",
+            "Each person can only be referred once."
+          ]
+        }
+      },
+      "error": null,
+      "request_id": "6932ba361833473fa83cdb5202fe5441"
+    }
+  }
+}
