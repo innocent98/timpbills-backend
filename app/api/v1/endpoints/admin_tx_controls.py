@@ -8,7 +8,7 @@
   each target type also needs the permission that lets the role see that
   target (user: ``users.view``, report: ``reports.view``, case: ``aml.work``).
 * ``GET /admin/users/{user_id}/timeline`` (``users.view``): one ordered list of
-  what happened to a user. Alerts join in Task 7 (compliance only).
+  what happened to a user. AML alerts are listed only for ``aml.work``.
 
 Nothing here is customer-visible.
 """
@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_db, require_admin, require_admin_csrf, require_permission
 from app.db.models.admin_note import NOTE_TARGET_TYPES, AdminNote
 from app.db.models.admin_user import AdminUser
+from app.db.models.aml_alert import AmlAlert
 from app.db.models.kyc_record import KycRecord
 from app.db.models.transaction import Transaction
 from app.db.models.transaction_flag import FLAG_TYPES, TransactionFlag
@@ -265,7 +266,7 @@ async def user_timeline(
     limit: int = Query(default=100, ge=1, le=TIMELINE_MAX),
 ):
     """Newest first: transactions, access changes, payment holds and reviews,
-    wallet holds, notes, transfer reports, KYC attempts and new devices. Each
+    wallet holds, AML alerts, notes, transfer reports, KYC attempts and new devices. Each
     item has ``at``, ``kind`` and a small body; no account numbers, BVN or
     contact details. Holds and reviews show only to roles that may act on them."""
     try:
@@ -360,6 +361,24 @@ async def user_timeline(
                     "amount": d["amount"],
                     "status": d["status"],
                     "reason_code": d["reason_code"],
+                }
+            )
+    if has_permission(admin.role, "aml.work"):
+        for a in (
+            db.query(AmlAlert)
+            .filter(AmlAlert.user_id == uid)
+            .order_by(AmlAlert.created_at.desc())
+            .limit(limit)
+        ):
+            items.append(
+                {
+                    "at": _iso(a.created_at),
+                    "kind": "aml_alert",
+                    "id": str(a.id),
+                    "rule_code": a.rule_code,
+                    "severity": a.severity,
+                    "status": a.status,
+                    "shadow": bool(a.shadow),
                 }
             )
     for n in (

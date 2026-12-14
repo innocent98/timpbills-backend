@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/api/v1/admin/aml/alerts/49e1ac6d-4859-49cc-b5c7-bc7032079629",
+    "body": {
+      "status": "escalated"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "a5bcd78d774b40c5ab8ce304e0937837",
+      "error": {
+        "code": "VALIDATION_ERROR",
+        "message": "Validation failed",
+        "details": [
+          {
+            "type": "literal_error",
+            "loc": [
+              "body",
+              "status"
+            ],
+            "msg": "Input should be 'new', 'in_review', 'closed_false_positive' or 'closed_no_action'",
+            "input": "escalated",
+            "ctx": {
+              "expected": "'new', 'in_review', 'closed_false_positive' or 'closed_no_action'"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

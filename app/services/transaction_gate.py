@@ -18,8 +18,9 @@ transaction row, no debit, no Anchor call). Order:
    ``step_up_locked`` (423) while 5 failed face checks lock the customer out.
    A user with no settings row has both protections off and is never asked.
 3. Platform limits: already checked by the caller.
-4. **AML rules whose action is ``hold``** (Task 7 registers them). Skipped for
-   a released fingerprint: the reviewer already looked at this payment.
+4. **AML rules whose action is ``hold``** (Task 7, ``aml.gate_rules``: R04 and
+   R07, only while ``aml_engine_mode`` is ``live``). Skipped for a released
+   fingerprint: the reviewer already looked at this payment.
 
 Fail open for the rule gate, fail closed for stored restrictions (Global
 Constraints): an AML rule (or a registered policy) that raises is skipped with
@@ -187,6 +188,12 @@ def _builtin_policies() -> list[StepUpPolicyProvider]:
     return [CustomerStepUpPolicy()]
 
 
+def _builtin_rules() -> list[HoldRule]:
+    from app.services.aml.gate_rules import hold_rules  # noqa: PLC0415
+
+    return list(hold_rules())
+
+
 def register_hold_rule(rule: HoldRule) -> None:
     _HOLD_RULES.append(rule)
 
@@ -257,7 +264,7 @@ class TransactionGate:
             if step_up_policies is None
             else step_up_policies
         )
-        self._rules = list(_HOLD_RULES if hold_rules is None else hold_rules)
+        self._rules = list([*_builtin_rules(), *_HOLD_RULES] if hold_rules is None else hold_rules)
         self._after_commit: list[tuple] = []
 
     # ── public ────────────────────────────────────────────────────────────

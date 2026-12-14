@@ -33,6 +33,7 @@ from app.core.security import (
     token_issued_at_or_before,
     verify_pin_async,
 )
+from app.db.models.customer_security import SecurityEvent
 from app.db.models.user import User
 from app.services.biometric_revocation import delete_biometric_key
 from app.services.token_store import (
@@ -101,6 +102,19 @@ class PinService:
             await self._redis.set(
                 self._lock_key(user_id), "1", ex=LOCKOUT_TTL_SECONDS,
             )
+            if attempts == MAX_ATTEMPTS:
+                self._record_lockout(user_id)
+
+    def _record_lockout(self, user_id: UUID) -> None:
+        """A durable row for monitoring (AML rule R08): the Redis counters
+        expire. It never changes what the caller sees. Committed here because
+        the request ends in InvalidPin; every caller has only read by now."""
+        try:
+            self._db.add(SecurityEvent(user_id=user_id, kind="pin_locked"))
+            self._db.commit()
+        except Exception as exc:  # noqa: BLE001 - the lock itself already holds
+            self._db.rollback()
+            log.error("pin_lockout_event_failed err=%s", type(exc).__name__)
 
     def mint_pin_token(self, user_id: UUID) -> str:
         """Mint the short-lived money-ops JWT (X-Pin-Token). Shared by PIN

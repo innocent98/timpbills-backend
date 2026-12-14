@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/api/v1/admin/aml/alerts/49e1ac6d-4859-49cc-b5c7-bc7032079629",
+    "body": {
+      "closing_note": "Looks fine"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "57e8053ebeea4ce59364d0cd62e6a70a",
+      "error": {
+        "code": "NOTE_ONLY_ON_CLOSE",
+        "message": "A closing note is only saved when the alert is closed.",
+        "details": null
+      }
+    }
+  }
+}

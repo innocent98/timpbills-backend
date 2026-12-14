@@ -30,6 +30,7 @@ from app.core.redis_keys import (
 )
 from app.core.security import InvalidBioNotMeToken, decode_token, verify_bio_not_me_token
 from app.db.models.biometric_key import BiometricKey
+from app.db.models.customer_security import SecurityEvent
 from app.db.models.user import User
 from app.services.biometric_crypto import (
     InvalidBiometricSignature,
@@ -372,6 +373,15 @@ class BiometricService:
         return self._pin.mint_pin_token(user.id)
 
     def revoke(self, *, user_id: UUID) -> None:
+        if self._db.query(BiometricKey.user_id).filter(BiometricKey.user_id == user_id).first():
+            # The customer turned face login off (AML rule R15).
+            self._db.add(
+                SecurityEvent(
+                    user_id=user_id,
+                    kind="protection_changed",
+                    detail={"applied": {"face_login": False}},
+                )
+            )
         delete_biometric_key(self._db, user_id)
         self._db.commit()
         self._log("revoke", user_id, None, "success")

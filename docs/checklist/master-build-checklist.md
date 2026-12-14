@@ -56,7 +56,7 @@ Plan: `docs/superpowers/plans/2026-12-10-sogo-betting-epin.md` (betting, ePIN, c
 - [x] Production Dojah step-up widget (live app) in the encrypted production env; betting kept off in production (PR #136, merged 2026-12-10)
 - [ ] Live later, on Adebayo's word only: Sogo Agent Tier and live keys, live webhook, Anchor card programme
 
-## 🟨 AML controls and admin back-office (plan approved 2026-12-09; Tasks 0 to 6b and the N18 customer step-up merged to `develop` and on staging, develop `6a1dbd38`; production pending Adebayo's release word; Tasks 7 to 14 not built)
+## 🟨 AML controls and admin back-office (plan approved 2026-12-09; Tasks 0 to 6b and the N18 customer step-up merged to `develop` and on staging, develop `6a1dbd38`; production pending Adebayo's release word; Tasks 7, 8, 10 and 11 in open PRs, the rest not built)
 
 Why: Anchor requires AML controls and a real admin back-office before approving live access. Audit: `docs/research/2026-12-10-aml-admin-audit.md`. Plan and decisions N1 to N21: `docs/superpowers/plans/2026-12-10-aml-admin-backoffice.md`. Controls page for Anchor (skeleton, nothing claimed yet): `docs/compliance/aml-controls-summary.md`. Everything is built and proven on staging.
 
@@ -103,6 +103,9 @@ Why: Anchor requires AML controls and a real admin back-office before approving 
   - [ ] Staging: confirm the Dojah step-up widget returns a face match score (KYC widget returned null)
   - Note: security_events created here; AML Task 7 must reuse it. The 6b 428 key changed from step_up_token to step_up_id, TTL 15 to 10 min.
 - [ ] Task 7 monitoring engine, rules, alerts (`feature/aml-monitoring-engine`), 7 day shadow run on staging
+  - [x] Engine (off, shadow, live), 14 rules, alerts queue API, R04 and R07 pause payments, tests, migration `202612250007`, Opus review fixed (built 2026-12-14; PR open, not merged)
+  - [x] SOP `docs/sop/2026-12-14-aml-monitoring-engine.md` + FE guide `docs/fe-integration-guide-admin-aml.md` (29 local captures; `live` mode not exercised against an environment)
+  - [ ] Merge, deploy to staging, 7 day shadow run, review thresholds, then `live`
 - [ ] Task 8 cases, notes, attachments, decisions, risk rating (`feature/aml-cases`)
 - [ ] Task 9 erroneous transfer recall workflow (`feature/aml-transfer-recall`)
 - [ ] Task 10 screening hook and internal watch list (`feature/aml-screening-hook`)
@@ -682,7 +685,7 @@ Added 2026-12-11 from the 2026-12-09 to 12-11 merges:
 
 AML 6b (PR #145):
 - [ ] Mobile reads `available_balance` + `amount_on_hold`
-- [ ] Task 7 registers hold rules
+- [x] Task 7 registers hold rules (R04, R07; 2026-12-14, with the Task 7 PR)
 - [ ] No auto-expiry on pending holds
 - [ ] Paystack bill gate order (Low)
 

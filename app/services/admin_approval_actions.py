@@ -27,6 +27,8 @@ from app.services.admin_management_service import AdminManagementService
 from app.services.admin_manual_refund_service import check_refundable, execute_manual_refund
 from app.services.admin_permissions import holds_approve_permission
 from app.services.admin_totp_service import AdminTotpService
+from app.services.aml import rule_service
+from app.services.aml.rule_service import RuleError
 from app.services.app_setting_admin_service import (
     EDITABLE_SETTINGS,
     AppSettingAdminService,
@@ -320,6 +322,30 @@ def _card_unfund_execute(
     execute_unfund(db, approval, approver, ctx)
 
 
+# ----- aml.rule.update -------------------------------------------------------
+def _rule_error(exc: RuleError) -> AdminApprovalError:
+    return AdminApprovalError(exc.code, exc.status, exc.message, exc.details)
+
+
+def _rule_validate(db: Session, payload: dict, actor: AdminUser) -> dict:
+    try:
+        return rule_service.validate_payload(db, payload)[1]
+    except RuleError as exc:
+        raise _rule_error(exc) from None
+
+
+def _rule_execute(
+    db: Session, approval: AdminApproval, approver: AdminUser, ctx: ExecContext
+) -> None:
+    try:
+        rule_service.apply_change(
+            db, actor=approver, payload=approval.payload, reason=approval.reason,
+            approval_id=approval.id, request=ctx.request,
+        )
+    except RuleError as exc:
+        raise _rule_error(exc) from None
+
+
 def _p(permission: str):
     return lambda payload: permission
 
@@ -331,6 +357,16 @@ ACTIONS: dict[str, ActionSpec] = {
         validate=_setting_validate, execute=_setting_execute,
         summarize=lambda p: {"setting": p["key"], "new_value": p["value"]},
         target=lambda p: ("setting", p["key"]),
+    ),
+    # Monitoring thresholds (AML plan 4.3, N8). Summaries are need to know.
+    "aml.rule.update": ActionSpec(
+        request_permission=_p("aml.rules.request"), approve_permission=_p("aml.rules.approve"),
+        validate=_rule_validate, execute=_rule_execute,
+        summarize=lambda p: {"rule": p["code"], "enabled": p["enabled"],
+                             "severity": p["severity"], "action": p["action"],
+                             "params": p["params"]},
+        target=lambda p: ("aml_rule", p["code"]),
+        view_permission="aml.work",
     ),
     "refund.large": ActionSpec(
         request_permission=_p("refund.large.request"), approve_permission=_p("refund.large.approve"),

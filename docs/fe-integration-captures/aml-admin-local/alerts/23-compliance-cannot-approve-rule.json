@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/approvals/19e1ca33-d000-4a54-b43f-f360cc8f386b/approve",
+    "body": {}
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "97ddd251e4144bda9d6f9dd8ddaee57a",
+      "error": {
+        "code": "ADMIN_FORBIDDEN",
+        "message": "Your role does not allow this action",
+        "details": {
+          "permission": "aml.rules.approve"
+        }
+      }
+    }
+  }
+}

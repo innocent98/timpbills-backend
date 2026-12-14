@@ -1,0 +1,44 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/api/v1/admin/aml/alerts/3218beff-4095-469b-ac82-903f9e51a605",
+    "body": {
+      "status": "closed_false_positive",
+      "closing_note": "Checked with the customer"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "3218beff-4095-469b-ac82-903f9e51a605",
+        "rule_code": "R12",
+        "rule_name": "New account sending a lot",
+        "user": {
+          "id": "c5ca523a-8eb6-4733-bc6c-9091d73b2b10",
+          "full_name": "Capture Passthrough"
+        },
+        "severity": "low",
+        "status": "closed_false_positive",
+        "shadow": true,
+        "context": {
+          "money_out": "550000.00",
+          "references": [
+            "TPCAP8a52bbc243c1"
+          ],
+          "account_age_days": 5
+        },
+        "assigned_to": null,
+        "due_at": "2026-12-21T13:19:47.398659+00:00",
+        "overdue": false,
+        "created_at": "2026-12-14T13:19:47.398659+00:00",
+        "closed_at": "2026-12-14T13:19:47.566592+00:00",
+        "closed_by": "4a3e8800-1cba-470b-a398-1df121bde692",
+        "closing_note": "Checked with the customer"
+      },
+      "error": null,
+      "request_id": "3db3be9c2e0244609dcdb2ce11f9a0bd"
+    }
+  }
+}

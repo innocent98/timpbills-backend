@@ -3,6 +3,8 @@ from app.db.models.admin_audit_log import AdminAuditLog  # noqa: F401
 from app.db.models.admin_note import AdminNote  # noqa: F401
 from app.db.models.admin_totp import AdminRecoveryCode, AdminTotp  # noqa: F401
 from app.db.models.admin_user import AdminUser  # noqa: F401
+from app.db.models.aml_alert import AmlAlert  # noqa: F401
+from app.db.models.aml_rule import AmlRule  # noqa: F401
 from app.db.models.anchor_account import AnchorAccount  # noqa: F401
 from app.db.models.anchor_balance_drift import AnchorBalanceDrift  # noqa: F401
 from app.db.models.anchor_book_transfer import AnchorBookTransfer  # noqa: F401

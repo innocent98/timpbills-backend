@@ -1,0 +1,54 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/api/v1/admin/aml/rules/R01",
+    "body": {
+      "params": {
+        "per_hour": 8
+      },
+      "reason": "Catch bursts earlier"
+    }
+  },
+  "response": {
+    "status": 202,
+    "body": {
+      "success": true,
+      "data": {
+        "approval_required": true,
+        "approval": {
+          "id": "19e1ca33-d000-4a54-b43f-f360cc8f386b",
+          "action_type": "aml.rule.update",
+          "summary": {
+            "rule": "R01",
+            "enabled": true,
+            "severity": "medium",
+            "action": "alert",
+            "params": {
+              "per_day": 30,
+              "per_hour": 8
+            }
+          },
+          "redacted": false,
+          "status": "pending",
+          "reason": "Catch bursts earlier",
+          "requested_by": {
+            "id": "4a3e8800-1cba-470b-a398-1df121bde692",
+            "email": "compliance@alerts.example.com",
+            "full_name": "Compliance Capture"
+          },
+          "requested_at": "2026-12-14T13:19:47.652981+00:00",
+          "expires_at": "2026-12-15T13:19:47.652981+00:00",
+          "decided_by": null,
+          "decided_at": null,
+          "decision_reason": null,
+          "self_approved": false,
+          "executed_at": null,
+          "you_can_approve": false,
+          "you_can_reject": true
+        }
+      },
+      "error": null,
+      "request_id": "a5089403bd664430ac58140081f0f984"
+    }
+  }
+}
