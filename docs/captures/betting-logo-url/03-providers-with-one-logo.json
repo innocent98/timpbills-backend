@@ -1,0 +1,107 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE providers) by scripts/capture_betting_logo_url.py. Not a staging or live capture. A placeholder bet9ja.png (not a real logo) was added for this pass.",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/bills/betting/providers",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "providers": [
+          {
+            "slug": "bet9ja",
+            "name": "Bet9ja",
+            "init": "BE",
+            "logo_url": "http://127.0.0.1:8029/static/betting-logos/bet9ja.png?v=497790947d"
+          },
+          {
+            "slug": "sportybet",
+            "name": "SportyBet",
+            "init": "SP",
+            "logo_url": null
+          },
+          {
+            "slug": "betking",
+            "name": "BetKing",
+            "init": "BE",
+            "logo_url": null
+          },
+          {
+            "slug": "1xbet",
+            "name": "1xBet",
+            "init": "1X",
+            "logo_url": null
+          },
+          {
+            "slug": "nairabet",
+            "name": "NairaBet",
+            "init": "NA",
+            "logo_url": null
+          },
+          {
+            "slug": "betway",
+            "name": "Betway",
+            "init": "BE",
+            "logo_url": null
+          },
+          {
+            "slug": "bangbet",
+            "name": "BangBet",
+            "init": "BA",
+            "logo_url": null
+          },
+          {
+            "slug": "betland",
+            "name": "Betland",
+            "init": "BE",
+            "logo_url": null
+          },
+          {
+            "slug": "betlion",
+            "name": "BetLion",
+            "init": "BE",
+            "logo_url": null
+          },
+          {
+            "slug": "cloudbet",
+            "name": "Cloudbet",
+            "init": "CL",
+            "logo_url": null
+          },
+          {
+            "slug": "livescorebet",
+            "name": "LiveScoreBet",
+            "init": "LI",
+            "logo_url": null
+          },
+          {
+            "slug": "merrybet",
+            "name": "MerryBet",
+            "init": "ME",
+            "logo_url": null
+          },
+          {
+            "slug": "naijabet",
+            "name": "NaijaBet",
+            "init": "NA",
+            "logo_url": null
+          },
+          {
+            "slug": "supabet",
+            "name": "SupaBet",
+            "init": "SU",
+            "logo_url": null
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "256751ab3d51418f80112aa0fbd814fe"
+    }
+  }
+}
