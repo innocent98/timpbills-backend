@@ -1,0 +1,46 @@
+{
+  "_note": "Captured from the running app (local uvicorn and Celery worker, scratch DB, FAKE push) by scripts/capture_broadcasts.py. Not a staging or live capture.",
+  "request": {
+    "method": "GET",
+    "path": "/admin/approvals/PLACEHOLDER-ID-3",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "PLACEHOLDER-ID-3",
+        "action_type": "broadcast.send",
+        "summary": {
+          "body": "Make a naira card in the app.",
+          "type": "announcement",
+          "title": "Virtual cards are here",
+          "destination": "cards",
+          "broadcast_id": "PLACEHOLDER-ID-1",
+          "scheduled_at": null
+        },
+        "redacted": false,
+        "status": "pending",
+        "reason": "launch day",
+        "requested_by": {
+          "id": "PLACEHOLDER-ID-2",
+          "email": "composer@example.com",
+          "full_name": "Composer"
+        },
+        "requested_at": "2026-12-14T14:12:01.059735+00:00",
+        "expires_at": "2026-12-15T14:12:01.059735+00:00",
+        "decided_by": null,
+        "decided_at": null,
+        "decision_reason": null,
+        "self_approved": false,
+        "executed_at": null,
+        "you_can_approve": false,
+        "you_can_reject": true
+      },
+      "error": null,
+      "request_id": "PLACEHOLDER"
+    }
+  }
+}

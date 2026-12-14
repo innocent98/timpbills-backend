@@ -1,0 +1,47 @@
+{
+  "_note": "Captured from the running app (local uvicorn and Celery worker, scratch DB, FAKE push) by scripts/capture_broadcasts.py. Not a staging or live capture. Test send and both delivered broadcasts.",
+  "request": {
+    "method": "GET",
+    "path": "/notifications",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "notifications": [
+          {
+            "id": "PLACEHOLDER-ID-10",
+            "type": "announcement",
+            "title": "Virtual cards are here",
+            "body": "Make a naira card in the app.",
+            "reference": "PLACEHOLDER-ID-1",
+            "destination": "cards",
+            "read": false,
+            "read_at": null,
+            "created_at": "2026-12-14T14:12:01.475008Z"
+          },
+          {
+            "id": "PLACEHOLDER-ID-11",
+            "type": "announcement",
+            "title": "Virtual cards are here",
+            "body": "Make a naira card in the app.",
+            "reference": "PLACEHOLDER-ID-1",
+            "destination": "cards",
+            "read": false,
+            "read_at": null,
+            "created_at": "2026-12-14T14:11:59.403485Z"
+          }
+        ],
+        "unread_count": 2,
+        "next_cursor": null
+      },
+      "error": null,
+      "request_id": "PLACEHOLDER"
+    }
+  }
+}

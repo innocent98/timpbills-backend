@@ -223,9 +223,9 @@ class BroadcastService:
                 await push.send(user_id=str(user.id), fcm_token=token, **message)
                 delivered += 1
             except DeadFCMToken:
-                log.info("broadcast test: device not registered admin={}", actor.id)
+                log.info("broadcast test: device not registered admin=%s", actor.id)
             except Exception as exc:  # noqa: BLE001
-                log.warning("broadcast test: push failed err={}", type(exc).__name__)
+                log.warning("broadcast test: push failed err=%s", type(exc).__name__)
         broadcast = locked(self._db, broadcast_id)
         broadcast.test_sent_at = datetime.now(UTC)
         self._audit(

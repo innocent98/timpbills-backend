@@ -1,0 +1,29 @@
+{
+  "_note": "Captured from the running app (local uvicorn and Celery worker, scratch DB, FAKE push) by scripts/capture_broadcasts.py. Not a staging or live capture.",
+  "request": {
+    "method": "POST",
+    "path": "/admin/broadcasts",
+    "headers": {
+      "X-CSRF-Token": "PLACEHOLDER-CSRF"
+    },
+    "body": {
+      "type": "promotion",
+      "title": "Weekend offer",
+      "body": "Buy airtime this weekend.",
+      "scheduled_at": "2026-12-15T22:00:00+00:00"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "BROADCAST_OUTSIDE_HOURS",
+        "message": "Promotions only go out between 8am and 8pm Lagos time.",
+        "details": null
+      },
+      "request_id": "PLACEHOLDER"
+    }
+  }
+}

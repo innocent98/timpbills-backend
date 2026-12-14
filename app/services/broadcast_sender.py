@@ -296,10 +296,10 @@ class BroadcastSender:
                         if any(code in str(exc) for code in _GONE):
                             outcome["gone"].append(token)
                         else:
-                            log.warning("broadcast: push refused user={}", job["user_id"])
+                            log.warning("broadcast: push refused user=%s", job["user_id"])
                     except Exception as exc:  # noqa: BLE001 - one device never stops the batch
                         log.warning(
-                            "broadcast: push failed user={} err={}",
+                            "broadcast: push failed user=%s err=%s",
                             job["user_id"],
                             type(exc).__name__,
                         )
@@ -330,7 +330,7 @@ class BroadcastSender:
             raise
         if outage:
             log.error(
-                "broadcast: nothing accepted by FCM, will retry broadcast={} batch={}",
+                "broadcast: nothing accepted by FCM, will retry broadcast=%s batch=%s",
                 broadcast_id,
                 len(jobs),
             )

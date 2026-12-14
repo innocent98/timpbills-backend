@@ -1,0 +1,31 @@
+{
+  "_note": "Captured from the running app (local uvicorn and Celery worker, scratch DB, FAKE push) by scripts/capture_broadcasts.py. Not a staging or live capture.",
+  "request": {
+    "method": "POST",
+    "path": "/admin/broadcasts",
+    "headers": {
+      "X-CSRF-Token": "PLACEHOLDER-CSRF"
+    },
+    "body": {
+      "type": "announcement",
+      "title": "Virtual cards are here",
+      "body": "Call 0803 123 4567.",
+      "destination": "cards"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "BROADCAST_COPY_INVALID",
+        "message": "Remove the email address or number from the message. Broadcasts must not carry personal details.",
+        "details": {
+          "field": "body"
+        }
+      },
+      "request_id": "PLACEHOLDER"
+    }
+  }
+}

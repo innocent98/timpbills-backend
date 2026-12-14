@@ -15,7 +15,7 @@ def run_broadcasts() -> int:
     try:
         handled = _run_async(BroadcastSender(db, select_push_client()).run())
         if handled:
-            log.info("broadcast run handled {} recipient(s)", handled)
+            log.info("broadcast run handled %s recipient(s)", handled)
         return handled
     finally:
         db.close()

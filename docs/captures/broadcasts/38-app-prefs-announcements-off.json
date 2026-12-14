@@ -1,0 +1,28 @@
+{
+  "_note": "Captured from the running app (local uvicorn and Celery worker, scratch DB, FAKE push) by scripts/capture_broadcasts.py. Not a staging or live capture.",
+  "request": {
+    "method": "PATCH",
+    "path": "/users/me/notification-preferences",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER"
+    },
+    "body": {
+      "announcements": false
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "transaction_alerts": true,
+        "referral_updates": true,
+        "promotions": true,
+        "email_notifications": true,
+        "announcements": false
+      },
+      "error": null,
+      "request_id": "PLACEHOLDER"
+    }
+  }
+}

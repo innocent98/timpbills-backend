@@ -1,0 +1,55 @@
+{
+  "_note": "Captured from the running app (local uvicorn and Celery worker, scratch DB, FAKE push) by scripts/capture_broadcasts.py. Not a staging or live capture.",
+  "request": {
+    "method": "POST",
+    "path": "/admin/approvals/PLACEHOLDER-ID-7/approve",
+    "headers": {
+      "X-CSRF-Token": "PLACEHOLDER-CSRF"
+    },
+    "body": {
+      "break_glass": true,
+      "reason": "No second admin yet, I checked the text twice."
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "PLACEHOLDER-ID-7",
+        "action_type": "broadcast.send",
+        "summary": {
+          "body": "Buy airtime this weekend.",
+          "type": "promotion",
+          "title": "Weekend offer",
+          "destination": null,
+          "broadcast_id": "PLACEHOLDER-ID-5",
+          "scheduled_at": null
+        },
+        "redacted": false,
+        "status": "executed",
+        "reason": "weekend",
+        "requested_by": {
+          "id": "PLACEHOLDER-ID-2",
+          "email": "composer@example.com",
+          "full_name": "Composer"
+        },
+        "requested_at": "2026-12-14T14:12:02.416769+00:00",
+        "expires_at": "2026-12-15T14:12:02.416769+00:00",
+        "decided_by": {
+          "id": "PLACEHOLDER-ID-2",
+          "email": "composer@example.com",
+          "full_name": "Composer"
+        },
+        "decided_at": "2026-12-14T14:12:02.435990+00:00",
+        "decision_reason": "No second admin yet, I checked the text twice.",
+        "self_approved": true,
+        "executed_at": "2026-12-14T14:12:02.435990+00:00",
+        "you_can_approve": false,
+        "you_can_reject": false
+      },
+      "error": null,
+      "request_id": "PLACEHOLDER"
+    }
+  }
+}

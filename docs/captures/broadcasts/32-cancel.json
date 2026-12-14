@@ -1,0 +1,60 @@
+{
+  "_note": "Captured from the running app (local uvicorn and Celery worker, scratch DB, FAKE push) by scripts/capture_broadcasts.py. Not a staging or live capture.",
+  "request": {
+    "method": "POST",
+    "path": "/admin/broadcasts/PLACEHOLDER-ID-8/cancel",
+    "headers": {
+      "X-CSRF-Token": "PLACEHOLDER-CSRF"
+    },
+    "body": {
+      "reason": "plans changed"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "PLACEHOLDER-ID-8",
+        "type": "announcement",
+        "title": "Virtual cards are here",
+        "body": "Create a naira card in the app.",
+        "destination": "cards",
+        "status": "cancelled",
+        "scheduled_at": "2026-12-17T09:00:00+00:00",
+        "created_at": "2026-12-14T14:12:02.453787+00:00",
+        "created_by": {
+          "id": "PLACEHOLDER-ID-2",
+          "email": "composer@example.com",
+          "full_name": "Composer"
+        },
+        "approved_by": null,
+        "approved_at": null,
+        "test_sent_at": null,
+        "started_at": null,
+        "completed_at": null,
+        "cancelled_at": "2026-12-14T14:12:02.473323+00:00",
+        "cancelled_by": {
+          "id": "PLACEHOLDER-ID-2",
+          "email": "composer@example.com",
+          "full_name": "Composer"
+        },
+        "cancel_reason": "plans changed",
+        "counts": {
+          "recipients": 0,
+          "sent": 0,
+          "failed": 0,
+          "no_device": 0,
+          "push_off": 0,
+          "skipped_limit": 0,
+          "skipped": 0,
+          "pending": 0
+        },
+        "approval": null,
+        "reach": null
+      },
+      "error": null,
+      "request_id": "PLACEHOLDER"
+    }
+  }
+}

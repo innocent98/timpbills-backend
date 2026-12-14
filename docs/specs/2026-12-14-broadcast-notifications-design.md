@@ -107,6 +107,7 @@ Broadcast object (create, get, patch, submit, cancel, and each list item):
 }
 ```
 
+- `created_by`, `approved_by` and `cancelled_by` share one shape (`{id, email, full_name}`), the last two null until set.
 - `approval` is null for a draft that was never submitted; otherwise the same object `GET /admin/approvals/{id}` returns (`id`, `status`, `requested_by`, `reason`, `expires_at`, `self_approved`, `decided_by`, `decision_reason`, `you_can_approve`, `you_can_reject`).
 - `reach` (only on `GET /admin/broadcasts/{id}` while `draft`, `pending_approval` or `scheduled`): `{recipients, push_recipients, devices, not_opted_in, weekly_limit_reached}`.
 

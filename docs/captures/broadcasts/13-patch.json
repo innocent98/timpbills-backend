@@ -1,0 +1,62 @@
+{
+  "_note": "Captured from the running app (local uvicorn and Celery worker, scratch DB, FAKE push) by scripts/capture_broadcasts.py. Not a staging or live capture.",
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/broadcasts/PLACEHOLDER-ID-1",
+    "headers": {
+      "X-CSRF-Token": "PLACEHOLDER-CSRF"
+    },
+    "body": {
+      "body": "Make a naira card in the app."
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "PLACEHOLDER-ID-1",
+        "type": "announcement",
+        "title": "Virtual cards are here",
+        "body": "Make a naira card in the app.",
+        "destination": "cards",
+        "status": "draft",
+        "scheduled_at": null,
+        "created_at": "2026-12-14T14:11:59.304054+00:00",
+        "created_by": {
+          "id": "PLACEHOLDER-ID-2",
+          "email": "composer@example.com",
+          "full_name": "Composer"
+        },
+        "approved_by": null,
+        "approved_at": null,
+        "test_sent_at": null,
+        "started_at": null,
+        "completed_at": null,
+        "cancelled_at": null,
+        "cancelled_by": null,
+        "cancel_reason": null,
+        "counts": {
+          "recipients": 0,
+          "sent": 0,
+          "failed": 0,
+          "no_device": 0,
+          "push_off": 0,
+          "skipped_limit": 0,
+          "skipped": 0,
+          "pending": 0
+        },
+        "approval": null,
+        "reach": {
+          "recipients": 4,
+          "push_recipients": 2,
+          "devices": 2,
+          "not_opted_in": 0,
+          "weekly_limit_reached": 0
+        }
+      },
+      "error": null,
+      "request_id": "PLACEHOLDER"
+    }
+  }
+}
