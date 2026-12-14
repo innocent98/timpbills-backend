@@ -300,9 +300,14 @@ def transfer_holds(db: Session, transfer: Transfer) -> list[WalletHold]:
     )
 
 
-def sent_back(db: Session, transfer: Transfer) -> Decimal:
-    """What the recipient has already transferred to the original sender since.
-    A transfer counts unless a report has tied it to a DIFFERENT original."""
+def sent_back_payments(db: Session, transfer: Transfer) -> list[Transaction]:
+    """What the recipient has transferred to the original sender since, oldest
+    first. A payment counts unless a report has tied it to a DIFFERENT original.
+
+    An untied payment counts against every transfer between the two: we do not
+    guess which one it was for, because a wrong guess debits the recipient
+    twice. Closing a report as ``returned_by_recipient`` with that payment's
+    reference ties it to one transfer and frees the others."""
     original = transfer.sender_tx
     later = (
         db.query(Transaction)
@@ -322,7 +327,7 @@ def sent_back(db: Session, transfer: Transfer) -> Decimal:
         .populate_existing()
         .all()
     )
-    total = ZERO
+    counted = []
     for tx in later:
         # Compared here, not in SQL: the same value on SQLite and Postgres.
         if _aware(tx.created_at) < _aware(original.created_at):
@@ -331,8 +336,12 @@ def sent_back(db: Session, transfer: Transfer) -> Decimal:
         others = (find_transfer(db, report).sender_tx for report in linked.all())
         if any(other is not None and other.id != original.id for other in others):
             continue
-        total += Decimal(tx.amount)
-    return total.quantize(ZERO)
+        counted.append(tx)
+    return sorted(counted, key=lambda tx: (_aware(tx.created_at), str(tx.id)))
+
+
+def sent_back(db: Session, transfer: Transfer) -> Decimal:
+    return sum((Decimal(tx.amount) for tx in sent_back_payments(db, transfer)), ZERO).quantize(ZERO)
 
 
 def recoverable(db: Session, transfer: Transfer) -> Decimal:

@@ -452,7 +452,12 @@ async def test_detail_view_hides_aml_data_from_support(env):
     await _as(env, "sup", AdminRole.support)
     data = (await env.client.get(f"{BASE}/{report_id}")).json()["data"]
     assert data["hold"] is None and data["hold_id"] is None and data["case_id"] is None
-    for key in ("recoverable_amount", "sent_back_amount", "hold_blocks_voluntary_return"):
+    for key in (
+        "recoverable_amount",
+        "sent_back_amount",
+        "sent_back_payments",
+        "hold_blocks_voluntary_return",
+    ):
         assert key not in data["recall"], key
     assert "disputed_amount" not in data and "earlier_reports" not in data
     listed = (await env.client.get(BASE)).json()["data"]["items"][0]
@@ -1266,6 +1271,30 @@ async def test_a_return_linked_to_another_transfer_does_not_count(env):
     assert data["recall"]["sent_back_amount"] == "0.00"
     assert data["recall"]["reversible"] is True and data["earlier_reports"] == []
     assert (await _decide(env, mine)).status_code == 202
+
+
+@pytest.mark.asyncio
+async def test_an_untied_payment_back_blocks_both_until_an_admin_ties_it(env):
+    """Two mistaken transfers, one sent back: we do not guess which one."""
+    _balance(env, env.b, "3100.00")
+    second_original = await _send(env, env.a, env.b, "1000.00", "k2")
+    first = _report(env)
+    second = _report(env, env.a, second_original)
+    back = await _send(env, env.b, env.a, "1000.00", "k3")
+    _enable(env)
+
+    for report_id in (first, second):
+        assert _err(await _decide(env, report_id)) == ALREADY_RETURNED
+    data = await _detail(env, second)
+    (payment,) = data["recall"]["sent_back_payments"]
+    assert (payment["reference"], payment["amount"]) == (back, "1000.00")
+
+    r = await _decide(env, first, code="returned_by_recipient", return_reference=back)
+    assert r.status_code == 200, r.text
+    data = await _detail(env, second)
+    assert data["recall"]["sent_back_payments"] == []
+    assert data["recall"]["recoverable_amount"] == "1000.00"
+    assert (await _decide(env, second)).status_code == 202
 
 
 @pytest.mark.asyncio

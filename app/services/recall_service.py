@@ -54,7 +54,7 @@ from app.services.recall_eligibility import (
     recipient_funds,
     recoverable,
     reports_on,
-    sent_back,
+    sent_back_payments,
     transfer_holds,
 )
 from app.services.recall_reference import is_return
@@ -233,7 +233,23 @@ def detail(
         covered = min(free, amount) if transfer.recipient_id is not None else Decimal("0.00")
         recall["recoverable_amount"] = str(max(covered, Decimal("0.00")).quantize(Decimal("0.01")))
         recall["hold_blocks_voluntary_return"] = blocks_return
-        recall["sent_back_amount"] = None if transfer.blocked else str(sent_back(db, transfer))
+        back = [] if transfer.blocked else sent_back_payments(db, transfer)
+        recall["sent_back_amount"] = (
+            None
+            if transfer.blocked
+            else str(
+                sum((Decimal(p.amount) for p in back), Decimal("0.00")).quantize(Decimal("0.01"))
+            )
+        )
+        recall["sent_back_payments"] = [
+            {
+                "reference": p.reference,
+                "amount": str(Decimal(p.amount).quantize(Decimal("0.01"))),
+                "status": p.status.value,
+                "created_at": p.created_at.isoformat(),
+            }
+            for p in back
+        ]
         extra["earlier_reports"] = _other_reports(db, report, transfer)
     sender, recipient = _people(db, report, transfer)
     any_hold = db.get(WalletHold, report.hold_id) if decides and report.hold_id else None
