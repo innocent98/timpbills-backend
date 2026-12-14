@@ -55,6 +55,11 @@ class ExecContext:
     # Side effects that must not run unless the approval commits (customer
     # notifications). Run in order after the commit; a failure is logged only.
     after_commit: list = field(default_factory=list)
+    # Forced reversal (AML Task 9): the money service, whose money lock the
+    # caller holds, and what the caller must send once the approval commits.
+    money: Any = None
+    money_lock_user_id: Any = None
+    pending_send: Any = None
 
 
 @dataclass(frozen=True)
@@ -358,7 +363,13 @@ class AdminApprovalService:
     @staticmethod
     def _locked(db: Session, approval_id: UUID) -> AdminApproval:
         approval = (
-            db.query(AdminApproval).filter(AdminApproval.id == approval_id).with_for_update().first()
+            db.query(AdminApproval)
+            .filter(AdminApproval.id == approval_id)
+            .with_for_update()
+            # A caller may already have read the row: the check must see the
+            # status as it is under the lock, not the identity map's copy.
+            .populate_existing()
+            .first()
         )
         if approval is None:
             raise AdminApprovalError("APPROVAL_NOT_FOUND", 404, "Approval request not found.")

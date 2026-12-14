@@ -149,8 +149,23 @@ class TransferReportReason(str, enum.Enum):
 
 
 class TransferReportStatus(str, enum.Enum):
-    open     = "open"
-    resolved = "resolved"
+    open               = "open"
+    investigating      = "investigating"
+    awaiting_recipient = "awaiting_recipient"
+    resolved           = "resolved"
+
+
+class RecallResolution(str, enum.Enum):
+    """How a transfer report was closed (AML Task 9). Only
+    ``forced_reversal`` moves money, and only through a two-person approval."""
+
+    returned_by_recipient   = "returned_by_recipient"
+    no_action               = "no_action"
+    refunded_by_us          = "refunded_by_us"
+    forced_reversal         = "forced_reversal"
+    referred_to_anchor      = "referred_to_anchor"
+    referred_to_authorities = "referred_to_authorities"
+    duplicate               = "duplicate"
 
 
 # ── Business customers (plan 2026-12-10-business-customers, 4.1 and 4.2) ──

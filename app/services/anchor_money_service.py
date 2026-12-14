@@ -82,6 +82,7 @@ from app.services.narration import clean_narration
 from app.services.outbound_limit_service import MIN_TRANSFER, OutboundLimitService
 from app.services.p2p_errors import AccountNotReady, RecipientNotFound
 from app.services.p2p_recipient_service import display_name
+from app.services.recall_reference import RETURN_PREFIX, is_return
 from app.services.transaction_gate import TransactionGate
 from app.services.transaction_service import InvalidStateTransition, TransactionService
 from app.services.wallet_service import (
@@ -975,15 +976,38 @@ class AnchorMoneyService:
         if req is not None:
             req.pay_transaction_id = tx_id
         self._db.commit()
-        row_id = row.id
-        base_ref = row.base_reference
+        return await self.deliver_p2p(
+            row_id=row.id,
+            tx_id=tx_id,
+            tx_ref=tx_ref,
+            base_reference=row.base_reference,
+            source_account_id=src_id,
+            destination_account_id=dst_id,
+            amount=amount,
+            note=note,
+        )
 
+    async def deliver_p2p(
+        self,
+        *,
+        row_id: UUID,
+        tx_id: UUID,
+        tx_ref: str,
+        base_reference: str,
+        source_account_id: str,
+        destination_account_id: str,
+        amount: Decimal,
+        note: str | None,
+    ) -> P2PResult:
+        """Send a committed ``sending`` transfer row once and record the answer.
+        The one send path for a customer transfer and a forced reversal (AML
+        Task 9). The caller holds the debited user's money lock."""
         try:
             result = await send_book_transfer_safely(
                 self._client,
-                base_reference=base_ref,
-                source_account_id=src_id,
-                destination_account_id=dst_id,
+                base_reference=base_reference,
+                source_account_id=source_account_id,
+                destination_account_id=destination_account_id,
                 amount_kobo=_kobo(amount),
                 reason=p2p_reason(tx_ref, note),
                 max_attempts=1,
@@ -1091,6 +1115,14 @@ class AnchorMoneyService:
         ``:in`` make a replay a no-op (``already_applied``). Never credits the
         recipient without the sender debit: ``InsufficientBalance`` rolls back
         and propagates."""
+        returning = is_return(
+            self._db.query(Transaction.reference).filter(Transaction.id == tx_id).scalar()
+        )
+        if returning:
+            # The report row first: the lock order every recall write uses.
+            from app.services.recall_reversal import lock_report_for_return  # noqa: PLC0415
+
+            lock_report_for_return(self._db, tx_id)
         row, tx = self._lock_row_and_tx(row_id, tx_id)
         if row.status in (BookStatus.completed, BookStatus.late_completed):
             self._db.rollback()
@@ -1148,6 +1180,8 @@ class AnchorMoneyService:
             amount=amount,
             meta=recipient_meta,
             counterparty=facts.user_counterparty(sender_id, name=sender_name),
+            # Both legs of a reversal carry the return prefix.
+            reference_prefix=RETURN_PREFIX if returning else "TMPI",
         )
         in_payment = self._add_payment(got.id, key_in)
         self._wallet.credit(
@@ -1189,6 +1223,10 @@ class AnchorMoneyService:
         request_id = tx_meta.get("request_id")
         if request_id:
             self._mark_request_paid(UUID(request_id), tx.id, tx.user_id, recipient_id, closed)
+        if returning:
+            from app.services.recall_reversal import complete_reversal  # noqa: PLC0415
+
+            complete_reversal(self._db, tx.id, self._now())
         self._db.commit()
         return SettleOutcome.completed
 
@@ -1276,6 +1314,11 @@ class AnchorMoneyService:
             got = self._db.get(Transaction, recipient_tx_id)
             if sent is None or got is None:
                 return
+            if is_return(sent.reference):
+                from app.services.recall_reversal import notify_return  # noqa: PLC0415
+
+                notify_return(self._db, sender_tx_id, recipient_tx_id)
+                return
             sent_meta: dict[str, Any] = dict(sent.meta or {})
             got_meta: dict[str, Any] = dict(got.meta or {})
             amount = Decimal(sent.amount)
@@ -1361,6 +1404,12 @@ class AnchorMoneyService:
                 log.error("anchor_mirror_debit_short row=%s", claim.row_id)
                 return self._defer(claim.row_id, "mirror_short", _UNKNOWN_BACKOFF)
         return self._defer(claim.row_id, "race_lost", _UNKNOWN_BACKOFF)
+
+    async def book_attempt_status(self, base_reference: str, attempt: int | None) -> str | None:
+        """Anchor's status for one attempt of a book row, ``None`` when Anchor
+        has no record of it. Lookup only."""
+        found = await self._client.get_transfer_by_reference(f"{base_reference}-a{attempt or 1}")
+        return found.status if found is not None else None
 
     async def revisit_failed_transfer(self, row_id: UUID, now: datetime) -> SettleOutcome | None:
         """M4 for P2P: a transfer the sweep closed as not sent can still land at

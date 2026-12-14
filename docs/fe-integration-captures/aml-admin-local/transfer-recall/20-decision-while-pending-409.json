@@ -1,0 +1,26 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/transfer-reports/edcff61c-cf52-4e2e-8265-aa20afe64246/decision",
+    "headers": {
+      "X-CSRF-Token": "<csrf-token>"
+    },
+    "body": {
+      "resolution_code": "no_action",
+      "note": "change of mind"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "RECALL_APPROVAL_PENDING",
+        "message": "A reversal is waiting for approval. Reject it first.",
+        "details": null
+      },
+      "request_id": "e3f9562f975b4874a8db06ebec0cd848"
+    }
+  }
+}

@@ -131,3 +131,74 @@ async def test_admin_resolve_sets_status_and_note(admin_ctx, login_admin):
     )
     assert missing.status_code == 404
     assert missing.json()["error"]["code"] == "REPORT_NOT_FOUND"
+
+
+@pytest.mark.asyncio
+async def test_recall_routes_require_admin(admin_ctx):
+    client, _, _ = admin_ctx
+    one = f"{LIST}/00000000-0000-0000-0000-000000000000"
+    assert (await client.get(one)).status_code == 401
+    for path in ("status", "contact-recipient", "hold", "decision"):
+        assert (await client.post(f"{one}/{path}", json={})).status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_list_keeps_its_keys_and_adds_the_recall_ones(admin_ctx, login_admin):
+    client, db, _ = admin_ctx
+    _, _, r1, _r2 = _seed(db)
+    await login_admin()
+    item = (await client.get(LIST, params={"status": "open"})).json()["data"]["items"][0]
+    assert {
+        "id",
+        "status",
+        "reason",
+        "note",
+        "reporter_user_id",
+        "counterparty_user_id",
+        "transaction_reference",
+        "money_request_id",
+        "created_at",
+        "resolved_at",
+        "resolved_by",
+        "resolution_note",
+        "assigned_to",
+        "sla_due_at",
+        "sla_overdue",
+        "first_response_at",
+        "resolution_code",
+        "disputed_amount",
+        "hold_id",
+        "case_id",
+    } == set(item)
+    # Seeded without a due time: never overdue.
+    assert item["sla_overdue"] is False and item["sla_due_at"] is None
+    for status in ("open", "investigating", "awaiting_recipient", "resolved"):
+        r = await client.get(LIST, params={"status": status})
+        assert r.status_code == 200, status
+        assert all(i["status"] == status for i in r.json()["data"]["items"])
+
+
+@pytest.mark.asyncio
+async def test_detail_of_a_report_without_a_person_transfer(admin_ctx, login_admin):
+    client, db, _ = admin_ctx
+    a, b, r1, r2 = _seed(db)
+    await login_admin()
+    data = (await client.get(f"{LIST}/{r1.id}")).json()["data"]
+    assert data["transfer"]["reference"] == "TX-A"
+    assert data["recall"]["reversible"] is False
+    assert data["recall"]["blocked_reason"] == "not_a_person_transfer"
+    assert data["recall"]["message"] and data["hold"] is None
+    assert data["sender"]["id"] == str(a.id) and data["recipient"] is None
+    assert data["reversal"] == {
+        "state": "none",
+        "reference": None,
+        "amount": None,
+        "failure_code": None,
+        "approval_id": None,
+    }
+    unpaid = (await client.get(f"{LIST}/{r2.id}")).json()["data"]
+    assert unpaid["recall"]["blocked_reason"] == "no_money_moved"
+    assert unpaid["transfer"] is None
+    assert unpaid["sender"]["id"] == str(b.id) and unpaid["recipient"]["id"] == str(a.id)
+    r = await client.get(f"{LIST}/not-a-uuid")
+    assert r.status_code == 404 and r.json()["error"]["code"] == "REPORT_NOT_FOUND"

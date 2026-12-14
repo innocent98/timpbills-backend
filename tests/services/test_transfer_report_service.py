@@ -195,7 +195,7 @@ def test_a_broken_ops_channel_never_breaks_the_report(db_session, pair, ops_inbo
     def boom(**_):
         raise RuntimeError("broker down")
 
-    monkeypatch.setattr(ops_tasks.send_ops_email, "delay", boom)
+    monkeypatch.setattr(ops_tasks.send_compliance_email, "delay", boom)
     report = TransferReportService(db_session).report_transaction(
         pair[0], "TX-A", TransferReportReason.suspicious, None
     )

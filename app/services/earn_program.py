@@ -50,6 +50,7 @@ from app.db.models.transaction import Transaction
 from app.db.models.user import User
 from app.services.app_setting_service import AppSettingService
 from app.services.earn_service import EarnService
+from app.services.recall_reference import is_return, not_return
 
 _LAGOS = ZoneInfo("Africa/Lagos")
 _ZERO = Decimal("0")
@@ -153,7 +154,10 @@ def is_transfer_to_someone_else(
     another BVN), or a bank transfer to an account that does not carry the
     user's own name. With ``not_to`` (the referrer), a transfer to that person
     does not count either, so a referrer and a friend cannot pass the same
-    money back and forth to qualify a referral."""
+    money back and forth to qualify a referral. A forced reversal (AML Task 9)
+    is not a transfer the user made."""
+    if is_return(tx.reference):
+        return False
     if tx.type is TransactionType.p2p_sent:
         other = _counterparty(db, tx)
         return other is not None and other != user.id and (not_to is None or other != not_to.id)
@@ -201,6 +205,7 @@ class EarnProgram:
                 Transaction.amount >= self.task_min_transfer(),
                 Transaction.created_at >= start,
                 Transaction.created_at < end,
+                not_return(Transaction.reference),
             )
             .all()
         )
@@ -411,6 +416,8 @@ class EarnProgram:
                 Transaction.status == TransactionStatus.success,
                 Transaction.amount >= min_amount,
                 Transaction.created_at <= settled_before,
+                # So a return never fills the batch with rows that cannot qualify.
+                not_return(Transaction.reference),
             )
             .exists()
         )

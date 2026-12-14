@@ -1,0 +1,55 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/approvals/80fdee06-c953-4748-afd9-d05767cfe071/approve",
+    "headers": {
+      "X-CSRF-Token": "<csrf-token>"
+    },
+    "body": {
+      "reason": "Checked"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "80fdee06-c953-4748-afd9-d05767cfe071",
+        "action_type": "recall.forced_reversal",
+        "summary": {
+          "report_id": "edcff61c-cf52-4e2e-8265-aa20afe64246",
+          "amount": "5000.00",
+          "original_reference": "202612141620TMPT5128e5HKDQ7DXPQM"
+        },
+        "redacted": false,
+        "status": "executed",
+        "reason": "Recipient agreed on a call",
+        "requested_by": {
+          "id": "0c5e962e-3e5f-44f5-9831-5d76b83b42d5",
+          "email": "comp@recall.example.com",
+          "full_name": "Comp Capture"
+        },
+        "requested_at": "2026-12-14T15:20:06.880185+00:00",
+        "expires_at": "2026-12-15T15:20:06.880185+00:00",
+        "decided_by": {
+          "id": "e4decbe2-f09f-41da-af70-500667208ebd",
+          "email": "boss@recall.example.com",
+          "full_name": "Boss Capture"
+        },
+        "decided_at": "2026-12-14T15:20:06.998926+00:00",
+        "decision_reason": "Checked",
+        "self_approved": false,
+        "executed_at": "2026-12-14T15:20:06.998926+00:00",
+        "you_can_approve": false,
+        "you_can_reject": false,
+        "reversal": {
+          "state": "completed",
+          "reference": "202612141620TMRV08e94e1SBND3B8T2",
+          "failure_code": null
+        }
+      },
+      "error": null,
+      "request_id": "b0514d762e624fefa2807fb2170295c8"
+    }
+  }
+}

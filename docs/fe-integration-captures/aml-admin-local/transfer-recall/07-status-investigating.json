@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/transfer-reports/edcff61c-cf52-4e2e-8265-aa20afe64246/status",
+    "headers": {
+      "X-CSRF-Token": "<csrf-token>"
+    },
+    "body": {
+      "status": "investigating",
+      "note": "Called the sender"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "edcff61c-cf52-4e2e-8265-aa20afe64246",
+        "status": "investigating",
+        "reason": "wrong_person",
+        "note": "I picked the wrong contact",
+        "reporter_user_id": "5128e5a5-6225-4b59-91b3-8873d366a5f2",
+        "counterparty_user_id": "08e94ed3-a363-4b23-ad68-cdb97ef299d4",
+        "transaction_reference": "202612141620TMPT5128e5HKDQ7DXPQM",
+        "money_request_id": null,
+        "created_at": "2026-12-14T15:20:06.625756+00:00",
+        "resolved_at": null,
+        "resolved_by": null,
+        "resolution_note": null,
+        "assigned_to": null,
+        "sla_due_at": "2026-12-15T11:20:06.624995+00:00",
+        "sla_overdue": false,
+        "first_response_at": "2026-12-14T15:20:06.738545+00:00",
+        "resolution_code": null,
+        "hold_id": null,
+        "case_id": null,
+        "disputed_amount": null
+      },
+      "error": null,
+      "request_id": "9f3903f1283a4f0dbbdf92189518176e"
+    }
+  }
+}
