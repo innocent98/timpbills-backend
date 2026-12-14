@@ -1,0 +1,53 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/aml/watchlist",
+    "body": {
+      "kind": "account",
+      "value": "0000012345",
+      "list_type": "law_enforcement",
+      "note": "Account named in a police letter",
+      "subject": "Police letter ref 0001 (placeholder)",
+      "reason": "Police letter received today"
+    }
+  },
+  "response": {
+    "status": 202,
+    "body": {
+      "success": true,
+      "data": {
+        "approval_required": true,
+        "approval": {
+          "id": "f429e7cb-80f3-4459-9ffa-326ce93969d5",
+          "action_type": "watchlist.add",
+          "summary": {
+            "kind": "account",
+            "display": "••••••2345",
+            "list_type": "law_enforcement",
+            "subject": "Police letter ref 0001 (placeholder)",
+            "expires_at": null
+          },
+          "redacted": false,
+          "status": "pending",
+          "reason": "Police letter received today",
+          "requested_by": {
+            "id": "e0b097f2-098f-45f2-8945-242336e9c357",
+            "email": "compliance@screening.example.com",
+            "full_name": "Compliance Capture"
+          },
+          "requested_at": "2026-12-11T12:47:55.858460+00:00",
+          "expires_at": "2026-12-12T12:47:55.858460+00:00",
+          "decided_by": null,
+          "decided_at": null,
+          "decision_reason": null,
+          "self_approved": false,
+          "executed_at": null,
+          "you_can_approve": false,
+          "you_can_reject": true
+        }
+      },
+      "error": null,
+      "request_id": "6da6a250ebf74dfe814ea23c83484492"
+    }
+  }
+}

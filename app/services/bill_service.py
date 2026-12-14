@@ -1746,6 +1746,8 @@ class BillService:
         TransactionGate(self._db).enforce(
             user_id=user_id, rail=tx_type.value, amount=amount,
             counterparty_key=facts.bill_key(tx_type, meta),
+            # The watch list matches a listed phone on airtime and data.
+            counterparty_phone=(meta or {}).get("phone"),
         )
 
         # 1. Create the tx (pending). Commits immediately. ``amount`` is the
