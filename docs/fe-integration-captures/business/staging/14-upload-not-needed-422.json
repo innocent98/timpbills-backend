@@ -1,0 +1,29 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/businesses/6962443e-8d85-477e-b627-83f0c266453e/documents",
+    "multipart": {
+      "doc_type": "FORM_CAC_7"
+    },
+    "file": "a.pdf"
+  },
+  "status": 422,
+  "response": {
+    "success": false,
+    "data": null,
+    "error": {
+      "code": "DOCUMENT_TYPE_NOT_ALLOWED",
+      "message": "This document is not needed for your business.",
+      "details": {
+        "allowed": [
+          "CERTIFICATE_OF_BUSINESS_NAME",
+          "FORM_CAC_BN_1",
+          "BN_NUMBER",
+          "TIN",
+          "PROOF_OF_ADDRESS"
+        ]
+      }
+    },
+    "request_id": "c9fede3041bd445ea3ac64434561bfdb"
+  }
+}

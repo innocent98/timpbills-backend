@@ -1,0 +1,15 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/businesses/6962443e-8d85-477e-b627-83f0c266453e/officers/e4c26710-4e4d-4e8e-8e40-4ee79c57d9dd"
+  },
+  "status": 200,
+  "response": {
+    "success": true,
+    "data": {
+      "removed": true
+    },
+    "error": null,
+    "request_id": "3bc4e3315a0a477e91928f7466c188ee"
+  }
+}

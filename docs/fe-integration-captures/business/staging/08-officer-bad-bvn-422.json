@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/businesses/6962443e-8d85-477e-b627-83f0c266453e/officers",
+    "body": {
+      "is_director": true,
+      "first_name": "<first_name>",
+      "last_name": "<last_name>",
+      "date_of_birth": "<date_of_birth>",
+      "bvn": "<bvn>",
+      "id_type": "PASSPORT",
+      "id_number": "A00000078",
+      "title": "Director"
+    }
+  },
+  "status": 422,
+  "response": {
+    "success": false,
+    "data": null,
+    "error": {
+      "code": "VALIDATION_ERROR",
+      "message": "Validation failed",
+      "details": [
+        {
+          "type": "string_pattern_mismatch",
+          "loc": [
+            "body",
+            "bvn"
+          ],
+          "msg": "String should match pattern '^\\d{11}$'",
+          "ctx": {
+            "pattern": "^\\d{11}$"
+          }
+        }
+      ]
+    },
+    "request_id": "879ea7e4b20a4dc9a5cc45f67445c4b2"
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/businesses",
+    "body": {
+      "legal_name": "Another Placeholder",
+      "registration_type": "Business_Name",
+      "registration_number": "BN7654321",
+      "date_of_registration": "2020-01-15",
+      "industry": "commerce_physical_goods",
+      "description": "Sells household goods in Ikeja",
+      "email_general": "hello@placeholder.example",
+      "email_support": "help@placeholder.example",
+      "email_dispute": "disputes@placeholder.example",
+      "phone": "<phone>",
+      "registered_address": {
+        "address_line1": "1 Placeholder Road",
+        "city": "Ikeja",
+        "state": "Lagos"
+      },
+      "operating_address": {
+        "address_line1": "1 Placeholder Road",
+        "city": "Ikeja",
+        "state": "Lagos"
+      },
+      "expected_monthly_volume": "under_1m"
+    }
+  },
+  "status": 409,
+  "response": {
+    "success": false,
+    "data": null,
+    "error": {
+      "code": "BUSINESS_EXISTS",
+      "message": "You already have a business profile.",
+      "details": null
+    },
+    "request_id": "7e4ded8a08874373b9b11368d0b613ca"
+  }
+}

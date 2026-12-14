@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/businesses/6962443e-8d85-477e-b627-83f0c266453e/documents",
+    "multipart": {
+      "doc_type": "BN_NUMBER",
+      "text_value": "BN1234567"
+    },
+    "file": null
+  },
+  "status": 201,
+  "response": {
+    "success": true,
+    "data": {
+      "document": {
+        "id": "48c6a41e-a2de-4c24-b463-465430c3e033",
+        "doc_type": "BN_NUMBER",
+        "status": "uploaded",
+        "text_value": "BN1234567",
+        "mime": null,
+        "size_bytes": null,
+        "uploaded_at": "2026-12-14T22:41:44.898925+00:00"
+      }
+    },
+    "error": null,
+    "request_id": "b714fd1357c84ee5bf9c3a6c0c8e6499"
+  }
+}

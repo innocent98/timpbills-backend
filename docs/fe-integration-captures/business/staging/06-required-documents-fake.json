@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/businesses/6962443e-8d85-477e-b627-83f0c266453e/required-documents"
+  },
+  "status": 200,
+  "response": {
+    "success": true,
+    "data": {
+      "required_documents": [
+        {
+          "doc_type": "CERTIFICATE_OF_BUSINESS_NAME",
+          "description": "Certificate of registration of business name",
+          "input": "file",
+          "uploaded": false
+        },
+        {
+          "doc_type": "FORM_CAC_BN_1",
+          "description": "Application for registration of business name",
+          "input": "file",
+          "uploaded": false
+        },
+        {
+          "doc_type": "BN_NUMBER",
+          "description": "Business name registration number",
+          "input": "text",
+          "uploaded": false
+        },
+        {
+          "doc_type": "TIN",
+          "description": "Tax identification number",
+          "input": "text",
+          "uploaded": false
+        },
+        {
+          "doc_type": "PROOF_OF_ADDRESS",
+          "description": "Proof of business address",
+          "input": "file",
+          "uploaded": false
+        }
+      ]
+    },
+    "error": null,
+    "request_id": "25f0c0f3d9864df0974f5c64b68f9e0e"
+  }
+}

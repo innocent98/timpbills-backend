@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/businesses/6962443e-8d85-477e-b627-83f0c266453e/documents",
+    "multipart": {
+      "doc_type": "BN_NUMBER",
+      "text_value": "BN 12/34"
+    },
+    "file": null
+  },
+  "status": 422,
+  "response": {
+    "success": false,
+    "data": null,
+    "error": {
+      "code": "DOCUMENT_TEXT_INVALID",
+      "message": "Check the number and try again.",
+      "details": null
+    },
+    "request_id": "f1e8aba666bd4c64af38bf641f775b42"
+  }
+}

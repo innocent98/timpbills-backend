@@ -1,0 +1,111 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/businesses/me"
+  },
+  "status": 200,
+  "response": {
+    "success": true,
+    "data": {
+      "business": {
+        "id": "6962443e-8d85-477e-b627-83f0c266453e",
+        "status": "draft",
+        "legal_name": "Placeholder Staging Traders",
+        "trading_name": null,
+        "registration_type": "Business_Name",
+        "registration_number": "BN1234567",
+        "date_of_registration": "2020-01-15",
+        "industry": "commerce_physical_goods",
+        "description": "Sells household goods in Ikeja",
+        "website": null,
+        "email_general": "hello@placeholder.example",
+        "email_support": "help@placeholder.example",
+        "email_dispute": "disputes@placeholder.example",
+        "phone": "<phone>",
+        "registered_address": {
+          "city": "Ikeja",
+          "state": "Lagos",
+          "country": "NG",
+          "postal_code": null,
+          "address_line1": "1 Placeholder Road",
+          "address_line2": null
+        },
+        "operating_address": {
+          "city": "Ikeja",
+          "state": "Lagos",
+          "country": "NG",
+          "postal_code": null,
+          "address_line1": "1 Placeholder Road",
+          "address_line2": null
+        },
+        "expected_monthly_volume": "under_1m",
+        "officers": [],
+        "documents": [
+          {
+            "id": "48c6a41e-a2de-4c24-b463-465430c3e033",
+            "doc_type": "BN_NUMBER",
+            "status": "uploaded",
+            "text_value": "BN1234567",
+            "mime": null,
+            "size_bytes": null,
+            "uploaded_at": "2026-12-14T22:41:44.898925+00:00"
+          },
+          {
+            "id": "2e9e054c-4e7b-49ac-bd8e-ce44a6bdc729",
+            "doc_type": "CERTIFICATE_OF_BUSINESS_NAME",
+            "status": "uploaded",
+            "text_value": null,
+            "mime": "application/pdf",
+            "size_bytes": 45,
+            "uploaded_at": "2026-12-14T22:41:45.411925+00:00"
+          }
+        ],
+        "required_documents": [
+          "CERTIFICATE_OF_BUSINESS_NAME",
+          "FORM_CAC_BN_1",
+          "BN_NUMBER",
+          "TIN",
+          "PROOF_OF_ADDRESS"
+        ],
+        "missing": [
+          {
+            "code": "PROPRIETOR_REQUIRED",
+            "message": "Add the owner of the business name."
+          },
+          {
+            "code": "OWNER_NOT_LISTED",
+            "message": "Add yourself as a director or an owner."
+          },
+          {
+            "code": "OWNERSHIP_INCOMPLETE",
+            "message": "List everyone who owns 5% or more of the business.",
+            "threshold": 5,
+            "unlisted_percent": "100.00"
+          },
+          {
+            "code": "DOCUMENT_MISSING",
+            "message": "Upload this document.",
+            "doc_type": "FORM_CAC_BN_1"
+          },
+          {
+            "code": "DOCUMENT_MISSING",
+            "message": "Upload this document.",
+            "doc_type": "TIN"
+          },
+          {
+            "code": "DOCUMENT_MISSING",
+            "message": "Upload this document.",
+            "doc_type": "PROOF_OF_ADDRESS"
+          }
+        ],
+        "review_reasons": [],
+        "can_edit": true,
+        "can_submit": false,
+        "created_at": "2026-12-14T22:40:23.596957+00:00",
+        "updated_at": "2026-12-14T22:40:23.596974+00:00"
+      }
+    },
+    "error": null,
+    "request_id": "91ebdd88b9dc482e9f906819952bf4ff"
+  }
+}

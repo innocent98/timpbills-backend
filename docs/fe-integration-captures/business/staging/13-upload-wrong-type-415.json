@@ -1,0 +1,21 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/businesses/6962443e-8d85-477e-b627-83f0c266453e/documents",
+    "multipart": {
+      "doc_type": "PROOF_OF_ADDRESS"
+    },
+    "file": "note.pdf"
+  },
+  "status": 415,
+  "response": {
+    "success": false,
+    "data": null,
+    "error": {
+      "code": "DOCUMENT_WRONG_TYPE",
+      "message": "Upload a PDF, PNG or JPG file.",
+      "details": null
+    },
+    "request_id": "f15149c0927b414c860f4078cd280b32"
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/businesses/6962443e-8d85-477e-b627-83f0c266453e/officers",
+    "body": {
+      "is_director": true,
+      "first_name": "<first_name>",
+      "last_name": "<last_name>",
+      "date_of_birth": "<date_of_birth>",
+      "bvn": "<bvn>",
+      "id_type": "PASSPORT",
+      "id_number": "A00000078",
+      "title": "Director"
+    }
+  },
+  "status": 201,
+  "response": {
+    "success": true,
+    "data": {
+      "officer": {
+        "id": "e4c26710-4e4d-4e8e-8e40-4ee79c57d9dd",
+        "is_self": false,
+        "is_director": true,
+        "is_owner": false,
+        "first_name": "<first_name>",
+        "middle_name": null,
+        "last_name": "<last_name>",
+        "date_of_birth": "<date_of_birth>",
+        "nationality": "NG",
+        "title": "Director",
+        "email": null,
+        "phone": null,
+        "address": null,
+        "percentage_owned": null,
+        "bvn": "<bvn>",
+        "id_type": "PASSPORT",
+        "id_number": "****0078",
+        "nin": null,
+        "details_status": "ok"
+      }
+    },
+    "error": null,
+    "request_id": "ca81a610c73b467fac4379107cbe365a"
+  }
+}
