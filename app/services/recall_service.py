@@ -27,6 +27,7 @@ from app.db.models._enums import (
 )
 from app.db.models.admin_note import AdminNote
 from app.db.models.admin_user import AdminUser
+from app.db.models.aml_case import AmlCase
 from app.db.models.anchor_book_transfer import AnchorBookTransfer
 from app.db.models.money_request import MoneyRequest
 from app.db.models.transaction import Transaction
@@ -248,6 +249,8 @@ def set_status(
     before = {"status": report.status.value}
     report.status = status
     if case_id is not None:
+        if db.get(AmlCase, case_id) is None:
+            raise _refuse("CASE_NOT_FOUND", "Case not found", 404)
         report.case_id = case_id
     report.first_response_at = report.first_response_at or now
     note = (note or "").strip()

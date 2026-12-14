@@ -30,6 +30,7 @@ from app.db.models.admin_approval import AdminApproval
 from app.db.models.admin_audit_log import AdminAuditLog
 from app.db.models.admin_note import AdminNote
 from app.db.models.admin_user import AdminRole, AdminUser
+from app.db.models.aml_case import AmlCase
 from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
 from app.db.models.anchor_book_transfer import AnchorBookTransfer
 from app.db.models.app_setting import AppSetting
@@ -351,7 +352,21 @@ async def test_status_records_note_assignee_and_keeps_case_for_compliance(env):
     report_id = _report(env)
     await _as(env, "sup", AdminRole.support)
     headers = await _as(env)
-    case_id = str(uuid4())
+    case = AmlCase(
+        id=uuid4(),
+        case_number="CASE-2026-0001",
+        user_id=env.db.query(User.id).limit(1).scalar(),
+        source="transfer_report",
+    )
+    env.db.add(case)
+    env.db.commit()
+    case_id = str(case.id)
+    r = await env.client.post(
+        f"{BASE}/{report_id}/status",
+        json={"status": "investigating", "case_id": str(uuid4())},
+        headers=headers,
+    )
+    assert _err(r)[:2] == (404, "CASE_NOT_FOUND")
     r = await env.client.post(
         f"{BASE}/{report_id}/status",
         json={
