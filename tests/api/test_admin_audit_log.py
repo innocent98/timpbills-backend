@@ -538,10 +538,20 @@ def _case_user_risk(db):
                                                           "reason": "PEP relative found"}
 
 
+def _case_str_filed(db):
+    from datetime import UTC, datetime
+
+    case = _open_case(db)
+    case.suspicion_formed_at = datetime.now(UTC)
+    db.commit()
+    return f"{API}/aml/cases/{case.id}/str-filed", {"str_reference": "GOAML-TEST-1"}
+
+
 WRITE_CASES = {
     ("PUT", "/api/v1/admin/aml/rules/{code}"): ("approval.requested", _case_aml_rule_change),
     ("PATCH", "/api/v1/admin/aml/alerts/{alert_id}"): (
         "aml.alert.update", _case_aml_alert_update),
+    ("POST", "/api/v1/admin/aml/cases/{case_id}/str-filed"): ("case.str_filed", _case_str_filed),
     ("POST", "/api/v1/admin/aml/cases"): ("case.open", _case_case_open),
     ("POST", "/api/v1/admin/aml/alerts/{alert_id}/to-case"): ("case.open", _case_alert_to_case),
     ("PATCH", "/api/v1/admin/aml/cases/{case_id}"): ("case.update", _case_case_patch),
