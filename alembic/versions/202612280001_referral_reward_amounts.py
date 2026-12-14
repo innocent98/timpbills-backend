@@ -1,7 +1,7 @@
 """referrals keep the amount each side was paid
 
 Revision ID: 202612280001
-Revises: 202612260002
+Revises: 202612270001
 Create Date: 2026-12-28 00:01:00.000000
 
 Referral rewards become admin editable. Without the paid amount on the row, a
@@ -15,7 +15,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "202612280001"
-down_revision = "202612260002"
+down_revision = "202612270001"
 branch_labels = None
 depends_on = None
 

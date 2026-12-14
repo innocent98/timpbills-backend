@@ -28,6 +28,7 @@ from tests.api.test_admin_anchor_drifts import _drift
 from tests.api.test_admin_anchor_drifts import _user as _drift_user
 from tests.api.test_admin_cards import seed_card, seed_report
 from tests.api.test_admin_refunds import _seed_failed_bill_tx, _seed_target_user
+from tests.services.test_earn_program import _seed_rules
 from tests.api.test_admin_transfer_reports import _seed as _seed_reports
 
 API = "/api/v1/admin"
@@ -140,6 +141,12 @@ def _case_approval_approve(db):
 def _case_approval_reject(db):
     a = _pending_setting_request(db)
     return f"{API}/approvals/{a.id}/reject", {"reason": "not now"}
+
+
+def _case_cashback_change(db):
+    _seed_rules(db)
+    db.commit()
+    return f"{API}/rewards/cashback/airtime", {"rate": "1.5", "reason": "lower it"}
 
 
 def _case_setting_put(db):
@@ -550,6 +557,8 @@ WRITE_CASES = {
     ("POST", "/api/v1/admin/approvals/{approval_id}/reject"): (
         "approval.rejected", _case_approval_reject),
     ("PUT", "/api/v1/admin/settings/{key}"): ("approval.requested", _case_setting_put),
+    ("PUT", "/api/v1/admin/rewards/cashback/{service_key}"): (
+        "approval.requested", _case_cashback_change),
     ("POST", "/api/v1/admin/refunds/{reference}/trigger"): ("refund.trigger", _case_refund),
     ("POST", "/api/v1/admin/users/{user_id}/resend-verification-email"): (
         "user.resend_verification", _case_resend),
