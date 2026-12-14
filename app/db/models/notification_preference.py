@@ -7,6 +7,7 @@ ON DELETE CASCADE FK back to ``users``). Defaults follow spec §3.2:
 * ``referral_updates``      — opt-in  (default ``True``)
 * ``email_notifications``   — opt-in  (default ``True``)
 * ``promotions``            — opt-out (default ``False``)
+* ``announcements``         — opt-in  (default ``True``)
 
 The underlying table was created by migration ``202605201200``. This file is
 the ORM mirror; column types/defaults must stay aligned with that migration.
@@ -44,5 +45,7 @@ class NotificationPreference(TimestampMixin, Base):
     referral_updates = Column(Boolean, nullable=False, default=True)
     promotions = Column(Boolean, nullable=False, default=False)
     email_notifications = Column(Boolean, nullable=False, default=True)
+    # Admin broadcasts about new services, outages and policy (push only).
+    announcements = Column(Boolean, nullable=False, default=True, server_default="true")
 
     user = relationship("User", back_populates="notification_preference")

@@ -1,0 +1,26 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_bank_suggest.py. Not a staging or live capture: the fake names any account at any bank. Tokens, signed refs and seeded identity data are replaced by placeholders. A user with no active Timpbills bank account yet.",
+  "request": {
+    "method": "POST",
+    "path": "/transfers/bank/suggest",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": {
+      "account_number": "8012345678"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "ACCOUNT_NOT_READY",
+        "message": "Sending is not available on your account yet.",
+        "details": null
+      },
+      "request_id": "aae8a4c3d0f84ecca9b5b51c8a891b6b"
+    }
+  }
+}

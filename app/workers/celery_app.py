@@ -31,6 +31,7 @@ celery_app = Celery(
         "app.workers.tasks.business_tasks",
         "app.workers.tasks.card_tasks",
         "app.workers.tasks.pocket_tasks",
+        "app.workers.tasks.broadcast_tasks",
     ],
 )
 
@@ -41,6 +42,10 @@ celery_app.conf.update(
     timezone="UTC",
     enable_utc=True,
     task_track_started=True,
+    # Broadcasts to every user run on their own queue with their own worker
+    # (broadcast-worker in the compose files), so they never delay receipts or
+    # money jobs on the default queue.
+    task_routes={"app.workers.tasks.broadcast_tasks.*": {"queue": "broadcasts"}},
 )
 # Eager mode lives in tests/conftest.py — the Celery module is
 # imported before the autouse fixture can flip FORCE_FAKE_PROVIDERS,
@@ -50,6 +55,13 @@ celery_app.conf.update(
 # "clever" and the one place that toggles eager behavior obvious.
 
 celery_app.conf.beat_schedule = {
+    # Due broadcasts, one batch at a time. ``expires`` stops ticks piling up
+    # behind a long run.
+    "run-broadcasts-every-min": {
+        "task": "app.workers.tasks.broadcast_tasks.run_broadcasts",
+        "schedule": crontab(minute="*"),
+        "options": {"expires": 55},
+    },
     # Business Task B4: read Anchor's KYB status for businesses waiting on it
     # (the fake sends no webhooks; a lost webhook is caught here too).
     "sweep-business-kyb": {

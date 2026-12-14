@@ -54,6 +54,9 @@ ALL_PERMISSIONS: frozenset[str] = frozenset({
     "business.approve_pep",       # approve a business with a PEP officer directly
     "business.approve_pep.request",  # ask a second person to approve a PEP business
     "business.approve_pep.approve",
+    # Broadcast notifications (spec 2026-12-14): super admins only.
+    "broadcasts.manage",          # compose, test, submit, cancel
+    "broadcasts.approve",
 })
 
 _S, _C, _U, _F = AdminRole.superadmin, AdminRole.compliance, AdminRole.support, AdminRole.finance
@@ -73,6 +76,7 @@ PERMISSIONS: dict[AdminRole, frozenset[str]] = {
         "approvals.break_glass",
         "business.view", "business.review", "business.approve", "business.approve_pep",
         "business.approve_pep.approve",
+        "broadcasts.manage", "broadcasts.approve",
     }),
     _C: frozenset({
         "users.view", "users.restrict", "users.reactivate.request", "users.reactivate.approve",

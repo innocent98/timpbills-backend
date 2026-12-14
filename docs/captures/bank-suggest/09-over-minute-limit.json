@@ -1,0 +1,26 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_bank_suggest.py. Not a staging or live capture: the fake names any account at any bank. Tokens, signed refs and seeded identity data are replaced by placeholders. Sixth counted call in the minute.",
+  "request": {
+    "method": "POST",
+    "path": "/transfers/bank/suggest",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": {
+      "account_number": "0000014579"
+    }
+  },
+  "response": {
+    "status": 429,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "LOOKUP_LIMIT",
+        "message": "Too many searches. Please try again later.",
+        "details": null
+      },
+      "request_id": "c4f2a43359204f07aff95fd8fe792544"
+    }
+  }
+}

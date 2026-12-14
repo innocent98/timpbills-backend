@@ -402,6 +402,41 @@ def _case_screening_resolve(db):
     return f"{API}/aml/screening/{r.id}/resolve", {"resolution": "false_positive",
                                                    "note": "other person"}
 
+def _broadcast_draft(db):
+    from app.db.models.broadcast import Broadcast
+
+    admin = db.query(AdminUser).filter_by(email="ops@x.com").one()
+    b = Broadcast(type="announcement", title="New cards", body="Cards are here.",
+                  created_by=admin.id)
+    db.add(b)
+    db.commit()
+    return f"{API}/broadcasts/{b.id}"
+
+
+def _case_broadcast_create(db):
+    return f"{API}/broadcasts", {"type": "announcement", "title": "New cards",
+                                 "body": "Cards are here."}
+
+
+def _case_broadcast_update(db):
+    return _broadcast_draft(db), {"body": "Make a card in the app."}
+
+
+def _case_broadcast_test(db):
+    from app.db.models.user import KycLevel, User
+
+    db.add(User(email="ops@x.com", phone="+2348000009999", full_name="Ops", password_hash="x",
+                email_verified=True, kyc_level=KycLevel.tier_0))
+    return f"{_broadcast_draft(db)}/test", None
+
+
+def _case_broadcast_submit(db):
+    return f"{_broadcast_draft(db)}/submit", {"reason": "launch day"}
+
+
+def _case_broadcast_cancel(db):
+    return f"{_broadcast_draft(db)}/cancel", {"reason": "plans changed"}
+
 
 def _open_case(db):
     from app.services.aml.case_service import CaseService
@@ -470,6 +505,15 @@ def _case_str_filed(db):
 
 
 WRITE_CASES = {
+    ("POST", "/api/v1/admin/broadcasts"): ("broadcast.created", _case_broadcast_create),
+    ("PATCH", "/api/v1/admin/broadcasts/{broadcast_id}"): (
+        "broadcast.updated", _case_broadcast_update),
+    ("POST", "/api/v1/admin/broadcasts/{broadcast_id}/test"): (
+        "broadcast.tested", _case_broadcast_test),
+    ("POST", "/api/v1/admin/broadcasts/{broadcast_id}/submit"): (
+        "approval.requested", _case_broadcast_submit),
+    ("POST", "/api/v1/admin/broadcasts/{broadcast_id}/cancel"): (
+        "broadcast.cancelled", _case_broadcast_cancel),
     ("PUT", "/api/v1/admin/aml/rules/{code}"): ("approval.requested", _case_aml_rule_change),
     ("PATCH", "/api/v1/admin/aml/alerts/{alert_id}"): (
         "aml.alert.update", _case_aml_alert_update),

@@ -1,0 +1,26 @@
+{
+  "_note": "Captured from the running app (local uvicorn and Celery worker, scratch DB, FAKE push) by scripts/capture_broadcasts.py. Not a staging or live capture.",
+  "request": {
+    "method": "POST",
+    "path": "/admin/broadcasts/PLACEHOLDER-ID-1/cancel",
+    "headers": {
+      "X-CSRF-Token": "PLACEHOLDER-CSRF"
+    },
+    "body": {
+      "reason": "too late"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "BROADCAST_NOT_CANCELLABLE",
+        "message": "This broadcast is already sent.",
+        "details": null
+      },
+      "request_id": "PLACEHOLDER"
+    }
+  }
+}
