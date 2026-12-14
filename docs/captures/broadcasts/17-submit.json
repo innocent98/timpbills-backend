@@ -22,7 +22,7 @@
         "destination": "cards",
         "status": "pending_approval",
         "scheduled_at": null,
-        "created_at": "2026-12-14T14:11:59.304054+00:00",
+        "created_at": "2026-12-14T14:24:00.093695+00:00",
         "created_by": {
           "id": "PLACEHOLDER-ID-2",
           "email": "composer@example.com",
@@ -30,7 +30,7 @@
         },
         "approved_by": null,
         "approved_at": null,
-        "test_sent_at": "2026-12-14T14:11:59.413725+00:00",
+        "test_sent_at": "2026-12-14T14:24:00.155112+00:00",
         "started_at": null,
         "completed_at": null,
         "cancelled_at": null,
@@ -65,8 +65,8 @@
             "email": "composer@example.com",
             "full_name": "Composer"
           },
-          "requested_at": "2026-12-14T14:12:01.059735+00:00",
-          "expires_at": "2026-12-15T14:12:01.059735+00:00",
+          "requested_at": "2026-12-14T14:24:00.802099+00:00",
+          "expires_at": "2026-12-15T14:24:00.802099+00:00",
           "decided_by": null,
           "decided_at": null,
           "decision_reason": null,

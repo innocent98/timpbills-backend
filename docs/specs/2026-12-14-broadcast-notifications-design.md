@@ -67,7 +67,7 @@ Recipient statuses: `pending`, `sending`, `sent` (FCM accepted at least one devi
 
 ## 7. Destinations (fixed allowlist)
 
-`home`, `add_money`, `send_money`, `airtime`, `data`, `electricity`, `cable`, `gift_cards`, `betting`, `epin`, `savings_pockets`, `cards`, `earn`, `account_limits`, `verification`, `notification_settings`.
+`home`, `add_money`, `send_money`, `airtime`, `data`, `electricity`, `cable`, `gift_cards`, `betting`, `epin`, `cards`, `earn`, `account_limits`, `verification`, `notification_settings`.
 
 The server rejects anything else. The app maps the code to a route and ignores a code it does not know or whose feature is off.
 

@@ -28,7 +28,6 @@ DESTINATIONS: dict[str, str] = {
     "gift_cards": "Gift cards",
     "betting": "Betting",
     "epin": "Recharge card pins",
-    "savings_pockets": "Savings pockets",
     "cards": "Virtual cards",
     "earn": "Earn",
     "account_limits": "Account limits",

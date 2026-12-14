@@ -20,7 +20,7 @@
             "destination": "cards",
             "status": "cancelled",
             "scheduled_at": "2026-12-17T09:00:00+00:00",
-            "created_at": "2026-12-14T14:12:02.453787+00:00",
+            "created_at": "2026-12-14T14:24:02.158735+00:00",
             "created_by": {
               "id": "PLACEHOLDER-ID-2",
               "email": "composer@example.com",
@@ -31,7 +31,7 @@
             "test_sent_at": null,
             "started_at": null,
             "completed_at": null,
-            "cancelled_at": "2026-12-14T14:12:02.473323+00:00",
+            "cancelled_at": "2026-12-14T14:24:02.179599+00:00",
             "cancelled_by": {
               "id": "PLACEHOLDER-ID-2",
               "email": "composer@example.com",
@@ -59,7 +59,7 @@
             "destination": null,
             "status": "sent",
             "scheduled_at": null,
-            "created_at": "2026-12-14T14:12:02.343226+00:00",
+            "created_at": "2026-12-14T14:24:02.036755+00:00",
             "created_by": {
               "id": "PLACEHOLDER-ID-2",
               "email": "composer@example.com",
@@ -70,10 +70,10 @@
               "email": "composer@example.com",
               "full_name": "Composer"
             },
-            "approved_at": "2026-12-14T14:12:02.441638+00:00",
+            "approved_at": "2026-12-14T14:24:02.146987+00:00",
             "test_sent_at": null,
-            "started_at": "2026-12-14T14:12:02.451977+00:00",
-            "completed_at": "2026-12-14T14:12:02.469623+00:00",
+            "started_at": "2026-12-14T14:24:02.157516+00:00",
+            "completed_at": "2026-12-14T14:24:02.176796+00:00",
             "cancelled_at": null,
             "cancelled_by": null,
             "cancel_reason": null,
@@ -106,17 +106,17 @@
                 "email": "composer@example.com",
                 "full_name": "Composer"
               },
-              "requested_at": "2026-12-14T14:12:02.416769+00:00",
-              "expires_at": "2026-12-15T14:12:02.416769+00:00",
+              "requested_at": "2026-12-14T14:24:02.123828+00:00",
+              "expires_at": "2026-12-15T14:24:02.123828+00:00",
               "decided_by": {
                 "id": "PLACEHOLDER-ID-2",
                 "email": "composer@example.com",
                 "full_name": "Composer"
               },
-              "decided_at": "2026-12-14T14:12:02.435990+00:00",
+              "decided_at": "2026-12-14T14:24:02.142427+00:00",
               "decision_reason": "No second admin yet, I checked the text twice.",
               "self_approved": true,
-              "executed_at": "2026-12-14T14:12:02.435990+00:00",
+              "executed_at": "2026-12-14T14:24:02.142427+00:00",
               "you_can_approve": false,
               "you_can_reject": false
             },

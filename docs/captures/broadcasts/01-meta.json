@@ -53,10 +53,6 @@
             "label": "Recharge card pins"
           },
           {
-            "code": "savings_pockets",
-            "label": "Savings pockets"
-          },
-          {
             "code": "cards",
             "label": "Virtual cards"
           },

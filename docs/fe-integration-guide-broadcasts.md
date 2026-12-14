@@ -91,10 +91,6 @@ Status `200`, capture `01-meta.json`:
         "label": "Recharge card pins"
       },
       {
-        "code": "savings_pockets",
-        "label": "Savings pockets"
-      },
-      {
         "code": "cards",
         "label": "Virtual cards"
       },
@@ -203,7 +199,7 @@ Status `201`, capture `11-create.json`:
     "destination": "cards",
     "status": "draft",
     "scheduled_at": null,
-    "created_at": "2026-12-14T14:11:59.304054+00:00",
+    "created_at": "2026-12-14T14:24:00.093695+00:00",
     "created_by": {
       "id": "PLACEHOLDER-ID-2",
       "email": "composer@example.com",
@@ -267,7 +263,7 @@ Status `200` (trimmed), capture `35-list.json`:
         "destination": "cards",
         "status": "cancelled",
         "scheduled_at": "2026-12-17T09:00:00+00:00",
-        "created_at": "2026-12-14T14:12:02.453787+00:00",
+        "created_at": "2026-12-14T14:24:02.158735+00:00",
         "created_by": {
           "id": "PLACEHOLDER-ID-2",
           "email": "composer@example.com",
@@ -278,7 +274,7 @@ Status `200` (trimmed), capture `35-list.json`:
         "test_sent_at": null,
         "started_at": null,
         "completed_at": null,
-        "cancelled_at": "2026-12-14T14:12:02.473323+00:00",
+        "cancelled_at": "2026-12-14T14:24:02.179599+00:00",
         "cancelled_by": {
           "id": "PLACEHOLDER-ID-2",
           "email": "composer@example.com",
@@ -342,7 +338,7 @@ Status `200`, capture `23-get-sent.json`:
     "destination": "cards",
     "status": "sent",
     "scheduled_at": null,
-    "created_at": "2026-12-14T14:11:59.304054+00:00",
+    "created_at": "2026-12-14T14:24:00.093695+00:00",
     "created_by": {
       "id": "PLACEHOLDER-ID-2",
       "email": "composer@example.com",
@@ -353,10 +349,10 @@ Status `200`, capture `23-get-sent.json`:
       "email": "approver@example.com",
       "full_name": "Approver"
     },
-    "approved_at": "2026-12-14T14:12:01.139225+00:00",
-    "test_sent_at": "2026-12-14T14:11:59.413725+00:00",
-    "started_at": "2026-12-14T14:12:01.408242+00:00",
-    "completed_at": "2026-12-14T14:12:01.484757+00:00",
+    "approved_at": "2026-12-14T14:24:00.854166+00:00",
+    "test_sent_at": "2026-12-14T14:24:00.155112+00:00",
+    "started_at": "2026-12-14T14:24:00.982784+00:00",
+    "completed_at": "2026-12-14T14:24:01.007411+00:00",
     "cancelled_at": null,
     "cancelled_by": null,
     "cancel_reason": null,
@@ -389,17 +385,17 @@ Status `200`, capture `23-get-sent.json`:
         "email": "composer@example.com",
         "full_name": "Composer"
       },
-      "requested_at": "2026-12-14T14:12:01.059735+00:00",
-      "expires_at": "2026-12-15T14:12:01.059735+00:00",
+      "requested_at": "2026-12-14T14:24:00.802099+00:00",
+      "expires_at": "2026-12-15T14:24:00.802099+00:00",
       "decided_by": {
         "id": "PLACEHOLDER-ID-4",
         "email": "approver@example.com",
         "full_name": "Approver"
       },
-      "decided_at": "2026-12-14T14:12:01.131612+00:00",
+      "decided_at": "2026-12-14T14:24:00.848743+00:00",
       "decision_reason": "Checked the text.",
       "self_approved": false,
-      "executed_at": "2026-12-14T14:12:01.131612+00:00",
+      "executed_at": "2026-12-14T14:24:00.848743+00:00",
       "you_can_approve": false,
       "you_can_reject": false
     },
@@ -480,7 +476,7 @@ Status `200`, capture `17-submit.json`:
     "destination": "cards",
     "status": "pending_approval",
     "scheduled_at": null,
-    "created_at": "2026-12-14T14:11:59.304054+00:00",
+    "created_at": "2026-12-14T14:24:00.093695+00:00",
     "created_by": {
       "id": "PLACEHOLDER-ID-2",
       "email": "composer@example.com",
@@ -488,7 +484,7 @@ Status `200`, capture `17-submit.json`:
     },
     "approved_by": null,
     "approved_at": null,
-    "test_sent_at": "2026-12-14T14:11:59.413725+00:00",
+    "test_sent_at": "2026-12-14T14:24:00.155112+00:00",
     "started_at": null,
     "completed_at": null,
     "cancelled_at": null,
@@ -523,8 +519,8 @@ Status `200`, capture `17-submit.json`:
         "email": "composer@example.com",
         "full_name": "Composer"
       },
-      "requested_at": "2026-12-14T14:12:01.059735+00:00",
-      "expires_at": "2026-12-15T14:12:01.059735+00:00",
+      "requested_at": "2026-12-14T14:24:00.802099+00:00",
+      "expires_at": "2026-12-15T14:24:00.802099+00:00",
       "decided_by": null,
       "decided_at": null,
       "decision_reason": null,
@@ -582,8 +578,8 @@ Status `200`, capture `19-approval-get.json`:
       "email": "composer@example.com",
       "full_name": "Composer"
     },
-    "requested_at": "2026-12-14T14:12:01.059735+00:00",
-    "expires_at": "2026-12-15T14:12:01.059735+00:00",
+    "requested_at": "2026-12-14T14:24:00.802099+00:00",
+    "expires_at": "2026-12-15T14:24:00.802099+00:00",
     "decided_by": null,
     "decided_at": null,
     "decision_reason": null,
@@ -631,17 +627,17 @@ Status `200`, capture `22-approve-second-admin.json`:
       "email": "composer@example.com",
       "full_name": "Composer"
     },
-    "requested_at": "2026-12-14T14:12:01.059735+00:00",
-    "expires_at": "2026-12-15T14:12:01.059735+00:00",
+    "requested_at": "2026-12-14T14:24:00.802099+00:00",
+    "expires_at": "2026-12-15T14:24:00.802099+00:00",
     "decided_by": {
       "id": "PLACEHOLDER-ID-4",
       "email": "approver@example.com",
       "full_name": "Approver"
     },
-    "decided_at": "2026-12-14T14:12:01.131612+00:00",
+    "decided_at": "2026-12-14T14:24:00.848743+00:00",
     "decision_reason": "Checked the text.",
     "self_approved": false,
-    "executed_at": "2026-12-14T14:12:01.131612+00:00",
+    "executed_at": "2026-12-14T14:24:00.848743+00:00",
     "you_can_approve": false,
     "you_can_reject": false
   },
@@ -686,17 +682,17 @@ Status `200`, capture `30-approve-own-break-glass.json`:
       "email": "composer@example.com",
       "full_name": "Composer"
     },
-    "requested_at": "2026-12-14T14:12:02.416769+00:00",
-    "expires_at": "2026-12-15T14:12:02.416769+00:00",
+    "requested_at": "2026-12-14T14:24:02.123828+00:00",
+    "expires_at": "2026-12-15T14:24:02.123828+00:00",
     "decided_by": {
       "id": "PLACEHOLDER-ID-2",
       "email": "composer@example.com",
       "full_name": "Composer"
     },
-    "decided_at": "2026-12-14T14:12:02.435990+00:00",
+    "decided_at": "2026-12-14T14:24:02.142427+00:00",
     "decision_reason": "No second admin yet, I checked the text twice.",
     "self_approved": true,
-    "executed_at": "2026-12-14T14:12:02.435990+00:00",
+    "executed_at": "2026-12-14T14:24:02.142427+00:00",
     "you_can_approve": false,
     "you_can_reject": false
   },
@@ -740,14 +736,14 @@ Status `200`, capture `27-reject.json`:
       "email": "composer@example.com",
       "full_name": "Composer"
     },
-    "requested_at": "2026-12-14T14:12:02.364483+00:00",
-    "expires_at": "2026-12-15T14:12:02.364483+00:00",
+    "requested_at": "2026-12-14T14:24:02.074463+00:00",
+    "expires_at": "2026-12-15T14:24:02.074463+00:00",
     "decided_by": {
       "id": "PLACEHOLDER-ID-2",
       "email": "composer@example.com",
       "full_name": "Composer"
     },
-    "decided_at": "2026-12-14T14:12:02.385709+00:00",
+    "decided_at": "2026-12-14T14:24:02.097892+00:00",
     "decision_reason": "change the wording",
     "self_approved": false,
     "executed_at": null,
@@ -787,14 +783,14 @@ Status `200` (trimmed), capture `28-get-after-reject.json`:
         "email": "composer@example.com",
         "full_name": "Composer"
       },
-      "requested_at": "2026-12-14T14:12:02.364483+00:00",
-      "expires_at": "2026-12-15T14:12:02.364483+00:00",
+      "requested_at": "2026-12-14T14:24:02.074463+00:00",
+      "expires_at": "2026-12-15T14:24:02.074463+00:00",
       "decided_by": {
         "id": "PLACEHOLDER-ID-2",
         "email": "composer@example.com",
         "full_name": "Composer"
       },
-      "decided_at": "2026-12-14T14:12:02.385709+00:00",
+      "decided_at": "2026-12-14T14:24:02.097892+00:00",
       "decision_reason": "change the wording",
       "self_approved": false,
       "executed_at": null,
@@ -836,7 +832,7 @@ Status `200`, capture `32-cancel.json`:
     "destination": "cards",
     "status": "cancelled",
     "scheduled_at": "2026-12-17T09:00:00+00:00",
-    "created_at": "2026-12-14T14:12:02.453787+00:00",
+    "created_at": "2026-12-14T14:24:02.158735+00:00",
     "created_by": {
       "id": "PLACEHOLDER-ID-2",
       "email": "composer@example.com",
@@ -847,7 +843,7 @@ Status `200`, capture `32-cancel.json`:
     "test_sent_at": null,
     "started_at": null,
     "completed_at": null,
-    "cancelled_at": "2026-12-14T14:12:02.473323+00:00",
+    "cancelled_at": "2026-12-14T14:24:02.179599+00:00",
     "cancelled_by": {
       "id": "PLACEHOLDER-ID-2",
       "email": "composer@example.com",
@@ -1022,7 +1018,7 @@ Status `200`, capture `39-app-inbox.json`:
         "destination": "cards",
         "read": false,
         "read_at": null,
-        "created_at": "2026-12-14T14:12:01.475008Z"
+        "created_at": "2026-12-14T14:24:01.002398Z"
       },
       {
         "id": "PLACEHOLDER-ID-11",
@@ -1033,7 +1029,7 @@ Status `200`, capture `39-app-inbox.json`:
         "destination": "cards",
         "read": false,
         "read_at": null,
-        "created_at": "2026-12-14T14:11:59.403485Z"
+        "created_at": "2026-12-14T14:24:00.151232Z"
       }
     ],
     "unread_count": 2,
@@ -1065,7 +1061,7 @@ Open `destination` if the app knows the code, otherwise the inbox. Treat an unkn
 code as none: the server can add codes before the app update reaches everyone. Older
 builds ignore these events and simply open.
 
-Destination codes: `home`, `add_money`, `send_money`, `airtime`, `data`, `electricity`, `cable`, `gift_cards`, `betting`, `epin`, `savings_pockets`, `cards`, `earn`, `account_limits`, `verification`, `notification_settings`.
+Destination codes: `home`, `add_money`, `send_money`, `airtime`, `data`, `electricity`, `cable`, `gift_cards`, `betting`, `epin`, `cards`, `earn`, `account_limits`, `verification`, `notification_settings`.
 A code may point at a feature that is switched off for that environment; the app should
 fall back to Home.
 

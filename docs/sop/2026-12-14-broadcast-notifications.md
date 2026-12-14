@@ -71,6 +71,8 @@ opting in to promotions means nothing at all.
 
 - Email as a second channel.
 - Audience groups.
+- Add `savings_pockets` to `DESTINATIONS` once the app registers the Pockets screen (it is
+  left out so a broadcast can never open nothing).
 - Transactional push still treats FCM `NOT_FOUND` and `INVALID_ARGUMENT` as a dead token
   (behaviour from before this change; broadcasts do not). A wrong `FCM_PROJECT_ID` could
   delete tokens that way.
