@@ -31,6 +31,7 @@ from app.services.admin_approval_service import AdminApprovalError, ExecContext
 from app.services.admin_audit_service import AdminAuditService
 from app.services.admin_permissions import has_permission
 from app.services.aml.case_service import CaseService
+from app.services.business_kyb import SEND_CLAIM_TTL
 from app.services.business_state import transition
 from app.services.user_access_service import ACCESS_REASON_CODES, DIRECT_LIFT_REASONS
 
@@ -121,6 +122,11 @@ def _audit(
         approval_id=approval_id,
         request=request,
     )
+
+
+def _sending(b: Business) -> bool:
+    started = b.kyb_send_started_at
+    return started is not None and datetime.now(UTC) - risk._aware(started) < SEND_CLAIM_TTL
 
 
 def open_matches(db: Session, b: Business) -> list[str]:
@@ -235,6 +241,13 @@ class BusinessComplianceService:
             raise _err("DECISION_UNKNOWN", 422, "Unknown decision.", allowed=list(NAME_DECISIONS))
         note = _note(note)
         b = _lock(self._db, business_id)
+        if decision == "sanctions" and _sending(b):
+            self._db.rollback()
+            raise _err(
+                "BUSINESS_SEND_IN_PROGRESS",
+                409,
+                "This business is being sent to our partner. Try again shortly.",
+            )
         rows = screening.resolve_rows(
             self._db,
             subject_type=screening.BUSINESS_SUBJECT,

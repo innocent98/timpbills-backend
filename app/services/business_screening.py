@@ -10,14 +10,17 @@ about the business, and cases are kept on a person) and leaves the officer at
 
 Entries compliance already decided on (a false positive, or a PEP it accepted)
 are not raised again for the same person, matched by BVN blind index so a
-remove and add does not reopen them.
+remove and add does not reopen them. A decision holds only for the name and
+birth date it was made on (kept on each match as a hash), and a
+confirmed sanctions match is never skipped.
 
 Nothing here reaches the customer (tipping off).
 """
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+import hashlib
+from datetime import UTC, date, datetime
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -26,7 +29,7 @@ from app.db.models._enums import OfficerScreening
 from app.db.models.business import Business
 from app.db.models.business_officer import BusinessOfficer
 from app.db.models.screening_result import ScreeningResult
-from app.services.aml.screening import ScreeningService
+from app.services.aml.screening import ScreeningService, normalize_name
 
 OFFICER_SUBJECT = "business_officer"
 BUSINESS_SUBJECT = "business"
@@ -51,17 +54,27 @@ def _live_officers(db: Session, business_id: UUID) -> list[BusinessOfficer]:
     )
 
 
-def _sibling_ids(db: Session, officer: BusinessOfficer) -> list[str]:
+def _siblings(db: Session, officer: BusinessOfficer) -> list[BusinessOfficer]:
     """Every officer row of this business for the same person (removed too)."""
-    rows = (
-        db.query(BusinessOfficer.id)
+    return (
+        db.query(BusinessOfficer)
         .filter(
             BusinessOfficer.business_id == officer.business_id,
             BusinessOfficer.bvn_bidx == officer.bvn_bidx,
         )
         .all()
     )
-    return [str(r.id) for r in rows]
+
+
+def _sibling_ids(db: Session, officer: BusinessOfficer) -> list[str]:
+    return [str(o.id) for o in _siblings(db, officer)]
+
+
+def _subject_key(name: str, dob: date | None = None) -> str:
+    """Who was screened: a hash of the normalised name and birth date (both
+    are plain columns already, so it needs no key)."""
+    text = f"{normalize_name(name) or ''}|{dob.isoformat() if dob else ''}"
+    return hashlib.sha256(text.encode()).hexdigest()
 
 
 def results_for(db: Session, subject_type: str, subject_ids: list[str]) -> list[ScreeningResult]:
@@ -82,12 +95,18 @@ def _key(match: dict) -> str:
     )
 
 
-def _decided(rows: list[ScreeningResult]) -> frozenset[str]:
+def _decided(
+    rows: list[ScreeningResult], subject_key: str, *, peps: frozenset[str] = frozenset()
+) -> frozenset[str]:
+    """Entries not to raise again for this exact subject: false positives, and
+    ``confirmed`` rows of the officers in ``peps`` (accepted as politically
+    exposed, not sanctioned)."""
     return frozenset(
         _key(m)
         for r in rows
-        if r.resolution in (FALSE_POSITIVE, CONFIRMED)
+        if r.resolution == FALSE_POSITIVE or (r.resolution == CONFIRMED and r.subject_id in peps)
         for m in r.matches or []
+        if m.get("subject_key") == subject_key
     )
 
 
@@ -100,7 +119,12 @@ def screen_officer(
     now: datetime | None = None,
 ) -> ScreeningResult:
     """Screen one officer and move their status. Flushes, does not commit."""
-    rows = results_for(db, OFFICER_SUBJECT, _sibling_ids(db, officer))
+    siblings = _siblings(db, officer)
+    rows = results_for(db, OFFICER_SUBJECT, [str(o.id) for o in siblings])
+    subject_key = _subject_key(officer_name(officer), officer.date_of_birth)
+    peps = frozenset(
+        str(o.id) for o in siblings if o.screening != OfficerScreening.confirmed_match.value
+    )
     result = ScreeningService.screen_subject(
         db,
         subject_type=OFFICER_SUBJECT,
@@ -111,8 +135,9 @@ def screen_officer(
         ids={"phone": officer.phone} if officer.phone else None,
         user_id=b.owner_user_id,
         actor_id=actor_id,
-        ignore=_decided(rows),
+        ignore=_decided(rows, subject_key, peps=peps),
         alert_context={"business_id": str(b.id), "officer_id": str(officer.id)},
+        match_extra={"subject_key": subject_key},
         now=now,
     )
     if result.outcome == "match":
@@ -129,6 +154,7 @@ def screen_business_name(
 ) -> ScreeningResult:
     """Screen the registered name. Flushes, does not commit."""
     rows = results_for(db, BUSINESS_SUBJECT, [str(b.id)])
+    subject_key = _subject_key(b.legal_name)
     return ScreeningService.screen_subject(
         db,
         subject_type=BUSINESS_SUBJECT,
@@ -137,8 +163,9 @@ def screen_business_name(
         name=b.legal_name,
         user_id=b.owner_user_id,
         actor_id=actor_id,
-        ignore=_decided(rows),
+        ignore=_decided(rows, subject_key),
         alert_context={"business_id": str(b.id)},
+        match_extra={"subject_key": subject_key},
         now=now,
     )
 

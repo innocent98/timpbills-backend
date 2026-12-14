@@ -91,10 +91,14 @@ def apply_state(db: Session, b: Business) -> bool:
         )
         moved = True
     elif not want and b.status == S.suspended.value:
+        back_to = S(b.suspended_from or S.active.value)
+        # Its account opened meanwhile: nothing would move it on from verified.
+        if back_to == S.verified and _lock_account(db, b.id) is not None:
+            back_to = S.active
         transition(
             db,
             b,
-            S(b.suspended_from or S.active.value),
+            back_to,
             actor_type=BusinessActorType.system,
             reason_code=LIFTED_REASON,
         )

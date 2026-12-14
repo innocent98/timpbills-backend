@@ -239,6 +239,10 @@ class BusinessAccountService:
                 actor_type=BusinessActorType.system,
                 reason_code="account_opened",
             )
+        elif b.status == S.suspended.value:
+            # Suspended while Anchor opened it: it starts frozen, and the
+            # daily freeze run places the freeze at Anchor.
+            account.status = BusinessAccountStatus.frozen.value
         else:
             # Closed (or otherwise moved on) while Anchor opened the account:
             # the account is recorded so it is never lost, and ops decides.

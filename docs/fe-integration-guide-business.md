@@ -151,6 +151,8 @@ Response 200 `{"removed": true}`. The owner cannot remove themself [B3-10]:
 ```
 An unknown or removed officer id answers 404 `OFFICER_NOT_FOUND`.
 
+**Removing a person can be refused (Task B6, not captured):** 409 `OFFICER_DETAILS_PENDING`, "We are still checking some details. Please try again later." Show the message; do not retry in a loop.
+
 ## 4. Documents
 ### What is needed: `GET /api/v1/businesses/{id}/required-documents`
 Response 200 [B3-06] (fake Anchor list for `Private_Incorporated`; **NOT verified against Anchor**, which decides the real list):
@@ -574,7 +576,7 @@ A **different** admin with `business.approve_pep.approve` approves it in the inb
 | Risk rating | `/risk-rating` `{"rating": "low" \| "medium" \| "high", "reason": "10 to 1000 chars"}` | `business.review` | 200 `{"outcome": "done", "business": ...}`; **202** `{"outcome": "approval_requested", "approval": ...}` when lowering from high; 409 `RISK_RATING_UNCHANGED` |
 | Suspend (step up) | `/suspend` `{"reason_code": "...", "note": "..."}` (the user suspension reason codes) | `business.suspend` | 200 profile; 409 `BUSINESS_ALREADY_SUSPENDED`, `BUSINESS_NOT_SUSPENDABLE`; 422 `REASON_UNKNOWN` |
 | Reactivate (step up) | `/reactivate` `{"note": "..."}` | `business.suspend` | 200 `done`, or **202** for reasons needing a second admin; 409 `BUSINESS_NOT_SUSPENDED`, `BUSINESS_SANCTIONS_CONFIRMED` |
-| Complete review | `/complete-review` `{"note": "..."}` | `business.approve` (and `business.approve_pep` with a PEP officer) | 200 profile; 409 `BUSINESS_NO_REVIEW_DUE`, `BUSINESS_SCREENING_OPEN` |
+| Complete review (step up) | `/complete-review` `{"note": "..."}` | `business.approve` (and `business.approve_pep` with a PEP officer) | 200 profile; 409 `BUSINESS_NO_REVIEW_DUE`, `BUSINESS_SCREENING_OPEN` |
 
 - **Nesting trap:** `rescreen` and the decisions return the profile as `data`; `risk-rating` and `reactivate` return it as `data.business` with `data.outcome`.
 - New approval action types in the inbox: `business.risk_lower`, `business.reactivate`.

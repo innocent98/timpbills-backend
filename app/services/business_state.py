@@ -12,7 +12,8 @@ service's job (Task B5), not this module's.
                                                                      ├─► kyb_manual_review
                                                                      ├─► kyb_rejected ─► in_review
                                                                      └─► verified ─► active
-    active ⇄ suspended ; active ─► under_review (B18) ; any ─► closed
+    verified, active, under_review ⇄ suspended ; active ─► under_review (B18)
+    any state before verified ─► rejected (confirmed sanctions) ; any ─► closed
 """
 
 from __future__ import annotations
@@ -29,27 +30,44 @@ from app.db.models.business_verification_event import BusinessVerificationEvent
 _KYB = (S.kyb_submitted, S.awaiting_documents, S.kyb_manual_review)
 
 ALLOWED: dict[S, frozenset[S]] = {
-    S.draft: frozenset({S.submitted}),
-    S.submitted: frozenset({S.in_review}),
+    # ``rejected`` from any state before verification is the confirmed
+    # sanctions path (Task B6); reviewers reject from ``in_review`` only.
+    S.draft: frozenset({S.submitted, S.rejected}),
+    S.submitted: frozenset({S.in_review, S.rejected}),
     S.in_review: frozenset({S.changes_requested, S.rejected, S.kyb_submitted}),
-    S.changes_requested: frozenset({S.submitted}),
+    S.changes_requested: frozenset({S.submitted, S.rejected}),
     S.rejected: frozenset(),
     # Anchor's answers. ``reenter_information`` goes back to the customer.
     S.kyb_submitted: frozenset(
-        {S.awaiting_documents, S.kyb_manual_review, S.kyb_rejected, S.verified, S.changes_requested}
+        {
+            S.awaiting_documents,
+            S.kyb_manual_review,
+            S.kyb_rejected,
+            S.verified,
+            S.changes_requested,
+            S.rejected,
+        }
     ),
     S.awaiting_documents: frozenset(
-        {S.kyb_submitted, S.kyb_manual_review, S.kyb_rejected, S.verified, S.changes_requested}
+        {
+            S.kyb_submitted,
+            S.kyb_manual_review,
+            S.kyb_rejected,
+            S.verified,
+            S.changes_requested,
+            S.rejected,
+        }
     ),
     S.kyb_manual_review: frozenset(
-        {S.awaiting_documents, S.kyb_rejected, S.verified, S.changes_requested}
+        {S.awaiting_documents, S.kyb_rejected, S.verified, S.changes_requested, S.rejected}
     ),
     # Compliance decides after Anchor refuses: fix it (back to review) or reject.
-    S.kyb_rejected: frozenset({S.in_review}),
-    S.verified: frozenset({S.active}),
+    S.kyb_rejected: frozenset({S.in_review, S.rejected}),
+    S.verified: frozenset({S.active, S.suspended}),
     S.active: frozenset({S.suspended, S.under_review}),
     S.under_review: frozenset({S.active, S.suspended}),
-    S.suspended: frozenset({S.active}),
+    # A lift returns a business to where it was suspended from.
+    S.suspended: frozenset({S.active, S.verified, S.under_review}),
     S.closed: frozenset(),
 }
 # Any state may close, except closed itself.

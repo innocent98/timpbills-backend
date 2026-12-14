@@ -558,6 +558,12 @@ class BusinessService:
         b = self.owned(user, business_id, for_update=True)
         self._begin_edit(b)
         o = self._owned_officer(b, officer_id)
+        if o.screening in _OPEN_SCREENING:
+            # Removing them would take the match away from compliance. The
+            # words stay neutral (tipping off).
+            raise _err(
+                "OFFICER_DETAILS_PENDING", 409, _MISSING_TEXT["OFFICER_DETAILS_PENDING"]
+            )
         if o.user_id == user.id:
             raise _err(
                 "OWNER_OFFICER_REQUIRED",

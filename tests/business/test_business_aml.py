@@ -31,9 +31,10 @@ from app.services import business_risk_service as risk
 from app.services import business_screening as screening
 from app.services import user_access_service as access
 from app.services.admin_approval_service import AdminApprovalError, AdminApprovalService
+from app.services.aml import screening as screening_engine
 from app.services.aml import str_export, watchlist_service
 from app.services.aml.engine import Engine
-from app.services.aml.screening import entry_key
+from app.services.aml.screening import ScreeningMatch, entry_key
 from app.services.business_account_service import BusinessAccountService
 from app.services.business_compliance_service import BusinessComplianceService, ComplianceError
 from app.services.business_kyb import BusinessKybService
@@ -205,6 +206,132 @@ def test_decided_match_is_not_raised_again_for_the_same_person(db_session):
     )
     screening.screen_officer(db, b, again)
     assert again.screening == "clear" and len(_r13(db, b)) == 1
+
+
+def test_confirmed_sanctions_match_is_raised_again_after_remove_and_add(db_session):
+    db = db_session
+    _on(db)
+    _listed(db, "Chidi Placeholder")
+    b = _ready(db, status="changes_requested")
+    screening.screen_all(db, b)
+    old = _officer(db, b, "Chidi")
+    screening.resolve_rows(
+        db,
+        subject_type=screening.OFFICER_SUBJECT,
+        subject_ids=screening.officer_subject_ids(db, old),
+        resolution=screening.CONFIRMED,
+        admin_id=_admin(db).id,
+        note="same person",
+    )
+    old.screening = "confirmed_match"
+    old.removed_at = datetime.now(UTC)
+    db.commit()
+    again = make_officer(
+        db, b, bvn=OWNER2_BVN, first_name="Chidi", is_owner=True, is_director=False
+    )
+    screening.screen_officer(db, b, again)
+    assert again.screening == "possible_match"
+
+
+def test_false_positive_does_not_carry_to_another_name(db_session, monkeypatch):
+    """A provider that matches loosely may return one entry for two names."""
+
+    class Loose:
+        name = "loose"
+
+        def screen(self, name, dob, ids):
+            return [
+                ScreeningMatch(
+                    source="loose",
+                    list_type="sanctions",
+                    kind="name",
+                    display="Entry One",
+                    entry_id="e1",
+                )
+            ]
+
+    monkeypatch.setattr(screening_engine, "get_provider", lambda _db: Loose())
+    db = db_session
+    b = make_business(db, make_user(db))
+    screening.screen_business_name(db, b)
+    screening.resolve_rows(
+        db,
+        subject_type=screening.BUSINESS_SUBJECT,
+        subject_ids=[str(b.id)],
+        resolution=screening.FALSE_POSITIVE,
+        admin_id=_admin(db).id,
+        note="different company",
+    )
+    screening.screen_business_name(db, b)  # same name: not raised again
+    assert screening.business_name_status(db, b.id) == "clear"
+    b.legal_name = "Another Placeholder Ltd"
+    screening.screen_business_name(db, b)
+    assert screening.business_name_status(db, b.id) == "possible_match"
+
+
+def test_officer_with_an_open_match_cannot_be_removed(db_session):
+    db = db_session
+    _on(db)
+    _listed(db, "Chidi Placeholder", "internal")
+    b = _ready(db, status="changes_requested")
+    owner = db.get(User, b.owner_user_id)
+    screening.screen_all(db, b)
+    db.commit()
+    with pytest.raises(BusinessError) as exc:
+        BusinessService(db).remove_officer(owner, b.id, _officer(db, b, "Chidi").id)
+    assert exc.value.code == "OFFICER_DETAILS_PENDING" and exc.value.status == 409
+    assert _officer(db, b, "Chidi").removed_at is None
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        "draft",
+        "submitted",
+        "changes_requested",
+        "kyb_submitted",
+        "awaiting_documents",
+        "kyb_manual_review",
+        "kyb_rejected",
+    ],
+)
+def test_sanctions_match_rejects_from_every_state_before_verification(db_session, status):
+    db = db_session
+    _listed(db, "Placeholder Traders Ltd")
+    b = make_business(db, make_user(db), status=status)
+    screening.screen_business_name(db, b)
+    db.commit()
+    BusinessComplianceService(db).name_screening_decision(
+        _admin(db), b.id, decision="sanctions", note="listed company"
+    )
+    db.expire_all()
+    assert db.get(Business, b.id).status == "rejected"
+    assert db.query(AmlCase).count() == 1
+
+
+@pytest.mark.parametrize("status", ["verified", "active", "under_review"])
+def test_suspend_and_lift_return_to_where_it_was(db_session, monkeypatch, status):
+    db = db_session
+    monkeypatch.setattr(freeze, "enqueue_business", lambda _id: None)
+    b = make_business(db, make_user(db), status=status)
+    service = BusinessComplianceService(db)
+    admin = _admin(db)
+    service.suspend(admin, b.id, reason_code="customer_request", note="owner asked us")
+    assert db.get(Business, b.id).status == "suspended"
+    service.reactivate(admin, b.id, note="owner asked us again")
+    assert db.get(Business, b.id).status == status
+
+
+def test_lift_with_an_account_never_leaves_it_waiting_as_verified(db_session, monkeypatch):
+    db = db_session
+    monkeypatch.setattr(freeze, "enqueue_business", lambda _id: None)
+    b = make_business(db, make_user(db), status="verified")
+    service = BusinessComplianceService(db)
+    admin = _admin(db)
+    service.suspend(admin, b.id, reason_code="customer_request", note="owner asked us")
+    _account(db, b)  # opened while it was suspended
+    service.reactivate(admin, b.id, note="owner asked us again")
+    assert db.get(Business, b.id).status == "active"
 
 
 def test_business_match_is_not_resolved_from_the_watch_list_screen(db_session):

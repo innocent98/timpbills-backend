@@ -338,6 +338,7 @@ class ScreeningService:
         now: datetime | None = None,
         ignore: frozenset[str] = frozenset(),
         alert_context: dict | None = None,
+        match_extra: dict[str, str] | None = None,
     ) -> ScreeningResult:
         """Screen one person through the provider and the watch list, record
         the result (flushed, not committed) and raise R13 on a match. A
@@ -377,7 +378,7 @@ class ScreeningService:
             context=context,
             provider=getattr(provider, "name", "unknown")[:32],
             outcome=outcome,
-            matches=[m.as_dict() for m in matches],
+            matches=[{**m.as_dict(), **(match_extra or {})} for m in matches],
             checked_at=now,
             checked_by=actor_id,
             resolution="open" if matches else None,

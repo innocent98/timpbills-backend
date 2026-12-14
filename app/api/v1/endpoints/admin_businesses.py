@@ -9,8 +9,8 @@ needs ``business.approve_pep`` or a second approver. ``business.suspend``
 (compliance, super admin) suspends and reactivates; ``business.approve``
 completes a periodic review. Every write and every document download writes
 the chained admin audit row in the same transaction. Approve, reject,
-screening decisions, suspend, reactivate and downloads need a fresh second
-factor (step up). Officer identity numbers are masks only.
+screening decisions, suspend, reactivate, complete review and downloads need a
+fresh second factor (step up). Officer identity numbers are masks only.
 """
 
 from __future__ import annotations
@@ -461,6 +461,7 @@ async def complete_review(
     body: NoteRequest,
     request: Request,
     admin: Annotated[AdminUser, Depends(require_permission("business.approve"))],
+    _step_up: Annotated[AdminUser, Depends(require_step_up())],
     db: Annotated[Session, Depends(get_db)],
 ) -> dict:
     """Finish a periodic review, or the review of a change made after
