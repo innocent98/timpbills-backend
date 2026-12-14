@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/businesses/6962443e-8d85-477e-b627-83f0c266453e/officers"
+  },
+  "status": 201,
+  "response": {
+    "success": true,
+    "data": {
+      "officer": {
+        "id": "3abf7f2d-d943-4b32-8412-60a75e9ed5fd",
+        "is_self": true,
+        "is_director": true,
+        "is_owner": true,
+        "first_name": "<first_name>",
+        "middle_name": null,
+        "last_name": "<last_name>",
+        "date_of_birth": "<date_of_birth>",
+        "nationality": "NG",
+        "title": null,
+        "email": null,
+        "phone": null,
+        "address": null,
+        "percentage_owned": "100.00",
+        "bvn": "<bvn>",
+        "id_type": "PASSPORT",
+        "id_number": "****0077",
+        "nin": null,
+        "details_status": "ok"
+      }
+    },
+    "error": null,
+    "request_id": "0cd66d9856ce4a6dac13a4db4c0705ca"
+  }
+}

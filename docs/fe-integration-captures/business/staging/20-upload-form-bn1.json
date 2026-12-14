@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/businesses/6962443e-8d85-477e-b627-83f0c266453e/documents",
+    "multipart": {
+      "doc_type": "FORM_CAC_BN_1"
+    },
+    "file": "form.pdf"
+  },
+  "status": 201,
+  "response": {
+    "success": true,
+    "data": {
+      "document": {
+        "id": "e088d61e-cfa3-40b8-91c1-05be374aa5c7",
+        "doc_type": "FORM_CAC_BN_1",
+        "status": "uploaded",
+        "text_value": null,
+        "mime": "application/pdf",
+        "size_bytes": 45,
+        "uploaded_at": "2026-12-14T23:06:12.095076+00:00"
+      }
+    },
+    "error": null,
+    "request_id": "2bfe74a0ea8a4f0da152f27c04a507d6"
+  }
+}

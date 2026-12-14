@@ -1,0 +1,20 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/businesses/6962443e-8d85-477e-b627-83f0c266453e/claim",
+    "as": "compliance"
+  },
+  "status": 409,
+  "response": {
+    "success": false,
+    "data": null,
+    "error": {
+      "code": "BUSINESS_NOT_SUBMITTED",
+      "message": "Only a submitted business can be claimed.",
+      "details": {
+        "current_status": "in_review"
+      }
+    },
+    "request_id": "188ff78f86cb419e8915c12a115fc640"
+  }
+}
