@@ -11,7 +11,7 @@
 | B3 Onboarding API | `feature/business-onboarding-api` | #159 | Merged to develop (0009b96d) |
 | B4 KYB with Anchor, webhooks, sweeper | `feature/business-kyb-state` | #161 | Merged to develop (f7e130e9) |
 | B5 Admin review API and permissions | `feature/business-admin-review` | #165 | Merged to develop (34cb26b5) |
-| B6 AML additions | `feature/business-aml` | PR to develop | PR open, not merged |
+| B6 AML additions | `feature/business-aml` | #190 | PR open, not merged |
 | B7 Business account and ledger | `feature/business-accounts` | #174 | PR open, not merged |
 | B8 Merchant QR and paying a business | `feature/business-merchant-qr` | PR pending (builds on #174) | PR open, not merged |
 
