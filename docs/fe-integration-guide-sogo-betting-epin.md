@@ -54,7 +54,7 @@ On staging (`stg-02`) it is `{"enabled": ["showmax", "waec", "jamb", "gift_card"
   {"slug": "bangbet", "name": "BangBet", "init": "BA"}, "... 7 more, alphabetical"
 ]}}
 ```
-**`logo_url` (added 2026-12-14).** Each provider now also carries `logo_url`: our own hosted logo, or `null` when we have no file for that site. Sogo sends no logos, and **no logo files ship yet, so today every value is `null`**. Captured from the running app with the fake providers (`docs/captures/betting-logo-url/`, not staging):
+**`logo_url` (added 2026-12-14).** Each provider now also carries `logo_url`: our own hosted logo, or `null` when we have no file for that site. Sogo sends no logos, and **no logo files ship yet, so today every value is `null`**. Captured from the running app with the fake providers (`docs/captures/service-logos/`, not staging):
 
 ```json
 {"slug": "bet9ja", "name": "Bet9ja", "init": "BE", "logo_url": null}
