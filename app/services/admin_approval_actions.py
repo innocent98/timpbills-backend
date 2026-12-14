@@ -418,7 +418,7 @@ ACTIONS: dict[str, ActionSpec] = {
         approve_permission=_p("settings.limits.approve"),
         validate=_cashback_validate,
         execute=_cashback_execute,
-        summarize=lambda p: {"cashback_line": p["service_key"], **p["changes"]},
+        summarize=lambda p: {"cashback_line": p["service_key"], "mode": p["mode"], **p["changes"]},
         target=lambda p: ("cashback_rule", p["service_key"]),
     ),
     "refund.large": ActionSpec(

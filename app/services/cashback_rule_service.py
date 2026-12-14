@@ -119,9 +119,12 @@ def _clean(rule: CashbackRule, field: str, value: Any) -> Any:
 
 
 def validate(db: Session, payload: dict) -> dict:
-    """``{"service_key", "changes"}`` canonical, with only the fields that differ
-    from today. Checks the state the change would leave behind."""
-    if set(payload) != {"service_key", "changes"} or not isinstance(payload.get("changes"), dict):
+    """``{"service_key", "mode", "changes"}`` canonical, with only the fields that
+    differ from today. Checks the state the change would leave behind. ``mode`` is
+    always taken from the rule, so the approver reads the rate in the right unit."""
+    if set(payload) - {"mode"} != {"service_key", "changes"} or not isinstance(
+        payload.get("changes"), dict
+    ):
         raise CashbackRuleError(
             "APPROVAL_PAYLOAD_INVALID", 422, "Payload must have exactly: changes, service_key."
         )
@@ -149,7 +152,7 @@ def validate(db: Session, payload: dict) -> dict:
         and Decimal(after["daily_cap"]) > Decimal(after["monthly_cap"])
     ):
         raise _bad("The daily cap cannot be above the monthly cap.", "daily_cap")
-    return {"service_key": rule.service_key, "changes": changes}
+    return {"service_key": rule.service_key, "mode": rule.mode, "changes": changes}
 
 
 def apply_change(

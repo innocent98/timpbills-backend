@@ -152,6 +152,7 @@ async def test_a_cashback_change_is_applied_only_on_approval(admin_ctx, login_ad
     assert asked.status_code == 202, asked.text
     assert asked.json()["data"]["approval"]["summary"] == {
         "cashback_line": "airtime",
+        "mode": "percent",
         "rate": "1.50",
         "daily_cap": "150.00",
     }
