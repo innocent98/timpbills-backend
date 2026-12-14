@@ -21,6 +21,7 @@ from app.db.models.transaction import Transaction
 from app.db.models.user import KycLevel, User
 from app.services.anchor_money_errors import LimitExceeded
 from app.services.app_setting_service import AppSettingService
+from app.services.recall_reference import not_return
 from app.services.setting_bounds import read_bounded_decimal
 
 _LAGOS = ZoneInfo("Africa/Lagos")
@@ -109,6 +110,8 @@ class OutboundLimitService:
                 Transaction.type.in_(COUNTED_TYPES),
                 Transaction.status.in_(COUNTED_STATUSES),
                 Transaction.created_at >= self.day_start(),
+                # A forced reversal is not a payment the customer chose (AML Task 9).
+                not_return(Transaction.reference),
             )
             .scalar()
         )

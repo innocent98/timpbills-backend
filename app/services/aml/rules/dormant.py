@@ -23,6 +23,7 @@ from app.services.aml.rules.base import (
     refs,
     within,
 )
+from app.services.recall_reference import not_return
 
 
 class DormantParams(RuleParams):
@@ -53,6 +54,7 @@ class Dormant(Rule):
                             Transaction.user_id == user_id,
                             Transaction.created_at < first.at,
                             Transaction.status.notin_(NOT_MONEY),
+                            not_return(Transaction.reference),
                         )
                         .scalar()
                     )

@@ -21,6 +21,7 @@ from app.db.models.transaction import Transaction
 from app.db.models.user import User
 from app.services.anchor_rollout import anchor_enabled_for
 from app.services.p2p_recipient_service import P2PRecipientService, display_name
+from app.services.recall_reference import not_return
 from app.utils.masking import mask_phone
 
 # Sends that count as "I sent money to this person": not failed, not refunded.
@@ -51,6 +52,7 @@ class RecentRecipientsService:
                 AnchorBookTransfer.counterparty_user_id != caller.id,
                 Transaction.type == TransactionType.p2p_sent,
                 Transaction.status.in_(_COUNTED),
+                not_return(Transaction.reference),
             )
             .group_by(AnchorBookTransfer.counterparty_user_id)
             .order_by(last.desc())
