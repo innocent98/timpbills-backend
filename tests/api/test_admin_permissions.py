@@ -166,6 +166,12 @@ GOLDEN = {
     ("GET", "/api/v1/admin/card-payment-reports"): "cards.read",
     ("PATCH", "/api/v1/admin/card-payment-reports/{report_id}"): "reports.resolve",
     ("GET", "/api/v1/admin/users/{user_id}/pockets"): "users.view",
+    # AML Task 7: monitoring rules and alerts (compliance and super admin only)
+    ("GET", "/api/v1/admin/aml/rules"): "aml.work",
+    ("PUT", "/api/v1/admin/aml/rules/{code}"): "aml.rules.request",
+    ("GET", "/api/v1/admin/aml/alerts"): "aml.work",
+    ("GET", "/api/v1/admin/aml/alerts/{alert_id}"): "aml.work",
+    ("PATCH", "/api/v1/admin/aml/alerts/{alert_id}"): "aml.work",
 }
 
 
@@ -192,6 +198,8 @@ def test_declared_permissions_are_all_known_and_have_a_role_test():
 U = uuid.UUID("00000000-0000-0000-0000-0000000000aa")
 # permission -> (method, path, json) that resolves to 404/400/422 when allowed
 REPRESENTATIVE = {
+    "aml.work": ("GET", f"{API}/aml/alerts?status=bogus", None),
+    "aml.rules.request": ("PUT", f"{API}/aml/rules/NOPE", {"reason": "abc"}),
     "users.view": ("GET", f"{API}/users", None),
     "users.edit": ("PATCH", f"{API}/users/{U}", {"full_name": "Zed Zed"}),
     "tx.view": ("GET", f"{API}/transactions", None),

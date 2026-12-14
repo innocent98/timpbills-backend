@@ -73,6 +73,12 @@ celery_app.conf.beat_schedule = {
         "task": "app.workers.tasks.anchor_freeze_tasks.reconcile_anchor_freezes",
         "schedule": crontab(hour=3, minute=17),
     },
+    # AML Task 7: monitoring rules over what is new since the last run. Does
+    # nothing while ``aml_engine_mode`` is off.
+    "aml-run-rules-every-5min": {
+        "task": "app.workers.tasks.aml_tasks.run_rules",
+        "schedule": crontab(minute="*/5"),
+    },
     # AML Task 6a: transactions without a monitoring facts row (a creation path
     # that skipped TransactionService). Counts only; ops alert until Task 7 (R14).
     "check-transaction-facts-daily": {

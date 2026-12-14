@@ -341,7 +341,32 @@ def _case_card_report(db):
     return f"{API}/card-payment-reports/{r.id}", {"status": "with_anchor"}
 
 
+# --- AML Task 7: monitoring rules and alerts -------------------------------
+
+
+def _case_aml_rule_change(db):
+    from tests.services.aml._data import seed_rules
+
+    seed_rules(db)
+    return f"{API}/aml/rules/R01", {"severity": "high", "reason": "tighten"}
+
+
+def _case_aml_alert_update(db):
+    from app.services.aml.alert_service import AlertCandidate, AlertService
+
+    alert = AlertService.raise_alert(
+        db,
+        AlertCandidate("R01", _plain_user(db).id, "medium", uuid.uuid4().hex, {}),
+        False,
+    )
+    db.commit()
+    return f"{API}/aml/alerts/{alert.id}", {"status": "in_review"}
+
+
 WRITE_CASES = {
+    ("PUT", "/api/v1/admin/aml/rules/{code}"): ("approval.requested", _case_aml_rule_change),
+    ("PATCH", "/api/v1/admin/aml/alerts/{alert_id}"): (
+        "aml.alert.update", _case_aml_alert_update),
     ("POST", "/api/v1/admin/businesses/{business_id}/claim"): ("business.claim", _case_business_claim),
     ("POST", "/api/v1/admin/businesses/{business_id}/request-changes"): (
         "business.request_changes", _case_business_changes),

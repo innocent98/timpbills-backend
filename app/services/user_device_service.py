@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.core.logger import log
 from app.core.request_context import RequestContext
+from app.db.models.customer_security import SecurityEvent
 from app.db.models.user_device import UserDevice
 
 RECORD_INTERVAL = timedelta(hours=1)
@@ -62,6 +63,16 @@ def record_device(
             if known >= MAX_DEVICES_PER_USER:
                 _remember(key, now)
                 return False
+            if known:
+                # A further install, not the first one (AML rule R15).
+                db.add(
+                    SecurityEvent(
+                        user_id=user_id,
+                        kind="new_device",
+                        detail={"platform": ctx.app_platform},
+                        created_at=now,
+                    )
+                )
             db.add(
                 UserDevice(
                     user_id=user_id,

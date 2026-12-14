@@ -1,9 +1,12 @@
 """AML background checks.
 
-Task 6a: ``check_transaction_facts`` runs daily and alerts when transactions of
+``run_rules`` (Task 7) runs the monitoring engine every 5 minutes.
+
+``check_transaction_facts`` (Task 6a) runs daily and alerts when transactions of
 the last 48 hours have no facts row, which means a creation path skipped
-``TransactionService`` (plan section 4.2). Task 7 turns this into rule R14
-inside the monitoring engine; until then it is an ops alert. Counts only.
+``TransactionService`` (plan section 4.2). The engine's rule R14 raises the same
+finding as an alert; this daily ops email stays because it also works while
+the engine is off. Counts only.
 """
 
 from __future__ import annotations
@@ -43,6 +46,19 @@ def check_missing_facts(db: Session) -> int:
         hours = int(facts.MISSING_WINDOW.total_seconds() // 3600)
         ops_alert("transaction_facts_missing", f"count={missing} window_hours={hours}")
     return missing
+
+
+@celery_app.task(name="app.workers.tasks.aml_tasks.run_rules")
+def run_rules() -> int:
+    """``aml.run_rules`` (AML plan 4.3): the monitoring engine. Does nothing
+    while ``aml_engine_mode`` is off. Returns how many alerts were raised."""
+    from app.services.aml.engine import Engine  # noqa: PLC0415
+
+    db = SessionLocal()
+    try:
+        return len(Engine.run(db).raised)
+    finally:
+        db.close()
 
 
 @celery_app.task(name="app.workers.tasks.aml_tasks.check_transaction_facts")
