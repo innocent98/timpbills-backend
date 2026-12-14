@@ -9,8 +9,8 @@ an ``earnings`` row (``task`` or ``milestone``) and leaves it only through
 existing referral service straight to the wallet.
 
 Copy follows the rules: every line of text the screen shows about rates and
-rewards is generated here from ``cashback_rules`` and the live settings, so the
-app never promises more than the engine pays.
+rewards is generated from ``cashback_rules`` and the live settings
+(``reward_settings``), so the app never promises more than the engine pays.
 
 * **Tasks** (``TASKS_ENABLED``): a fixed list, reset every Lagos Monday 00:00,
   each claimable once a week. A task whose feature does not exist yet (Night
@@ -18,9 +18,9 @@ app never promises more than the engine pays.
   verified and the account is at least 24 hours old; "Make your first transfer"
   counts only a transfer this week to someone else (another Timpbills user, or a
   bank account whose name is not the user's own).
-* **Milestones** (``TASKS_ENABLED``, bonus money): a bonus into the pot when the
-  number of qualified referrals reaches each milestone. Idempotent on
-  ``source_reference = "referrals:<count>"``.
+* **Milestones** (``TASKS_ENABLED``, bonus money): an optional one off bonus into
+  the pot when the number of qualified referrals reaches a count. None by default;
+  an admin adds them. Idempotent on ``source_reference = "referrals:<count>"``.
 * **Referral transfer trigger**: the handoff qualifies a friend on a first
   transfer of ₦5,000 or more within 30 days. AppSetting ``REFERRAL_TRIGGER``
   picks ``bill`` (today's rule, the default), ``transfer`` or ``both``. The
@@ -49,27 +49,33 @@ from app.db.models.referral import Referral, ReferralStatus
 from app.db.models.transaction import Transaction
 from app.db.models.user import User
 from app.services.app_setting_service import AppSettingService
+from app.services.cashback_service import tightest_caps
 from app.services.earn_service import EarnService
+from app.services.reward_settings import (
+    DEFAULT_MILESTONES,
+    DEFAULT_TASK_MIN_TRANSFER,
+    DEFAULT_TASK_TRANSFER_REWARD,
+    LADDER_COUNTS,
+    MILESTONES_KEY,
+    TASK_MIN_TRANSFER_KEY,
+    TASK_TRANSFER_ENABLED_KEY,
+    TASK_TRANSFER_REWARD_KEY,
+    ReferralTerms,
+    naira,
+    parse_milestones,
+    referral_rules,
+    referral_terms,
+)
 
 _LAGOS = ZoneInfo("Africa/Lagos")
 _ZERO = Decimal("0")
 TRANSFER_TYPES = (TransactionType.p2p_sent, TransactionType.bank_transfer)
 # Referrals whose referrer reward was paid: they count toward milestones.
 QUALIFIED_STATUSES = (ReferralStatus.credited, ReferralStatus.referee_cap_pending)
-DEFAULT_MILESTONES = "3:3000,5:5000,10:15000"
 TASK_MIN_ACCOUNT_AGE = timedelta(hours=24)
-DEFAULT_TASK_MIN_TRANSFER = Decimal("1000")
 # Milestone bonuses count friends who joined from this Lagos date on, so turning
 # TASKS_ENABLED on does not pay bonuses for referrals made before the launch.
 DEFAULT_MILESTONES_FROM = "2026-12-10"
-
-
-def naira(d: Decimal | int | str) -> str:
-    """₦1,000 or ₦17.50: whole naira without kobo, otherwise two decimals."""
-    d = Decimal(str(d))
-    if d == d.to_integral_value():
-        return f"₦{int(d):,}"
-    return f"₦{d:,.2f}"
 
 
 def money(d: Decimal | int | str) -> str:
@@ -101,13 +107,22 @@ def lagos_week(now: datetime | None = None) -> tuple[str, datetime, datetime]:
 class TaskDef:
     id: str
     title: str
-    reward: Decimal
+    reward: Decimal  # default; ``reward_key`` overrides it
     available: bool  # the feature the task points at exists
+    reward_key: str = ""
+    enabled_key: str = ""
 
 
 TASKS: tuple[TaskDef, ...] = (
     TaskDef("night_shield", "Turn on Night Shield", Decimal("100"), available=False),
-    TaskDef("first_transfer", "Make your first transfer", Decimal("50"), available=True),
+    TaskDef(
+        "first_transfer",
+        "Make your first transfer",
+        DEFAULT_TASK_TRANSFER_REWARD,
+        available=True,
+        reward_key=TASK_TRANSFER_REWARD_KEY,
+        enabled_key=TASK_TRANSFER_ENABLED_KEY,
+    ),
     TaskDef("pocket", "Create a savings pocket", Decimal("100"), available=False),
 )
 TASKS_BY_ID = {t.id: t for t in TASKS}
@@ -185,9 +200,18 @@ class EarnProgram:
         return None
 
     def task_min_transfer(self) -> Decimal:
-        return self._settings.get_decimal(
-            "EARN_TASK_MIN_TRANSFER_NAIRA", default=DEFAULT_TASK_MIN_TRANSFER
-        )
+        return self._settings.get_decimal(TASK_MIN_TRANSFER_KEY, default=DEFAULT_TASK_MIN_TRANSFER)
+
+    def task_reward(self, task: TaskDef) -> Decimal:
+        if not task.reward_key:
+            return task.reward
+        return self._settings.get_decimal(task.reward_key, default=task.reward)
+
+    def task_listed(self, task: TaskDef) -> bool:
+        """The feature exists and no admin has switched the task off."""
+        if not task.available:
+            return False
+        return not task.enabled_key or self._settings.get_bool(task.enabled_key, default=True)
 
     def _task_done(self, user: User, task: TaskDef, start: datetime, end: datetime) -> bool:
         if task.id != "first_transfer":
@@ -225,7 +249,7 @@ class EarnProgram:
         locked = self._eligible(user, now)
         out = []
         for t in TASKS:
-            if not t.available:
+            if not self.task_listed(t):
                 continue
             if t.id in claimed:
                 state = "claimed"
@@ -237,7 +261,7 @@ class EarnProgram:
                 "id": t.id,
                 "title": t.title,
                 "hint": self._task_hint(t),
-                "reward": money(t.reward),
+                "reward": money(self.task_reward(t)),
                 "state": state,
             }
             if state == "locked" and locked is not None:
@@ -255,7 +279,7 @@ class EarnProgram:
         if not settings.TASKS_ENABLED:
             raise TaskError("EARN_TASKS_OFF", "Weekly tasks are not available right now.", 409)
         task = TASKS_BY_ID.get(task_id)
-        if task is None or not task.available:
+        if task is None or not self.task_listed(task):
             raise TaskError("EARN_TASK_NOT_FOUND", "This task is not available.", 404)
         now = _aware(now) or datetime.now(UTC)
         week_key, start, end = lagos_week(now)
@@ -271,7 +295,7 @@ class EarnProgram:
         row = Earning(
             user_id=user.id,
             kind=EarningKind.task.value,
-            amount=task.reward,
+            amount=self.task_reward(task),
             status=EarningStatus.accrued.value,
             source_reference=task.id,
             period_key=week_key,
@@ -293,15 +317,14 @@ class EarnProgram:
     # referrals and milestones --------------------------------------------
 
     def milestones(self) -> list[tuple[int, Decimal]]:
-        raw = self._settings.get_str("EARN_REFERRAL_MILESTONES", default=DEFAULT_MILESTONES)
-        out = []
-        for part in (raw or "").split(","):
-            try:
-                count, reward = part.split(":")
-                out.append((int(count), Decimal(reward)))
-            except (ValueError, ArithmeticError):
-                log.warning("earn: bad milestone setting part=%r", part)
-        return sorted(p for p in out if p[0] > 0 and p[1] > 0)
+        """One off bonuses as ``(friends, naira)``; empty unless an admin added some."""
+        raw = self._settings.get_str(MILESTONES_KEY, default=DEFAULT_MILESTONES)
+        try:
+            return parse_milestones(raw)
+        except ValueError as exc:
+            # A hand edited row: pay no bonus rather than a wrong one.
+            log.warning("earn: bad milestone setting err=%s", exc)
+            return []
 
     def milestones_from(self) -> datetime:
         raw = self._settings.get_str("EARN_MILESTONES_FROM", default=DEFAULT_MILESTONES_FROM)
@@ -371,8 +394,7 @@ class EarnProgram:
         return made
 
     def referral_trigger(self) -> str:
-        t = (self._settings.get_str("REFERRAL_TRIGGER", default="bill") or "bill").lower()
-        return t if t in ("bill", "transfer", "both") else "bill"
+        return referral_terms(self._settings).trigger
 
     def credit_transfer_referrals(self, limit: int = 500) -> int:
         """The handoff's referral rule: the friend's first transfer of
@@ -477,12 +499,7 @@ class EarnProgram:
         return credited
 
     def referral_view(self, user: User) -> dict[str, Any]:
-        per_friend = self._settings.get_decimal(
-            "REFERRAL_REWARD_REFERRER_NAIRA", default=Decimal("100")
-        )
-        friend_gets = self._settings.get_decimal(
-            "REFERRAL_REWARD_REFEREE_NAIRA", default=Decimal("50")
-        )
+        terms = referral_terms(self._settings)
         invited = (
             self._db.query(func.count(Referral.id))
             .filter(Referral.referrer_user_id == user.id, Referral.status != ReferralStatus.voided)
@@ -490,19 +507,7 @@ class EarnProgram:
             or 0
         )
         joined = self.qualified_count(user.id)
-        earned = Decimal(
-            str(
-                self._db.query(func.coalesce(func.sum(Transaction.amount), 0))
-                .filter(
-                    Transaction.user_id == user.id,
-                    Transaction.type == TransactionType.reward,
-                    Transaction.status == TransactionStatus.success,
-                    Transaction.meta["referral_id"].as_string().isnot(None),
-                )
-                .scalar()
-                or 0
-            )
-        )
+        earned = referral_earned(self._db, user.id, terms.per_friend)
         bonuses = self.milestones() if settings.TASKS_ENABLED else []
         paid = {
             ref
@@ -510,79 +515,74 @@ class EarnProgram:
                 Earning.user_id == user.id, Earning.kind == EarningKind.milestone.value
             )
         }
-        # The first item is the per friend reward (paid to the wallet by the
-        # referral service); the rest are the pot bonuses. Same keys on all.
-        strip = [
-            {
-                "count": 1,
-                "reward": money(per_friend),
-                "reached": joined >= 1,
-                "bonus": False,
-                "paid": joined >= 1,
-            }
-        ]
-        strip += [
-            {
-                "count": c,
-                "reward": money(r),
-                "reached": joined >= c,
-                "bonus": True,
-                "paid": f"referrals:{c}" in paid,
-            }
-            for c, r in bonuses
-        ]
-        nxt = next((s for s in strip if not s["reached"]), None)
+        ladder = referral_ladder(terms, bonuses, joined=joined, paid=paid)
+        nxt = next((s for s in ladder if not s["reached"]), None)
         if nxt is None:
             next_text = "All milestones reached"
         else:
             more = nxt["count"] - joined
             friends = "friend" if more == 1 else "friends"
-            next_text = f"{more} more {friends} to reach {naira(nxt['reward'])}"
-        trigger = self.referral_trigger()
-        if trigger == "bill":
-            min_bill = self._settings.get_decimal(
-                "REFERRAL_MIN_TX_AMOUNT_NAIRA", default=Decimal("1000")
-            )
-            how = f"pays a bill of {naira(min_bill)} or more"
-        else:
-            min_tx = self._settings.get_decimal(
-                "REFERRAL_MIN_TRANSFER_AMOUNT_NAIRA", default=Decimal("5000")
-            )
-            days = self._settings.get_int("REFERRAL_QUALIFY_WINDOW_DAYS", default=30)
-            how = f"sends {naira(min_tx)} or more to someone other than you within {days} days"
-            if trigger == "both":
-                min_bill = self._settings.get_decimal(
-                    "REFERRAL_MIN_TX_AMOUNT_NAIRA", default=Decimal("1000")
-                )
-                how += f", or pays a bill of {naira(min_bill)} or more"
-        rules = [
-            f"You get {naira(per_friend)} when a friend signs up with your code and {how}.",
-            f"Your friend gets {naira(friend_gets)} at the same time.",
-        ]
-        if trigger != "bill":
-            hours = self._settings.get_int("REFERRAL_TRANSFER_SETTLE_HOURS", default=24)
-            rules.append(f"Rewards for a transfer arrive about {hours} hours after it.")
-        if bonuses:
-            counts = [str(c) for c, _ in bonuses]
-            joined_counts = (
-                ", ".join(counts[:-1]) + " and " + counts[-1] if len(counts) > 1 else counts[0]
-            )
-            rules.append(
-                f"Milestone bonuses go into Earn when you reach {joined_counts} friends who qualify."
-            )
-        rules.append("Each person can only be referred once.")
+            next_text = f"{more} more {friends} to reach {naira(nxt['reward'])} in total"
+            if nxt["bonus"]:
+                next_text += f", with a {naira(nxt['bonus_reward'])} one off bonus"
         return {
-            "enabled": self._settings.get_bool("REFERRAL_ENABLED", default=True),
+            "enabled": terms.enabled,
             "code": user.referral_code,
             "invited": int(invited),
             "joined": int(joined),
-            "per_friend": money(per_friend),
-            "friend_gets": money(friend_gets),
+            "per_friend": money(terms.per_friend),
+            "friend_gets": money(terms.friend_gets),
             "earned_total": money(earned),
-            "milestones": strip,
+            "milestones": ladder,
             "next_text": next_text,
-            "rules": rules,
+            "rules": referral_rules(terms, bonuses),
         }
+
+
+def referral_earned(db: Session, user_id: UUID, per_friend: Decimal) -> Decimal:
+    """Per friend rewards paid to this user, at the amount each was paid at.
+    ``per_friend`` only fills a row written before amounts were stored."""
+    total = (
+        db.query(func.sum(func.coalesce(Referral.referrer_reward_amount, per_friend)))
+        .filter(
+            Referral.referrer_user_id == user_id,
+            Referral.status.in_(QUALIFIED_STATUSES),
+        )
+        .scalar()
+    )
+    return Decimal(str(total or 0))
+
+
+def referral_ladder(
+    terms: ReferralTerms,
+    bonuses: list[tuple[int, Decimal]],
+    *,
+    joined: int = 0,
+    paid: set[str] | None = None,
+) -> list[dict[str, Any]]:
+    """The strip: at each friend count, the **total** a user will have earned
+    (per friend rewards plus every one off bonus up to that count), and the
+    bonus that count adds, if any."""
+    by_count = dict(bonuses)
+    paid = paid or set()
+    ladder = []
+    for count in sorted(set(LADDER_COUNTS) | set(by_count)):
+        bonus = by_count.get(count, _ZERO)
+        total = terms.per_friend * terms.friends_paid_for(count) + sum(
+            (r for c, r in bonuses if c <= count), _ZERO
+        )
+        reached = joined >= count
+        ladder.append(
+            {
+                "count": count,
+                "reward": money(total),
+                "bonus": bonus > 0,
+                "bonus_reward": money(bonus),
+                "reached": reached,
+                "paid": f"referrals:{count}" in paid if bonus > 0 else reached,
+            }
+        )
+    return ladder
 
 
 # ── cashback copy ────────────────────────────────────────────────────────
@@ -596,53 +596,76 @@ _SERVICE_NAMES = {
 }
 
 
-def cashback_lines(db: Session) -> list[dict[str, str]]:
-    """One line per enabled cap group, built from ``cashback_rules``. Rates read
-    "up to" because each bill's cashback is also capped at half of what our
-    provider pays us on it (C2)."""
-    if not settings.CASHBACK_ENABLED:
+_SERVICE_ORDER = ["airtime", "data", "electricity", "cable", "card"]
+
+
+def _labels(keys: list[str]) -> str:
+    label = " and ".join(_SERVICE_NAMES.get(k, k.title()) for k in keys)
+    return label[:1].upper() + label[1:]
+
+
+def cashback_lines(db: Session, *, preview: bool = False) -> list[dict[str, Any]]:
+    """One line per set of services that share a rate, built from
+    ``cashback_rules``. Rates read "up to" because each bill's cashback is also
+    capped at half of what our provider pays us on it (C2). ``preview`` builds
+    the lines even where cashback is switched off (the admin screen)."""
+    if not settings.CASHBACK_ENABLED and not preview:
         return []
-    rules = (
-        db.query(CashbackRule)
-        .filter(CashbackRule.enabled.is_(True))
-        .order_by(CashbackRule.service_key)
-        .all()
+    every = db.query(CashbackRule).all()
+    every.sort(
+        key=lambda r: (
+            _SERVICE_ORDER.index(r.service_key) if r.service_key in _SERVICE_ORDER else 99,
+            r.service_key,
+        )
     )
-    order = ["airtime", "data", "electricity", "cable", "card"]
-    rules.sort(key=lambda r: order.index(r.service_key) if r.service_key in order else 99)
-    groups: dict[str, list[CashbackRule]] = {}
+    rules = [r for r in every if r.enabled]
+    # Services of one cap group may be given different rates: each rate gets
+    # its own line, and each line says whom its cap is shared with.
+    groups: dict[tuple[str, str, Decimal, Decimal], list[CashbackRule]] = {}
     for r in rules:
-        groups.setdefault(r.cap_group, []).append(r)
-    lines = []
-    for group, rs in groups.items():
-        names = [_SERVICE_NAMES.get(r.service_key, r.service_key.title()) for r in rs]
-        label = " and ".join(names)
-        label = label[0].upper() + label[1:]
-        r = rs[0]
-        rate = Decimal(r.rate).normalize()
-        minimum = Decimal(r.min_amount)
-        if r.mode == "flat":
-            text = f"{label}: up to {naira(rate)}"
+        key = (r.cap_group, r.mode, Decimal(r.rate), Decimal(r.min_amount))
+        groups.setdefault(key, []).append(r)
+    lines: list[dict[str, Any]] = []
+    for (group, mode, rate_value, minimum), rs in groups.items():
+        keys = [r.service_key for r in rs]
+        label = _labels(keys)
+        rate = rate_value.normalize()
+        if mode == "flat":
+            rate_label = naira(rate)
+            text = f"{label}: up to {rate_label}"
             if minimum <= 0:
                 text += " on each payment"
-            elif r.service_key == "electricity":
+            elif keys == ["electricity"]:
                 text += f" on each token of {naira(minimum)} or more"
             else:
                 text += f" on each payment of {naira(minimum)} or more"
-        elif r.service_key == "cable":
-            text = f"{label}: up to {rate:f}% on each renewal"
         else:
-            text = f"{label}: up to {rate:f}% of what you pay"
-        daily = [Decimal(x.daily_cap) for x in rs if x.daily_cap is not None]
-        monthly = [Decimal(x.monthly_cap) for x in rs if x.monthly_cap is not None]
-        if daily:
-            text += f", up to {naira(min(daily))} a day"
-        if monthly:
-            text += f", up to {naira(min(monthly))} a month"
-        lines.append({"service": group, "text": text + "."})
+            rate_label = f"{rate:f}%"
+            if keys == ["cable"]:
+                text = f"{label}: up to {rate_label} on each renewal"
+            else:
+                text = f"{label}: up to {rate_label} of what you pay"
+            if minimum > 0:
+                text += f" on payments of {naira(minimum)} or more"
+        in_group = [r for r in every if r.cap_group == group]
+        daily, monthly = tightest_caps(in_group)
+        if daily is not None:
+            text += f", up to {naira(daily)} a day"
+        if monthly is not None:
+            text += f", up to {naira(monthly)} a month"
+        shared = [
+            r.service_key for r in rules if r.cap_group == group and r.service_key not in keys
+        ]
+        if shared and (daily is not None or monthly is not None):
+            text += f" together with {_labels(shared)}"
+        lines.append(
+            {"service": group, "services": keys, "rate_label": rate_label, "text": text + "."}
+        )
     lines.append(
         {
             "service": "all",
+            "services": [],
+            "rate_label": "",
             "text": "Paid into Earn when the payment succeeds. Removed if it is reversed or refunded.",
         }
     )

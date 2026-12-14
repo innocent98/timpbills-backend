@@ -27,6 +27,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db, require_full_auth_gates
+from app.core.config import settings
 from app.core.limiter import limiter, per_user_or_ip
 from app.db.models.referral import Referral, ReferralStatus
 from app.db.models.user import User
@@ -36,10 +37,18 @@ from app.schemas.referral import (
     ReferralHistoryResponse,
     ReferralOverviewResponse,
     ReferralStats,
+    ReferralText,
 )
 from app.services.app_setting_service import AppSettingService
 from app.services.auth_service import _short_display_name
+from app.services.earn_program import EarnProgram, referral_earned
 from app.services.referral_service import VoidReason
+from app.services.reward_settings import (
+    referral_banner,
+    referral_rules,
+    referral_share_text,
+    referral_terms,
+)
 from app.utils.responses import success
 
 router = APIRouter(prefix="/users", tags=["referrals"])
@@ -64,6 +73,24 @@ def _hidden_filter():
     )
 
 
+def _row_amount(row: Referral, referrer_reward: int) -> int:
+    if row.status is not ReferralStatus.credited:
+        return 0
+    if row.referrer_reward_amount is None:
+        return referrer_reward
+    return int(row.referrer_reward_amount)
+
+
+def _text_block(db: Session, settings_svc: AppSettingService) -> ReferralText:
+    terms = referral_terms(settings_svc)
+    bonuses = EarnProgram(db, settings_svc).milestones() if settings.TASKS_ENABLED else []
+    return ReferralText(
+        banner=referral_banner(terms),
+        share=referral_share_text(terms),
+        rules=referral_rules(terms, bonuses),
+    )
+
+
 def _build_activity_item(
     *, row: Referral, referee: User | None, referrer_reward: int,
 ) -> ReferralActivityItem:
@@ -73,12 +100,10 @@ def _build_activity_item(
         referee_display_name=_short_display_name(
             referee.full_name if referee is not None else "",
         ),
-        # Amount the referrer earned for this row. credited rows carry
-        # the configured reward; everything else is 0 until / unless it
-        # transitions to credited.
-        amount_naira=(
-            referrer_reward if row.status is ReferralStatus.credited else 0
-        ),
+        # Amount the referrer earned for this row: what was paid on a
+        # credited row (today's reward only for a row older than the stored
+        # amounts), 0 until / unless it transitions to credited.
+        amount_naira=_row_amount(row, referrer_reward),
         credited_at=row.credited_at,
         created_at=row.created_at,
     )
@@ -162,13 +187,8 @@ async def get_referral_overview(
     settings_svc = AppSettingService(db=db, ttl_seconds=0)
     config = _config_block(settings_svc)
 
-    # Lifetime earnings is derived from the count of credited rows *
-    # the *current* reward setting. The historical alternative — sum
-    # individual amounts off a per-row column — isn't available because
-    # the Referral row stores no per-row amount (wallet credit is the
-    # authority). For v1 this is acceptable: an ops mid-flight reward
-    # change retroactively re-prices old credits. Documented for the
-    # mobile team in the status doc.
+    # Each credited row carries what it was paid, so an admin changing the
+    # reward never reprices earnings already made.
     referrer_reward = (
         config.referrer_reward_naira
         if config.referrer_reward_naira > 0
@@ -178,15 +198,7 @@ async def get_referral_overview(
             )
         )
     )
-    credited_count = (
-        db.query(Referral)
-        .filter(
-            Referral.referrer_user_id == user.id,
-            Referral.status == ReferralStatus.credited,
-        )
-        .count()
-    )
-    lifetime_earned = credited_count * referrer_reward
+    lifetime_earned = int(referral_earned(db, user.id, Decimal(referrer_reward)))
 
     stats = _compute_stats(db, user.id)
 
@@ -222,6 +234,7 @@ async def get_referral_overview(
         stats=stats,
         recent_activity=recent_activity,
         config=config,
+        text=_text_block(db, settings_svc),
     )
     return success(
         payload.model_dump(mode="json"),

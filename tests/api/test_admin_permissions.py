@@ -125,6 +125,8 @@ GOLDEN = {
     ("POST", "/api/v1/admin/approvals/{approval_id}/reject"): "approvals.view",
     ("GET", "/api/v1/admin/settings"): "settings.view",
     ("PUT", "/api/v1/admin/settings/{key}"): "settings.view",
+    ("GET", "/api/v1/admin/rewards"): "settings.view",
+    ("PUT", "/api/v1/admin/rewards/cashback/{service_key}"): "settings.view",
     ("GET", "/api/v1/admin/users/{user_id}/access"): "users.restrict",
     ("POST", "/api/v1/admin/users/{user_id}/restrict"): "users.restrict",
     ("POST", "/api/v1/admin/users/{user_id}/suspend"): "users.restrict",

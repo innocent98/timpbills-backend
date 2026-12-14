@@ -346,3 +346,30 @@ def test_sweeper_ignores_clawback_pending_inside_window(db_session):
     assert referral.status is ReferralStatus.clawback_pending
     assert report["clawed_back"] == 0
     assert report["clawback_reverted"] == 0
+
+
+def test_a_clawback_takes_back_what_was_paid_not_todays_reward(db_session):
+    _seed_settings(db_session, REFERRAL_REWARD_REFERRER_NAIRA="1000")
+    referrer = _seed_user(db_session, kyc=KycLevel.tier_2)
+    referee = _seed_user(db_session, kyc=KycLevel.tier_2)
+    tx = _seed_tx(db_session, referee, status=TransactionStatus.refunded)
+    referral = Referral(
+        referrer_user_id=referrer.id,
+        referee_user_id=referee.id,
+        code_used=referrer.referral_code,
+        status=ReferralStatus.clawback_pending,
+        qualifying_tx_id=tx.id,
+        referrer_reward_amount=Decimal("100"),
+        referee_reward_amount=Decimal("0"),
+    )
+    db_session.add(referral)
+    db_session.commit()
+    _backdate_referral(db_session, referral, days=8)
+    w = WalletService(db=db_session)
+    w.get_or_create(user_id=referrer.id)
+    w.get_or_create(user_id=referee.id)
+    w.credit(user_id=referrer.id, amount=Decimal("150"))
+
+    assert sweep_referrals_impl(db=db_session)["clawed_back"] == 1
+    assert w.balance(user_id=referrer.id) == Decimal("50")
+    assert w.balance(user_id=referee.id) == Decimal("0")

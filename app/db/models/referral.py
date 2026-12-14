@@ -16,6 +16,7 @@ from sqlalchemy import (
     Enum,
     ForeignKey,
     Index,
+    Numeric,
     String,
     UniqueConstraint,
 )
@@ -73,6 +74,11 @@ class Referral(TimestampMixin, Base):
         ForeignKey("transactions.id", ondelete="SET NULL"),
         nullable=True,
     )
+
+    # What each side was actually paid (naira). Rewards are admin editable, so a
+    # clawback, the lifetime cap and "earned" totals must never reprice old rows.
+    referrer_reward_amount = Column(Numeric(14, 2), nullable=True)
+    referee_reward_amount = Column(Numeric(14, 2), nullable=True)
 
     attributed_at  = Column(DateTime(timezone=True), nullable=True)
     credited_at    = Column(DateTime(timezone=True), nullable=True)

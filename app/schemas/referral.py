@@ -38,6 +38,14 @@ class ReferralConfig(BaseModel):
     clawback_window_days: int
 
 
+class ReferralText(BaseModel):
+    """Server written sentences, so the app never restates a rule or an amount."""
+
+    banner: str
+    share: str
+    rules: list[str]
+
+
 class ReferralOverviewResponse(BaseModel):
     """Payload for ``GET /users/me/referral`` — the Earn tab home."""
 
@@ -47,6 +55,7 @@ class ReferralOverviewResponse(BaseModel):
     stats: ReferralStats
     recent_activity: list[ReferralActivityItem]
     config: ReferralConfig
+    text: ReferralText
 
 
 class ReferralHistoryResponse(BaseModel):

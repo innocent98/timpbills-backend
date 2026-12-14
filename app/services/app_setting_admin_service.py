@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from app.db.models.admin_approval import AdminApproval
 from app.db.models.admin_user import AdminUser
 from app.db.models.app_setting import AppSetting
+from app.services import reward_settings as rewards
 from app.services.admin_audit_service import AdminAuditService
 from app.services.admin_permissions import has_permission
 
@@ -32,7 +33,7 @@ class SettingError(Exception):
 
 @dataclass(frozen=True)
 class SettingSpec:
-    type: str  # "decimal" | "int" | "bool" | "enum"
+    type: str  # "decimal" | "int" | "bool" | "enum" | "milestones"
     default: str
     description: str
     min: Decimal | None = None
@@ -45,9 +46,16 @@ class SettingSpec:
     # Keys that must stay ordered: (other key, "le" | "ge") means this value must
     # be <= (or >=) the other key's effective value.
     ordered: tuple[tuple[str, str], ...] = field(default_factory=tuple)
+    # "rewards" keys are shown on the console's Rewards screen.
+    group: str | None = None
 
 
 _MONEY_MIN, _MONEY_MAX = Decimal("1000"), Decimal("20000000")
+
+
+def _reward(type_: str, default: object, description: str, **kw: Any) -> SettingSpec:
+    return SettingSpec(type_, str(default), description, group="rewards", **kw)
+
 
 EDITABLE_SETTINGS: dict[str, SettingSpec] = {
     # Outbound limits (N1). Defaults equal ``outbound_limit_service.TIER_LIMITS``
@@ -172,6 +180,71 @@ EDITABLE_SETTINGS: dict[str, SettingSpec] = {
         "decimal", "1000.00", "Smallest target a pocket may have (NGN)",
         min=Decimal("100"), max=Decimal("10000000"),
     ),
+    # Rewards (2026-12-14): referral, one off bonuses and weekly tasks. Read
+    # through ``reward_settings``; cashback rates are ``cashback_rules`` rows
+    # (``cashback_rule_service``). All of it is money, so all need approval.
+    rewards.PER_FRIEND_KEY: _reward(
+        "int",
+        rewards.DEFAULT_PER_FRIEND,
+        "Referral reward the inviter gets for each friend (NGN)",
+        min=Decimal("1"),
+        max=Decimal("5000"),
+        ordered=((rewards.LIFETIME_CAP_KEY, "le"),),
+    ),
+    rewards.FRIEND_GETS_KEY: _reward(
+        "int",
+        rewards.DEFAULT_FRIEND_GETS,
+        "Welcome amount the invited friend gets when they qualify (NGN, 0 for none)",
+        min=Decimal("0"),
+        max=Decimal("5000"),
+    ),
+    rewards.MIN_BILL_KEY: _reward(
+        "int",
+        rewards.DEFAULT_MIN_BILL,
+        "Smallest bill that makes an invited friend qualify (NGN)",
+        min=Decimal("100"),
+        max=Decimal("100000"),
+    ),
+    rewards.DAILY_CAP_KEY: _reward(
+        "int",
+        rewards.DEFAULT_DAILY_CAP,
+        "Most friends one inviter is paid for in a day",
+        min=Decimal("1"),
+        max=Decimal("100"),
+    ),
+    rewards.LIFETIME_CAP_KEY: _reward(
+        "int",
+        rewards.DEFAULT_LIFETIME_CAP,
+        "Most one inviter can ever earn from referral rewards, in total (NGN)",
+        min=Decimal("1"),
+        max=Decimal("5000000"),
+        ordered=((rewards.PER_FRIEND_KEY, "ge"),),
+    ),
+    rewards.MILESTONES_KEY: _reward(
+        "milestones",
+        rewards.DEFAULT_MILESTONES,
+        "One off bonuses on top of the per friend reward, as friends:amount (empty for none). "
+        "Anyone who already has that many friends is paid within an hour",
+    ),
+    rewards.TASK_TRANSFER_ENABLED_KEY: _reward(
+        "bool",
+        "true",
+        "Weekly task: Make your first transfer is offered",
+    ),
+    rewards.TASK_TRANSFER_REWARD_KEY: _reward(
+        "int",
+        rewards.DEFAULT_TASK_TRANSFER_REWARD,
+        "Weekly task reward for the first transfer (NGN)",
+        min=Decimal("1"),
+        max=Decimal("5000"),
+    ),
+    rewards.TASK_MIN_TRANSFER_KEY: _reward(
+        "int",
+        rewards.DEFAULT_TASK_MIN_TRANSFER,
+        "Smallest transfer that completes the weekly transfer task (NGN)",
+        min=Decimal("100"),
+        max=Decimal("1000000"),
+    ),
 }
 # ``aml_sla_*`` keys are registered by the cases PR (Task 8), when their meaning
 # exists; registering them here now would be guessing.
@@ -208,6 +281,13 @@ def normalize(spec: SettingSpec, key: str, value: Any) -> str:
         if text not in spec.choices:
             raise _bad(f"Must be one of: {', '.join(spec.choices)}.", key)
         return text
+    if spec.type == "milestones":
+        if not isinstance(value, str):
+            raise _bad("Must be a list like 3:500,5:1000, or empty.", key)
+        try:
+            return rewards.format_milestones(rewards.parse_milestones(value))
+        except ValueError as exc:
+            raise _bad(str(exc), key) from None
     if isinstance(value, bool) or value is None or not isinstance(value, int | float | str):
         raise _bad("Must be a number.", key)
     try:
@@ -331,6 +411,7 @@ class AppSettingAdminService:
                 "min": str(spec.min) if spec.min is not None else None,
                 "max": str(spec.max) if spec.max is not None else None,
                 "choices": list(spec.choices) or None,
+                "group": spec.group,
                 "needs_approval": spec.needs_approval,
                 "request_permission": spec.request_permission,
                 "pending_approval_id": pending.get(key),

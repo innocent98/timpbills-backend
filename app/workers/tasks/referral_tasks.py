@@ -169,7 +169,7 @@ def _sweep_referee_cap_pending(
                 db=db,
                 wallet_svc=wallet_svc,
                 user_id=r.referee_user_id,
-                amount=reward,
+                amount=reward if r.referee_reward_amount is None else r.referee_reward_amount,
                 referral_id=r.id,
                 role="referee",
             )
@@ -264,9 +264,25 @@ def _sweep_clawback_pending(
         # side is done (never twice across passes). Insufficient balance on
         # either side defers the row (leave in clawback_pending) — we do not
         # create negative balances; the wallet table CHECK constraint forbids it.
-        sides = (
-            ("referrer", r.referrer_user_id, referrer_reward),
-            ("referee", r.referee_user_id, referee_reward),
+        # What was paid on this row; today's setting only for a row older than
+        # the stored amounts. A side paid nothing has nothing to take back.
+        paid_referrer = r.referrer_reward_amount
+        paid_referee = r.referee_reward_amount
+        sides = tuple(
+            side
+            for side in (
+                (
+                    "referrer",
+                    r.referrer_user_id,
+                    referrer_reward if paid_referrer is None else paid_referrer,
+                ),
+                (
+                    "referee",
+                    r.referee_user_id,
+                    referee_reward if paid_referee is None else paid_referee,
+                ),
+            )
+            if side[2] > 0
         )
         anchor_sides = [x for x in sides if anchor_svc.uses_anchor(x[1])]
         legacy_sides = [x for x in sides if not anchor_svc.uses_anchor(x[1])]

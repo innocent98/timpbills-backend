@@ -251,7 +251,22 @@ def _friends(db, referrer, n, status=ReferralStatus.credited):
         _referral(db, referrer, _user(db, name="Friend"), status=status)
 
 
+def test_there_are_no_bonuses_unless_an_admin_adds_them(db_session, tasks_on):
+    r = _user(db_session)
+    _friends(db_session, r, 10)
+    assert _program(db_session).award_milestones() == 0
+    view = _program(db_session).referral_view(r)
+    assert [(m["count"], m["reward"], m["bonus"], m["paid"]) for m in view["milestones"]] == [
+        (1, "100.00", False, True),
+        (3, "300.00", False, True),
+        (5, "500.00", False, True),
+        (10, "1000.00", False, True),
+    ]
+    assert view["next_text"] == "All milestones reached"
+
+
 def test_milestone_bonuses_are_paid_once_each(db_session, tasks_on):
+    _setting(db_session, EARN_REFERRAL_MILESTONES="3:3000,5:5000,10:15000")
     r = _user(db_session)
     _friends(db_session, r, 4)
     _friends(db_session, r, 1, status=ReferralStatus.referee_cap_pending)
@@ -267,6 +282,7 @@ def test_milestone_bonuses_are_paid_once_each(db_session, tasks_on):
 
 
 def test_referrals_before_the_milestone_start_date_do_not_count(db_session, tasks_on):
+    _setting(db_session, EARN_REFERRAL_MILESTONES="3:500")
     r = _user(db_session)
     _friends(db_session, r, 3)
     _setting(db_session, EARN_MILESTONES_FROM="2099-01-01")
@@ -275,12 +291,14 @@ def test_referrals_before_the_milestone_start_date_do_not_count(db_session, task
 
 
 def test_milestones_wait_for_the_tasks_flag(db_session):
+    _setting(db_session, EARN_REFERRAL_MILESTONES="3:500")
     r = _user(db_session)
     _friends(db_session, r, 3)
     assert _program(db_session).award_milestones() == 0
 
 
 def test_the_referral_strip_and_rules_come_from_the_settings(db_session, tasks_on):
+    _setting(db_session, EARN_REFERRAL_MILESTONES="5:500,10:2000")
     r = _user(db_session)
     _friends(db_session, r, 3)
     _friends(db_session, r, 1, status=ReferralStatus.pending)
@@ -292,17 +310,22 @@ def test_the_referral_strip_and_rules_come_from_the_settings(db_session, tasks_o
         (5, False),
         (10, False),
     ]
-    assert view["next_text"] == "2 more friends to reach ₦5,000"
+    assert [m["reward"] for m in view["milestones"]] == ["100.00", "300.00", "1000.00", "3500.00"]
+    assert view["next_text"] == (
+        "2 more friends to reach ₦1,000 in total, with a ₦500 one off bonus"
+    )
     assert view["rules"][0] == (
-        "You get ₦100 when a friend signs up with your code and pays a bill of ₦1,000 or more."
+        "You get ₦100 for each friend who signs up with your code and pays a bill of "
+        "₦1,000 or more."
     )
     assert view["rules"][2] == (
-        "Milestone bonuses go into Earn when you reach 3, 5 and 10 friends who qualify."
+        "One off bonus on top: ₦500 when 5 friends qualify and ₦2,000 when 10 friends "
+        "qualify. Bonuses go into Earn."
     )
     _setting(db_session, REFERRAL_TRIGGER="transfer")
     view = _program(db_session).referral_view(r)
     assert view["rules"][0] == (
-        "You get ₦100 when a friend signs up with your code and sends ₦5,000 or more "
+        "You get ₦100 for each friend who signs up with your code and sends ₦5,000 or more "
         "to someone other than you within 30 days."
     )
     assert view["rules"][2] == "Rewards for a transfer arrive about 24 hours after it."
@@ -397,6 +420,7 @@ def test_the_bill_trigger_ignores_transfers_and_the_transfer_trigger_ignores_bil
 
 
 def test_the_sweep_runs_the_c4_steps(db_session, tasks_on):
+    _setting(db_session, EARN_REFERRAL_MILESTONES="3:500")
     r = _user(db_session)
     _friends(db_session, r, 3)
     report = earn_sweep_impl(db=db_session)
@@ -467,3 +491,29 @@ def test_the_earn_view_carries_pot_referral_and_tasks(db_session, tasks_on, cash
     assert view["can_move"] is True and view["tasks_progress"] == "0/1"
     assert (view["week"], view["tasks_reset_at"]) == ("2026-W50", "2026-12-13T23:00:00Z")
     assert view["referral"]["code"] == u.referral_code and len(view["cashback_lines"]) == 4
+
+
+def test_the_task_reward_and_minimum_follow_the_settings(db_session, tasks_on):
+    _setting(
+        db_session,
+        EARN_TASK_FIRST_TRANSFER_REWARD_NAIRA="75",
+        EARN_TASK_MIN_TRANSFER_NAIRA="2000",
+    )
+    u = _user(db_session)
+    _bank(db_session, u, amount="1500")
+    program = _program(db_session)
+    [task] = program.tasks(u, NOW)
+    assert (task["reward"], task["state"]) == ("75.00", "start")
+    assert task["hint"] == "Send ₦2,000 or more to someone else this week."
+    _bank(db_session, u, amount="2000")
+    assert program.claim(u, "first_transfer", NOW).amount == D("75")
+
+
+def test_a_switched_off_task_cannot_be_claimed(db_session, tasks_on):
+    _setting(db_session, EARN_TASK_FIRST_TRANSFER_ENABLED="false")
+    u = _user(db_session)
+    _bank(db_session, u)
+    assert _program(db_session).tasks(u, NOW) == []
+    with pytest.raises(TaskError) as err:
+        _program(db_session).claim(u, "first_transfer", NOW)
+    assert err.value.code == "EARN_TASK_NOT_FOUND"
