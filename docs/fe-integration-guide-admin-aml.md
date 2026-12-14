@@ -1053,7 +1053,8 @@ letters.`, `Enter a phone number of at least 10 digits.`, `Enter a user id.`,
   the recipient key (`bank:<hash>` or `user:<uuid>`, or `name:<hash>` when only the name
   matched). For `subject_type: user` it is the customer's id (same as `user_id`).
 - **`matches[].score`** is `null` for the watch list; a real provider may fill it.
-- **`alert_id`** points at an AML alert (rule R13). The alert screens arrive with Task 7.
+- **`alert_id`** points at an AML alert (rule R13): open it with `GET /admin/aml/alerts/{id}`
+  (see Monitoring rules and alerts above).
 - **`checked_by` is null** for automatic checks; it is set only for a manual check.
 - **Resolve does not release the held payment.** Release or block it in the Holds queue
   (security guide section 14). `false_positive` stops NEW holds for that entry and that same

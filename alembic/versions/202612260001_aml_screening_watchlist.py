@@ -1,10 +1,9 @@
-"""AML Task 10: alerts table, internal watch list, screening results
+"""AML Task 10: internal watch list and screening results
 
-``aml_alerts`` carries the plan's alert columns (4.3) so rule R13 can be
-raised before the monitoring engine (Task 7) exists; Task 7 builds on it.
+Rule R13 raises into ``aml_alerts``, which Task 7 (202612250007) creates.
 
 Revision ID: 202612260001
-Revises: 202612250006
+Revises: 202612250007
 Create Date: 2026-12-11
 """
 
@@ -14,7 +13,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision = "202612260001"
-down_revision = "202612250006"
+down_revision = "202612250007"
 branch_labels = None
 depends_on = None
 
@@ -29,34 +28,6 @@ def _admin_fk(name: str, nullable: bool = True) -> sa.Column:
 
 
 def upgrade() -> None:
-    op.create_table(
-        "aml_alerts",
-        sa.Column("id", _UUID, primary_key=True),
-        sa.Column("rule_code", sa.String(16), nullable=False),
-        sa.Column("user_id", _UUID, sa.ForeignKey("users.id", ondelete="RESTRICT"), nullable=True),
-        sa.Column("severity", sa.String(8), nullable=False),
-        sa.Column("status", sa.String(24), nullable=False, server_default="new"),
-        sa.Column("shadow", sa.Boolean(), nullable=False, server_default=sa.text("false")),
-        sa.Column("context", _JSON, nullable=False, server_default=sa.text("'{}'")),
-        sa.Column("dedupe_key", sa.String(160), nullable=False),
-        _admin_fk("assigned_to"),
-        sa.Column("due_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("closed_at", sa.DateTime(timezone=True), nullable=True),
-        _admin_fk("closed_by"),
-        sa.Column("closing_note", sa.Text(), nullable=True),
-        sa.CheckConstraint("severity IN ('low', 'medium', 'high')", name="ck_aml_alerts_severity"),
-        sa.CheckConstraint(
-            "status IN ('new', 'in_review', 'closed_false_positive', 'closed_no_action', "
-            "'escalated')",
-            name="ck_aml_alerts_status",
-        ),
-        sa.UniqueConstraint("dedupe_key", name="aml_alerts_dedupe_key_key"),
-    )
-    op.create_index("ix_aml_alerts_status_created", "aml_alerts", ["status", "created_at"])
-    op.create_index("ix_aml_alerts_user_created", "aml_alerts", ["user_id", "created_at"])
-    op.create_index("ix_aml_alerts_rule_created", "aml_alerts", ["rule_code", "created_at"])
-
     op.create_table(
         "watchlist_entries",
         sa.Column("id", _UUID, primary_key=True),
@@ -156,4 +127,3 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.drop_table("screening_results")
     op.drop_table("watchlist_entries")
-    op.drop_table("aml_alerts")

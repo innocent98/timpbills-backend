@@ -36,11 +36,10 @@ Plan 4.7 and Baseline 5.3: Anchor wants sanctions and PEP screening, and complia
 way to stop payments to accounts named by the police or Anchor before a paid provider exists.
 
 ## How (decisions)
-- **`aml_alerts` lands here, not in Task 7 (deviation).** Task 7 (the monitoring engine) is not
-  built. R13 needs an alert, and Tasks 8 and 11 link to alerts, so this PR adds the table with
-  the plan's 4.3 columns and Task 7's interface (`AlertCandidate`, `AlertService.raise_alert(db,
-  candidate, shadow)`, unique `dedupe_key`, N7 due dates). No engine, rule rows or alert
-  endpoints: Task 7 adds those on top. Told lead 12 on 2026-12-11.
+- **R13 raises into Task 7's alerts.** `aml_alerts` and `AlertService.raise_alert` come from
+  the monitoring engine (Task 7, migration `202612250007`; SOP
+  `2026-12-14-aml-monitoring-engine.md`). This change was first built before Task 7 and carried
+  the table itself; it was re-stacked on 2026-12-14.
 - **No full account number or phone is stored.** Entries keep `value_key` (account: Task 6a's
   HMAC `bank:<hash>`, so it matches `transaction_facts`; phone: new `phone_key`, HMAC of the
   last 10 digits) and a masked `display`. The approval payload is converted to that form at
@@ -74,8 +73,8 @@ way to stop payments to accounts named by the police or Anchor before a paid pro
 ## What's involved
 | Area | Files |
 |---|---|
-| Models | `app/db/models/aml_alert.py`, `watchlist_entry.py`, `screening_result.py` |
-| Services | `app/services/aml/alert_service.py`, `screening.py`, `watchlist_service.py`; `transaction_gate.py` (watch list step); `kyc_service.py` (hook after BVN); `transaction_facts_service.py` (`phone_key`); `admin_approval_actions.py` (two actions); `app_setting_admin_service.py` (two settings) |
+| Models | `app/db/models/watchlist_entry.py`, `screening_result.py` |
+| Services | `app/services/aml/screening.py`, `watchlist_service.py`; `transaction_gate.py` (watch list step); `kyc_service.py` (hook after BVN); `transaction_facts_service.py` (`phone_key`); `admin_approval_actions.py` (two actions); `app_setting_admin_service.py` (two settings) |
 | API | `app/api/v1/endpoints/admin_aml.py` (6 routes), `app/api/v1/api.py` |
 | Migration | `alembic/versions/202612260001_aml_screening_watchlist.py` |
 | Settings | `aml_screening_enabled` (bool, false), `aml_screening_provider` (enum, `noop`); both changed through approval (`aml.rules.request` / `aml.rules.approve`) |
@@ -102,11 +101,10 @@ way to stop payments to accounts named by the police or Anchor before a paid pro
   With `noop` it only checks the watch list.
 - To plug a provider: implement `ScreeningProvider`, `register_provider("name", factory)`, add
   the name to the setting's `choices`, then change `aml_screening_provider` through approval.
-- Roll back: revert the PR and `alembic downgrade 202612250005` (drops the three tables; any
+- Roll back: revert the PR and `alembic downgrade 202612250007` (drops the two tables; any
   screening evidence is lost, so export it first if it matters).
 
 ## Follow-ups
-- Task 7 adds the engine, rule rows and the alert endpoints on `aml_alerts`.
 - Task 8 opens a case from an R13 match and raises the risk rating on `confirmed`.
 - Fuzzy name matching and date of birth checks arrive with a real provider (after Anchor Q6).
 - A watch list hit on a business officer (B6) uses `screen_subject`; B6 decides what it holds.
