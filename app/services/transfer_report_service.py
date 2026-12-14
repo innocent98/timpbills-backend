@@ -1,12 +1,14 @@
 """Transfer reports (N10 / L20): a sender, recipient or request payee flags a
 P2P transfer or money request for ops.
 
-A report never touches wallets, balances, the outbox or transaction status.
+Filing a report never touches wallets, balances, the outbox or transaction
+status, and never places a hold. Staff act on it through the recall routes.
 The note is cleaned like a narration (500 characters) and never logged; the
 alert line carries ids and the reason enum only.
 """
 
 import uuid
+from datetime import UTC, datetime
 
 from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
@@ -19,6 +21,10 @@ from app.db.models.transaction import Transaction
 from app.db.models.transfer_report import TransferReport
 from app.db.models.user import User
 from app.services.narration import clean_note
+from app.services.wallet_hold_service import notify_user
+from app.utils.business_hours import add_business_hours
+
+SLA_BUSINESS_HOURS = 4
 
 REPORT_ALREADY_OPEN_MESSAGE = "You have already reported this. We are looking into it."
 NOTE_TOO_LONG_MESSAGE = "Keep your note to 500 characters or fewer."
@@ -121,7 +127,7 @@ class TransferReportService:
             .filter(
                 TransferReport.reporter_user_id == user.id,
                 target_col == target_id,
-                TransferReport.status == TransferReportStatus.open,
+                TransferReport.status != TransferReportStatus.resolved,
             )
             .first()
         )
@@ -134,6 +140,7 @@ class TransferReportService:
             reason=reason,
             note=note,
             status=TransferReportStatus.open,
+            sla_due_at=add_business_hours(datetime.now(UTC), SLA_BUSINESS_HOURS),
         )
         self._db.add(report)
         try:
@@ -143,13 +150,15 @@ class TransferReportService:
             raise ReportAlreadyOpen() from None
         self._db.refresh(report)
         self._alert(report)
+        notify_user(self._db, user.id, "transfer_report_received")
+        self._db.refresh(report)
         return report
 
     @staticmethod
     def _alert(report: TransferReport) -> None:
         """ERROR log that Sentry picks up (the drift alert pattern), plus an
-        email to the ops mailbox when ``OPS_ALERT_EMAIL`` is set. Ids and the
-        reason enum only: no note, no names, no account numbers. The email is
+        email to the compliance mailbox. Ids, the reason enum and the response
+        due time only: no note, no names, no account numbers. The email is
         best effort and can never fail the report."""
         log.error(
             "transfer_report_opened report_id=%s reason=%s",
@@ -157,18 +166,21 @@ class TransferReportService:
             report.reason.value,
         )
         try:
-            from app.workers.tasks.ops_tasks import send_ops_email  # noqa: PLC0415
+            from app.workers.tasks.ops_tasks import send_compliance_email  # noqa: PLC0415
 
             kind = "request" if report.money_request_id else "transaction"
-            send_ops_email.delay(
+            due = report.sla_due_at
+            due = due if due.tzinfo else due.replace(tzinfo=UTC)
+            send_compliance_email.delay(
                 subject="[Timpbills ops] Transfer report opened",
                 body=(
                     f"A transfer report was opened.\n\n"
                     f"report_id: {report.id}\n"
                     f"reason: {report.reason.value}\n"
-                    f"target: {kind}\n\n"
+                    f"target: {kind}\n"
+                    f"respond_by: {due.isoformat()}\n\n"
                     f"Review it in the admin console under transfer reports."
                 ),
             )
         except Exception as exc:  # noqa: BLE001 - the report is already saved
-            log.warning("transfer report ops email not queued: %s", exc)
+            log.warning("transfer report compliance email not queued: %s", exc)
