@@ -1,7 +1,7 @@
 """broadcast notifications: broadcasts, recipients, announcements preference
 
 Revision ID: 202612270001
-Revises: 202612250007
+Revises: 202612260001
 Create Date: 2026-12-14 16:00:00.000000
 
 """
@@ -12,7 +12,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision = "202612270001"
-down_revision = "202612250007"
+down_revision = "202612260001"
 branch_labels = None
 depends_on = None
 

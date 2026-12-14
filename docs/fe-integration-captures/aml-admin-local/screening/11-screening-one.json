@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/aml/screening/61f4cc60-555c-4bc9-8ba2-79de34244b3f",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "61f4cc60-555c-4bc9-8ba2-79de34244b3f",
+        "subject_type": "counterparty",
+        "subject_id": "bank:44faf23fed9022fc900ba11790a89518",
+        "user_id": "037352fa-daba-40e3-93f3-3a8bedcdb698",
+        "context": "payment",
+        "provider": "watchlist",
+        "outcome": "match",
+        "matches": [
+          {
+            "kind": "account",
+            "score": null,
+            "source": "watchlist",
+            "display": "••••••2345",
+            "entry_id": "f96d910b-11fb-42ff-aa68-a7ed25ecc5f8",
+            "list_type": "law_enforcement"
+          }
+        ],
+        "alert_id": "59f34848-27b9-4edd-9b6c-181f2a6de0aa",
+        "transaction_hold_id": "6367fed8-c514-4b16-b3e5-4f0d5becc233",
+        "checked_at": "2026-12-11T12:47:55.989120+00:00",
+        "checked_by": null,
+        "resolution": "open",
+        "resolved_by": null,
+        "resolved_at": null,
+        "resolution_note": null
+      },
+      "error": null,
+      "request_id": "2f6704f8e1b9459ead59caad6629153e"
+    }
+  }
+}

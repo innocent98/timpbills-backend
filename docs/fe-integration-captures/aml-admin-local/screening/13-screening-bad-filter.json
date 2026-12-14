@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/aml/screening?outcome=bogus",
+    "body": null
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "c19504e96a2d4dbc828bdcbad5d1b102",
+      "error": {
+        "code": "INVALID_FILTER",
+        "message": "Invalid outcome",
+        "details": {
+          "field": "outcome"
+        }
+      }
+    }
+  }
+}

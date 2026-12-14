@@ -15,7 +15,7 @@ from app.api.deps import get_email_provider
 from app.core.security import hash_password
 from app.db.models._enums import TransactionStatus, TransactionType
 from app.db.models.admin_audit_log import AdminAuditLog
-from app.db.models.admin_user import AdminUser
+from app.db.models.admin_user import AdminRole, AdminUser
 from app.db.models.transaction import Transaction
 from app.db.models.user import User
 from app.integrations.email.fake import FakeEmailClient
@@ -363,10 +363,99 @@ def _case_aml_alert_update(db):
     return f"{API}/aml/alerts/{alert.id}", {"status": "in_review"}
 
 
+# --- AML Task 10: watch list and screening ---------------------------------
+
+
+def _aml_admin(db):
+    a = AdminUser(email=f"c{uuid.uuid4().hex[:6]}@x.com", password_hash=hash_password("pw"),
+                  full_name="Comp", role=AdminRole.compliance)
+    db.add(a)
+    db.commit()
+    return a
+
+
+def _case_watchlist_add(db):
+    return f"{API}/aml/watchlist", {"kind": "name", "value": "Listed Person",
+                                    "list_type": "internal", "note": "police letter",
+                                    "reason": "police letter"}
+
+
+def _case_watchlist_remove(db):
+    from app.db.models.watchlist_entry import WatchlistEntry
+
+    e = WatchlistEntry(kind="name", value_key=f"x {uuid.uuid4().hex[:8]}", display="X",
+                       list_type="internal", note="n", added_by=_aml_admin(db).id)
+    db.add(e)
+    db.commit()
+    return f"{API}/aml/watchlist/{e.id}/remove", {"reason": "letter withdrawn"}
+
+
+def _case_screening_resolve(db):
+    from app.db.models.screening_result import ScreeningResult
+
+    u = _plain_user(db)
+    r = ScreeningResult(subject_type="user", subject_id=str(u.id), user_id=u.id,
+                        context="manual", provider="noop", outcome="match", matches=[],
+                        resolution="open")
+    db.add(r)
+    db.commit()
+    return f"{API}/aml/screening/{r.id}/resolve", {"resolution": "false_positive",
+                                                   "note": "other person"}
+
+def _broadcast_draft(db):
+    from app.db.models.broadcast import Broadcast
+
+    admin = db.query(AdminUser).filter_by(email="ops@x.com").one()
+    b = Broadcast(type="announcement", title="New cards", body="Cards are here.",
+                  created_by=admin.id)
+    db.add(b)
+    db.commit()
+    return f"{API}/broadcasts/{b.id}"
+
+
+def _case_broadcast_create(db):
+    return f"{API}/broadcasts", {"type": "announcement", "title": "New cards",
+                                 "body": "Cards are here."}
+
+
+def _case_broadcast_update(db):
+    return _broadcast_draft(db), {"body": "Make a card in the app."}
+
+
+def _case_broadcast_test(db):
+    from app.db.models.user import KycLevel, User
+
+    db.add(User(email="ops@x.com", phone="+2348000009999", full_name="Ops", password_hash="x",
+                email_verified=True, kyc_level=KycLevel.tier_0))
+    return f"{_broadcast_draft(db)}/test", None
+
+
+def _case_broadcast_submit(db):
+    return f"{_broadcast_draft(db)}/submit", {"reason": "launch day"}
+
+
+def _case_broadcast_cancel(db):
+    return f"{_broadcast_draft(db)}/cancel", {"reason": "plans changed"}
+
+
 WRITE_CASES = {
+    ("POST", "/api/v1/admin/broadcasts"): ("broadcast.created", _case_broadcast_create),
+    ("PATCH", "/api/v1/admin/broadcasts/{broadcast_id}"): (
+        "broadcast.updated", _case_broadcast_update),
+    ("POST", "/api/v1/admin/broadcasts/{broadcast_id}/test"): (
+        "broadcast.tested", _case_broadcast_test),
+    ("POST", "/api/v1/admin/broadcasts/{broadcast_id}/submit"): (
+        "approval.requested", _case_broadcast_submit),
+    ("POST", "/api/v1/admin/broadcasts/{broadcast_id}/cancel"): (
+        "broadcast.cancelled", _case_broadcast_cancel),
     ("PUT", "/api/v1/admin/aml/rules/{code}"): ("approval.requested", _case_aml_rule_change),
     ("PATCH", "/api/v1/admin/aml/alerts/{alert_id}"): (
         "aml.alert.update", _case_aml_alert_update),
+    ("POST", "/api/v1/admin/aml/watchlist"): ("approval.requested", _case_watchlist_add),
+    ("POST", "/api/v1/admin/aml/watchlist/{entry_id}/remove"): (
+        "approval.requested", _case_watchlist_remove),
+    ("POST", "/api/v1/admin/aml/screening/{result_id}/resolve"): (
+        "screening.resolve", _case_screening_resolve),
     ("POST", "/api/v1/admin/businesses/{business_id}/claim"): ("business.claim", _case_business_claim),
     ("POST", "/api/v1/admin/businesses/{business_id}/request-changes"): (
         "business.request_changes", _case_business_changes),
