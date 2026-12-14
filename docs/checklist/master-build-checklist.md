@@ -740,6 +740,16 @@ Process (lead):
   - [x] Tests, local captures, FE guide, SOP
   - [x] CI green, merged (#112, 2026-12-09)
 
+## 🟡 Service logos (2026-12-14, `fix/betting-site-logos`, PR #192)
+
+SOP: `docs/sop/2026-12-14-service-logos.md`.
+
+- [x] `logo_url` on betting providers, served from our own files
+- [x] Showmax image in a separate `streaming` list
+- [x] Logo files for five betting sites
+- [ ] Green CI, merge and staging deploy
+- [ ] Logo files for the other nine sites
+
 ## 🟨 Bank `logo_url` (`feature/bank-logo-url`, 2026-12-09)
 
 - [x] Logos served from our own files, `logo_url` at read time (SOP `docs/sop/2026-12-09-bank-logo-url.md`)
