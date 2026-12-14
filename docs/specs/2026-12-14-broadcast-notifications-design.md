@@ -88,6 +88,30 @@ The server rejects anything else. The app maps the code to a route and ignores a
 
 `scheduled_at` must carry a time zone, be in the future (5 minutes of clock slack) and within 90 days; a promotion's time must fall inside the window.
 
+All responses use the standard envelope `{success, data}`; errors are `{success:false, error:{code,message,details?}}`.
+
+Broadcast object (create, get, patch, submit, cancel, and each list item):
+
+```json
+{
+  "id": "uuid", "type": "announcement", "title": "...", "body": "...",
+  "destination": "cards", "status": "draft", "scheduled_at": null,
+  "created_at": "iso", "created_by": {"id": "uuid", "email": "...", "full_name": "..."},
+  "approved_by": null, "approved_at": null, "test_sent_at": null,
+  "started_at": null, "completed_at": null,
+  "cancelled_at": null, "cancelled_by": null, "cancel_reason": null,
+  "counts": {"recipients": 0, "sent": 0, "failed": 0, "no_device": 0, "push_off": 0,
+             "skipped_limit": 0, "skipped": 0, "pending": 0},
+  "approval": null,
+  "reach": null
+}
+```
+
+- `approval` is null for a draft that was never submitted; otherwise the same object `GET /admin/approvals/{id}` returns (`id`, `status`, `requested_by`, `reason`, `expires_at`, `self_approved`, `decided_by`, `decision_reason`, `you_can_approve`, `you_can_reject`).
+- `reach` (only on `GET /admin/broadcasts/{id}` while `draft`, `pending_approval` or `scheduled`): `{recipients, push_recipients, devices, not_opted_in, weekly_limit_reached}`.
+
+Error codes: `BROADCAST_NOT_FOUND` 404, `BROADCAST_NOT_DRAFT` 409, `BROADCAST_NOT_CANCELLABLE` 409, `BROADCAST_COPY_INVALID` 422 (`details.field`), `BROADCAST_DESTINATION_INVALID` 422, `BROADCAST_SCHEDULE_INVALID` 422, `BROADCAST_OUTSIDE_HOURS` 422, `BROADCAST_NO_TEST_ACCOUNT` 409. Approval errors are those of `AdminApprovalService`.
+
 User API changes: `GET/PATCH /users/me/notification-preferences` gain `announcements`; `GET /notifications` items gain `destination`.
 
 ## 9. App
