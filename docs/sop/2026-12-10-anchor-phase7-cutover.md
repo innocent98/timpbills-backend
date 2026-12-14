@@ -7,6 +7,7 @@
 ## What shipped
 Phase 7 moves every existing Paystack wallet to Anchor and gives a safe way to turn Anchor on in production in stages.
 - **Rollout gate.** `anchor_enabled_for(db, user)` decides per user: the env flag, then the `anchor_rollout` setting (`off`, `staff` or `public`; fails closed to `staff`), then the `anchor_staff_user_ids` list. Every user-facing Anchor check uses it. Background work (webhooks, sweeps, the reconciler, outbox) keeps the global `ANCHOR_ENABLED` so money already at Anchor always settles.
+- **Build number (2026-12-14).** 1.2.8 (11) is used by the iOS launch hotfix cut from the 1.2.7 code, which has no update screen and sends no version header. The first Anchor release from `main` is 1.2.9 (12), and the minimum to set is 12.
 - **Minimum app version.** Money routes need `X-App-Version` / `X-App-Platform` and a build at or above `min_app_build_ios` / `min_app_build_android`. Below it: 426 `APP_UPDATE_REQUIRED` "Please update Timpbills to continue." Minimums of 0 (or absent) let everyone through.
 - **Activation for existing verified users (L5).** `POST /api/v1/account/bank/activate`: a tier 2 or 3 user with no stored BVN types it again; the last 2 digits and the birth date we hold must match, then Anchor checks it. Attempt cap, throttle, and a terminal path to support.
 - **Balance migration.** `WalletMigrationService.migrate` moves a user's balance by one book transfer Master to user, flips the wallet to `anchor`, and finishes only when Anchor confirms. Run by the batch script, and automatically when an account turns active (L10).
@@ -102,7 +103,7 @@ INSERT INTO app_settings (key, value) VALUES ('anchor_rollout', 'staff')
 INSERT INTO app_settings (key, value) VALUES ('anchor_staff_user_ids', '<uuid-1>,<uuid-2>')
   ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
 -- minimum builds (0 = no minimum); takes up to 60 s per process
-INSERT INTO app_settings (key, value) VALUES ('min_app_build_ios', '11'), ('min_app_build_android', '11')
+INSERT INTO app_settings (key, value) VALUES ('min_app_build_ios', '12'), ('min_app_build_android', '12')
   ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
 -- Master must keep this much after a migration batch (default 5000000 kobo = ₦50,000)
 INSERT INTO app_settings (key, value) VALUES ('anchor_migration_master_floor_kobo', '5000000')
