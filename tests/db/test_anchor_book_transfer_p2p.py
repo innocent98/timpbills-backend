@@ -48,7 +48,12 @@ def test_new_enum_members_present():
         "suspicious",
         "other",
     }
-    assert {m.value for m in TransferReportStatus} == {"open", "resolved"}
+    assert {m.value for m in TransferReportStatus} == {
+        "open",
+        "investigating",
+        "awaiting_recipient",
+        "resolved",
+    }
 
 
 def test_transfer_row_requires_counterparty(db_session):
