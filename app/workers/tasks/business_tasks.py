@@ -16,13 +16,20 @@ mirror balance against its ledger and against Anchor; a mismatch alerts ops.
 
 ``sweep_business_payment_rows`` (Task B8): every minute, merchant QR payments
 whose Anchor answer was lost or is still PENDING.
+
+``sync_business_freeze`` / ``sync_business_account`` (Task B6): after the
+owner's access changes, or an admin suspends or reactivates, make the business
+and its account match. ``reconcile_business_freezes`` repeats it daily.
+
+``run_business_reviews`` (Task B6): daily, recompute risk ratings and open the
+periodic reviews that are due.
 """
 
 from __future__ import annotations
 
 import asyncio
 import uuid
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import TypeVar
 
@@ -35,7 +42,7 @@ from app.db.session import SessionLocal
 from app.integrations.anchor.business import select_anchor_business_client
 from app.integrations.anchor.client import shutdown_http
 from app.integrations.anchor.errors import AnchorError
-from app.services import business_settings
+from app.services import business_freeze_service, business_review_service, business_settings
 from app.services.business_account_service import BusinessAccountService
 from app.services.business_kyb import BusinessKybService, KybCreateUnknown, KybNotReady
 from app.services.business_state import KYB_IN_FLIGHT
@@ -219,6 +226,65 @@ def sweep_business_payment_rows() -> dict[str, int]:
         counts: dict[str, int] = asyncio.run(_closing(sweep_payments(db)))
         if counts:
             log.info("business payment sweep: %s", counts)
+        return counts
+    finally:
+        db.close()
+
+
+async def sync_freezes(db: Session, business_ids: list[uuid.UUID]) -> dict[str, int]:
+    """One business failing does not stop the others. Runs whatever the
+    switches say: a suspended business stays frozen with the framework off."""
+    counts: dict[str, int] = {}
+    if not business_ids:
+        return counts
+    client = select_anchor_business_client(db)
+    for business_id in business_ids:
+        try:
+            outcome = await business_freeze_service.converge(db, client, business_id)
+        except Exception as exc:  # noqa: BLE001 (isolate one business)
+            db.rollback()
+            log.warning(
+                "business freeze sync: failed id=%s err=%s", business_id, type(exc).__name__
+            )
+            outcome = "failed"
+        counts[outcome] = counts.get(outcome, 0) + 1
+    return counts
+
+
+def _run_freeze_sync(pick: Callable[[Session], list[uuid.UUID]]) -> dict[str, int]:
+    db = SessionLocal()
+    try:
+        counts: dict[str, int] = asyncio.run(_closing(sync_freezes(db, pick(db))))
+        if counts:
+            log.info("business freeze sync: %s", counts)
+        return counts
+    finally:
+        db.close()
+
+
+@celery_app.task(name="app.workers.tasks.business_tasks.sync_business_freeze")
+def sync_business_freeze(user_id: str) -> dict[str, int]:
+    return _run_freeze_sync(
+        lambda db: business_freeze_service.businesses_of(db, uuid.UUID(user_id))
+    )
+
+
+@celery_app.task(name="app.workers.tasks.business_tasks.sync_business_account")
+def sync_business_account(business_id: str) -> dict[str, int]:
+    return _run_freeze_sync(lambda _db: [uuid.UUID(business_id)])
+
+
+@celery_app.task(name="app.workers.tasks.business_tasks.reconcile_business_freezes")
+def reconcile_business_freezes() -> dict[str, int]:
+    return _run_freeze_sync(business_freeze_service.due_for_converge)
+
+
+@celery_app.task(name="app.workers.tasks.business_tasks.run_business_reviews")
+def run_business_reviews() -> dict[str, int]:
+    db = SessionLocal()
+    try:
+        counts = business_review_service.run_daily(db)
+        log.info("business reviews: %s", counts)
         return counts
     finally:
         db.close()

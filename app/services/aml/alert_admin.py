@@ -28,7 +28,7 @@ from app.utils.masking import mask_phone
 # ``escalated`` is set only by opening a case from the alert (Task 8).
 SETTABLE_STATUSES = ("new", "in_review", "closed_false_positive", "closed_no_action")
 # Rules that raise without a row in ``aml_rules``.
-_OTHER_RULES = {"R13": "Screening match"}
+_OTHER_RULES = {"R13": "Screening match", "R20": "Business review due"}
 
 
 class AlertError(Exception):

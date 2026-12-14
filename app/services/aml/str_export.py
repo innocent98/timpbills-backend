@@ -26,6 +26,9 @@ from app.db.models.admin_note import AdminNote
 from app.db.models.admin_user import AdminUser
 from app.db.models.aml_alert import AmlAlert
 from app.db.models.aml_case import AmlCase, AmlCaseEvent, AmlCaseLink
+from app.db.models.business import Business
+from app.db.models.business_account import BusinessAccount
+from app.db.models.business_ledger_entry import BusinessLedgerEntry
 from app.db.models.transaction import Transaction
 from app.db.models.transaction_fact import TransactionFact
 from app.db.models.transaction_hold import PaymentReview, TransactionHold
@@ -38,6 +41,7 @@ from app.services.app_setting_service import AppSettingService
 from app.utils.masking import mask_phone
 
 CTR_THRESHOLD = Decimal("5000000.00")  # individuals, plan 4.5 and section 3.1
+CTR_BUSINESS_THRESHOLD = Decimal("10000000.00")  # business accounts (B11)
 CTR_MAX_DAYS = 92
 CTR_MAX_ROWS = 5000
 TX_WINDOW_DAYS = 180  # transactions in the package: the 180 days before the case
@@ -409,9 +413,12 @@ def record_str_filed(
 def ctr_rows(
     db: Session, *, actor: AdminUser, date_from: date, date_to: date, request: Any = None
 ) -> dict:
-    """Every successful single movement of NGN 5,000,000 or more (inclusive)
-    between ``date_from`` and ``date_to`` (both inclusive, UTC days), for
-    compliance to judge. Audited (``aml.ctr_export``); the caller commits."""
+    """Every successful single movement of NGN 5,000,000 or more on a personal
+    account, and of NGN 10,000,000 or more on a business account (both
+    inclusive), between ``date_from`` and ``date_to`` (both inclusive, UTC
+    days), for compliance to judge. A merchant payment large enough shows
+    twice: on the payer and on the business that received it. Audited
+    (``aml.ctr_export``); the caller commits."""
     if date_to < date_from:
         raise ReportError("INVALID_RANGE", 400, "The end date is before the start date.")
     if (date_to - date_from).days + 1 > CTR_MAX_DAYS:
@@ -448,9 +455,15 @@ def ctr_rows(
             "customer_name": user.full_name,
             "counterparty_name": fact.counterparty_name if fact else None,
             "counterparty_account": fact.counterparty_mask if fact else None,
+            "account_type": "individual",
+            "business_id": None,
+            "business_name": None,
         }
         for tx, fact, user in rows[:CTR_MAX_ROWS]
     ]
+    business_items = _ctr_business_items(db, start, end)
+    truncated = len(rows) > CTR_MAX_ROWS or len(items) + len(business_items) > CTR_MAX_ROWS
+    items = sorted(items + business_items, key=lambda i: i["date"])[:CTR_MAX_ROWS]
     AdminAuditService.record(
         db,
         actor=actor,
@@ -464,6 +477,44 @@ def ctr_rows(
         "from": date_from.isoformat(),
         "to": date_to.isoformat(),
         "threshold": _money(CTR_THRESHOLD),
+        "business_threshold": _money(CTR_BUSINESS_THRESHOLD),
         "items": items,
-        "truncated": len(rows) > CTR_MAX_ROWS,
+        "truncated": truncated,
     }
+
+
+def _ctr_business_items(db: Session, start: datetime, end: datetime) -> list[dict]:
+    """Money into business accounts at or above the corporate threshold."""
+    rows = (
+        db.query(BusinessLedgerEntry, Business, Transaction.reference, User.full_name)
+        .join(BusinessAccount, BusinessAccount.id == BusinessLedgerEntry.business_account_id)
+        .join(Business, Business.id == BusinessAccount.business_id)
+        .outerjoin(Transaction, Transaction.id == BusinessLedgerEntry.payer_transaction_id)
+        .outerjoin(User, User.id == BusinessLedgerEntry.payer_user_id)
+        .filter(
+            BusinessLedgerEntry.amount >= CTR_BUSINESS_THRESHOLD,
+            BusinessLedgerEntry.created_at >= start,
+            BusinessLedgerEntry.created_at < end,
+        )
+        .order_by(BusinessLedgerEntry.created_at)
+        .limit(CTR_MAX_ROWS + 1)
+        .all()
+    )
+    return [
+        {
+            "date": _iso(entry.created_at),
+            "reference": reference,
+            "type": entry.source,
+            "amount": _money(entry.amount),
+            "currency": "NGN",
+            "direction": entry.direction,
+            "user_id": str(b.owner_user_id),
+            "customer_name": b.legal_name,
+            "counterparty_name": payer_name,
+            "counterparty_account": None,
+            "account_type": "business",
+            "business_id": str(b.id),
+            "business_name": b.legal_name,
+        }
+        for entry, b, reference, payer_name in rows
+    ]

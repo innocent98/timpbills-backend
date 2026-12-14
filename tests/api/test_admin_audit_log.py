@@ -6,6 +6,7 @@ must not have happened; user-detail views are recorded; the log is readable and
 verifiable through GET /admin/audit-log and /verify.
 """
 import uuid
+from datetime import UTC, datetime
 from decimal import Decimal
 from unittest.mock import patch
 
@@ -302,6 +303,64 @@ def _case_business_reject(db):
 def _case_business_approve(db):
     b, _ = _business(db, "in_review", enabled=True)
     return f"{API}/businesses/{b.id}/approve", {"note": "all checks done"}
+
+
+def _case_business_name_screening(db):
+    from app.db.models.screening_result import ScreeningResult
+
+    b, _ = _business(db, "in_review")
+    db.add(
+        ScreeningResult(
+            subject_type="business",
+            subject_id=str(b.id),
+            context="business",
+            provider="noop",
+            outcome="match",
+            matches=[],
+            resolution="open",
+            user_id=b.owner_user_id,
+        )
+    )
+    db.commit()
+    return f"{API}/businesses/{b.id}/screening", {
+        "decision": "false_positive",
+        "note": "a different company",
+    }
+
+
+def _case_business_rescreen(db):
+    b, _ = _business(db, "in_review")
+    return f"{API}/businesses/{b.id}/rescreen", None
+
+
+def _case_business_risk(db):
+    b, _ = _business(db, "active")
+    return f"{API}/businesses/{b.id}/risk-rating", {
+        "rating": "high",
+        "reason": "cash heavy trade seen",
+    }
+
+
+def _case_business_suspend(db):
+    b, _ = _business(db, "active")
+    return f"{API}/businesses/{b.id}/suspend", {
+        "reason_code": "customer_request",
+        "note": "owner asked",
+    }
+
+
+def _case_business_reactivate(db):
+    b, _ = _business(db, "suspended")
+    b.suspended_from = "active"
+    b.compliance_suspended_at = datetime.now(UTC)
+    b.compliance_suspend_reason = "customer_request"
+    db.commit()
+    return f"{API}/businesses/{b.id}/reactivate", {"note": "owner asked again"}
+
+
+def _case_business_complete_review(db):
+    b, _ = _business(db, "under_review")
+    return f"{API}/businesses/{b.id}/complete-review", {"note": "change looks right"}
 
 
 def _case_business_screening(db):
@@ -627,6 +686,30 @@ WRITE_CASES = {
         "business.approve", _case_business_approve),
     ("POST", "/api/v1/admin/businesses/{business_id}/officers/{officer_id}/screening"): (
         "business.screening_decision", _case_business_screening),
+    ("POST", "/api/v1/admin/businesses/{business_id}/screening"): (
+        "business.screening_decision",
+        _case_business_name_screening,
+    ),
+    ("POST", "/api/v1/admin/businesses/{business_id}/rescreen"): (
+        "business.rescreen",
+        _case_business_rescreen,
+    ),
+    ("POST", "/api/v1/admin/businesses/{business_id}/risk-rating"): (
+        "business.risk_rating",
+        _case_business_risk,
+    ),
+    ("POST", "/api/v1/admin/businesses/{business_id}/suspend"): (
+        "business.suspend",
+        _case_business_suspend,
+    ),
+    ("POST", "/api/v1/admin/businesses/{business_id}/reactivate"): (
+        "business.reactivate",
+        _case_business_reactivate,
+    ),
+    ("POST", "/api/v1/admin/businesses/{business_id}/complete-review"): (
+        "business.complete_review",
+        _case_business_complete_review,
+    ),
     ("POST", "/api/v1/admin/admins"): ("admin.create", _case_admin_create),
     ("PATCH", "/api/v1/admin/admins/{admin_id}"): ("approval.requested", _case_admin_update),
     ("POST", "/api/v1/admin/approvals"): ("approval.requested", _case_approval_create),

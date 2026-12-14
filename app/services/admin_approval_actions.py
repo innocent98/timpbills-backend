@@ -466,6 +466,24 @@ def _risk(name: str):
     return call
 
 
+def _business_risk(name: str):
+    def call(*args):
+        from app.services import business_risk_service  # noqa: PLC0415
+
+        return getattr(business_risk_service, name)(*args)
+
+    return call
+
+
+def _business_compliance(name: str):
+    def call(*args):
+        from app.services import business_compliance_service  # noqa: PLC0415
+
+        return getattr(business_compliance_service, name)(*args)
+
+    return call
+
+
 def _p(permission: str):
     return lambda payload: permission
 
@@ -549,6 +567,29 @@ ACTIONS: dict[str, ActionSpec] = {
         target=lambda p: ("business", p["business_id"]),
         view_permission="business.review",
         # A PEP business always needs two people (B6).
+        allow_break_glass=False,
+    ),
+    # Lowering a high business risk rating (business plan B12, Task B6).
+    "business.risk_lower": ActionSpec(
+        request_permission=_p("business.review"),
+        approve_permission=_p("business.review"),
+        validate=_business_risk("validate_lower"),
+        execute=_business_risk("execute_lower"),
+        summarize=lambda p: {"business_id": p["business_id"], "to_rating": p["to_rating"]},
+        target=lambda p: ("business", p["business_id"]),
+        view_permission="business.review",
+        # Lowering weakens monitoring: two different people always.
+        allow_break_glass=False,
+    ),
+    # Lifting a compliance suspension placed for an AML reason (AML plan N8).
+    "business.reactivate": ActionSpec(
+        request_permission=_p("business.suspend"),
+        approve_permission=_p("business.suspend"),
+        validate=_business_compliance("validate_reactivate"),
+        execute=_business_compliance("execute_reactivate"),
+        summarize=lambda p: {"business_id": p["business_id"]},
+        target=lambda p: ("business", p["business_id"]),
+        view_permission="business.review",
         allow_break_glass=False,
     ),
     # Empty a card held for compliance (C15): the money goes back to the user's

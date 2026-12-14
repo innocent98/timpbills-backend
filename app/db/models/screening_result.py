@@ -26,7 +26,7 @@ from app.db.base import Base
 
 _JSON = JSON().with_variant(JSONB(), "postgresql")
 
-SCREENING_SUBJECT_TYPES = ("user", "counterparty", "business_officer")
+SCREENING_SUBJECT_TYPES = ("user", "counterparty", "business_officer", "business")
 SCREENING_CONTEXTS = ("onboarding", "payment", "manual", "business")
 SCREENING_OUTCOMES = ("clear", "match", "error")
 SCREENING_RESOLUTIONS = ("open", "false_positive", "confirmed")
@@ -40,7 +40,7 @@ class ScreeningResult(Base):
     __tablename__ = "screening_results"
     __table_args__ = (
         CheckConstraint(
-            "subject_type IN ('user', 'counterparty', 'business_officer')",
+            "subject_type IN ('user', 'counterparty', 'business_officer', 'business')",
             name="ck_screening_results_subject_type",
         ),
         CheckConstraint(

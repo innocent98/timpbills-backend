@@ -151,6 +151,8 @@ Response 200 `{"removed": true}`. The owner cannot remove themself [B3-10]:
 ```
 An unknown or removed officer id answers 404 `OFFICER_NOT_FOUND`.
 
+**Removing a person can be refused (Task B6, not captured):** 409 `OFFICER_DETAILS_PENDING`, "We are still checking some details. Please try again later." Show the message; do not retry in a loop.
+
 ## 4. Documents
 ### What is needed: `GET /api/v1/businesses/{id}/required-documents`
 Response 200 [B3-06] (fake Anchor list for `Private_Incorporated`; **NOT verified against Anchor**, which decides the real list):
@@ -213,6 +215,7 @@ Response 200: the business view with `status: "submitted"`, `can_edit: false`, `
 | `DOCUMENT_MISSING` | Upload this document. | `doc_type` | that document's row |
 | `OFFICER_DETAILS_MISMATCH` | Some details for this person do not match our records. | `officer_id` | that person; they need fixing or re-adding |
 | `OFFICER_DETAILS_PENDING` | We are still checking some details. Please try again later. | `officer_id` | that person; nothing to fix, try later |
+| `BUSINESS_DETAILS_PENDING` | We are still checking some details. Please try again later. | | the submit step (Task B6, **not captured**) |
 
 The 5% threshold is a setting; read `threshold`, don't hard code 5.
 
@@ -547,7 +550,9 @@ A **different** admin with `business.approve_pep.approve` approves it in the inb
 | `in_review` with `review.approved` | "Approved, sending to partner" | none (refresh); approve again only if `kyb_send_queued` was false or an ops alert says so |
 | `changes_requested` | waiting for the owner; `review.customer_reasons` shows what they were told | none |
 | `kyb_submitted`, `awaiting_documents`, `kyb_manual_review` | with the partner (`anchor.kyb_status`) | none |
-| `verified`, `active` | approved | none in B5 (suspend comes with B6) |
+| `verified`, `active` | approved | suspend, rescreen, risk rating; complete review when `review.periodic_review_due` |
+| `under_review` | changed after approval, still receiving | complete review, suspend |
+| `suspended` | stopped | reactivate (only when `compliance_hold` is set; an owner suspension is lifted on the user) |
 | `rejected` | final | none |
 
 **Polling.** The queue: on open and after each action; no faster than every 30 seconds while open. The profile after approve: every few seconds until the status leaves `in_review` or `anchor.send_in_progress` is false and nothing changed for a minute.
@@ -559,7 +564,26 @@ A **different** admin with `business.approve_pep.approve` approves it in the inb
 4. **Never put screening words in the note expecting the customer to read it.** Notes are internal, but treat them as discoverable records.
 5. **Document downloads are logged** with the admin's name. Say so next to the viewer.
 6. **Identity numbers are masks** (`****` and the last 4) for every role. There is no way to reveal them; don't build one.
-7. **A sanctions decision blocks approval.** After `sanctions`, the only path is reject (B6 will reject automatically and open an AML case).
+7. **A sanctions decision is final.** It rejects a business that is not yet verified, or suspends a verified one, and opens an AML case on the owner. Confirm before sending.
+
+### AML actions (Task B6)
+**Not captured live.** Taken from the code and `tests/business/test_business_aml.py`; B10 captures them on staging. All are `POST` under `/api/v1/admin/businesses/{id}` with the CSRF header.
+
+| Action | Path and body | Permission | Answer |
+|---|---|---|---|
+| Name screening decision (step up) | `/screening` `{"decision": "false_positive" \| "sanctions", "note": "..."}` | `business.review` | 200 profile; 409 `SCREENING_NOT_OPEN` |
+| Screen again | `/rescreen`, no body | `business.review` | 200 profile; 409 `BUSINESS_FINISHED` |
+| Risk rating | `/risk-rating` `{"rating": "low" \| "medium" \| "high", "reason": "10 to 1000 chars"}` | `business.review` | 200 `{"outcome": "done", "business": ...}`; **202** `{"outcome": "approval_requested", "approval": ...}` when lowering from high; 409 `RISK_RATING_UNCHANGED` |
+| Suspend (step up) | `/suspend` `{"reason_code": "...", "note": "..."}` (the user suspension reason codes) | `business.suspend` | 200 profile; 409 `BUSINESS_ALREADY_SUSPENDED`, `BUSINESS_NOT_SUSPENDABLE`; 422 `REASON_UNKNOWN` |
+| Reactivate (step up) | `/reactivate` `{"note": "..."}` | `business.suspend` | 200 `done`, or **202** for reasons needing a second admin; 409 `BUSINESS_NOT_SUSPENDED`, `BUSINESS_SANCTIONS_CONFIRMED` |
+| Complete review (step up) | `/complete-review` `{"note": "..."}` | `business.approve` (and `business.approve_pep` with a PEP officer) | 200 profile; 409 `BUSINESS_NO_REVIEW_DUE`, `BUSINESS_SCREENING_OPEN` |
+
+- **Nesting trap:** `rescreen` and the decisions return the profile as `data`; `risk-rating` and `reactivate` return it as `data.business` with `data.outcome`.
+- New approval action types in the inbox: `business.risk_lower`, `business.reactivate`.
+- New on the profile: `review.periodic_review_due`, `permissions.can_suspend`; for reviewers only `risk_history[]` (`from_rating`, `to_rating`, `reasons`, `actor_type`, `actor_id`, `approval_id`, `note`, `created_at`), `name_screening` (`not_run`, `clear`, `possible_match`, `confirmed_match`) and `compliance_hold` (`null` or `{since, reason_code}`).
+- New on queue rows: `periodic_review_due`, `next_review_at`. `overdue` is also true for a due periodic review.
+- Approve can now also answer 409 `BUSINESS_SCREENING_PENDING` (screen again, then approve) and `BUSINESS_OWNER_NOT_ACTIVE`; `details.officer_ids` may include the string `"name"`.
+- Cash report `GET /admin/aml/reports/ctr`: new top level `business_threshold`, and each row has `account_type` (`individual` or `business`), `business_id`, `business_name`.
 
 ## Caveats
 - **Merchant captures (B8) used the fake partner** for the business book transfer, with the money side also the fake. Where the money side is the real partner but the business side is still the fake (staging and production until B10), paying a business answers **503 `PAYMENTS_UNAVAILABLE`** and nothing is written: that is the backend refusing to debit a payer for money the fake cannot move (code and tests, not captured). The pending capture was made by telling the fake to answer PENDING and running the sweep step by script; the real partner's timings and webhook path are **NOT verified against Anchor**.

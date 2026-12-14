@@ -151,13 +151,23 @@ def test_only_hold_capable_rules_may_hold(aml_db):
     assert {c for c, r in REGISTRY.items() if r.can_hold} == {"R04", "R07"}
 
 
-def test_migration_seeds_exactly_the_rules_and_defaults_in_code():
-    path = pathlib.Path("alembic/versions/202612250007_aml_monitoring.py")
-    spec = importlib.util.spec_from_file_location("aml_monitoring_migration", path)
+_SEED_MIGRATIONS = ("202612250007_aml_monitoring", "202612290001_business_aml")
+
+
+def _seeded_rows(name):
+    path = pathlib.Path(f"alembic/versions/{name}.py")
+    spec = importlib.util.spec_from_file_location(name, path)
     migration = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(migration)
-    assert {row[0] for row in migration.SEED} == set(REGISTRY)
-    for code, name, description, severity, action, params in migration.SEED:
+    return migration.SEED
+
+
+def test_migration_seeds_exactly_the_rules_and_defaults_in_code():
+    seed = [row for name in _SEED_MIGRATIONS for row in _seeded_rows(name)]
+    codes = [row[0] for row in seed]
+    assert len(codes) == len(set(codes))
+    assert set(codes) == set(REGISTRY)
+    for code, name, description, severity, action, params in seed:
         rule = REGISTRY[code]
         assert (name, description) == (rule.name, rule.description), code
         assert (severity, action) == (rule.default_severity, rule.default_action), code

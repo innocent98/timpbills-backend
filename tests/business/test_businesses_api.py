@@ -574,7 +574,8 @@ async def test_replaced_document_kept_once_past_draft(api):
 
 
 async def test_screening_carries_over_when_a_person_is_added_again(api):
-    """Review 8: removing and adding someone does not clear an open check."""
+    """Review 8: removing and adding someone does not clear an open check.
+    Since Task B6 the owner cannot remove them at all."""
     biz = await _create(api)
     r = await api.post(
         f"/api/v1/businesses/{biz['id']}/officers", json=officer_payload(bvn=DIRECTOR_BVN)
@@ -583,7 +584,11 @@ async def test_screening_carries_over_when_a_person_is_added_again(api):
     officer = api.db.get(BusinessOfficer, __import__("uuid").UUID(oid))
     officer.screening = "possible_match"
     api.db.commit()
-    assert (await api.delete(f"/api/v1/businesses/{biz['id']}/officers/{oid}")).status_code == 200
+    r = await api.delete(f"/api/v1/businesses/{biz['id']}/officers/{oid}")
+    assert r.status_code == 409 and "OFFICER_DETAILS_PENDING" in r.text
+    # Removed some other way, they still come back with the check open.
+    officer.removed_at = datetime.now(UTC)
+    api.db.commit()
     r = await api.post(
         f"/api/v1/businesses/{biz['id']}/officers", json=officer_payload(bvn=DIRECTOR_BVN)
     )

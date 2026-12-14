@@ -79,6 +79,16 @@ celery_app.conf.beat_schedule = {
         "task": "app.workers.tasks.business_tasks.reconcile_business_ledgers",
         "schedule": crontab(hour=3, minute=41),
     },
+    # Business Task B6: suspended businesses and their account freezes match,
+    # then risk ratings are recomputed and due reviews opened.
+    "reconcile-business-freezes-daily": {
+        "task": "app.workers.tasks.business_tasks.reconcile_business_freezes",
+        "schedule": crontab(hour=3, minute=53),
+    },
+    "run-business-reviews-daily": {
+        "task": "app.workers.tasks.business_tasks.run_business_reviews",
+        "schedule": crontab(hour=4, minute=7),
+    },
     # AML Task 5b: Anchor freeze must match the user's access state; alerts and
     # repairs a mismatch (e.g. unfrozen in the Anchor dashboard, or a failed call).
     "reconcile-anchor-freezes-daily": {

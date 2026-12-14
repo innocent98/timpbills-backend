@@ -322,6 +322,14 @@ def resolve_screening(
             "Only an open match can be resolved.",
             {"resolution": row.resolution, "outcome": row.outcome},
         )
+    if row.subject_type in ("business", "business_officer"):
+        # The decision also rejects or suspends the business and moves its
+        # officer's status: it is made on the business page (business plan B6).
+        raise ScreeningError(
+            "SCREENING_DECIDE_ON_BUSINESS",
+            409,
+            "Decide this match on the business page.",
+        )
     now = now or datetime.now(UTC)
     row.resolution = resolution
     row.resolved_by = actor.id
