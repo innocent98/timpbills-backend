@@ -165,7 +165,7 @@ async def test_providers_featured_first_and_all_14(client, db_session):
         "nairabet",
         "betway",
     ]
-    assert providers[0] == {"slug": "bet9ja", "name": "Bet9ja", "init": "BE"}
+    assert providers[0] == {"slug": "bet9ja", "name": "Bet9ja", "init": "BE", "logo_url": None}
     assert "msport" not in {p["slug"] for p in providers}
 
 

@@ -38,15 +38,19 @@ class _Logo:
     version: str
 
 
-class BankLogoRegistry:
-    def __init__(self, directory: Path) -> None:
+class LogoRegistry:
+    """The logo files in one directory, keyed by file name stem. ``name`` must
+    capture the stem and the extension; anything it does not match is ignored."""
+
+    def __init__(self, directory: Path, name: re.Pattern[str], route_prefix: str) -> None:
+        self._route_prefix = route_prefix
         self._by_code: dict[str, _Logo] = {}
         self._by_name: dict[str, _Logo] = {}
         if not directory.is_dir():
             return
         found: dict[str, tuple[int, _Logo]] = {}
         for path in sorted(directory.iterdir()):
-            m = _NAME.fullmatch(path.name)
+            m = name.fullmatch(path.name)
             if m is None or not path.is_file():
                 continue
             code, ext = m.group(1), m.group(2)
@@ -69,11 +73,16 @@ class BankLogoRegistry:
         logo = self._by_code.get(code or "")
         if logo is None:
             return None
-        return f"{base_url.rstrip('/')}{ROUTE_PREFIX}/{logo.filename}?v={logo.version}"
+        return f"{base_url.rstrip('/')}{self._route_prefix}/{logo.filename}?v={logo.version}"
 
     def file_for(self, filename: str) -> tuple[Path, str] | None:
         logo = self._by_name.get(filename)
         return None if logo is None else (logo.path, logo.media_type)
+
+
+class BankLogoRegistry(LogoRegistry):
+    def __init__(self, directory: Path) -> None:
+        super().__init__(directory, _NAME, ROUTE_PREFIX)
 
 
 @lru_cache(maxsize=1)

@@ -13,6 +13,8 @@ class BettingProviderView(BaseModel):
     slug: str
     name: str
     init: str
+    # Our own hosted logo for this operator, or null (the app shows initials).
+    logo_url: str | None = None
 
 
 class BettingVerifyRequest(BaseModel):
