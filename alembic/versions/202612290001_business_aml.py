@@ -19,12 +19,15 @@ depends_on = None
 
 _SUBJECTS = "ck_screening_results_subject_type"
 
-_RULES = [
+# (code, name, description, severity, action, params), the shape of the seed in
+# 202612250007. The engine test compares both with the rules in code.
+SEED = [
     (
         "R16",
         "Business receiving more than it declared",
         "Money received by a business in 30 days is above the monthly range it declared.",
         "medium",
+        "alert",
         {"window_days": 30, "factor": "1.0", "high_risk_factor": "0.8"},
     ),
     (
@@ -32,6 +35,7 @@ _RULES = [
         "Many new payers to a business",
         "Many people who only just joined pay the same business within a day.",
         "medium",
+        "alert",
         {"window_hours": 24, "new_user_days": 7, "min_new_payers": 10, "high_risk_factor": "0.5"},
     ),
     (
@@ -39,6 +43,7 @@ _RULES = [
         "Owner paying their own business",
         "The owner pays their own business several times within a week.",
         "medium",
+        "alert",
         {"window_hours": 168, "min_payments": 3, "high_risk_factor": "0.67"},
     ),
     (
@@ -46,6 +51,7 @@ _RULES = [
         "Large money soon after registration",
         "A business registered recently receives a large total.",
         "medium",
+        "alert",
         {"new_days": 90, "min_total": "1000000", "high_risk_factor": "0.5"},
     ),
 ]
@@ -83,10 +89,10 @@ def upgrade() -> None:
                 "name": name,
                 "description": description,
                 "severity": severity,
-                "action": "alert",
+                "action": action,
                 "params": params,
             }
-            for code, name, description, severity, params in _RULES
+            for code, name, description, severity, action, params in SEED
         ],
     )
 
