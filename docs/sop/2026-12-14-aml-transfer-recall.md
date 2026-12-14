@@ -52,7 +52,7 @@ account is unusable. The admin sees `recall.blocked_reason` and `message`; the f
 
 ## What is involved
 
-- Migration `alembic/versions/202612270001_transfer_recall.py` (revises `202612260002`): two
+- Migration `alembic/versions/202612270002_transfer_recall.py` (revises `202612270001`, broadcasts): two
   enum values, ten `transfer_reports` columns, `transfer_reversals`, SLA backfill.
 - `app/services/recall_service.py`, `recall_eligibility.py`, `recall_reversal.py`,
   `recall_reference.py`, `app/utils/business_hours.py`, `app/db/models/transfer_reversal.py`.

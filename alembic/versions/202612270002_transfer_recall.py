@@ -8,8 +8,8 @@ Downgrade refuses while any reversal exists: the rows are the only link between
 a returned amount and the transfer it reversed. The new enum values stay
 (Postgres cannot drop one).
 
-Revision ID: 202612270001
-Revises: 202612260002
+Revision ID: 202612270002
+Revises: 202612270001
 Create Date: 2026-12-14
 """
 
@@ -19,8 +19,8 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 from app.utils.business_hours import add_business_hours
 
-revision = "202612270001"
-down_revision = "202612260002"
+revision = "202612270002"
+down_revision = "202612270001"
 branch_labels = None
 depends_on = None
 
@@ -159,7 +159,7 @@ def downgrade() -> None:
     bind = op.get_bind()
     if bind.execute(sa.text("SELECT 1 FROM transfer_reversals LIMIT 1")).first() is not None:
         raise RuntimeError(
-            "202612270001 downgrade refused: transfer_reversals has rows. "
+            "202612270002 downgrade refused: transfer_reversals has rows. "
             "They link returned money to the transfers it reversed."
         )
     op.drop_table("transfer_reversals")
