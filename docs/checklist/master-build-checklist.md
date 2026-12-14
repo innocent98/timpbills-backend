@@ -651,7 +651,8 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
 - [x] Rewards: admin editable terms, invite milestone bonuses off (N100 per friend) (#188, marketing #19)
 - [ ] Rewards: a superadmin can approve their own change; app line "We reverse both rewards" has nothing behind it
 - [x] Mobile design branch merged into timpbills `main` (#5, `444ead7`)
-- [ ] Newest iOS crash in the live App Store build (`fix/ios-newest-os`, started 2026-12-14)
+- [ ] Newest iOS crash in the live App Store build: cause confirmed (no UIScene); hotfix 1.2.8 (11) ready to archive, timpbills #6 carries it to `main` as 1.2.9 (12); not yet run on iOS 27 or uploaded
+- [ ] Anchor cut-over: minimum app build is now 12, not 11 (runbook R1 = 1.2.9)
 - [ ] App polish and remaining design screens; Weysure tile opens the intro screen (`fix/app-polish`, started 2026-12-14)
 - [ ] With Anchor off the app still shows the Cards tab and Home Request button (only if a release with Anchor off is chosen)
 - [ ] Before recall is used: `COMPLIANCE_ALERT_EMAIL`, two admins who can decide, terms wording for forced reversal
