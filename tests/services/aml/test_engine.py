@@ -266,22 +266,35 @@ def test_a_rule_row_the_code_no_longer_accepts_can_still_be_repaired(aml_db):
     assert payload["params"] == {"per_hour": 5, "per_day": 30}
 
 
-def test_no_hold_once_the_episode_is_already_complete(aml_db, quiet_gate):
-    u = make_user(aml_db)
+def _two_episodes_and_a_fresh_credit(db, user):
     for d in (4, 2):
         start = NOW - timedelta(days=d, hours=2)
-        tx(aml_db, u, 500000, start, TransactionType.wallet_funding, cp=bank(3))
-        tx(
-            aml_db,
-            u,
-            450000,
-            start + timedelta(minutes=5),
-            TransactionType.bank_transfer,
-            cp=bank(4),
-        )
-    tx(aml_db, u, 500000, ago(minutes=20), TransactionType.wallet_funding, cp=bank(3))
-    # The third episode is already complete (released by a reviewer, say).
+        tx(db, user, 500000, start, TransactionType.wallet_funding, cp=bank(3))
+        tx(db, user, 450000, start + timedelta(minutes=5), TransactionType.bank_transfer, cp=bank(4))
+    tx(db, user, 500000, ago(minutes=20), TransactionType.wallet_funding, cp=bank(3))
+
+
+def test_an_episode_completed_without_a_review_still_holds_the_rest(aml_db, quiet_gate):
+    u = make_user(aml_db)
+    _two_episodes_and_a_fresh_credit(aml_db, u)
+    # Completed where the gate is never asked (card spend, say).
     tx(aml_db, u, 450000, ago(minutes=10), TransactionType.bank_transfer, cp=bank(4))
     set_setting(aml_db, "aml_engine_mode", "live")
-    assert _check(aml_db, u, amount="1000", key=bank(5)).outcome == "allow"
-    assert _check(aml_db, u, amount="50000", key=bank(5)).outcome == "allow"
+    assert _check(aml_db, u, amount="1000", key=bank(5)).outcome == "hold"
+
+
+def test_no_second_hold_once_a_released_payment_went_through(aml_db, quiet_gate):
+    u = make_user(aml_db)
+    _two_episodes_and_a_fresh_credit(aml_db, u)
+    set_setting(aml_db, "aml_engine_mode", "live")
+    assert _check(aml_db, u, amount="450000", key=bank(4)).outcome == "hold"
+    hold = aml_db.query(TransactionHold).one()
+    hold.status = "released"
+    hold.decided_at = NOW
+    hold.release_expires_at = NOW + timedelta(hours=24)
+    aml_db.commit()
+    # Released but not yet sent: another recipient is still paused.
+    assert _check(aml_db, u, amount="440000", key=bank(5)).outcome == "hold"
+    assert _check(aml_db, u, amount="450000", key=bank(4)).outcome == "allow"
+    tx(aml_db, u, 450000, NOW, TransactionType.bank_transfer, cp=bank(4))
+    assert _check(aml_db, u, amount="1000", key=bank(6)).outcome == "allow"

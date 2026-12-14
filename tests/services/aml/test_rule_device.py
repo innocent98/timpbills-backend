@@ -68,3 +68,24 @@ def test_r09_a_busy_address_alerts_again_only_when_the_count_doubles(aml_db):
 
 def test_r09_the_address_tag_is_keyed_not_a_plain_hash():
     assert keyed_tag("102.0.0.7") != hashlib.sha256(b"102.0.0.7").hexdigest()[:16]
+
+
+def test_r09_every_further_account_on_one_phone_alerts(aml_db):
+    def add():
+        aml_db.add(
+            UserDevice(
+                user_id=make_user(aml_db).id,
+                device_id="device-abc",
+                first_seen_at=ago(days=2),
+                last_seen_at=ago(minutes=5),
+            )
+        )
+        aml_db.commit()
+
+    for _ in range(3):
+        add()
+    run(aml_db)
+    add()
+    set_setting(aml_db, "aml_engine_cursor", ago(hours=2).isoformat())
+    run(aml_db)
+    assert sorted(a.context["accounts"] for a in alerts(aml_db, "R09")) == [3, 4]

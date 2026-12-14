@@ -95,9 +95,12 @@ class SharedDevice(Rule):
                     latest_at = window.now
                 yield window.candidate(
                     user_id=latest_user,
-                    # A mobile network address can be shared by thousands of
-                    # accounts: report it again only when the count doubles.
-                    subject=f"{kind}:{keyed_tag(value)}:{doubling_step(len(rows), least)}",
+                    # Each further account on one phone is news. A mobile network
+                    # address can be shared by thousands: again only on doubling.
+                    subject=(
+                        f"{kind}:{keyed_tag(value)}:"
+                        f"{len(rows) if kind == 'device' else doubling_step(len(rows), least)}"
+                    ),
                     at=aware(latest_at),
                     severity=severity,
                     cooldown=span,

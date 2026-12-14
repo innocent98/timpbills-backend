@@ -6,9 +6,10 @@ for one episode only, so one large payment cannot answer for two credits.
 
 * ``min_times`` episodes within ``window_days``: medium alert.
 * ``high_times`` episodes, each with a credit of at least ``high_min_inbound``:
-  high, and (N6) the gate holds the payment that completes the third one (and
-  any later payment that completes another). A payment after an episode is
-  already complete is not held: it changes nothing. The plan says "3 or more times and ₦500,000 or more"; read per credit, because a
+  high, and (N6) the gate holds the payment that completes the third one, and
+  any payment that takes from a completed one. That stops only when a payment
+  a reviewer released has gone through: an episode can also be completed where
+  the gate is not asked (card spend, shadow mode, a rule error). The plan says "3 or more times and ₦500,000 or more"; read per credit, because a
   total would always be met by three ₦200,000 credits.
 """
 
@@ -21,9 +22,11 @@ from decimal import Decimal
 from uuid import UUID
 
 from pydantic import Field, model_validator
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.db.models.transaction import Transaction
+from app.db.models.transaction_hold import TransactionHold
 from app.services.aml.alert_service import AlertCandidate
 from app.services.aml.rules.base import (
     CREDIT_TYPES,
@@ -32,6 +35,7 @@ from app.services.aml.rules.base import (
     Rule,
     RuleParams,
     Window,
+    aware,
     load_events,
     naira,
     refs,
@@ -94,6 +98,20 @@ def episodes(events: list[Event], p: PassThroughParams) -> list[Episode]:
 def _recent(found: list[Episode], at: datetime, p: PassThroughParams) -> list[Episode]:
     start = at - timedelta(days=p.window_days)
     return [e for e in found if start < e.credit.at <= at]
+
+
+def _last_reviewed_payment(db: Session, user_id: UUID) -> datetime | None:
+    """When a payment this rule held, and a reviewer released, last went through."""
+    used = (
+        db.query(func.max(TransactionHold.release_used_at))
+        .filter(
+            TransactionHold.user_id == user_id,
+            TransactionHold.rule_code == PassThrough.code,
+            TransactionHold.status == "released",
+        )
+        .scalar()
+    )
+    return aware(used) if used else None
 
 
 def _context(group: list[Episode]) -> dict:
@@ -171,10 +189,19 @@ class PassThrough(Rule):
         pending = Event(
             tx_id=None, user_id=user_id, at=now, type=None, amount=amount, is_spend=True
         )
-        already = {e.credit.tx_id for e in episodes(events, p)}
         found = episodes([*events, pending], p)
-        completed_now = [e for e in found if pending in e.spends and e.credit.tx_id not in already]
-        if not any(e.credit.amount >= p.high_min_inbound for e in completed_now):
+        current = [
+            e for e in found if pending in e.spends and e.credit.amount >= p.high_min_inbound
+        ]
+        if current:
+            already = {e.credit.tx_id for e in episodes(events, p)}
+            reviewed = _last_reviewed_payment(db, user_id)
+            current = [
+                e
+                for e in current
+                if not (e.credit.tx_id in already and reviewed and reviewed >= e.credit.at)
+            ]
+        if not current:
             return None
         big = [e for e in _recent(found, now, p) if e.credit.amount >= p.high_min_inbound]
         if len(big) < p.high_times:

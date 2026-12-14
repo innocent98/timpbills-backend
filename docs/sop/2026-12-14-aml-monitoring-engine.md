@@ -25,9 +25,12 @@ Decisions:
 
 - **R04 high** means 3 episodes each with a credit of at least ₦500,000. The plan says
   "3 or more times and ₦500,000 or more"; a total would always be met by three ₦200,000 credits.
-- **R04 pauses only the payment that completes an episode.** Later payments are not paused.
-- **R09 and R08 alert again only when a count doubles.** A mobile network address can be
-  shared by thousands of accounts.
+- **R04 keeps pausing** payments that take from a completed episode until a payment a reviewer
+  released has gone through. An episode can also be completed where the gate is not asked
+  (card spend, shadow mode, a rule error), so "already complete" alone is not a reason to stop.
+- **R08, and R09 on a network address, alert again only when the count doubles**, because a
+  mobile network address can be shared by thousands of accounts. R09 on one phone alerts for
+  each further account.
 - **R09 stores a keyed hash** of device ids and IP addresses, never the value.
 - **A rule that keeps failing** holds the cursor for 48 h, then the engine moves on.
 - **R13** is not an engine rule; screening (Task 10) raises it.

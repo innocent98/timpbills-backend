@@ -32,8 +32,9 @@ shown to a customer.
   payment is ever paused), `live` (real alerts, and rules R04 and R07 may pause a payment).
 - An alert goes `new` → `in_review` → `closed_false_positive` or `closed_no_action`.
   `escalated` is set only by opening a case from the alert (Task 8, not in this release).
-- A finding is not raised twice within its own window (a day to 30 days, by rule). R08 and
-  R09 raise again when their count doubles.
+- A finding is not raised twice within its own window (a day to 30 days, by rule). R09 on
+  one phone raises again for each further account; R08, and R09 on one network address, when
+  the count doubles.
 - **Deadlines** (`due_at`): high 1 business day, medium 3 business days, low 7 days.
 - A paused payment shows up in the existing **Holds** queue (source `rule`), and also as an
   alert whose context has `held_before_send: true`. Release or reject it from Holds; closing
