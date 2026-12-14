@@ -33,7 +33,7 @@ The app showed a plain 'SM' tile for Showmax: the cable list leaves Showmax out 
 No migration and no config.
 
 ## Verification
-`tests/api/test_betting_logos.py`, plus the betting, bank logo, favourites and frequent banks tests (93 passed); Showmax and cable tests (52 passed). Response shapes captured from the running app with the fake providers. A test checks the shipped files are PNGs named by slug, and each of the five was looked at. Not checked on staging.
+`tests/api/test_betting_logos.py`, plus the betting, bank logo, favourites and frequent banks tests (93 passed); Showmax and cable tests (52 passed). Response shapes captured from the running app with the fake providers. On staging (2026-12-15) the betting logos load; the Showmax image the VTPass sandbox returns answers 404, so the app keeps its 'SM' tile there. A test checks the shipped files are PNGs named by slug, and each of the five was looked at.
 
 ## Operate / roll back
 Add a logo: commit `app/static/betting_logos/<slug>.png` and deploy (the registry loads once per process). Roll back by reverting; the app treats a missing `logo_url` as `null` and a missing `streaming` as empty.
