@@ -9,10 +9,12 @@ narrow the banks first and name check only a few:
 
 A name enquiry answers with the account holder's name, so this could be used to
 harvest names. Guards: its own per user limits on top of the shared lookup
-throttles of ``POST /transfers/bank/resolve``, a miss lock, a platform wide
-daily ceiling, and at most ``MAX_ENQUIRIES`` enquiries per number. Answers are
-cached for an hour, encrypted, under a keyed hash of the number. Logs carry
-counts and the sender id only: never a number or a name.
+throttles of ``POST /transfers/bank/resolve`` (every name returned counts
+there), a miss lock, a platform wide daily ceiling, at most ``MAX_ENQUIRIES``
+enquiries per number, and nothing for a user who may not send money. Answers
+are cached per user, encrypted, under a keyed hash, no longer than the ref
+they turn into lives. Logs carry counts and the sender id only: never a number
+or a name.
 
 Off unless the app setting ``bank_suggest_enabled`` is true. The Anchor sandbox
 returns a name for ANY number, so on a sandbox the answers mean nothing.
@@ -50,6 +52,7 @@ from app.services.p2p_recipient_service import (
     P2PRecipientService,
     display_name,
 )
+from app.services.user_access_errors import NO_MONEY_OUT_STATES
 
 SUGGEST_SWITCH = "bank_suggest_enabled"
 MAX_ENQUIRIES = 5
@@ -58,7 +61,8 @@ PER_DAY_LIMIT = 30
 MISS_LIMIT = 10
 MISS_WINDOW_SECONDS = 3600
 GLOBAL_ENQUIRIES_PER_DAY = 5000
-CACHE_TTL_SECONDS = 3600
+_CEILING_WARN_AT = 0.8
+CACHE_TTL_SECONDS = BENEFICIARY_TTL_SECONDS
 ENQUIRY_BUDGET_SECONDS = 8.0
 _CONCURRENCY = 3
 _MAX_HISTORY_GUESSES = 2
@@ -145,10 +149,12 @@ def _cache_cipher() -> Fernet:
     return Fernet(base64.urlsafe_b64encode(digest))
 
 
-def _cache_key(bank_code: str, account_number: str) -> str:
+def _cache_key(sender_id: UUID, bank_code: str, account_number: str) -> str:
+    """Per user, so a fast answer never says that someone else looked up this
+    number."""
     mac = hmac.new(
         settings.SECRET_KEY.encode(),
-        f"bank-suggest:{bank_code}:{account_number}".encode(),
+        f"bank-suggest:{sender_id}:{bank_code}:{account_number}".encode(),
         hashlib.sha256,
     ).hexdigest()
     return f"bank:suggest:enq:{mac}"
@@ -169,6 +175,8 @@ class BankSuggestService:
     async def suggest(self, sender: User, account_number: str) -> list[dict]:
         """``[{route, bank_code, bank_name, ...}]``, possibly empty. Raises
         ``LookupLimit`` or ``PaymentsUnavailable`` (Redis or bank list down)."""
+        if sender.access_state in NO_MONEY_OUT_STATES:
+            return []  # they cannot send, so there is nothing to suggest
         try:
             await self._throttle(sender.id)
             banks = {b["code"]: b["name"] for b in await self._lookup.banks()}
@@ -182,7 +190,7 @@ class BankSuggestService:
                 for c in candidate_codes(account_number, banks, frequent)
                 if find_own_account(self._db, c, account_number) is None
             ]
-            answers = await self._enquire_all(codes, account_number)
+            answers = await self._enquire_all(sender.id, codes, account_number)
             found = [
                 self._bank_row(sender.id, code, account_number, answers[code])
                 for code in codes
@@ -190,6 +198,7 @@ class BankSuggestService:
             ]
             if codes and len(answers) == len(codes) and not found:
                 await self._record_miss(sender.id)
+            await self._p2p.charge_day(sender.id, len(found) - 1)
         except RedisError as exc:
             log.error("bank suggest unavailable err=%s", type(exc).__name__)
             raise PaymentsUnavailable("bank suggest throttle unavailable") from None
@@ -232,6 +241,9 @@ class BankSuggestService:
     async def _within_global_ceiling(self, wanted: int) -> bool:
         day = datetime.fromtimestamp(self._now(), UTC).strftime("%Y%m%d")
         total = await self._bump(f"bank:suggest:global:{day}", 172800, wanted)
+        warn_at = int(GLOBAL_ENQUIRIES_PER_DAY * _CEILING_WARN_AT)
+        if total - wanted < warn_at <= total:
+            log.warning("bank suggest global ceiling nearly reached total=%d", total)
         if total > GLOBAL_ENQUIRIES_PER_DAY:
             log.error("bank suggest global ceiling reached total=%d", total)
             return False
@@ -243,7 +255,9 @@ class BankSuggestService:
         self, sender: User, account_number: str, banks: Mapping[str, str]
     ) -> list[dict] | None:
         """A Timpbills account number is the free route and costs no enquiry.
-        None when the number is not ours; [] when ours but not suggestable."""
+        [] for the caller's own number. None when there is no such route, also
+        for an account that cannot be paid: that one then behaves like an
+        unknown number (our own bank is never name checked for it)."""
         code = own_bank_code()
         row = find_own_account(self._db, code, account_number)
         if row is None:
@@ -253,7 +267,7 @@ class BankSuggestService:
         try:
             found = self._p2p.resolve_by_id(row.user_id, sender.id)
         except RecipientNotFound:
-            return []  # the same neutral silence as resolve's not-found
+            return None
         return [
             {
                 "route": "timpbills",
@@ -267,13 +281,15 @@ class BankSuggestService:
 
     # name enquiries ---------------------------------------------------------
 
-    async def _enquire_all(self, codes: list[str], account_number: str) -> dict[str, dict]:
+    async def _enquire_all(
+        self, sender_id: UUID, codes: list[str], account_number: str
+    ) -> dict[str, dict]:
         """``{code: {"name", "bank"} | {}}`` for every code that answered ({} is
         "no such account"). A code that errored or ran out of time is absent."""
         answers: dict[str, dict] = {}
         missing: list[str] = []
         for code in codes:
-            cached = await self._read_cache(code, account_number)
+            cached = await self._read_cache(sender_id, code, account_number)
             if cached is None:
                 missing.append(code)
             else:
@@ -292,7 +308,7 @@ class BankSuggestService:
                     return
                 answer = {"name": detail.account_name, "bank": detail.bank_name} if detail else {}
                 answers[code] = answer
-                await self._write_cache(code, account_number, answer)
+                await self._write_cache(sender_id, code, account_number, answer)
 
         tasks = [asyncio.create_task(ask(code)) for code in missing]
         done, pending = await asyncio.wait(tasks, timeout=ENQUIRY_BUDGET_SECONDS)
@@ -303,8 +319,8 @@ class BankSuggestService:
             task.result()  # a RedisError from a cache write surfaces here
         return answers
 
-    async def _read_cache(self, code: str, account_number: str) -> dict | None:
-        raw = await self._redis.get(_cache_key(code, account_number))
+    async def _read_cache(self, sender_id: UUID, code: str, account_number: str) -> dict | None:
+        raw = await self._redis.get(_cache_key(sender_id, code, account_number))
         if not raw:
             return None
         try:
@@ -313,9 +329,12 @@ class BankSuggestService:
             return None
         return data if isinstance(data, dict) else None
 
-    async def _write_cache(self, code: str, account_number: str, answer: dict) -> None:
+    async def _write_cache(
+        self, sender_id: UUID, code: str, account_number: str, answer: dict
+    ) -> None:
         blob = _cache_cipher().encrypt(json.dumps(answer).encode()).decode()
-        await self._redis.set(_cache_key(code, account_number), blob, ex=CACHE_TTL_SECONDS)
+        key = _cache_key(sender_id, code, account_number)
+        await self._redis.set(key, blob, ex=CACHE_TTL_SECONDS)
 
     def _bank_row(self, sender_id: UUID, code: str, account_number: str, answer: dict) -> dict:
         return {

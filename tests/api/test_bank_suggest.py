@@ -1,5 +1,7 @@
 """POST /transfers/bank/suggest: the switch, the answers, and the harvesting guards."""
 
+from app.db.models._enums import UserAccessState
+from app.db.models.anchor_account import AnchorAccountStatus
 from app.db.models.app_setting import AppSetting
 from app.integrations.anchor.factory import get_fake_anchor
 from app.integrations.anchor.schemas import Bank
@@ -215,3 +217,56 @@ async def test_bad_number_is_422_and_not_echoed(client, db_session):
     bad = "12345abcde99"
     r = await client.post(URL, json={"account_number": bad}, headers=headers)
     assert r.status_code == 422 and bad not in r.text
+
+
+async def test_every_name_returned_counts_against_the_shared_day_budget(
+    client, db_session, monkeypatch
+):
+    user, headers = await _caller(client, db_session)
+    _on(db_session)
+    _Calls(monkeypatch)  # every candidate bank answers
+    r = await _post(client, headers)
+    names = len(r.json()["data"]["suggestions"])
+    assert names > 1
+    assert int(await client.fake_redis.get(f"p2p:lookup:day:{user.id}")) == names
+
+
+async def test_one_users_cached_answer_is_not_served_to_another(client, db_session, monkeypatch):
+    user, headers = await _caller(client, db_session)
+    _on(db_session)
+    calls = _Calls(monkeypatch)
+    _only_opay()
+    await _post(client, headers)
+    made = len(calls.codes)
+    other = make_user(db_session)
+    service = suggest_module.BankSuggestService(db_session, get_fake_anchor(), client.fake_redis)
+    assert len(await service.suggest(other, PHONE_NUMBER)) == 1
+    assert len(calls.codes) == 2 * made
+
+
+async def test_an_account_that_cannot_be_paid_looks_like_an_unknown_number(
+    client, db_session, monkeypatch
+):
+    user, headers = await _caller(client, db_session)
+    _on(db_session)
+    calls = _Calls(monkeypatch)
+    target = make_user(db_session, status=AnchorAccountStatus.frozen)
+    number = target.anchor_account.account_number
+    for bank in get_fake_anchor().banks:
+        get_fake_anchor().miss_account(bank.code, number)
+    r = await _post(client, headers, number)
+    assert r.json()["data"]["suggestions"] == []
+    assert "000023" not in calls.codes  # our own bank is never name checked for it
+    expected = 1 if calls.codes else 0
+    assert int(await client.fake_redis.get(f"bank:suggest:miss:{user.id}") or 0) == expected
+
+
+async def test_a_user_who_cannot_send_gets_nothing(client, db_session, monkeypatch):
+    user, headers = await _caller(client, db_session)
+    _on(db_session)
+    calls = _Calls(monkeypatch)
+    user.access_state = UserAccessState.restricted
+    db_session.commit()
+    r = await _post(client, headers)
+    assert r.status_code == 200 and r.json()["data"]["suggestions"] == []
+    assert calls.codes == []

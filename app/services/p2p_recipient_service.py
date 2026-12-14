@@ -203,6 +203,16 @@ class P2PRecipientService:
         if await self._bump(self._key("day", sender_id), 86400) > PER_DAY_LIMIT:
             raise LookupLimit()
 
+    async def charge_day(self, sender_id: UUID, units: int) -> None:
+        """Count ``units`` more names against the day budget, for one call that
+        answered with more than one. Raises nothing: the next check does."""
+        if units > 0:
+            key = self._key("day", sender_id)
+            async with self._redis.pipeline(transaction=True) as pipe:
+                pipe.incrby(key, units)
+                pipe.expire(key, 86400, nx=True)
+                await pipe.execute()
+
     async def record_miss(self, sender_id: UUID) -> None:
         """Rolling-hour miss window; the 10th miss locks lookups for an hour.
         A hit never touches it."""
