@@ -1,0 +1,20 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE providers) by scripts/capture_service_logos.py. Not a staging or live capture. The 1x1 placeholder; no auth needed.",
+  "request": {
+    "method": "GET",
+    "path": "/static/betting-logos/bet9ja.png?v=497790947d",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "image/png",
+      "content-length": "70",
+      "cache-control": "public, max-age=86400",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+    },
+    "body": "<binary, 70 bytes>"
+  }
+}

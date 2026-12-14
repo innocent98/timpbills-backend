@@ -782,6 +782,7 @@ _FAKE_CATALOGS: dict[str, list[ServiceCatalogEntry]] = {
         _stub("dstv",      "DSTV Subscription",     product_type="fix"),
         _stub("gotv",      "Gotv Payment",          product_type="fix"),
         _stub("startimes", "Startimes Subscription"),
+        _stub("showmax",   "ShowMax",               product_type="fix"),
     ],
     "electricity-bill": [
         _stub(sid, label) for sid, label in _DEFAULT_DISCOS.items()

@@ -1,5 +1,5 @@
 {
-  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE providers) by scripts/capture_betting_logo_url.py. Not a staging or live capture. No logo file exists, as shipped.",
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE providers) by scripts/capture_service_logos.py. Not a staging or live capture. A placeholder bet9ja.png (not a real logo) was added for this pass.",
   "request": {
     "method": "GET",
     "path": "/api/v1/bills/betting/providers",
@@ -18,7 +18,7 @@
             "slug": "bet9ja",
             "name": "Bet9ja",
             "init": "BE",
-            "logo_url": null
+            "logo_url": "http://127.0.0.1:8029/static/betting-logos/bet9ja.png?v=497790947d"
           },
           {
             "slug": "sportybet",
@@ -101,7 +101,7 @@
         ]
       },
       "error": null,
-      "request_id": "49838de0424d47a381f74523530f205b"
+      "request_id": "4ab97b796b064e61869aa415adef034b"
     }
   }
 }

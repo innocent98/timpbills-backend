@@ -1,7 +1,9 @@
-"""Dev tool: capture real HTTP request/response pairs for betting ``logo_url``.
+"""Dev tool: capture real HTTP request/response pairs for service logo fields.
+
+Betting ``logo_url`` and the cable list's ``streaming`` entries.
 
 Runs the app locally (uvicorn) against a SCRATCH Postgres + Redis with the FAKE
-providers. It never talks to Sogo. Bodies go to ``docs/captures/betting-logo-url/``.
+providers. It never talks to Sogo. Bodies go to ``docs/captures/service-logos/``.
 
 No betting logo files ship today, so the first pass is the real current shape
 (every ``logo_url`` null). For the second pass the script writes a placeholder
@@ -11,7 +13,7 @@ it again.
     DATABASE_URL=postgresql://test_user:test_password@localhost:55489/scratch \\
     REDIS_URL=redis://localhost:56489/0 SECRET_KEY=capture-secret \\
     ENVIRONMENT=development FORCE_FAKE_PROVIDERS=true BILL_BETTING_ENABLED=true \\
-    poetry run python scripts/capture_betting_logo_url.py
+    poetry run python scripts/capture_service_logos.py
 
 The scratch DB must already be migrated (``alembic upgrade head``).
 """
@@ -33,7 +35,7 @@ import httpx
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-OUT = ROOT / "docs" / "captures" / "betting-logo-url"
+OUT = ROOT / "docs" / "captures" / "service-logos"
 LOGO = ROOT / "app" / "static" / "betting_logos" / "bet9ja.png"
 PORT = int(os.environ.get("SIM_PORT", "8029"))
 HOST = f"http://127.0.0.1:{PORT}"
@@ -51,7 +53,7 @@ def save(name: str, request: dict, response: dict, note: str) -> None:
     cap = {
         "_note": (
             "Captured from the running app (local uvicorn, scratch DB, FAKE providers) by "
-            "scripts/capture_betting_logo_url.py. Not a staging or live capture. " + note
+            "scripts/capture_service_logos.py. Not a staging or live capture. " + note
         ).strip(),
         "request": request,
         "response": response,
@@ -85,7 +87,7 @@ def seed() -> None:
 
 
 def start_server() -> subprocess.Popen:
-    log = open(os.environ.get("CAPTURE_API_LOG", "/tmp/betting-logo-url-api.log"), "ab")
+    log = open(os.environ.get("CAPTURE_API_LOG", "/tmp/service-logos-api.log"), "ab")
     server = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(PORT)],
         cwd=ROOT, env={**os.environ}, stdout=log, stderr=subprocess.STDOUT,
@@ -124,6 +126,21 @@ def providers(client: httpx.Client, name: str, note: str) -> list[dict]:
     return r.json()["data"]["providers"]
 
 
+def cable_providers(client: httpx.Client) -> None:
+    r = client.post(f"{HOST}/api/v1/auth/login", json={"phone": PHONE, "password": PASSWORD})
+    r.raise_for_status()
+    token = r.json()["data"]["tokens"]["access_token"]
+    path = "/api/v1/bills/cable/providers"
+    r = client.get(f"{HOST}{path}", headers={"Authorization": f"Bearer {token}"})
+    save(
+        "cable-providers",
+        {"method": "GET", "path": path,
+         "headers": {"Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"}, "body": None},
+        {"status": r.status_code, "body": r.json()},
+        "Catalog entries and image URLs are the fake VTPass client's, not real VTPass data.",
+    )
+
+
 def logo_file(client: httpx.Client, name: str, path: str, note: str) -> None:
     r = client.get(f"{HOST}{path}")
     keep = ("content-type", "content-length", "cache-control", "x-content-type-options",
@@ -151,6 +168,7 @@ def main() -> int:
             providers(client, "providers-no-logo-files", "No logo file exists, as shipped.")
             logo_file(client, "logo-file-missing", "/static/betting-logos/bet9ja.png",
                       "No file for this operator.")
+            cable_providers(client)
         finally:
             stop(server)
         try:
