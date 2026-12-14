@@ -39,6 +39,7 @@ CONTEXT = "business"
 # Decision stored on the rows a compliance answer closes.
 FALSE_POSITIVE = "false_positive"
 CONFIRMED = "confirmed"
+PEP_MARK = "accepted_pep"
 
 
 def officer_name(o: BusinessOfficer) -> str:
@@ -95,18 +96,16 @@ def _key(match: dict) -> str:
     )
 
 
-def _decided(
-    rows: list[ScreeningResult], subject_key: str, *, peps: frozenset[str] = frozenset()
-) -> frozenset[str]:
+def _decided(rows: list[ScreeningResult], subject_key: str) -> frozenset[str]:
     """Entries not to raise again for this exact subject: false positives, and
-    ``confirmed`` rows of the officers in ``peps`` (accepted as politically
-    exposed, not sanctioned)."""
+    matches compliance accepted as politically exposed (marked on the match;
+    a ``confirmed`` row without that mark is a sanctions decision)."""
     return frozenset(
         _key(m)
         for r in rows
-        if r.resolution == FALSE_POSITIVE or (r.resolution == CONFIRMED and r.subject_id in peps)
         for m in r.matches or []
         if m.get("subject_key") == subject_key
+        and (r.resolution == FALSE_POSITIVE or (r.resolution == CONFIRMED and m.get(PEP_MARK)))
     )
 
 
@@ -122,9 +121,6 @@ def screen_officer(
     siblings = _siblings(db, officer)
     rows = results_for(db, OFFICER_SUBJECT, [str(o.id) for o in siblings])
     subject_key = _subject_key(officer_name(officer), officer.date_of_birth)
-    peps = frozenset(
-        str(o.id) for o in siblings if o.screening != OfficerScreening.confirmed_match.value
-    )
     result = ScreeningService.screen_subject(
         db,
         subject_type=OFFICER_SUBJECT,
@@ -135,7 +131,7 @@ def screen_officer(
         ids={"phone": officer.phone} if officer.phone else None,
         user_id=b.owner_user_id,
         actor_id=actor_id,
-        ignore=_decided(rows, subject_key, peps=peps),
+        ignore=_decided(rows, subject_key),
         alert_context={"business_id": str(b.id), "officer_id": str(officer.id)},
         match_extra={"subject_key": subject_key},
         now=now,
@@ -213,9 +209,11 @@ def resolve_rows(
     resolution: str,
     admin_id: UUID,
     note: str,
+    pep: bool = False,
     now: datetime | None = None,
 ) -> list[ScreeningResult]:
-    """Close the open rows with a compliance decision; returns them."""
+    """Close the open rows with a compliance decision; returns them. ``pep``
+    marks each match as accepted as politically exposed."""
     now = now or datetime.now(UTC)
     rows = [r for r in results_for(db, subject_type, subject_ids) if r.resolution == "open"]
     for r in rows:
@@ -223,6 +221,8 @@ def resolve_rows(
         r.resolved_by = admin_id
         r.resolved_at = now
         r.resolution_note = note
+        if pep:
+            r.matches = [{**m, PEP_MARK: True} for m in r.matches or []]
     db.flush()
     return rows
 

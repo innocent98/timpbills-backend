@@ -233,6 +233,34 @@ def test_confirmed_sanctions_match_is_raised_again_after_remove_and_add(db_sessi
     assert again.screening == "possible_match"
 
 
+@pytest.mark.parametrize(("pep", "expected"), [(True, "clear"), (False, "possible_match")])
+def test_only_a_pep_acceptance_is_remembered_from_a_confirmed_row(db_session, pep, expected):
+    """A sanctions decision also closes the rows of the person's other records,
+    which are never marked confirmed themselves."""
+    db = db_session
+    _on(db)
+    _listed(db, "Chidi Placeholder", "pep" if pep else "sanctions")
+    b = _ready(db, status="changes_requested")
+    screening.screen_all(db, b)
+    old = _officer(db, b, "Chidi")
+    screening.resolve_rows(
+        db,
+        subject_type=screening.OFFICER_SUBJECT,
+        subject_ids=screening.officer_subject_ids(db, old),
+        resolution=screening.CONFIRMED,
+        admin_id=_admin(db).id,
+        note="same person",
+        pep=pep,
+    )
+    old.removed_at = datetime.now(UTC)  # still "possible_match" itself
+    db.commit()
+    again = make_officer(
+        db, b, bvn=OWNER2_BVN, first_name="Chidi", is_owner=True, is_director=False
+    )
+    screening.screen_officer(db, b, again)
+    assert again.screening == expected
+
+
 def test_false_positive_does_not_carry_to_another_name(db_session, monkeypatch):
     """A provider that matches loosely may return one entry for two names."""
 
@@ -396,6 +424,36 @@ async def test_name_sanctions_match_suspends_a_verified_business(db_session, fak
     with pytest.raises(ComplianceError) as exc:
         service.reactivate(admin, b.id, note="please lift")
     assert exc.value.code == "BUSINESS_SANCTIONS_CONFIRMED"
+
+
+@pytest.mark.asyncio
+async def test_account_opened_while_suspended_is_frozen_at_once(db_session, fake, monkeypatch):
+    db = db_session
+    queued: list = []
+    monkeypatch.setattr(freeze, "enqueue_business", queued.append)
+    _on(db)
+    b = _ready(db)
+    b = await BusinessKybService(db, fake).send_to_anchor(b.id)
+    assert b.status == "verified"
+    service = BusinessAccountService(db, fake)
+
+    async def suspend_meanwhile() -> None:
+        BusinessComplianceService(db).suspend(
+            _admin(db), b.id, reason_code="customer_request", note="owner asked us"
+        )
+        queued.clear()
+
+    found = service._find_or_create
+
+    async def find_then_suspend(customer_id):
+        out = await found(customer_id)
+        await suspend_meanwhile()
+        return out
+
+    monkeypatch.setattr(service, "_find_or_create", find_then_suspend)
+    account = await service.open_account(b.id)
+    assert account is not None and account.status == "frozen"
+    assert queued == [b.id]
 
 
 # ── risk rating ─────────────────────────────────────────────────────────────

@@ -327,7 +327,7 @@ Anchor requires AML before live access (decision B11 to B13, plan 4.3 and 4.7). 
 | Model, migration | `businesses.compliance_suspended_at`, `compliance_suspend_reason`, `suspended_from`; `business` added as a screening subject; rules R16 to R19 seeded |
 
 ### Verification
-- `tests/business/test_business_aml.py` (19), including the plan's nine B6 tests (`test_merchant_payment_writes_both_facts` is in the B8 file).
+- `tests/business/test_business_aml.py`, including the plan's nine B6 tests (`test_merchant_payment_writes_both_facts` is in the B8 file).
 - Neighbours (bounded): `tests/business/`, screening, STR export, case service, AML alerts, watch list, reports, admin permissions, audit log, user access.
 - Updated pins: 6 routes in the permission table and audit write cases, business route count 9 to 15, rule count 14 to 18.
 - Migration: one head; upgrade, downgrade, upgrade on a scratch Postgres 16.

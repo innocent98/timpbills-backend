@@ -45,6 +45,7 @@ from app.db.models.business_account import BusinessAccount
 from app.db.models.business_ledger_entry import BusinessLedgerEntry
 from app.integrations.anchor.business import AnchorBusinessApi, mask_account_number
 from app.integrations.anchor.errors import AnchorError, AnchorKycRequired
+from app.services import business_freeze_service
 from app.services.business_state import transition
 
 OPEN_CLAIM_TTL = timedelta(minutes=10)
@@ -231,6 +232,7 @@ class BusinessAccountService:
         self._db.add(account)
         if _aware(b.account_open_started_at) == token:
             b.account_open_started_at = None
+        suspended = b.status == S.suspended.value
         if b.status == S.verified.value:
             transition(
                 self._db,
@@ -239,9 +241,9 @@ class BusinessAccountService:
                 actor_type=BusinessActorType.system,
                 reason_code="account_opened",
             )
-        elif b.status == S.suspended.value:
+        elif suspended:
             # Suspended while Anchor opened it: it starts frozen, and the
-            # daily freeze run places the freeze at Anchor.
+            # freeze at Anchor is queued below.
             account.status = BusinessAccountStatus.frozen.value
         else:
             # Closed (or otherwise moved on) while Anchor opened the account:
@@ -252,6 +254,8 @@ class BusinessAccountService:
                 f"business_id={b.id} status={b.status}",
             )
         self._db.commit()
+        if suspended:
+            business_freeze_service.enqueue_business(business_id)
         log.info("business account: opened business_id=%s", business_id)
         return account
 

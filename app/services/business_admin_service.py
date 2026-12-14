@@ -974,6 +974,7 @@ class BusinessAdminService:
             ),
             admin_id=admin.id,
             note=note,
+            pep=decision == "pep",
         )
         if decision == "sanctions":
             o.screening = OfficerScreening.confirmed_match.value
