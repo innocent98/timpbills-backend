@@ -14,7 +14,7 @@
       "data": {
         "approval_required": true,
         "approval": {
-          "id": "7b70bd72-f339-49fe-8ec0-cdb7a1a5b260",
+          "id": "e547a0b6-bcea-4cf2-94ed-e1196ef5ca13",
           "action_type": "setting.change",
           "summary": {
             "setting": "EARN_REFERRAL_MILESTONES",
@@ -24,12 +24,12 @@
           "status": "pending",
           "reason": "capture",
           "requested_by": {
-            "id": "d2741da2-e692-42c4-baf8-e675dd89a8b9",
+            "id": "f4cbff7a-2aa4-4224-aea5-d8bf9be5030e",
             "email": "maker@rewards.example.com",
             "full_name": "Rewards Capture"
           },
-          "requested_at": "2026-12-14T15:40:34.379835+00:00",
-          "expires_at": "2026-12-15T15:40:34.379835+00:00",
+          "requested_at": "2026-12-14T16:05:12.555944+00:00",
+          "expires_at": "2026-12-15T16:05:12.555944+00:00",
           "decided_by": null,
           "decided_at": null,
           "decision_reason": null,
@@ -40,7 +40,7 @@
         }
       },
       "error": null,
-      "request_id": "7ab8b098cdf944528f69a9b370ba274a"
+      "request_id": "1583b8fc77754fddab203331afc5b195"
     }
   }
 }

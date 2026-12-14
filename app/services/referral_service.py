@@ -57,6 +57,10 @@ from app.services.wallet_service import KycCapExceeded, WalletProviderChanged, W
 # ── Public types ───────────────────────────────────────────────────────
 
 
+# Rows where the inviter has the money; ``referee_cap_pending`` means only the
+# friend is still waiting.
+_REFERRER_PAID = (ReferralStatus.credited, ReferralStatus.referee_cap_pending)
+
 class ReferralCreditOutcome(str, enum.Enum):
     """Result of an attempt_credit call.
 
@@ -434,6 +438,8 @@ class ReferralService:
             )
             row.referee_reward_amount = reward
         except KycCapExceeded:
+            # Nothing reached the friend, so the row must not claim an amount.
+            row.referee_reward_amount = None
             log.warning(
                 "referral: referee credit blocked by KYC cap in void path "
                 "referral=%s referee=%s reward=%s",
@@ -453,9 +459,10 @@ class ReferralService:
 
     def _daily_cap_reached(self, *, referrer_id: UUID) -> bool:
         """True iff the referrer has hit ``REFERRAL_DAILY_CAP`` credited
-        referrals in the current UTC day. Counts ``credited`` (not
-        ``attributed`` mid-flight) so a deferred row doesn't burn a slot
-        until it actually pays out."""
+        referrals in the current UTC day. Counts rows where the inviter was
+        paid (``credited``, and ``referee_cap_pending`` where only the friend
+        is still waiting), so a deferred row doesn't burn a slot until it
+        actually pays out."""
         cap = self._settings.get_int("REFERRAL_DAILY_CAP")
         if cap <= 0:
             return True
@@ -466,15 +473,15 @@ class ReferralService:
             self._db.query(Referral)
             .filter(
                 Referral.referrer_user_id == referrer_id,
-                Referral.status == ReferralStatus.credited,
-                Referral.credited_at >= start_of_day,
+                Referral.status.in_(_REFERRER_PAID),
+                func.coalesce(Referral.attributed_at, Referral.credited_at) >= start_of_day,
             )
             .count()
         )
         return credited_today >= cap
 
     def _lifetime_cap_reached(self, *, referrer_id: UUID) -> bool:
-        """True iff the referrer's lifetime ``credited`` referral earnings
+        """True iff the referrer's lifetime referral earnings
         equal or exceed ``REFERRAL_LIFETIME_CAP_NAIRA``. The next credit
         is what we're trying to issue, so "equal" still trips the cap —
         if the cap is ₦50,000 and the referrer is at exactly ₦50,000,
@@ -486,7 +493,7 @@ class ReferralService:
             self._db.query(func.sum(func.coalesce(Referral.referrer_reward_amount, reward)))
             .filter(
                 Referral.referrer_user_id == referrer_id,
-                Referral.status == ReferralStatus.credited,
+                Referral.status.in_(_REFERRER_PAID),
             )
             .scalar()
         )

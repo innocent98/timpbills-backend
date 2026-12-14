@@ -59,7 +59,7 @@
         ],
         "referral": {
           "enabled": true,
-          "code": "JTY87J",
+          "code": "ZXKDE8",
           "invited": 3,
           "joined": 3,
           "per_friend": "100.00",
@@ -99,11 +99,11 @@
               "paid": false
             }
           ],
-          "next_text": "2 more friends to reach ₦1,000 in total, with a ₦500 one off bonus",
+          "next_text": "2 more friends to earn another ₦700, including a ₦500 one off bonus",
           "rules": [
             "You get ₦100 for each friend who signs up with your code and pays a bill of ₦1,000 or more.",
             "Your friend gets ₦50 at the same time.",
-            "One off bonus on top: ₦500 when 5 friends qualify. Bonuses go into Earn.",
+            "One off bonus on top: ₦500 when 5 friends qualify. Bonuses go into Earn. You do not get one you had already passed when it started.",
             "Each person can only be referred once."
           ]
         },
@@ -122,7 +122,7 @@
         "tasks_reset_at": "2026-12-20T23:00:00Z"
       },
       "error": null,
-      "request_id": "380fd0fdd7c64ee9a216e213082d3eba"
+      "request_id": "94c024047d03413a80220df317e5fa0a"
     }
   }
 }

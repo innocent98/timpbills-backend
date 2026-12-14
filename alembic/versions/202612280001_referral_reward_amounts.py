@@ -36,13 +36,24 @@ UPDATE referrals SET referee_reward_amount = COALESCE(
 """
 
 
+# The old code pays 3:3000,5:5000,10:15000 when this key is missing. An empty
+# row means "no bonuses" to old and new code alike, so a rollback stays safe.
+_NO_BONUSES = """
+INSERT INTO app_settings (key, value, created_at, updated_at)
+VALUES ('EARN_REFERRAL_MILESTONES', '', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+ON CONFLICT (key) DO NOTHING
+"""
+
+
 def upgrade() -> None:
     op.add_column("referrals", sa.Column("referrer_reward_amount", sa.Numeric(14, 2)))
     op.add_column("referrals", sa.Column("referee_reward_amount", sa.Numeric(14, 2)))
     op.execute(_BACKFILL_REFERRER)
     op.execute(_BACKFILL_REFEREE)
+    op.execute(_NO_BONUSES)
 
 
 def downgrade() -> None:
+    # The empty bonus row stays on purpose: removing it would restore the gifts.
     op.drop_column("referrals", "referee_reward_amount")
     op.drop_column("referrals", "referrer_reward_amount")

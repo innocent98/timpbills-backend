@@ -74,7 +74,7 @@ def _hidden_filter():
 
 
 def _row_amount(row: Referral, referrer_reward: int) -> int:
-    if row.status is not ReferralStatus.credited:
+    if row.status not in (ReferralStatus.credited, ReferralStatus.referee_cap_pending):
         return 0
     if row.referrer_reward_amount is None:
         return referrer_reward

@@ -29,11 +29,11 @@
             "needs_approval": true,
             "request_permission": "settings.limits.request",
             "pending_approval_id": null,
-            "updated_at": "2026-12-14T15:40:26.376482+00:00"
+            "updated_at": "2026-12-14T16:05:04.636201+00:00"
           },
           {
             "key": "REFERRAL_REWARD_REFEREE_NAIRA",
-            "description": "Welcome amount the invited friend gets when they qualify (NGN, 0 for none)",
+            "description": "Welcome amount the invited friend gets when they qualify, 0 for none (NGN)",
             "type": "int",
             "value": "50",
             "default": "50",
@@ -45,7 +45,7 @@
             "needs_approval": true,
             "request_permission": "settings.limits.request",
             "pending_approval_id": null,
-            "updated_at": "2026-12-14T15:40:26.376482+00:00"
+            "updated_at": "2026-12-14T16:05:04.636201+00:00"
           },
           {
             "key": "REFERRAL_MIN_TX_AMOUNT_NAIRA",
@@ -61,7 +61,7 @@
             "needs_approval": true,
             "request_permission": "settings.limits.request",
             "pending_approval_id": null,
-            "updated_at": "2026-12-14T15:40:26.376482+00:00"
+            "updated_at": "2026-12-14T16:05:04.636201+00:00"
           },
           {
             "key": "REFERRAL_DAILY_CAP",
@@ -77,11 +77,11 @@
             "needs_approval": true,
             "request_permission": "settings.limits.request",
             "pending_approval_id": null,
-            "updated_at": "2026-12-14T15:40:26.376482+00:00"
+            "updated_at": "2026-12-14T16:05:04.636201+00:00"
           },
           {
             "key": "REFERRAL_LIFETIME_CAP_NAIRA",
-            "description": "Most one inviter can ever earn from referral rewards, in total (NGN)",
+            "description": "Most one inviter can ever earn from referral rewards, in total. A friend who qualifies over it is never paid, even if it is raised later (NGN)",
             "type": "int",
             "value": "50000",
             "default": "50000",
@@ -93,15 +93,15 @@
             "needs_approval": true,
             "request_permission": "settings.limits.request",
             "pending_approval_id": null,
-            "updated_at": "2026-12-14T15:40:26.376482+00:00"
+            "updated_at": "2026-12-14T16:05:04.636201+00:00"
           },
           {
             "key": "EARN_REFERRAL_MILESTONES",
-            "description": "One off bonuses on top of the per friend reward, as friends:amount (empty for none). Anyone who already has that many friends is paid within an hour",
+            "description": "One off bonuses on top of the per friend reward",
             "type": "milestones",
             "value": "",
             "default": "",
-            "is_default": true,
+            "is_default": false,
             "min": null,
             "max": null,
             "choices": null,
@@ -109,7 +109,7 @@
             "needs_approval": true,
             "request_permission": "settings.limits.request",
             "pending_approval_id": null,
-            "updated_at": null
+            "updated_at": "2026-12-14T16:05:05.816877+00:00"
           },
           {
             "key": "EARN_TASK_FIRST_TRANSFER_ENABLED",
@@ -290,7 +290,7 @@
         }
       },
       "error": null,
-      "request_id": "5bdd871a4f4947239de6efb51496fe5e"
+      "request_id": "22cc5d30177b4cc0911757306f3cee8d"
     }
   }
 }

@@ -29,11 +29,11 @@
             "needs_approval": true,
             "request_permission": "settings.limits.request",
             "pending_approval_id": null,
-            "updated_at": "2026-12-14T15:40:26.376482+00:00"
+            "updated_at": "2026-12-14T16:05:04.636201+00:00"
           },
           {
             "key": "REFERRAL_REWARD_REFEREE_NAIRA",
-            "description": "Welcome amount the invited friend gets when they qualify (NGN, 0 for none)",
+            "description": "Welcome amount the invited friend gets when they qualify, 0 for none (NGN)",
             "type": "int",
             "value": "50",
             "default": "50",
@@ -45,7 +45,7 @@
             "needs_approval": true,
             "request_permission": "settings.limits.request",
             "pending_approval_id": null,
-            "updated_at": "2026-12-14T15:40:26.376482+00:00"
+            "updated_at": "2026-12-14T16:05:04.636201+00:00"
           },
           {
             "key": "REFERRAL_MIN_TX_AMOUNT_NAIRA",
@@ -61,7 +61,7 @@
             "needs_approval": true,
             "request_permission": "settings.limits.request",
             "pending_approval_id": null,
-            "updated_at": "2026-12-14T15:40:26.376482+00:00"
+            "updated_at": "2026-12-14T16:05:04.636201+00:00"
           },
           {
             "key": "REFERRAL_DAILY_CAP",
@@ -77,11 +77,11 @@
             "needs_approval": true,
             "request_permission": "settings.limits.request",
             "pending_approval_id": null,
-            "updated_at": "2026-12-14T15:40:26.376482+00:00"
+            "updated_at": "2026-12-14T16:05:04.636201+00:00"
           },
           {
             "key": "REFERRAL_LIFETIME_CAP_NAIRA",
-            "description": "Most one inviter can ever earn from referral rewards, in total (NGN)",
+            "description": "Most one inviter can ever earn from referral rewards, in total. A friend who qualifies over it is never paid, even if it is raised later (NGN)",
             "type": "int",
             "value": "50000",
             "default": "50000",
@@ -93,11 +93,11 @@
             "needs_approval": true,
             "request_permission": "settings.limits.request",
             "pending_approval_id": null,
-            "updated_at": "2026-12-14T15:40:26.376482+00:00"
+            "updated_at": "2026-12-14T16:05:04.636201+00:00"
           },
           {
             "key": "EARN_REFERRAL_MILESTONES",
-            "description": "One off bonuses on top of the per friend reward, as friends:amount (empty for none). Anyone who already has that many friends is paid within an hour",
+            "description": "One off bonuses on top of the per friend reward",
             "type": "milestones",
             "value": "5:500",
             "default": "",
@@ -109,7 +109,7 @@
             "needs_approval": true,
             "request_permission": "settings.limits.request",
             "pending_approval_id": null,
-            "updated_at": "2026-12-14T15:40:34.413892+00:00"
+            "updated_at": "2026-12-14T16:05:12.581586+00:00"
           },
           {
             "key": "EARN_TASK_FIRST_TRANSFER_ENABLED",
@@ -176,7 +176,7 @@
               "Data"
             ],
             "can_enable": true,
-            "pending_approval_id": "3b4da47e-b9de-474a-b563-f1683d53abaf"
+            "pending_approval_id": "d0115b6b-135c-4768-8313-f0adfde03910"
           },
           {
             "service_key": "data",
@@ -271,7 +271,7 @@
           "referral_rules": [
             "You get ₦100 for each friend who signs up with your code and pays a bill of ₦1,000 or more.",
             "Your friend gets ₦50 at the same time.",
-            "One off bonus on top: ₦500 when 5 friends qualify. Bonuses go into Earn.",
+            "One off bonus on top: ₦500 when 5 friends qualify. Bonuses go into Earn. You do not get one you had already passed when it started.",
             "Each person can only be referred once."
           ],
           "cashback_lines": [
@@ -291,7 +291,7 @@
         }
       },
       "error": null,
-      "request_id": "6d2915ae92ce4035a10dcd5e2f7a28b5"
+      "request_id": "f0372db69b164ef3ad9888707c853ede"
     }
   }
 }

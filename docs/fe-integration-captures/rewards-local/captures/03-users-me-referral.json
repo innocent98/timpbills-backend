@@ -9,8 +9,8 @@
     "body": {
       "success": true,
       "data": {
-        "code": "JTY87J",
-        "share_url": "https://timpbills.com/r/JTY87J",
+        "code": "ZXKDE8",
+        "share_url": "https://timpbills.com/r/ZXKDE8",
         "lifetime_earned_naira": 300,
         "stats": {
           "joined_count": 3,
@@ -20,28 +20,28 @@
         },
         "recent_activity": [
           {
-            "id": "8b6528a7-0176-47e0-b84f-d7c711ecb568",
+            "id": "d7a697c0-0b6b-4100-88d3-8f6b11c3b14f",
             "status": "credited",
             "referee_display_name": "Friend 2.",
             "amount_naira": 100,
-            "credited_at": "2026-12-14T15:40:34.140525Z",
-            "created_at": "2026-12-14T15:40:34.140724Z"
+            "credited_at": "2026-12-14T16:05:12.258533Z",
+            "created_at": "2026-12-14T16:05:12.258684Z"
           },
           {
-            "id": "09870688-5816-4063-9621-d6ff697b98fa",
+            "id": "2fdfcf94-62b6-4686-9db3-187054fa949c",
             "status": "credited",
             "referee_display_name": "Friend 1.",
             "amount_naira": 100,
-            "credited_at": "2026-12-14T15:40:34.029872Z",
-            "created_at": "2026-12-14T15:40:34.130673Z"
+            "credited_at": "2026-12-14T16:05:12.156303Z",
+            "created_at": "2026-12-14T16:05:12.241567Z"
           },
           {
-            "id": "f36596d1-6ae4-4164-951b-cdafade942d8",
+            "id": "5f1701be-2a9f-4763-a2e1-faea1ff5ddab",
             "status": "credited",
             "referee_display_name": "Friend 0.",
             "amount_naira": 100,
-            "credited_at": "2026-12-14T15:40:33.913580Z",
-            "created_at": "2026-12-14T15:40:34.015232Z"
+            "credited_at": "2026-12-14T16:05:12.050695Z",
+            "created_at": "2026-12-14T16:05:12.138885Z"
           }
         ],
         "config": {
@@ -63,7 +63,7 @@
         }
       },
       "error": null,
-      "request_id": "1834fc92f6684c298a4f98668033f88a"
+      "request_id": "6932ba361833473fa83cdb5202fe5441"
     }
   }
 }

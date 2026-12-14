@@ -23,6 +23,9 @@ DAILY_CAP_KEY = "REFERRAL_DAILY_CAP"
 LIFETIME_CAP_KEY = "REFERRAL_LIFETIME_CAP_NAIRA"
 MIN_BILL_KEY = "REFERRAL_MIN_TX_AMOUNT_NAIRA"
 MILESTONES_KEY = "EARN_REFERRAL_MILESTONES"
+# When each bonus count was added ("3=1765700000,5=1765800000", epoch seconds).
+# Written only when an approved change is applied; never edited directly.
+MILESTONES_SINCE_KEY = "EARN_REFERRAL_MILESTONES_SINCE"
 TASK_TRANSFER_ENABLED_KEY = "EARN_TASK_FIRST_TRANSFER_ENABLED"
 TASK_TRANSFER_REWARD_KEY = "EARN_TASK_FIRST_TRANSFER_REWARD_NAIRA"
 TASK_MIN_TRANSFER_KEY = "EARN_TASK_MIN_TRANSFER_NAIRA"
@@ -164,6 +167,34 @@ def referral_share_text(t: ReferralTerms) -> str:
     return f"{text}."
 
 
+def parse_since(raw: str | None) -> dict[int, int]:
+    """Bad parts are dropped."""
+    out: dict[int, int] = {}
+    for part in (raw or "").split(","):
+        count, _, epoch = part.partition("=")
+        if count.strip().isdigit() and epoch.strip().isdigit():
+            out[int(count)] = int(epoch)
+    return out
+
+
+def next_since(before: str | None, after: str, since: str | None, *, now: int) -> str:
+    """The ``since`` value once the bonus list changes from ``before`` to
+    ``after``: a new count starts now, a kept one keeps its start. Without this,
+    moving a bonus from 3 to 4 friends would pay everyone already past it."""
+    try:
+        kept = {count for count, _ in parse_milestones(before)}
+    except ValueError:
+        kept = set()
+    starts = parse_since(since)
+    out = []
+    for count, _ in parse_milestones(after):
+        if count not in kept:
+            out.append(f"{count}={now}")
+        elif count in starts:
+            out.append(f"{count}={starts[count]}")
+    return ",".join(out)
+
+
 def referral_rules(t: ReferralTerms, bonuses: list[tuple[int, Decimal]]) -> list[str]:
     if not t.enabled:
         return [PAUSED_TEXT]
@@ -175,6 +206,9 @@ def referral_rules(t: ReferralTerms, bonuses: list[tuple[int, Decimal]]) -> list
     if bonuses:
         steps = [f"{naira(reward)} when {count} friends qualify" for count, reward in bonuses]
         joined = ", ".join(steps[:-1]) + " and " + steps[-1] if len(steps) > 1 else steps[0]
-        rules.append(f"One off bonus on top: {joined}. Bonuses go into Earn.")
+        rules.append(
+            f"One off bonus on top: {joined}. Bonuses go into Earn. You do not get one "
+            "you had already passed when it started."
+        )
     rules.append("Each person can only be referred once.")
     return rules

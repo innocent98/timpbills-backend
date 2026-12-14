@@ -281,6 +281,33 @@ def test_milestone_bonuses_are_paid_once_each(db_session, tasks_on):
     ]
 
 
+def test_a_bonus_is_not_paid_to_someone_who_had_already_passed_it(db_session, tasks_on):
+    """Adding a bonus, or moving one from 3 to 4 friends, must not pay it to
+    everyone already there."""
+    early, late = _user(db_session, name="Early"), _user(db_session, name="Late")
+    _friends(db_session, early, 4)
+    _friends(db_session, late, 3)
+    start = int((datetime.now(UTC) + timedelta(seconds=1)).timestamp())
+    _setting(
+        db_session,
+        EARN_REFERRAL_MILESTONES="4:300",
+        EARN_REFERRAL_MILESTONES_SINCE=f"4={start}",
+    )
+    referral = _referral(db_session, late, _user(db_session, name="Friend"))
+    referral.status = ReferralStatus.credited
+    referral.attributed_at = datetime.now(UTC) + timedelta(seconds=5)
+    db_session.commit()
+    p = _program(db_session)
+    assert p.award_milestones() == 1
+    assert [e.user_id for e in db_session.query(Earning).all()] == [late.id]
+    # the strip does not promise early a bonus that will never arrive
+    theirs = p.referral_view(early)["milestones"]
+    assert [m["count"] for m in theirs] == [1, 3, 5, 10]
+    assert not any(m["bonus"] for m in theirs)
+    mine = next(m for m in p.referral_view(late)["milestones"] if m["count"] == 4)
+    assert (mine["bonus"], mine["paid"]) == (True, True)
+
+
 def test_referrals_before_the_milestone_start_date_do_not_count(db_session, tasks_on):
     _setting(db_session, EARN_REFERRAL_MILESTONES="3:500")
     r = _user(db_session)
@@ -312,7 +339,7 @@ def test_the_referral_strip_and_rules_come_from_the_settings(db_session, tasks_o
     ]
     assert [m["reward"] for m in view["milestones"]] == ["100.00", "300.00", "1000.00", "3500.00"]
     assert view["next_text"] == (
-        "2 more friends to reach ₦1,000 in total, with a ₦500 one off bonus"
+        "2 more friends to earn another ₦700, including a ₦500 one off bonus"
     )
     assert view["rules"][0] == (
         "You get ₦100 for each friend who signs up with your code and pays a bill of "
@@ -320,7 +347,8 @@ def test_the_referral_strip_and_rules_come_from_the_settings(db_session, tasks_o
     )
     assert view["rules"][2] == (
         "One off bonus on top: ₦500 when 5 friends qualify and ₦2,000 when 10 friends "
-        "qualify. Bonuses go into Earn."
+        "qualify. Bonuses go into Earn. You do not get one you had already passed when "
+        "it started."
     )
     _setting(db_session, REFERRAL_TRIGGER="transfer")
     view = _program(db_session).referral_view(r)

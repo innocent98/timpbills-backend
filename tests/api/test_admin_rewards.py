@@ -3,6 +3,8 @@
 import pytest
 
 from app.core.config import settings
+from app.services.app_setting_admin_service import AppSettingAdminService
+from app.db.models.admin_user import AdminUser
 from app.db.models.admin_approval import AdminApproval
 from app.db.models.admin_audit_log import AdminAuditLog
 from app.db.models.admin_user import AdminRole
@@ -11,6 +13,7 @@ from app.db.models.earning import CashbackRule
 from tests.services.test_earn_program import _seed_rules
 
 API = "/api/v1/admin"
+from app.services.reward_settings import parse_since
 
 
 def _h(csrf):
@@ -221,3 +224,24 @@ async def test_a_switched_off_task_is_not_offered(admin_ctx, login_admin, monkey
     db.commit()
     await login_admin(email="fin@x.com", role=AdminRole.finance)
     assert (await _rewards(client))["preview"]["tasks"] == []
+
+
+@pytest.mark.asyncio
+async def test_a_bonus_keeps_its_start_time_and_a_new_count_starts_now(admin_ctx, login_admin):
+    _, db, _ = admin_ctx
+    await login_admin(email="boss@x.com", role=AdminRole.superadmin)
+    boss = db.query(AdminUser).filter(AdminUser.email == "boss@x.com").one()
+
+    def change(value):
+        AppSettingAdminService.apply(
+            db, actor=boss, key="EARN_REFERRAL_MILESTONES", value=value, reason="test"
+        )
+        db.commit()
+        return parse_since(db.get(AppSetting, "EARN_REFERRAL_MILESTONES_SINCE").value)
+
+    first = change("3:300")
+    assert set(first) == {3}
+    second = change("3:400,5:500")
+    assert second[3] == first[3] and second[5] >= first[3]
+    assert set(change("4:300")) == {4}
+    assert change("") == {}

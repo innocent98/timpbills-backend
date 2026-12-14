@@ -21,7 +21,7 @@ With one bonus of ₦500 at 5 friends set by an admin, after 3 friends qualified
 ```json
 {
   "enabled": true,
-  "code": "JTY87J",
+  "code": "ZXKDE8",
   "invited": 3,
   "joined": 3,
   "per_friend": "100.00",
@@ -61,17 +61,20 @@ With one bonus of ₦500 at 5 friends set by an admin, after 3 friends qualified
       "paid": false
     }
   ],
-  "next_text": "2 more friends to reach ₦1,000 in total, with a ₦500 one off bonus",
+  "next_text": "2 more friends to earn another ₦700, including a ₦500 one off bonus",
   "rules": [
     "You get ₦100 for each friend who signs up with your code and pays a bill of ₦1,000 or more.",
     "Your friend gets ₦50 at the same time.",
-    "One off bonus on top: ₦500 when 5 friends qualify. Bonuses go into Earn.",
+    "One off bonus on top: ₦500 when 5 friends qualify. Bonuses go into Earn. You do not get one you had already passed when it started.",
     "Each person can only be referred once."
   ]
 }
 ```
 
 Show `next_text` and `rules[]` verbatim. A total on the ladder stops growing at the lifetime cap.
+
+- `next_text` says what the next step **adds** ("earn another"), not a running total, so it stays true for people with older referrals. It is `null` when the next step adds nothing (lifetime cap reached, from the code, not captured): hide the line.
+- A user who already had N qualified friends when a bonus at N was added does not get it, and their ladder does not show it. So two users can see different ladders (covered by tests, not captured).
 
 ### `cashback_lines[]` gained `services` and `rate_label`
 
@@ -195,7 +198,7 @@ Auth: the admin session cookie and `X-CSRF-Token` on writes, as every admin rout
       "needs_approval": true,
       "request_permission": "settings.limits.request",
       "pending_approval_id": null,
-      "updated_at": "2026-12-14T15:40:26.376482+00:00"
+      "updated_at": "2026-12-14T16:05:04.636201+00:00"
     }
   ],
   "cashback_rules": [
@@ -247,7 +250,7 @@ Auth: the admin session cookie and `X-CSRF-Token` on writes, as every admin rout
     "referral_rules": [
       "You get ₦100 for each friend who signs up with your code and pays a bill of ₦1,000 or more.",
       "Your friend gets ₦50 at the same time.",
-      "One off bonus on top: ₦500 when 5 friends qualify. Bonuses go into Earn.",
+      "One off bonus on top: ₦500 when 5 friends qualify. Bonuses go into Earn. You do not get one you had already passed when it started.",
       "Each person can only be referred once."
     ],
     "cashback_lines": [
@@ -299,7 +302,7 @@ Unchanged route: `{"value": ..., "reason": "..."}` answers 202 with an approval.
 }
 ```
 
-Adding a bonus pays it, within an hour, to everyone who already has that many qualified friends. Say so before the admin confirms.
+A new or moved bonus is **not backdated**: it is paid, within an hour of the friend qualifying, only to people who reach that count after the change is approved. Say so before the admin confirms. Changing the amount of an existing count keeps its start date, so someone who reached it after that date and is not yet paid gets the new amount.
 
 ### Change a cashback line: `PUT /api/v1/admin/rewards/cashback/{service_key}`
 
@@ -320,10 +323,11 @@ Response:
   "data": {
     "approval_required": true,
     "approval": {
-      "id": "3b4da47e-b9de-474a-b563-f1683d53abaf",
+      "id": "d0115b6b-135c-4768-8313-f0adfde03910",
       "action_type": "cashback.rule.update",
       "summary": {
         "cashback_line": "airtime",
+        "mode": "percent",
         "rate": "1.50",
         "daily_cap": "150.00"
       },
@@ -331,12 +335,12 @@ Response:
       "status": "pending",
       "reason": "capture",
       "requested_by": {
-        "id": "d2741da2-e692-42c4-baf8-e675dd89a8b9",
+        "id": "f4cbff7a-2aa4-4224-aea5-d8bf9be5030e",
         "email": "maker@rewards.example.com",
         "full_name": "Rewards Capture"
       },
-      "requested_at": "2026-12-14T15:40:34.456269+00:00",
-      "expires_at": "2026-12-15T15:40:34.456269+00:00",
+      "requested_at": "2026-12-14T16:05:12.613325+00:00",
+      "expires_at": "2026-12-15T16:05:12.613325+00:00",
       "decided_by": null,
       "decided_at": null,
       "decision_reason": null,
@@ -347,7 +351,7 @@ Response:
     }
   },
   "error": null,
-  "request_id": "a76df626a6a04cf5b66be5524f4dbf51"
+  "request_id": "39169a207b8c4aedbe3d85cead3a3479"
 }
 ```
 
@@ -387,5 +391,5 @@ Approval actions: the new `action_type` is `cashback.rule.update` (summary: `cas
 | Card cannot be enabled; unchanged value refused | Yes (`09`, `10`) |
 | New rate, shared cap and bonus reach `/earn` | Yes (`14`, `15`) |
 | Task switched off | Yes (`16` to `18`) |
-| Bonus actually paid by the sweep; clawback and lifetime cap at paid amounts; paused referrals | No, tests only |
+| Bonus actually paid by the sweep; not backdated; clawback and lifetime cap at paid amounts; paused referrals | No, tests only (not backdated also checked on a scratch Postgres) |
 | Staging | Not yet deployed |

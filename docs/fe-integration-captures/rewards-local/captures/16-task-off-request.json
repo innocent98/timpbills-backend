@@ -14,7 +14,7 @@
       "data": {
         "approval_required": true,
         "approval": {
-          "id": "792fa133-725f-427a-9f5d-6e637be24529",
+          "id": "a4b82746-898f-4860-8536-ddfa4e28b044",
           "action_type": "setting.change",
           "summary": {
             "setting": "EARN_TASK_FIRST_TRANSFER_ENABLED",
@@ -24,12 +24,12 @@
           "status": "pending",
           "reason": "capture",
           "requested_by": {
-            "id": "d2741da2-e692-42c4-baf8-e675dd89a8b9",
+            "id": "f4cbff7a-2aa4-4224-aea5-d8bf9be5030e",
             "email": "maker@rewards.example.com",
             "full_name": "Rewards Capture"
           },
-          "requested_at": "2026-12-14T15:40:34.589966+00:00",
-          "expires_at": "2026-12-15T15:40:34.589966+00:00",
+          "requested_at": "2026-12-14T16:05:12.726679+00:00",
+          "expires_at": "2026-12-15T16:05:12.726679+00:00",
           "decided_by": null,
           "decided_at": null,
           "decision_reason": null,
@@ -40,7 +40,7 @@
         }
       },
       "error": null,
-      "request_id": "548b43c894764bc1b510ed0825287236"
+      "request_id": "994ec6ffa48f4e059639ae7bb3b4d169"
     }
   }
 }

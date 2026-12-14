@@ -15,10 +15,11 @@
       "data": {
         "approval_required": true,
         "approval": {
-          "id": "3b4da47e-b9de-474a-b563-f1683d53abaf",
+          "id": "d0115b6b-135c-4768-8313-f0adfde03910",
           "action_type": "cashback.rule.update",
           "summary": {
             "cashback_line": "airtime",
+            "mode": "percent",
             "rate": "1.50",
             "daily_cap": "150.00"
           },
@@ -26,12 +27,12 @@
           "status": "pending",
           "reason": "capture",
           "requested_by": {
-            "id": "d2741da2-e692-42c4-baf8-e675dd89a8b9",
+            "id": "f4cbff7a-2aa4-4224-aea5-d8bf9be5030e",
             "email": "maker@rewards.example.com",
             "full_name": "Rewards Capture"
           },
-          "requested_at": "2026-12-14T15:40:34.456269+00:00",
-          "expires_at": "2026-12-15T15:40:34.456269+00:00",
+          "requested_at": "2026-12-14T16:05:12.613325+00:00",
+          "expires_at": "2026-12-15T16:05:12.613325+00:00",
           "decided_by": null,
           "decided_at": null,
           "decision_reason": null,
@@ -42,7 +43,7 @@
         }
       },
       "error": null,
-      "request_id": "a76df626a6a04cf5b66be5524f4dbf51"
+      "request_id": "39169a207b8c4aedbe3d85cead3a3479"
     }
   }
 }

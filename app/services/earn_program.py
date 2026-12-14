@@ -44,6 +44,7 @@ from app.core.config import settings
 from app.core.logger import log
 from app.db.models._enums import TransactionStatus, TransactionType
 from app.db.models.anchor_book_transfer import AnchorBookTransfer
+from app.db.models.app_setting import AppSetting
 from app.db.models.earning import CashbackRule, Earning, EarningKind, EarningStatus
 from app.db.models.referral import Referral, ReferralStatus
 from app.db.models.transaction import Transaction
@@ -57,12 +58,14 @@ from app.services.reward_settings import (
     DEFAULT_TASK_TRANSFER_REWARD,
     LADDER_COUNTS,
     MILESTONES_KEY,
+    MILESTONES_SINCE_KEY,
     TASK_MIN_TRANSFER_KEY,
     TASK_TRANSFER_ENABLED_KEY,
     TASK_TRANSFER_REWARD_KEY,
     ReferralTerms,
     naira,
     parse_milestones,
+    parse_since,
     referral_rules,
     referral_terms,
 )
@@ -341,6 +344,42 @@ class EarnProgram:
             Referral.created_at >= self.milestones_from(),
         )
 
+    def bonus_terms(self) -> list[tuple[int, Decimal, datetime | None]]:
+        """``(friends, naira, since)``. The list and its start times are read in
+        one uncached query, so a payment never pairs a new list with old times."""
+        rows = dict(
+            self._db.query(AppSetting.key, AppSetting.value)
+            .filter(AppSetting.key.in_((MILESTONES_KEY, MILESTONES_SINCE_KEY)))
+            .all()
+        )
+        try:
+            bonuses = parse_milestones(rows.get(MILESTONES_KEY, DEFAULT_MILESTONES))
+        except ValueError as exc:
+            log.warning("earn: bad milestone setting err=%s", exc)
+            return []
+        since = parse_since(rows.get(MILESTONES_SINCE_KEY))
+        return [
+            (count, reward, datetime.fromtimestamp(since[count], UTC) if count in since else None)
+            for count, reward in bonuses
+        ]
+
+    def _passed_before(self, user_id: UUID, count: int, since: datetime | None) -> bool:
+        """Did this user already have ``count`` qualified friends when the bonus
+        was added? Then it is not for them."""
+        if since is None:
+            return False
+        qualified_at = func.coalesce(
+            Referral.attributed_at, Referral.credited_at, Referral.created_at
+        )
+        return (
+            self._db.query(func.count(Referral.id))
+            .filter(
+                Referral.referrer_user_id == user_id, *self._qualified(), qualified_at < since
+            )
+            .scalar()
+            or 0
+        ) >= count
+
     def qualified_count(self, user_id: UUID) -> int:
         """Friends who qualified since ``EARN_MILESTONES_FROM``: they drive the
         milestone strip."""
@@ -355,7 +394,7 @@ class EarnProgram:
         """Accrue every milestone bonus reached and not yet paid. Idempotent."""
         if not settings.TASKS_ENABLED:
             return 0
-        ms = self.milestones()
+        ms = self.bonus_terms()
         if not ms:
             return 0
         q = (
@@ -369,9 +408,11 @@ class EarnProgram:
         made = 0
         today = datetime.now(_LAGOS).date().isoformat()
         for referrer_id, count in q.all():
-            for target, reward in ms:
+            for target, reward, since in ms:
                 if count < target:
                     break
+                if self._passed_before(referrer_id, target, since):
+                    continue
                 row = Earning(
                     user_id=referrer_id,
                     kind=EarningKind.milestone.value,
@@ -508,23 +549,36 @@ class EarnProgram:
         )
         joined = self.qualified_count(user.id)
         earned = referral_earned(self._db, user.id, terms.per_friend)
-        bonuses = self.milestones() if settings.TASKS_ENABLED else []
         paid = {
             ref
             for (ref,) in self._db.query(Earning.source_reference).filter(
                 Earning.user_id == user.id, Earning.kind == EarningKind.milestone.value
             )
         }
+        # Only bonuses this user has been paid or can still earn are shown.
+        bonuses = [
+            (count, reward)
+            for count, reward, since in (self.bonus_terms() if settings.TASKS_ENABLED else [])
+            if f"referrals:{count}" in paid or not self._passed_before(user.id, count, since)
+        ]
         ladder = referral_ladder(terms, bonuses, joined=joined, paid=paid)
         nxt = next((s for s in ladder if not s["reached"]), None)
         if nxt is None:
             next_text = "All milestones reached"
         else:
+            # What the next step adds, which is true even for someone with older
+            # referrals that the running totals do not count.
+            so_far = terms.per_friend * terms.friends_paid_for(joined) + sum(
+                (reward for count, reward in bonuses if count <= joined), Decimal("0")
+            )
+            extra = Decimal(nxt["reward"]) - so_far
             more = nxt["count"] - joined
             friends = "friend" if more == 1 else "friends"
-            next_text = f"{more} more {friends} to reach {naira(nxt['reward'])} in total"
-            if nxt["bonus"]:
-                next_text += f", with a {naira(nxt['bonus_reward'])} one off bonus"
+            next_text = None
+            if extra > 0:
+                next_text = f"{more} more {friends} to earn another {naira(extra)}"
+                if nxt["bonus"]:
+                    next_text += f", including a {naira(nxt['bonus_reward'])} one off bonus"
         return {
             "enabled": terms.enabled,
             "code": user.referral_code,

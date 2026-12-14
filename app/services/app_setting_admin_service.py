@@ -11,7 +11,7 @@ second person approves; the readers keep the old value until then.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import UTC
+from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -215,7 +215,8 @@ EDITABLE_SETTINGS: dict[str, SettingSpec] = {
     rewards.LIFETIME_CAP_KEY: _reward(
         "int",
         rewards.DEFAULT_LIFETIME_CAP,
-        "Most one inviter can ever earn from referral rewards, in total (NGN)",
+        "Most one inviter can ever earn from referral rewards, in total. A friend who qualifies "
+        "over it is never paid, even if it is raised later (NGN)",
         min=Decimal("1"),
         max=Decimal("5000000"),
         ordered=((rewards.PER_FRIEND_KEY, "ge"),),
@@ -310,6 +311,15 @@ def normalize(spec: SettingSpec, key: str, value: Any) -> str:
     return str(int(out)) if spec.type == "int" else format(out, "f")
 
 
+def _write(db: Session, key: str, value: str, actor: AdminUser) -> None:
+    row = db.get(AppSetting, key)
+    if row is None:
+        db.add(AppSetting(key=key, value=value, updated_by=actor.id))
+    else:
+        row.value = value
+        row.updated_by = actor.id
+
+
 class AppSettingAdminService:
     @staticmethod
     def current(db: Session, key: str) -> str:
@@ -342,12 +352,14 @@ class AppSettingAdminService:
         commit (the caller owns the transaction)."""
         canonical = cls.validate(db, key, value)
         before = cls.current(db, key)
-        row = db.get(AppSetting, key)
-        if row is None:
-            db.add(AppSetting(key=key, value=canonical, updated_by=actor.id))
-        else:
-            row.value = canonical
-            row.updated_by = actor.id
+        if key == rewards.MILESTONES_KEY:
+            since = db.get(AppSetting, rewards.MILESTONES_SINCE_KEY)
+            starts = rewards.next_since(
+                before, canonical, since.value if since else None,
+                now=int(datetime.now(UTC).timestamp()),
+            )
+            _write(db, rewards.MILESTONES_SINCE_KEY, starts, actor)
+        _write(db, key, canonical, actor)
         AdminAuditService.record(
             db, actor=actor, action="setting.change", target_type="setting", target_id=key,
             before={"value": before}, after={"value": canonical}, reason=reason,
