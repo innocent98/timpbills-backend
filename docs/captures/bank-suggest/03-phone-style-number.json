@@ -1,0 +1,53 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_bank_suggest.py. Not a staging or live capture: the fake names any account at any bank. Tokens, signed refs and seeded identity data are replaced by placeholders. Phone style number: the wallets are tried.",
+  "request": {
+    "method": "POST",
+    "path": "/transfers/bank/suggest",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": {
+      "account_number": "8012345678"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "enabled": true,
+        "suggestions": [
+          {
+            "route": "bank",
+            "bank_code": "100004",
+            "bank_name": "OPAY",
+            "logo_url": "http://127.0.0.1:8021/static/bank-logos/100004.png?v=e1ac31bdf3",
+            "account_name": "TEST ACCOUNT NAME",
+            "beneficiary_ref": "PLACEHOLDER-BENEFICIARY-REF",
+            "expires_in": 600
+          },
+          {
+            "route": "bank",
+            "bank_code": "100033",
+            "bank_name": "PALMPAY",
+            "logo_url": "http://127.0.0.1:8021/static/bank-logos/100033.png?v=e754bdbee4",
+            "account_name": "TEST ACCOUNT NAME",
+            "beneficiary_ref": "PLACEHOLDER-BENEFICIARY-REF",
+            "expires_in": 600
+          },
+          {
+            "route": "bank",
+            "bank_code": "090405",
+            "bank_name": "ROLEZ MICROFINANCE BANK",
+            "logo_url": "http://127.0.0.1:8021/static/bank-logos/090405.png?v=f928c0b6cd",
+            "account_name": "TEST ACCOUNT NAME",
+            "beneficiary_ref": "PLACEHOLDER-BENEFICIARY-REF",
+            "expires_in": 600
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "1e83186d18f84b4bad138512a58053f3"
+    }
+  }
+}

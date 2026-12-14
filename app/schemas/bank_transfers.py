@@ -41,6 +41,40 @@ class BankResolveRequest(BaseModel):
         return v
 
 
+class BankSuggestRequest(BaseModel):
+    account_number: str
+
+    @field_validator("account_number")
+    @classmethod
+    def _account_number(cls, v: str) -> str:
+        v = v.strip()
+        if not _ACCOUNT_NUMBER.fullmatch(v):  # ASCII digits only, never \d
+            raise ValueError("account number must be 10 digits")
+        return v
+
+
+class BankSuggestion(BaseModel):
+    """One bank that answered for the number. ``bank`` rows carry
+    ``account_name`` and ``beneficiary_ref``; a ``timpbills`` row carries
+    ``name`` and ``recipient_ref``, as resolve does."""
+
+    route: Literal["bank", "timpbills"]
+    bank_code: str
+    bank_name: str
+    logo_url: str | None = None
+    account_name: str | None = None
+    beneficiary_ref: str | None = None
+    name: str | None = None
+    recipient_ref: str | None = None
+    expires_in: int
+
+
+class BankSuggestResponse(BaseModel):
+    # False while the feature is switched off: the app shows nothing.
+    enabled: bool
+    suggestions: list[BankSuggestion]
+
+
 class BankRouteResponse(BaseModel):
     route: Literal["bank"]
     beneficiary_ref: str

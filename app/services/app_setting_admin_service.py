@@ -90,6 +90,12 @@ EDITABLE_SETTINGS: dict[str, SettingSpec] = {
         choices=("off", "shadow", "live"),
         request_permission="aml.rules.request", approve_permission="aml.rules.approve",
     ),
+    # Read by ``bank_suggest_service``. Each suggestion spends name checks, and
+    # the Anchor sandbox names any number, so it ships off.
+    "bank_suggest_enabled": SettingSpec(
+        "bool", "false",
+        "Suggest the recipient's bank from a typed account number (costs a name check per bank tried)",
+    ),
     # Screening hook (AML Task 10, N12): onboarding screening after a BVN pass,
     # and which provider answers. The watch list runs regardless.
     "aml_screening_enabled": SettingSpec(

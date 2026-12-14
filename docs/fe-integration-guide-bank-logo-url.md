@@ -7,7 +7,7 @@ Backend PR: `feature/bank-logo-url` (to `develop`). SOP: `docs/sop/2026-12-09-ba
 Every bank the app shows can now carry a logo URL served by **our** API, so logos can be added or changed with a backend deploy and no app release.
 
 * The field is **`logo_url`** on banks, and **`meta.bank_logo_url`** on transactions.
-* **`null` means we have no logo for that bank: show the initials avatar**, exactly as today. Logos ship for 38 bank codes (the most used banks and fintechs, listed in `app/static/bank_logos/SOURCES.md`); the other ~250 codes in Anchor's list are `null`, so the null path is still common.
+* **`null` means we have no logo for that bank: show the initials avatar**, exactly as today. Logos ship for 64 bank codes (38 until 2026-12-14) (the most used banks and fintechs, listed in `app/static/bank_logos/SOURCES.md`); the other ~230 codes in Anchor's list are `null`, so the null path is still common.
 * Every shipped logo is a **256x256 PNG on a white square**. Wide wordmarks (First Bank, UBA, Ecobank, Stanbic IBTC, Fidelity and others) sit centred with white space above and below, so render the image whole (`BoxFit.contain`) in a square or circle; do not crop it to fill.
 * A URL is absolute, public (no auth header needed to load it), and ends in `?v=<hash>`. The hash changes whenever the image changes, so it is safe to cache the image by its full URL.
 * Logos are PNG (preferred) or SVG. Check the extension in the URL path, or the `Content-Type` of the response: `image/png` or `image/svg+xml`. If you do not want to render SVG, treat a `.svg` URL like `null`.
@@ -259,5 +259,5 @@ Cache: `Cache-Control: public, max-age=86400`. Because the URL changes when the 
 | `meta.bank_logo_url` on list and detail; absent when no `bank_code` | verified live (local) |
 | Logo file `200` with headers, unknown file `404` | verified live (local) |
 | Absolute URL host on staging/production | **NOT LIVE**: built from the request's public origin behind nginx (`X-Forwarded-Proto` and the trusted-proxy worker); check the first staging response |
-| Real logo files served (38 codes) | verified live (local): bank list shows URLs for `000014`, `000013`, `000023`, `000004`; `000023.png` served `200` as `image/png`. Not yet seen on staging |
+| Real logo files served (64 codes; the live run below was on the first 38, the 26 added 2026-12-14 are covered by the file test only) | verified live (local): bank list shows URLs for `000014`, `000013`, `000023`, `000004`; `000023.png` served `200` as `image/png`. Not yet seen on staging |
 | Frequent banks, recents, favourites | **NOT BUILT here**: follow-up once those PRs merge |
