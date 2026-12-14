@@ -1,0 +1,70 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/transfer-reports/edcff61c-cf52-4e2e-8265-aa20afe64246",
+    "headers": null,
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "edcff61c-cf52-4e2e-8265-aa20afe64246",
+        "status": "open",
+        "reason": "wrong_person",
+        "note": "I picked the wrong contact",
+        "reporter_user_id": "5128e5a5-6225-4b59-91b3-8873d366a5f2",
+        "counterparty_user_id": "08e94ed3-a363-4b23-ad68-cdb97ef299d4",
+        "transaction_reference": "202612141620TMPT5128e5HKDQ7DXPQM",
+        "money_request_id": null,
+        "created_at": "2026-12-14T15:20:06.625756+00:00",
+        "resolved_at": null,
+        "resolved_by": null,
+        "resolution_note": null,
+        "assigned_to": null,
+        "sla_due_at": "2026-12-15T11:20:06.624995+00:00",
+        "sla_overdue": false,
+        "first_response_at": null,
+        "resolution_code": null,
+        "hold_id": null,
+        "case_id": null,
+        "transfer": {
+          "reference": "202612141620TMPT5128e5HKDQ7DXPQM",
+          "amount": "5000.00",
+          "created_at": "2026-12-14T15:20:06.470744+00:00",
+          "status": "success",
+          "type": "p2p_sent"
+        },
+        "sender": {
+          "id": "5128e5a5-6225-4b59-91b3-8873d366a5f2",
+          "name": "Ada Demo",
+          "email": "ada@recall.example.com",
+          "phone": "+2348000000501"
+        },
+        "recipient": {
+          "id": "08e94ed3-a363-4b23-ad68-cdb97ef299d4",
+          "name": "Bola Demo",
+          "email": "bola@recall.example.com",
+          "phone": "+2348000000502"
+        },
+        "recall": {
+          "reversible": false,
+          "blocked_reason": "forced_disabled",
+          "message": "Forced reversal is switched off.",
+          "recipient_can_cover": true
+        },
+        "hold": null,
+        "reversal": {
+          "state": "none",
+          "reference": null,
+          "amount": null,
+          "failure_code": null,
+          "approval_id": null
+        }
+      },
+      "error": null,
+      "request_id": "b22fb0a0399448a58609fc7bfedef4a9"
+    }
+  }
+}

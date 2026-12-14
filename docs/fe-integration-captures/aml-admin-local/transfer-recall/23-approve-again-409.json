@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/approvals/80fdee06-c953-4748-afd9-d05767cfe071/approve",
+    "headers": {
+      "X-CSRF-Token": "<csrf-token>"
+    },
+    "body": {}
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "APPROVAL_NOT_PENDING",
+        "message": "This request is already executed.",
+        "details": {
+          "status": "executed"
+        }
+      },
+      "request_id": "bc3400e4f2944816baf4841ad842a9a7"
+    }
+  }
+}

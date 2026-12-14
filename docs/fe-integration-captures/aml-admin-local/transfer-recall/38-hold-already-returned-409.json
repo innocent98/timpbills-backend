@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/transfer-reports/b7d92263-4130-42fd-aa1d-f1b5c047b8df/hold",
+    "headers": {
+      "X-CSRF-Token": "<csrf-token>"
+    },
+    "body": {
+      "note": "Wrong person, money still there",
+      "confirmed_unintended_recipient": true
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "RECALL_NOT_POSSIBLE",
+        "message": "The recipient has already sent this money back.",
+        "details": {
+          "reason": "already_returned"
+        }
+      },
+      "request_id": "d5e0911a9b6d42f9bf17bf8022ee7fbc"
+    }
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/transfer-reports/5a0cdd00-171d-461e-b460-9795510b012f/decision",
+    "headers": {
+      "X-CSRF-Token": "<csrf-token>"
+    },
+    "body": {
+      "resolution_code": "no_action",
+      "note": "Money already spent"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "5a0cdd00-171d-461e-b460-9795510b012f",
+        "status": "resolved",
+        "reason": "wrong_person",
+        "note": "I picked the wrong contact",
+        "reporter_user_id": "5128e5a5-6225-4b59-91b3-8873d366a5f2",
+        "counterparty_user_id": "08e94ed3-a363-4b23-ad68-cdb97ef299d4",
+        "transaction_reference": "202612141620TMPT5128e54CEY05E33F",
+        "money_request_id": null,
+        "created_at": "2026-12-14T15:20:07.256544+00:00",
+        "resolved_at": "2026-12-14T15:20:07.384704+00:00",
+        "resolved_by": "0c5e962e-3e5f-44f5-9831-5d76b83b42d5",
+        "resolution_note": "Money already spent",
+        "assigned_to": null,
+        "sla_due_at": "2026-12-15T11:20:07.256277+00:00",
+        "sla_overdue": false,
+        "first_response_at": "2026-12-14T15:20:07.384704+00:00",
+        "resolution_code": "no_action",
+        "hold_id": null,
+        "case_id": null,
+        "disputed_amount": null
+      },
+      "error": null,
+      "request_id": "11aa1bcf3ac14256bb4d94013bc4c61d"
+    }
+  }
+}

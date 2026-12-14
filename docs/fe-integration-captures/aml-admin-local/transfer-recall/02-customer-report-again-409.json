@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transactions/202612141620TMPT5128e5HKDQ7DXPQM/report",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.2.8+11",
+      "X-App-Platform": "ios"
+    },
+    "body": {
+      "reason": "wrong_person",
+      "note": "again"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "REPORT_ALREADY_OPEN",
+        "message": "You have already reported this. We are looking into it.",
+        "details": null
+      },
+      "request_id": "acf55afb2c9b4fefa303253d775be5ba"
+    }
+  }
+}
