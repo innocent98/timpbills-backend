@@ -1,0 +1,53 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE providers) by scripts/capture_service_logos.py. Not a staging or live capture. Catalog entries and image URLs are the fake VTPass client's, not real VTPass data.",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/bills/cable/providers",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "providers": [
+          {
+            "id": "dstv",
+            "name": "DSTV Subscription",
+            "image": "https://sandbox.vtpass.com/resources/products/200X200/dstv.jpg",
+            "minimum_amount": "100",
+            "maximum_amount": "500000"
+          },
+          {
+            "id": "gotv",
+            "name": "Gotv Payment",
+            "image": "https://sandbox.vtpass.com/resources/products/200X200/gotv.jpg",
+            "minimum_amount": "100",
+            "maximum_amount": "500000"
+          },
+          {
+            "id": "startimes",
+            "name": "Startimes Subscription",
+            "image": "https://sandbox.vtpass.com/resources/products/200X200/startimes.jpg",
+            "minimum_amount": "100",
+            "maximum_amount": "500000"
+          }
+        ],
+        "streaming": [
+          {
+            "id": "showmax",
+            "name": "ShowMax",
+            "image": "https://sandbox.vtpass.com/resources/products/200X200/showmax.jpg",
+            "minimum_amount": "100",
+            "maximum_amount": "500000"
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "126488ce78524cada4ad25ed6a36fa42"
+    }
+  }
+}

@@ -273,6 +273,9 @@ def _cap_for(service_id: str) -> Decimal:
 # transact (streaming-only providers like ShowMax don't fit the
 # validate-smartcard + variation-code flow yet).
 _CABLE_SUPPORTED_IDS = {"dstv", "gotv", "startimes"}
+# Sold as a voucher from the same VTPass category. Listed apart: installed apps
+# treat every `providers` entry as a smartcard provider.
+_CABLE_STREAMING_IDS = {"showmax"}
 
 
 @router.get("/services", response_model=None)
@@ -850,18 +853,23 @@ async def list_cable_providers(
     VTPass under the same identifier but is streaming-only — we exclude
     it to avoid confusing the smartcard prompt."""
     catalog = await bill_svc.list_service_catalog(identifier="tv-subscription")
-    providers = [
-        CableProviderView(
-            id=s.service_id,
-            name=s.name,
-            image=s.image,
-            minimum_amount=s.minimum_amount,
-            maximum_amount=s.maximum_amount,
-        )
-        for s in catalog.services
-        if s.service_id in _CABLE_SUPPORTED_IDS
-    ]
-    body = CableProviderListResponse(providers=providers)
+    def views(ids: set[str]) -> list[CableProviderView]:
+        return [
+            CableProviderView(
+                id=s.service_id,
+                name=s.name,
+                image=s.image,
+                minimum_amount=s.minimum_amount,
+                maximum_amount=s.maximum_amount,
+            )
+            for s in catalog.services
+            if s.service_id in ids
+        ]
+
+    body = CableProviderListResponse(
+        providers=views(_CABLE_SUPPORTED_IDS),
+        streaming=views(_CABLE_STREAMING_IDS),
+    )
     return success(
         body.model_dump(mode="json"),
         request_id=getattr(request.state, "request_id", None),

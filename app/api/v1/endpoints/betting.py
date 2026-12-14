@@ -38,6 +38,7 @@ from app.schemas.betting import (
     BettingVerifyRequest,
     BettingVerifyResponse,
 )
+from app.services.betting_logos import betting_logo_url
 from app.services.betting_service import (
     BettingAccountNotVerified,
     BettingLimitExceeded,
@@ -119,9 +120,15 @@ async def list_betting_providers(
     user: User = Depends(require_service_enabled("betting")),
     svc: BettingService = Depends(get_betting_service),
 ):
+    base = str(request.base_url)
     data = {
         "providers": [
-            BettingProviderView(slug=p.slug, name=p.name, init=p.init).model_dump()
+            BettingProviderView(
+                slug=p.slug,
+                name=p.name,
+                init=p.init,
+                logo_url=betting_logo_url(p.slug, base),
+            ).model_dump()
             for p in svc.list_providers()
         ]
     }
