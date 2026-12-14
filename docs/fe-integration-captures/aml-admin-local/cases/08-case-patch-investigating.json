@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/api/v1/admin/aml/cases/c43608d3-6341-4e66-840f-5ca134e16b75",
+    "body": {
+      "status": "investigating",
+      "reason": "Started the review"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "c43608d3-6341-4e66-840f-5ca134e16b75",
+        "case_number": "AML-2026-0001",
+        "user_id": "66ded619-8d0b-4a45-8786-f0845e5301f9",
+        "status": "investigating",
+        "priority": "high",
+        "source": "alert",
+        "assigned_to": "7f078b54-aab2-4526-983a-cadf5328c675",
+        "opened_by": "7f078b54-aab2-4526-983a-cadf5328c675",
+        "sla_due_at": "2026-12-14T13:24:14.431409+00:00",
+        "decision": null,
+        "decided_at": null,
+        "suspicion_formed_at": null,
+        "str_due_at": null,
+        "str_reference": null,
+        "str_filed_at": null,
+        "created_at": "2026-12-11T13:24:14.431409+00:00",
+        "updated_at": "2026-12-11T13:24:14.500227+00:00",
+        "closed_at": null
+      },
+      "error": null,
+      "request_id": "9b96d33b4eea4043ba59cfe245fd68f8"
+    }
+  }
+}

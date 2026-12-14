@@ -1,0 +1,21 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/aml/cases?status=active",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [],
+        "total": 0,
+        "limit": 50,
+        "offset": 0
+      },
+      "error": null,
+      "request_id": "914feb0e108a482f949c276757afd406"
+    }
+  }
+}
