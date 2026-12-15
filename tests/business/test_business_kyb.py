@@ -29,7 +29,7 @@ from app.db.models.business_document import BusinessDocument, document_seal_owne
 from app.db.models.business_officer import BusinessOfficer
 from app.db.models.business_verification_event import BusinessVerificationEvent
 from app.db.models.webhook_event import WebhookEvent
-from app.integrations.anchor.errors import AnchorError, AnchorUnavailable
+from app.integrations.anchor.errors import AnchorEmailInUse, AnchorError, AnchorUnavailable
 from app.integrations.anchor.fake_business import reset_fake_business_anchor
 from app.main import app
 from app.services import anchor_events
@@ -311,10 +311,23 @@ async def test_refused_create_may_be_tried_again(db_session, fake, monkeypatch):
     assert b.anchor_create_attempted_at is None and b.kyb_send_started_at is None
 
 
-async def test_unavailable_create_keeps_the_unknown_marker(db_session, fake, monkeypatch):
-    await _capture_create(fake, monkeypatch, AnchorUnavailable(0, "ReadTimeout"))
+@pytest.mark.parametrize(
+    "error",
+    [
+        AnchorUnavailable(0, "ReadTimeout"),
+        AnchorError(409, "conflict"),
+        AnchorError(429, "slow"),
+        AnchorEmailInUse(400, "customer with this email exists"),
+    ],
+)
+async def test_ambiguous_create_answers_keep_the_unknown_marker(
+    db_session, fake, monkeypatch, error
+):
+    """A timeout, 409, 429, or an "already exists" answer may be our own earlier
+    create: the marker stays."""
+    await _capture_create(fake, monkeypatch, error)
     b = _ready(db_session)
-    with pytest.raises(AnchorUnavailable):
+    with pytest.raises(AnchorError):
         await _kyb(db_session, fake).send_to_anchor(b.id)
     db_session.expire_all()
     assert db_session.get(Business, b.id).anchor_create_attempted_at is not None

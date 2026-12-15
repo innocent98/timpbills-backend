@@ -378,9 +378,11 @@ class BusinessKybService:
             except AnchorUnavailable:
                 raise  # the outcome is unknown: the marker stays
             except AnchorError as exc:
-                if 400 <= exc.status < 500:
-                    # Anchor answered and refused: nothing was created, so the
-                    # next try may create (it is not an "unknown" outcome).
+                # Only a plain validation refusal (400 or 422) proves nothing was
+                # created. "Already exists" answers (a subclass: email or BVN in
+                # use, duplicate) may be our own earlier lost create, and 408,
+                # 409, 429 are ambiguous: those keep the marker.
+                if type(exc) is AnchorError and exc.status in (400, 422):
                     self._db.rollback()
                     self._db.execute(
                         update(Business)

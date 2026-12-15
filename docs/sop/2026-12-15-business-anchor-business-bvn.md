@@ -1,7 +1,7 @@
 # Business: send `businessBvn` to Anchor, and free a refused create
 
 **What shipped:** the business create to Anchor now carries `businessBvn` for a
-`Business_Name` customer, and a create that Anchor refused with a 4xx can be
+`Business_Name` customer, and a create that Anchor refused with a plain 400 or 422 can be
 tried again. Found by the B10 staging run (first real Anchor sandbox send).
 
 ## Why
@@ -16,7 +16,7 @@ tried again. Found by the B10 staging run (first real Anchor sandbox send).
 | Change | Where |
 |---|---|
 | `businessBvn` = the proprietor's BVN: the account holder's owner officer first, else the first owner. Only for `Business_Name`; other registration types send nothing (no Anchor answer asks for it yet) | `BusinessKybService._business_bvn`, `_business_input` in `app/services/business_kyb.py` |
-| A 4xx answer from the create clears `anchor_create_attempted_at` (nothing was created). Timeouts, 502/503/504 and 5xx keep it: the outcome is unknown | `BusinessKybService._send` |
+| A plain 400 or 422 answer from the create clears `anchor_create_attempted_at` (nothing was created). Timeouts, 5xx, 408/409/429 and the "already exists" answers (email or BVN in use, duplicate reference: may be our own lost create) keep it: the outcome is unknown | `BusinessKybService._send` |
 
 Rejected: clearing the marker on every error (a lost answer may have created the customer; a
 second create would duplicate it).
@@ -24,7 +24,7 @@ second create would duplicate it).
 ## Verification
 `tests/business/test_business_kyb.py` (4 new tests): Business_Name sends the account holder's
 BVN and not the second owner's; other types send none; a 400 clears the marker and frees the
-claim; an unavailable answer keeps the marker. Staging proof: the B10 run (see
+claim; a timeout, 409, 429 or email in use answer keeps the marker. Staging proof: the B10 run (see
 `docs/sop/2026-12-10-business-customers.md`, staging section).
 
 ## Operate / roll back
