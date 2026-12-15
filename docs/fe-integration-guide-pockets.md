@@ -1,15 +1,15 @@
 # FE integration guide: Savings pockets
 
-> Backend tasks P2 (#151), P3 (#154), P4 (#157, History) and P5 (admin read). Every body below is copied from a real response captured against the running app (local, fake providers): `docs/fe-integration-captures/pockets-local/captures/NN-name.json`, written by `capture_pockets.py` in the same folder. IDs, references and timestamps are from that run. Tokens are shown as `<access-token>` and `<pin-token>` placeholders. Staging captures follow when the flag is turned on in staging (P7).
+> Backend tasks P2 (#151), P3 (#154), P4 (#157, History), P5 (admin read) and the **free lock** (section "Free lock and target date"). Every body below is copied from a real response captured against the running app (local, fake providers): `docs/fe-integration-captures/pockets-local/captures/NN-name.json`, written by `capture_pockets.py` in the same folder. IDs, references and timestamps are from that run. Tokens are shown as `<access-token>` and `<pin-token>` placeholders. The free lock captures are in `docs/fe-integration-captures/pockets-lock-local/captures/NN-name.json` (script `capture_pocket_lock.py`, same folder); the older captures were re-run on the same code, so every pocket object below now carries the two new keys. Staging captures follow when the flag is turned on in staging (P7) and the lock is deployed.
 
 ## What the feature is
 
 A **pocket** is money the customer sets aside for a goal ("Rent", "New phone"). It never leaves their account and **earns nothing**: never show or imply interest. Money moves in two ways:
 
 - **Add money**: balance → pocket. Needs the PIN.
-- **Move back**: pocket → balance. No PIN, and it always works, even when pockets are switched off.
+- **Move back**: pocket → balance. No PIN, and it works even when pockets are switched off. The one exception is a pocket the customer **locked on purpose** (free lock, below): the server then refuses with 409 `POCKET_LOCKED` until the lock day or until a 48 hour break has run.
 
-Deleting a pocket moves whatever is in it back to the balance in the same step.
+Deleting a pocket moves whatever is in it back to the balance in the same step (refused with 409 `POCKET_LOCKED` while a locked pocket holds money).
 
 What changes on Home: the account still holds the same money, but pocket money is no longer spendable. Show `available_balance` as the spendable figure and `pockets_total` as "Saved". See the traps below before using `balance` anywhere.
 
@@ -65,6 +65,11 @@ Empty state (`02-list-empty.json`):
     "can_create": true,
     "min_deposit": "100.00",
     "min_target": "1000.00",
+    "lock_rules": {
+      "min_days": 7,
+      "max_months": 24,
+      "cooling_hours": 48
+    },
     "pockets": []
   },
   "error": null,
@@ -73,6 +78,7 @@ Empty state (`02-list-empty.json`):
 ```
 
 - `min_deposit`, `min_target` and `max_pockets` are live settings: use them for form hints and validation, and never hardcode 100, 1,000 or 10.
+- `lock_rules` (new) is the free lock's bounds: a lock day is at least `min_days` and at most `max_months` from today, and a break takes `cooling_hours`. Use it for the date picker's range and the notice text; never hardcode 7, 24 or 48.
 - `can_create` is false at the limit (`34-list-at-limit.json`: `pocket_count` 10, `max_pockets` 10) and whenever `enabled` is false. Hide or disable "New pocket" then.
 - Pockets come oldest first. Only open pockets are listed.
 
@@ -91,9 +97,18 @@ One pocket object, as it appears in every response (`19-list-two.json`, second i
   "goal_reached": true,
   "goal_reached_at": "2026-12-10T09:32:09.137369+00:00",
   "status": "open",
+  "target_date": null,
+  "lock": {
+    "state": "none",
+    "until": null,
+    "break_requested_at": null,
+    "break_ready_at": null
+  },
   "created_at": "2026-12-10T09:32:09.106943+00:00"
 }
 ```
+
+(`target_date` and `lock` are new. Both are **always present**: `target_date` is `null` when unset, and `lock` is always an object. See "Free lock and target date".)
 
 - `colour` is one of `violet, green, amber, pink, ink`. Paint `colour_hex` (`#5B3FE6, #067647, #B54708, #C11574, #1D2939`).
 - `progress_percent` is a whole number, rounded down and capped at 100 (3,499.50 of 100,000 shows 3).
@@ -108,7 +123,7 @@ Request (`03-create.json`): `{"name": "Rent", "target_amount": "100000", "colour
   "success": true,
   "data": {
     "pocket": {
-      "id": "fdff4475-45de-4754-97f9-3570c9392a9a",
+      "id": "8331f66d-99da-430a-82d2-dc76f7dad560",
       "name": "Rent",
       "colour": "green",
       "colour_hex": "#067647",
@@ -119,13 +134,22 @@ Request (`03-create.json`): `{"name": "Rent", "target_amount": "100000", "colour
       "goal_reached": false,
       "goal_reached_at": null,
       "status": "open",
-      "created_at": "2026-12-10T09:32:08.789572+00:00"
+      "target_date": null,
+      "lock": {
+        "state": "none",
+        "until": null,
+        "break_requested_at": null,
+        "break_ready_at": null
+      },
+      "created_at": "2026-12-15T08:51:13.459217+00:00"
     }
   },
   "error": null,
-  "request_id": "51239c145a5d4130b22a15eeb0992c50"
+  "request_id": "afb9f018ddae4640b124efacdefc9973"
 }
 ```
+
+The body may also carry `target_date` and `lock_until` (both optional, `YYYY-MM-DD`): see "Free lock and target date".
 
 Rules: the name is 2 to 30 characters after trimming (spaces are collapsed). The target is at least `min_target` and at most ₦100,000,000. A new pocket starts empty.
 
@@ -244,9 +268,167 @@ Amounts are always positive; the kind gives the direction. An entry's `reference
 - **Not captured live:** deleting an empty pocket. `tests/api/test_pockets.py` (`test_delete_empty_pocket_has_no_transaction`) asserts the answer has `moved_to_balance` `"0.00"` and `transaction` `null`.
 - A deleted pocket is gone: `GET /pockets/{id}` then answers 409 `POCKET_CLOSED` (`30-detail-deleted-409.json`). Go back to the list.
 
+## Free lock and target date
+
+**What it is, in the customer's terms.** A pocket can have a **target date** ("I want this by June"), which is only a label and a countdown. Separately, a customer can choose to **lock** a pocket until a date. The lock is a promise they make to themselves: while it holds, the server will not move the money back to the balance or delete the pocket. **It costs nothing**: no fee, no penalty, no share of the saved money, and nothing is earned. The money is theirs the whole time. Adding more money is always allowed. Breaking a lock is free but takes **48 hours** (they can cancel any time before). After the lock day the pocket unlocks by itself.
+
+**Terms line for the lock screen** (approved wording, no dashes, no interest words): "Your money stays yours. You choose the date. Breaking the lock takes 48 hours. There is no charge."
+
+**Every route here needs only the normal access token. No PIN, no idempotency key.**
+
+### The `lock` object (on every pocket, always present)
+
+```json
+{
+  "id": "e80eeca0-9942-40fe-91a3-ef535b15776f",
+  "name": "Rent",
+  "balance": "30000.00",
+  "target_date": "2027-04-14",
+  "lock": {
+    "state": "breaking",
+    "until": "2027-02-13",
+    "break_requested_at": "2026-12-15T08:50:58.916274+00:00",
+    "break_ready_at": "2026-12-17T08:50:58.916274+00:00"
+  }
+}
+```
+
+(Trimmed from `lock/13-break-lock.json`, a pocket being broken.)
+
+| `lock.state` | Meaning | `until` | `break_requested_at`, `break_ready_at` | What the app shows |
+|---|---|---|---|---|
+| `none` | No lock, the lock day has passed, or a break has finished | `null` | `null`, `null` | Normal pocket. Offer "Lock this pocket" |
+| `locked` | Money cannot move back or be deleted | the lock day | `null`, `null` | Lock badge, "Locked until {until}", a "Break lock" action |
+| `breaking` | Still locked; a break is cooling down | the lock day | both set (UTC, ISO) | "Ready on {break_ready_at, shown in the phone's time}", a "Cancel break" action |
+
+- `until` and `target_date` are **calendar days** (`YYYY-MM-DD`, Nigeria time). Show them as dates, never as times. `break_*` are timestamps with offset.
+- **`until` and `break_*` are `null` whenever `state` is `none`**, even if the pocket was locked before. Do not remember an old date.
+- The lock day itself is open: money can be moved back **on** the day `until` (from 00:00 Nigeria time).
+- `break_ready_at` is the earlier of 48 hours after the request and the start of the lock day.
+- A pocket with a finished break is `none` and stays unlocked until the customer locks it again.
+- **When `enabled` is `false` (pockets off) ignore `lock`**: the lock is not enforced then, so do not show a lock the server will not apply.
+- The server decides. The app may count down, but must not hide a button just because its own clock thinks the lock is over: ask the server (refresh the pocket) when the countdown reaches zero.
+
+### Create with a target date and a lock
+
+Request (`lock/02-create-locked-with-target-date.json`): `{"name": "Rent", "target_amount": "100000", "colour": "green", "target_date": "2027-04-14", "lock_until": "2027-02-13"}`. Both new fields are optional.
+
+```json
+{
+  "id": "e80eeca0-9942-40fe-91a3-ef535b15776f",
+  "name": "Rent",
+  "balance": "0.00",
+  "target_date": "2027-04-14",
+  "lock": {
+    "state": "locked",
+    "until": "2027-02-13",
+    "break_requested_at": null,
+    "break_ready_at": null
+  }
+}
+```
+
+(Trimmed; the full pocket object is as above. Status 201.)
+
+- `lock_until`: a day between `lock_rules.min_days` and `lock_rules.max_months` from today. Otherwise 400 `POCKET_LOCK_TOO_SOON` / `POCKET_LOCK_TOO_FAR` / `POCKET_LOCK_DATE_INVALID`. A bad lock date creates **nothing** (no half made pocket).
+- `target_date`: tomorrow or later, within 10 years, else 400 `POCKET_TARGET_DATE_INVALID` (`lock/06`).
+- The idempotency check covers both fields: the same key with a different lock is 409 `IDEMPOTENCY_CONFLICT` (tested, not captured).
+
+### Lock an existing pocket: `POST /api/v1/pockets/{id}/lock` → 200
+
+Request `{"until": "2027-01-14"}` (`lock/25-lock-existing-pocket.json`); the answer is `{"pocket": {...}}`.
+
+- Only a pocket whose `lock.state` is `none` can be locked. Any other date on a pocket that is locked or being broken is 409 `POCKET_ALREADY_LOCKED` (`lock/27`). **Asking again for the lock it already has is a safe 200** (`lock/26`), so a retry after a lost reply works.
+- A pocket can be locked again after its lock day passed (`lock/33`) or after a break finished.
+- 403 `FEATURE_DISABLED` while pockets are off (`lock/41`).
+- Errors: 400 `POCKET_LOCK_DATE_INVALID` (`lock/28`, and a missing `until` `lock/29`), 400 `POCKET_LOCK_TOO_SOON` (`lock/30`).
+
+### Money while locked
+
+- **Deposit** works as usual and answers with the pocket (`lock/07`).
+- **Move back** and **Delete** are refused (409 `POCKET_LOCKED` with the lock day inside `message`, `lock/08` to `lock/10`):
+
+```json
+{
+  "success": false,
+  "data": null,
+  "error": {
+    "code": "POCKET_LOCKED",
+    "message": "This pocket is locked until 13 February 2027. The money is still yours. To use it sooner, break the lock and it will be ready 48 hours later, at no charge.",
+    "details": null
+  },
+  "request_id": "8260fbee941145a8bcbae0df93f29e72"
+}
+```
+
+- While a break is running they are refused with 409 `POCKET_LOCK_BREAKING` (`lock/15`, `lock/16`):
+
+```json
+{
+  "success": false,
+  "data": null,
+  "error": {
+    "code": "POCKET_LOCK_BREAKING",
+    "message": "You are breaking this lock. The money will be ready on 17 December 2026 at 9:50 am. You can cancel the break until then.",
+    "details": null
+  },
+  "request_id": "956d5420afdf45f98048fed5fc274ea1"
+}
+```
+
+- **An empty locked pocket can be deleted**, and moving back from an empty pocket still answers `POCKET_EMPTY`. The lock guards money, not the pocket itself.
+- When the server refuses with either code, **refresh the pocket** (`GET /pockets/{id}`) and show its `lock`; the app's idea of the state may be stale.
+- **Shortfall moves are not blocked** (see "Shortfall"). They are not the customer withdrawing.
+
+### Break the lock: `POST /api/v1/pockets/{id}/lock/break` → 200
+
+No body. The pocket comes back with `lock.state` `breaking` (`lock/13`, shown above). **Show this before the customer confirms** (UX consequence the app must surface): "Breaking the lock is free. Your money will be ready in 48 hours, on {date and time}. You can cancel any time before then and the lock stays." Then, after the call, show `break_ready_at`.
+
+- A second break while one is running is a **200 with the very same `break_requested_at` and `break_ready_at`** (`lock/14`): repeating it cannot extend or shorten the wait. The customer also gets a push once ("Lock break started"), not twice.
+- 409 `POCKET_NOT_LOCKED` when there is nothing to break (`lock/23`; also after the lock day).
+
+### Cancel the break: `DELETE /api/v1/pockets/{id}/lock/break` → 200
+
+No body. The pocket comes back `locked` again with the break fields `null` (`lock/17`). Asking to break again later starts a **fresh 48 hours** (`lock/19`): cancelling and re-asking never saves time.
+
+- 409 `POCKET_BREAK_NOT_PENDING` when no break is running (`lock/18`) **or when it already finished** (`lock/20`, the response is the same, the money can already be moved).
+
+### After the wait, or after the lock day
+
+Once `break_ready_at` or `until` has come, the pocket is `none` and moving back works. Captured with the clock moved (see "Verification"): detail (`lock/21`, `lock/32`) shows `state: none`, and the move back answers 201 with `lock.state` `none` and `until` `null`:
+
+```json
+{
+  "id": "e80eeca0-9942-40fe-91a3-ef535b15776f",
+  "name": "Rent",
+  "balance": "20000.00",
+  "target_date": "2027-04-14",
+  "lock": {
+    "state": "none",
+    "until": null,
+    "break_requested_at": null,
+    "break_ready_at": null
+  }
+}
+```
+
+(Trimmed from `lock/22-withdraw-after-the-break.json`; the answer also has `moved`, `available_balance` and `transaction` as in "Move back".)
+
+### Edit the target date: `PATCH /api/v1/pockets/{id}`
+
+`{"target_date": "2027-04-14"}` sets it (`lock/34`), `{"target_date": null}` **clears it** (`lock/36`), and leaving it out leaves it as it is (`lock/35`, a rename). This is the only field where `null` means clear. It can change while the pocket is locked, and while pockets are off it answers 403 `FEATURE_DISABLED` like every edit. A past or distant date is 400 `POCKET_TARGET_DATE_INVALID` (`lock/37`).
+
+### Flag off
+
+With pockets switched off the lock is **not enforced**, so turning the feature off never strands money (`lock/42`: a pocket that was locked, moved back with the flag off). Setting a lock is 403 `FEATURE_DISABLED` (`lock/41`). Another customer's pocket is 404 `POCKET_NOT_FOUND` on all three lock routes (`lock/38`, `lock/39`).
+
+### Push
+
+One push when a break starts (a security category notice, so a break the customer did not start is seen): title "Lock break started", body "Your {name} pocket will be ready on {date and time}. There is no charge. You can cancel the break in the app until then." Verified by tests (`tests/services/test_pocket_lock.py`), not captured (push delivery needs a device). There is **no push when the wait ends or the lock day arrives** in this release: the app should show it itself (pull to refresh, local notification at `break_ready_at` if the app wants one).
+
 ## Errors
 
-Every row is captured (file in the last column) except where marked.
+Every row is captured (file in the last column; `lock NN` means `pockets-lock-local/captures/NN-*.json`) except where marked.
 
 | Status | `code` | `message` (verbatim) | When | FE action | Capture |
 |---|---|---|---|---|---|
@@ -263,6 +445,15 @@ Every row is captured (file in the last column) except where marked.
 | 403 | `FEATURE_DISABLED` | Pockets are not available right now. | create, edit or deposit with the feature off | refresh the list (`enabled` false) | 42, 43 |
 | 403 | `POCKETS_NOT_AVAILABLE` | (not captured; tested) | Paystack wallet | hide the entry point (`pockets_enabled` false) | |
 | 404 | `POCKET_NOT_FOUND` | We could not find that pocket. | wrong id, or another user's pocket | back to the list | 31 |
+| 400 | `POCKET_LOCK_DATE_INVALID` | Choose a lock date from the calendar. | `lock_until` or `until` missing or not `YYYY-MM-DD` | inline on the date | lock 05, 28, 29 |
+| 400 | `POCKET_LOCK_TOO_SOON` | Choose a lock date at least 7 days from today. | lock day under 7 days away | inline on the date | lock 03, 30 |
+| 400 | `POCKET_LOCK_TOO_FAR` | Choose a lock date within 24 months from today. | lock day more than 24 months away | inline on the date | lock 04 |
+| 400 | `POCKET_TARGET_DATE_INVALID` | Choose a target date in the future, within 10 years. | target day today or earlier, over 10 years, or not a date | inline on the date | lock 06, 37 |
+| 409 | `POCKET_LOCKED` | This pocket is locked until 13 February 2027. The money is still yours. To use it sooner, break the lock and it will be ready 48 hours later, at no charge. | move back or delete (with money in it) while locked | show the message; offer "Break lock" | lock 08, 09, 10 |
+| 409 | `POCKET_LOCK_BREAKING` | You are breaking this lock. The money will be ready on 17 December 2026 at 9:50 am. You can cancel the break until then. | move back or delete while a break is running | show the message; offer "Cancel break" | lock 15, 16 |
+| 409 | `POCKET_ALREADY_LOCKED` | This pocket is already locked. | lock a pocket that is locked (another date) or being broken | refresh the pocket | lock 27 |
+| 409 | `POCKET_NOT_LOCKED` | This pocket is not locked. | break a pocket with no lock (or whose lock ended) | refresh the pocket | lock 23 |
+| 409 | `POCKET_BREAK_NOT_PENDING` | There is no lock break to cancel. | cancel when no break is running (or it already finished) | refresh the pocket | lock 18, 20 |
 | 409 | `POCKET_CLOSED` | This pocket has been deleted. | any call on a deleted pocket | back to the list | 30 |
 | 409 | `POCKET_LIMIT_REACHED` | You can have up to 10 pockets. | create at the limit | show message | 33 |
 | 409 | `POCKET_KEY_REUSED` | This request was already used for a different move. | same key, different move | new key, retry | 11 |
@@ -484,4 +675,21 @@ Captured in `captures-admin/` by `capture_admin.py`, with real password and TOTP
 | Admin read: support and compliance 200, finance 403, unknown user 404 | verified live | `captures-admin/01` to `04` |
 | Admin read writes one audit row per read, none on 404 | verified live (audit table read after the run) and tests | `tests/api/test_admin_pockets.py` |
 | Admin ledger flags false on a drifted ledger | tests only | `tests/api/test_admin_pockets.py` |
+| Create with `target_date` and `lock_until`; bad dates create nothing | verified live | lock 02 to 06 |
+| Withdraw (part and all) and delete refused while locked, with nothing moved | verified live | lock 08 to 12 |
+| Deposit into a locked pocket | verified live | lock 07 |
+| Break: `breaking` with `break_ready_at` 48 hours later; second break changes nothing | verified live | lock 13, 14 |
+| Refused while breaking; cancel; cancel again 409; ask again starts afresh | verified live | lock 15 to 19 |
+| Cancel after the break finished 409; move back after the wait | verified live, **clock moved** by editing the stored times | lock 20 to 22 |
+| Break on an unlocked pocket 409 | verified live | lock 23 |
+| Lock an existing pocket; same date again 200; other date 409; bad dates 400 | verified live | lock 24 to 30 |
+| Lock day passed: `state` none, lock again | verified live, **clock moved** | lock 31 to 33 |
+| Target date set, cleared, left alone, invalid | verified live | lock 34 to 37 |
+| Someone else's pocket 404 | verified live | lock 38, 39 |
+| Flag off: lock refused 403, locked money moves back | verified live | lock 40 to 42 |
+| The exact lock day and the exact 48 hour second; races (break and withdraw, double break, delete and withdraw, cancel and withdraw) | tests only | `tests/services/test_pocket_lock.py`, `tests/pg/test_pocket_lock_concurrency.py` (real Postgres) |
+| Shortfall moves are not blocked by the lock | tests only | `tests/services/test_pocket_lock.py` |
+| "Lock break started" push | tests only (copy and queueing), no device | `tests/services/test_pocket_lock.py` |
+| Admin read shows `lock_state`, `lock_until`, `lock_break_ready_at` | tests only | `tests/api/test_admin_pockets.py` |
+| Free lock on staging | pending | after the backend PR is merged and deployed |
 | Same journey on staging | pending | P7 (flag on in staging) |

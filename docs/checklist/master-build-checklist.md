@@ -147,6 +147,11 @@ Plan: `docs/superpowers/plans/2026-12-10-savings-pockets.md` (PR #139, merged 20
 - [x] P4 history, statement, spend, reports, deletion, facts (#157, `bc1694e`)
 - [x] P5 admin read and nightly check (#158, `279520d`)
 - [x] Flaky pocket ledger test fixed (PR #166 `fix/pocket-ledger-test-flaky`, merged 2026-12-10)
+- [x] Free lock (target date, opt in lock until a date, 48 hour break, no fee): backend built 2026-12-15 on `feature/pocket-free-lock`, PR to `develop` open, not merged; SOP `docs/sop/2026-12-15-pocket-free-lock.md`; FE guide section "Free lock and target date"
+  - [x] Migration `202612300001`, `pocket_lock.py` rules, service checks under the row locks, 3 routes, admin read fields, break push
+  - [x] 82 tests incl. 7 on real Postgres; Opus review no blocker
+  - [ ] App screens (after the pockets polish PR merges)
+  - [ ] Staging captures after merge
 - [ ] P6 mobile screens (timpbills) (2026-12-14: not done; screens run on sample data and are hidden; no Home route)
 - [ ] P7 staging proof, captures, FE guide refresh, SOP
 - [ ] Production: release, then `POCKETS_ENABLED` on (Adebayo's word)

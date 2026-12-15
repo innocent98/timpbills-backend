@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/pockets/e80eeca0-9942-40fe-91a3-ef535b15776f/withdrawals",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.3.0+20",
+      "X-App-Platform": "ios",
+      "Idempotency-Key": "<new uuid>"
+    },
+    "body": {
+      "amount": "5000"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "POCKET_LOCKED",
+        "message": "This pocket is locked until 13 February 2027. The money is still yours. To use it sooner, break the lock and it will be ready 48 hours later, at no charge.",
+        "details": null
+      },
+      "request_id": "8260fbee941145a8bcbae0df93f29e72"
+    }
+  }
+}

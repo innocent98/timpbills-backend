@@ -15,7 +15,7 @@ adding a colour later is a constraint swap, not an ``ALTER TYPE``.
 import uuid
 from decimal import Decimal
 
-from sqlalchemy import CheckConstraint, Column, DateTime, ForeignKey, Index, Numeric, String
+from sqlalchemy import CheckConstraint, Column, Date, DateTime, ForeignKey, Index, Numeric, String
 from sqlalchemy.dialects.postgresql import UUID
 
 from app.db.base import Base
@@ -46,6 +46,15 @@ class SavingsPocket(Base, TimestampMixin):
         ),
         CheckConstraint(f"colour IN ({_COLOURS})", name="ck_savings_pockets_colour"),
         CheckConstraint(f"status IN ({_STATUSES})", name="ck_savings_pockets_status"),
+        # A break in progress only exists on a pocket that has a lock, and its two
+        # timestamps come together (free lock, 2026-12-15).
+        CheckConstraint(
+            "(lock_break_requested_at IS NULL AND lock_break_effective_at IS NULL) OR "
+            "(lock_until IS NOT NULL AND lock_break_requested_at IS NOT NULL "
+            "AND lock_break_effective_at IS NOT NULL "
+            "AND lock_break_effective_at >= lock_break_requested_at)",
+            name="ck_savings_pockets_lock_break",
+        ),
         Index("ix_savings_pockets_user_status", "user_id", "status"),
     )
 
@@ -64,3 +73,13 @@ class SavingsPocket(Base, TimestampMixin):
     # First time the balance reached the target; never cleared (decision P7).
     goal_reached_at = Column(DateTime(timezone=True), nullable=True)
     closed_at = Column(DateTime(timezone=True), nullable=True)
+    # Display only: the day the customer wants to reach the target by. It never
+    # touches money.
+    target_date = Column(Date, nullable=True)
+    # Free lock (2026-12-15): the first calendar day (Africa/Lagos) on which the
+    # money can be moved back. No fee, no penalty. A lock whose day has come, or
+    # whose break has run its cooling period, is over (``pocket_lock.lock_state``).
+    lock_until = Column(Date, nullable=True)
+    # Break in progress: when it was asked and when the money becomes movable.
+    lock_break_requested_at = Column(DateTime(timezone=True), nullable=True)
+    lock_break_effective_at = Column(DateTime(timezone=True), nullable=True)

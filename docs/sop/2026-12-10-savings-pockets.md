@@ -1,5 +1,7 @@
 # SOP: Savings pockets on our own ledger (plan `2026-12-10-savings-pockets.md`)
 
+> **Update 2026-12-15:** move back and delete are no longer unconditional: a customer may opt in to a free lock on a pocket (no fee, no penalty, 48 hour break). See `docs/sop/2026-12-15-pocket-free-lock.md`. Everywhere below that says money "always" moves back, read "unless the pocket is locked, and always with the flag off".
+
 > Status: built task by task, one PR each to `develop`; nothing merged yet. Staging only, behind `POCKETS_ENABLED` (off). Decisions P1 to P15 approved at their defaults by Adebayo (2026-12-10 09:56); in particular **P1: no interest**, nothing anywhere mentions interest.
 
 | Task | Branch | PR | State |

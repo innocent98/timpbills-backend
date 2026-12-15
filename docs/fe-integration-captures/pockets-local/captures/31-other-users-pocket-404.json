@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "GET",
-    "path": "/api/v1/pockets/7987c68f-b6b0-4de0-b04c-af6b717ec5f9",
+    "path": "/api/v1/pockets/b6ccefc7-5eed-48af-ac22-2a47acebb8dd",
     "headers": {
       "Authorization": "Bearer <access-token>",
       "X-App-Version": "1.3.0+20",
@@ -19,7 +19,7 @@
         "message": "We could not find that pocket.",
         "details": null
       },
-      "request_id": "465708b621144d2b81e052c7846bc5dd"
+      "request_id": "9c289016719146ff961aaf24393d94c6"
     }
   }
 }
