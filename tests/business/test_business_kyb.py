@@ -357,6 +357,30 @@ async def test_stale_read_is_not_applied(db_session, fake):
     assert b.status == "kyb_manual_review"
 
 
+async def test_documents_go_out_later_when_anchor_had_no_slots_at_the_send(
+    db_session, fake, monkeypatch
+):
+    """Staging B10: Anchor made its document slots after the create, so the
+    send found none and started KYB with nothing uploaded. The next read sends
+    them."""
+    real = fake.list_customer_documents
+
+    async def no_slots_yet(customer_id):
+        return []
+
+    monkeypatch.setattr(fake, "list_customer_documents", no_slots_yet)
+    b = await _kyb(db_session, fake).send_to_anchor(_ready(db_session, outcome="manual_review").id)
+    assert (
+        db_session.query(BusinessDocument).filter_by(business_id=b.id, status="sent").count() == 0
+    )
+    b.status = "kyb_submitted"
+    db_session.commit()
+    monkeypatch.setattr(fake, "list_customer_documents", real)  # the slots exist now
+    b = await _kyb(db_session, fake).apply_kyb_status(b.id)
+    docs = db_session.query(BusinessDocument).filter_by(business_id=b.id).all()
+    assert {d.status for d in docs} == {"sent"} and all(d.anchor_document_id for d in docs)
+
+
 async def test_fresh_upload_anchor_holds_is_not_asked_for_again(db_session, fake):
     """Anchor still lists a type it has not reviewed yet: the document it
     already holds stays sent, it is not marked rejected."""

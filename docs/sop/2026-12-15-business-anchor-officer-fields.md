@@ -28,3 +28,14 @@ data was accepted by the sandbox once these three fixes and the officer details 
 
 ## Operate / roll back
 No migration, no setting. Revert the commit.
+
+## Update: documents sent after the create (fix/business-kyb-send-late-documents)
+Staging B10: after Anchor's sandbox accepted the create, our send listed the customer's document
+slots at once and found none (Anchor makes them a moment later: four slots, `submitted=false`,
+appeared right after). Every document logged `no Anchor slot` and stayed `uploaded`, and KYB was
+started with nothing sent. Documents were only retried while the status was `awaiting_documents`,
+which Anchor never reached because it was waiting for them.
+
+Fix: `BusinessKybService.apply_kyb_status` now also sends documents still `uploaded` while the
+status is `kyb_submitted` (the 15 minute sweeper or a webhook read). Test:
+`test_documents_go_out_later_when_anchor_had_no_slots_at_the_send`. No migration or setting.
