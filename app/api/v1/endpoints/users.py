@@ -29,7 +29,7 @@ from app.schemas.notification_preference import (
     NotificationPreferenceResponse,
     NotificationPreferenceUpdate,
 )
-from app.services.account_deletion_service import CARD_DELETION_ERRORS
+from app.services.account_deletion_service import CARD_DELETION_ERRORS, PocketLockedNotEmpty
 from app.services.avatar_service import AvatarService, AvatarUploadError
 from app.services.token_store import TokenStore
 from app.utils.responses import success
@@ -229,6 +229,11 @@ async def soft_delete_me(
             raise HTTPException(
                 status_code=423,
                 detail={"code": ACCOUNT_RESTRICTED_CODE, "message": ACCOUNT_RESTRICTED_MESSAGE},
+            ) from e
+        if isinstance(e, PocketLockedNotEmpty):
+            raise HTTPException(
+                status_code=409,
+                detail={"code": str(e), "message": e.message},
             ) from e
         if str(e) == "WALLET_NOT_EMPTY":
             raise HTTPException(

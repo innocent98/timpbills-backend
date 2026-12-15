@@ -161,6 +161,11 @@ class NotificationEvent(str, Enum):
     pocket_shortfall                = "pocket_shortfall"
     # Free lock on a pocket (2026-12-15): a break was started. No fee, no penalty.
     pocket_lock_break_started       = "pocket_lock_break_started"
+    # Pocket gaps (2026-12-15): the money in a locked pocket is movable now (a
+    # finished break or the lock day), and a forced shortfall had to take money
+    # from a locked pocket.
+    pocket_lock_ready               = "pocket_lock_ready"
+    pocket_shortfall_lock_lifted    = "pocket_shortfall_lock_lifted"
     # AML Task 9: transfer reports and returned transfers. Copy is in RECALL_COPY.
     transfer_report_received        = "transfer_report_received"
     transfer_report_resolved        = "transfer_report_resolved"
@@ -256,6 +261,8 @@ EVENT_CATEGORY: dict[NotificationEvent, NotificationCategory] = {
     NotificationEvent.funds_hold_released: NotificationCategory.security,
     NotificationEvent.pocket_shortfall: NotificationCategory.transaction_alerts,
     NotificationEvent.pocket_lock_break_started: NotificationCategory.security,
+    NotificationEvent.pocket_lock_ready: NotificationCategory.transaction_alerts,
+    NotificationEvent.pocket_shortfall_lock_lifted: NotificationCategory.transaction_alerts,
     NotificationEvent.transfer_report_received: NotificationCategory.transaction_alerts,
     NotificationEvent.transfer_report_resolved: NotificationCategory.transaction_alerts,
     NotificationEvent.transfer_review_recipient: NotificationCategory.security,
@@ -704,6 +711,25 @@ def _push_copy(event: NotificationEvent, ctx: dict[str, Any]) -> _PushCopy | Non
             title="Money moved from your pockets",
             body=f"We moved ₦{ctx['amount']} from your pockets back to your balance "
                  "to cover a balance correction.",
+        )
+    if event is NotificationEvent.pocket_lock_ready:
+        if ctx.get("reason") == "break":
+            return _PushCopy(
+                title="Your pocket is ready",
+                body=f"The lock break on your {ctx['name']} pocket is done. "
+                     "You can move the money back to your balance now.",
+            )
+        return _PushCopy(
+            title="Your lock has ended",
+            body=f"The lock on your {ctx['name']} pocket has ended. "
+                 "You can move the money back to your balance now.",
+        )
+    if event is NotificationEvent.pocket_shortfall_lock_lifted:
+        return _PushCopy(
+            title="Money moved from your pockets",
+            body=f"We moved ₦{ctx['amount']} from your pockets back to your balance "
+                 f"to cover a balance correction. This included locked money in "
+                 f"{ctx['names']}, so the lock is lifted for the amount we moved.",
         )
     if event is NotificationEvent.pocket_lock_break_started:
         return _PushCopy(

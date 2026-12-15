@@ -64,6 +64,7 @@ async def test_create_returns_the_dates_and_an_always_present_lock(client, db_se
         "until": None,
         "break_requested_at": None,
         "break_ready_at": None,
+        "break_available_at": None,
     }
 
     r = await client.post(
@@ -85,6 +86,7 @@ async def test_create_returns_the_dates_and_an_always_present_lock(client, db_se
         "until": IN_30,
         "break_requested_at": None,
         "break_ready_at": None,
+        "break_available_at": None,
     }
 
 
@@ -261,7 +263,13 @@ async def test_list_carries_the_lock_rules_and_each_pockets_lock(client, db_sess
     _u, headers, pin = await _setup(client, db_session)
     await _locked_pocket(client, headers, pin)
     data = (await client.get(API, headers=headers)).json()["data"]
-    assert data["lock_rules"] == {"min_days": 7, "max_months": 24, "cooling_hours": 48}
+    assert data["lock_rules"] == {
+        "min_days": 7,
+        "max_months": 24,
+        "cooling_hours": 48,
+        "break_cooldown_hours": 24,
+    }
+    assert data["target_date_rules"] == {"min_days": 1, "max_years": 10}
     assert data["pockets"][0]["lock"]["state"] == "locked"
     assert data["pockets"][0]["lock"]["until"] == IN_30
 
@@ -276,3 +284,34 @@ async def test_flag_off_does_not_strand_locked_money(client, db_session, monkeyp
     assert r.status_code == 201, r.text
     r = await client.post(f"{API}/{p['id']}/lock", json={"until": IN_60}, headers=headers)
     assert r.status_code == 403 and _err(r)["code"] == "FEATURE_DISABLED"
+
+
+async def test_break_cancel_break_is_held_back_and_the_pocket_says_until_when(client, db_session):
+    """Pocket gaps (2026-12-15): one break request per pocket per 24 hours,
+    counted from the request that was cancelled."""
+    _u, headers, pin = await _setup(client, db_session)
+    p = await _locked_pocket(client, headers, pin)
+    url = f"{API}/{p['id']}/lock/break"
+    assert (await client.post(url, headers=headers)).status_code == 200
+    assert (await client.delete(url, headers=headers)).status_code == 200
+
+    shown = (await client.get(f"{API}/{p['id']}", headers=headers)).json()["data"]["pocket"]
+    available = datetime.fromisoformat(shown["lock"]["break_available_at"])
+    assert shown["lock"]["state"] == "locked"
+    assert timedelta(hours=23) < available - datetime.now(UTC) <= timedelta(hours=24)
+
+    r = await client.post(url, headers=headers)
+    assert r.status_code == 409, r.text
+    err = _err(r)
+    assert err["code"] == "POCKET_BREAK_COOLDOWN"
+    assert err["message"].startswith("You cancelled a break on this pocket a short while ago.")
+    assert "-" not in err["message"]
+
+    # Once the hold has passed the request goes through and the field clears.
+    row = db_session.get(SavingsPocket, UUID(p["id"]))
+    row.lock_break_next_at = datetime.now(UTC) - timedelta(minutes=1)
+    db_session.commit()
+    ok = await client.post(url, headers=headers)
+    assert ok.status_code == 200
+    lock = ok.json()["data"]["pocket"]["lock"]
+    assert lock["state"] == "breaking" and lock["break_available_at"] is None

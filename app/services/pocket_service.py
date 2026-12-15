@@ -27,6 +27,11 @@ money; a forced shortfall move (``cover_shortfall``) is not a withdrawal and is
 never blocked. With ``POCKETS_ENABLED`` off the lock is not enforced, so
 switching the flag off never strands money (plan 9).
 
+Pocket gaps (2026-12-15): the shortfall rule takes from unlocked pockets first and
+reaches a locked pocket only as a last resort (so a forced debit never fails for
+lack of funds), saying so on the ledger row and to the customer; a cancelled
+break holds the next one back for 24 hours (``POCKET_BREAK_COOLDOWN``).
+
 Pocket names are user text. They go in the transaction ``meta`` (History shows
 "Saved to Rent") but never into logs or ops alerts; those carry ids and kobo.
 """
@@ -139,6 +144,11 @@ ERRORS: dict[str, tuple[int, str]] = {
     "POCKET_ALREADY_LOCKED": (409, "This pocket is already locked."),
     "POCKET_NOT_LOCKED": (409, "This pocket is not locked."),
     "POCKET_BREAK_NOT_PENDING": (409, "There is no lock break to cancel."),
+    "POCKET_BREAK_COOLDOWN": (
+        409,
+        "You cancelled a break on this pocket a short while ago. "
+        "You can start a new one from {when}.",
+    ),
     "POCKET_KEY_REUSED": (409, "This request was already used for a different move."),
     "TX_IN_FLIGHT": (409, "Transaction is still being processed; retry shortly"),
     "SERVICE_UNAVAILABLE": (503, "This service is not available right now"),
@@ -259,13 +269,18 @@ def lock_state_of(pocket: SavingsPocket, now: datetime) -> pocket_lock.LockState
 def history_label(tx_type: TransactionType, meta: dict | None) -> str | None:
     """The History title of a pocket row (decision P15): "Saved to Rent" for
     money going in, "Moved from Rent" for every way it comes back (move back,
-    delete, shortfall). ``None`` for any other type. The name is the one the
+    delete, shortfall), and "Moved from Rent, lock lifted" when a shortfall had to
+    take money from a locked pocket. ``None`` for any other type. The name is the one the
     pocket had at the time of the move, as kept in the row's ``meta``."""
     if tx_type not in POCKET_TX_TYPES:
         return None
     name = str((meta or {}).get("pocket_name") or "").strip() or "your pocket"
     if tx_type == TransactionType.pocket_deposit:
         return f"Saved to {name}"
+    if (meta or {}).get("lock_lifted"):
+        # A forced shortfall that had to reach a locked pocket says so in the
+        # customer's History (pocket gaps, 2026-12-15).
+        return f"Moved from {name}, lock lifted"
     return f"Moved from {name}"
 
 
@@ -310,16 +325,30 @@ def after_commit(db: Session, callback: Callable[[], None]) -> None:
     db.info.setdefault(_AFTER_COMMIT_KEY, []).append(callback)
 
 
-def _queue_shortfall_notice(db: Session, user_id: UUID, amount: Decimal) -> None:
+def _queue_shortfall_notice(
+    db: Session, user_id: UUID, amount: Decimal, lifted: list[str] | None = None
+) -> None:
     """One notice per user per transaction, with the amounts summed: a bank
     transfer debits the amount and the stamp duty separately, and each debit
-    may run the shortfall rule."""
+    may run the shortfall rule. ``lifted`` names the locked pockets the money
+    had to come from; when there are any, the notice says so (it replaces the
+    plain one, so the customer still gets a single push)."""
     pending = db.info.setdefault(_SHORTFALL_KEY, {})
     holder = pending.get(user_id)
     if holder is None:
-        holder = pending[user_id] = [_ZERO]
-        after_commit(db, lambda: _send_shortfall_notice(user_id, holder[0]))
+        holder = pending[user_id] = [_ZERO, []]
+
+        def send() -> None:
+            if holder[1]:
+                _send_shortfall_lock_notice(user_id, holder[0], holder[1])
+            else:
+                _send_shortfall_notice(user_id, holder[0])
+
+        after_commit(db, send)
     holder[0] += amount
+    for name in lifted or []:
+        if name not in holder[1]:
+            holder[1].append(name)
 
 
 def _send_shortfall_notice(user_id: UUID, amount: Decimal) -> None:
@@ -331,6 +360,28 @@ def _send_shortfall_notice(user_id: UUID, amount: Decimal) -> None:
     # Push and inbox only (no email): neutral words, no reason.
     _dispatch_safely(
         user_id, None, NotificationEvent.pocket_shortfall, {"amount": _fmt_naira(amount)}
+    )
+
+
+def _join_names(names: list[str]) -> str:
+    """ "Rent", "Rent and Car", "Rent, Car and Trip": user text, so only in the
+    push and inbox copy, never in logs."""
+    if len(names) <= 1:
+        return "".join(names)
+    return ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def _send_shortfall_lock_notice(user_id: UUID, amount: Decimal, names: list[str]) -> None:
+    from app.services.notification_service import (  # noqa: PLC0415
+        NotificationEvent,
+        _dispatch_safely,
+    )
+
+    _dispatch_safely(
+        user_id,
+        None,
+        NotificationEvent.pocket_shortfall_lock_lifted,
+        {"amount": _fmt_naira(amount), "names": _join_names(names)},
     )
 
 
@@ -352,16 +403,43 @@ def _send_break_notice(user_id: UUID, name: str, ready: str) -> None:
 # ── the shortfall rule (decision P12) ────────────────────────────────────────
 
 
+def _lock_rank(pocket: SavingsPocket, now: datetime) -> int:
+    """How much a pocket's lock protects it from the shortfall rule: 0 not
+    locked (or the flag is off, when no lock is enforced), 1 a break is running,
+    2 locked. Lower is taken first."""
+    if not settings.POCKETS_ENABLED:
+        return 0
+    state = lock_state_of(pocket, now)
+    if state is pocket_lock.LockState.none:
+        return 0
+    return 1 if state is pocket_lock.LockState.breaking else 2
+
+
+def _lock_lift_note(name: str) -> str:
+    return (
+        f"Moved from your locked {name} pocket to cover a balance correction. "
+        "The lock is lifted for this amount."
+    )
+
+
 def cover_shortfall(
     db: Session, wallet: Wallet, *, cause: str | None, now: datetime | None = None
 ) -> Decimal:
     """Restore ``pockets_total <= balance`` after a debit we could not refuse.
 
     The caller holds ``wallet``'s row lock and commits. Takes the gap from open
-    pockets, the most recently created first, each with a ``shortfall`` entry
-    and a ``pocket_withdrawal`` transaction (``meta.reason =
-    "balance_correction"``) flagged for ops. Queues one neutral notice to the
-    user after commit. Returns the amount moved back to the balance.
+    pockets, each with a ``shortfall`` entry and a ``pocket_withdrawal``
+    transaction (``meta.reason = "balance_correction"``) flagged for ops. Queues
+    one neutral notice to the user after commit. Returns the amount moved back
+    to the balance.
+
+    Order (pocket gaps, 2026-12-15): unlocked pockets first, the most recently
+    created first; then, only if that is not enough, a pocket with a break
+    running, then a locked one (newest first within each). A debit that cannot be
+    refused must never be left uncovered, so the lock gives way as a last
+    resort, and only for the amount taken: the rest of that pocket stays locked.
+    The transaction row says so in plain words (``meta.lock_lifted`` and
+    ``meta.note``) and the customer is told by name.
 
     ``cause`` is the ``ForcedDebit`` the caller named. It goes on each
     transaction (``meta.cause``), each ops flag and the ``ops_alert`` line, so
@@ -373,7 +451,6 @@ def cover_shortfall(
     gap = total - balance
     if gap <= 0:
         return _ZERO
-    now = now or datetime.now(UTC)
     pockets = (
         db.query(SavingsPocket)
         .filter(
@@ -386,14 +463,26 @@ def cover_shortfall(
         .populate_existing()
         .all()
     )
+    # Rows are locked in the one row order (newest first), then ranked: the sort
+    # is stable, so newest first holds inside each rank. The clock is read once
+    # here, after the row locks, like every other lock decision.
+    now = now or datetime.now(UTC)
+    ranks = {p.id: _lock_rank(p, now) for p in pockets}
+    pockets.sort(key=lambda p: ranks[p.id])
     txs = TransactionService(db=db)
     taken = _ZERO
     touched = 0
+    lifted: list[str] = []
     for pocket in pockets:
         if taken >= gap:
             break
         take = min(Decimal(pocket.balance), gap - taken)
         pocket.balance = Decimal(pocket.balance) - take
+        extra = {"reason": SHORTFALL_REASON, "cause": cause}
+        if ranks[pocket.id] > 0:
+            extra["lock_lifted"] = True
+            extra["note"] = _lock_lift_note(pocket.name)
+            lifted.append(pocket.name)
         tx = _record_move(
             db,
             txs,
@@ -402,14 +491,15 @@ def cover_shortfall(
             tx_type=TransactionType.pocket_withdrawal,
             amount=take,
             key=None,
-            extra_meta={"reason": SHORTFALL_REASON, "cause": cause},
+            extra_meta=extra,
         )
         flag_tx_for_ops(
             db,
             tx,
             OpsAlertKind.pocket_shortfall,
             detail=(
-                f"user={wallet.user_id} pocket={pocket.id} cause={cause} " f"kobo={int(take * 100)}"
+                f"user={wallet.user_id} pocket={pocket.id} cause={cause} "
+                f"kobo={int(take * 100)}" + (" lock_lifted=1" if ranks[pocket.id] > 0 else "")
             ),
         )
         taken += take
@@ -427,15 +517,16 @@ def cover_shortfall(
             int(balance * 100),
         )
     log.error(
-        "ops_alert kind=pocket_shortfall cause=%s user=%s moved_kobo=%s pockets=%s",
+        "ops_alert kind=pocket_shortfall cause=%s user=%s moved_kobo=%s pockets=%s locked_lifted=%s",
         cause,
         wallet.user_id,
         int(taken * 100),
         touched,
+        len(lifted),
     )
     db.flush()
     if taken > 0:
-        _queue_shortfall_notice(db, wallet.user_id, taken)
+        _queue_shortfall_notice(db, wallet.user_id, taken, lifted)
     return taken
 
 
@@ -810,6 +901,10 @@ class PocketService:
             pocket.lock_until = day
             pocket.lock_break_requested_at = None
             pocket.lock_break_effective_at = None
+            # A new lock is a new cycle: it gets its own "ready" push, and the
+            # break cooldown of the old one is over (a new lock runs 7 days or more).
+            pocket.lock_ready_notified_at = None
+            pocket.lock_break_next_at = None
 
         pocket = self._lock_edit(user_id, pocket_id, edit)
         log.info("pocket_lock_set user=%s pocket=%s", user_id, pocket.id)
@@ -830,6 +925,12 @@ class PocketService:
                 raise _err("POCKET_NOT_LOCKED")
             if state is pocket_lock.LockState.breaking:
                 return
+            # One break request per pocket per 24 hours, counted from the
+            # request that was cancelled (stops a break, cancel, break loop that
+            # would fire a notice each time). Only a cancel sets it.
+            hold = pocket.lock_break_next_at
+            if hold is not None and pocket_lock.aware(now) < pocket_lock.aware(hold):
+                raise _lock_err("POCKET_BREAK_COOLDOWN", when=pocket_lock.format_moment(hold))
             pocket.lock_break_requested_at = now
             pocket.lock_break_effective_at = pocket_lock.break_ready_at(now, pocket.lock_until)
             started.append(pocket.lock_break_effective_at)
@@ -849,6 +950,9 @@ class PocketService:
         def edit(pocket: SavingsPocket) -> None:
             if lock_state_of(pocket, self._now()) is not pocket_lock.LockState.breaking:
                 raise _err("POCKET_BREAK_NOT_PENDING")
+            asked = pocket.lock_break_requested_at
+            if asked is not None:
+                pocket.lock_break_next_at = pocket_lock.aware(asked) + pocket_lock.BREAK_COOLDOWN
             pocket.lock_break_requested_at = None
             pocket.lock_break_effective_at = None
 
@@ -1007,6 +1111,57 @@ class PocketService:
             transaction=tx,
             available_balance=self.available_balance(user_id),
         )
+
+
+def locked_pockets_with_money(
+    db: Session, user_id: UUID, *, now: datetime | None = None
+) -> list[SavingsPocket]:
+    """Open pockets that still hold money and whose lock is in force (a lock or
+    a break that is still running). Empty with the flag off: no lock is enforced
+    then. Read only; the caller decides what to do (account deletion refuses)."""
+    if not settings.POCKETS_ENABLED:
+        return []
+    now = now or datetime.now(UTC)
+    rows = (
+        db.query(SavingsPocket)
+        .filter(
+            SavingsPocket.user_id == user_id,
+            SavingsPocket.status == PocketStatus.open.value,
+            SavingsPocket.balance > 0,
+            SavingsPocket.lock_until.isnot(None),
+        )
+        .order_by(SavingsPocket.lock_until.asc(), SavingsPocket.created_at.asc())
+        .all()
+    )
+    return [p for p in rows if lock_state_of(p, now) is not pocket_lock.LockState.none]
+
+
+def locked_pocket_deletion_message(
+    pockets: list[SavingsPocket], now: datetime | None = None
+) -> str:
+    """Account deletion refused: name the locked pocket and say what to do. One
+    pocket gets its lock day (or, if a break is running, when the money is
+    ready); several are named together. No dashes, no fee or interest words."""
+    now = now or datetime.now(UTC)
+    move_out = "move your money out of your account before deleting it."
+    if len(pockets) == 1:
+        p = pockets[0]
+        if lock_state_of(p, now) is pocket_lock.LockState.breaking:
+            ready = pocket_lock.format_moment(p.lock_break_effective_at)
+            return (
+                f"Your {p.name} pocket still holds money. Its lock break will be done "
+                f"on {ready}. After that, {move_out}"
+            )
+        return (
+            f"Your {p.name} pocket is locked until {pocket_lock.format_day(p.lock_until)} "
+            f"and still holds money. Break the lock (it takes 48 hours, at no charge) "
+            f"or wait for the lock day, then {move_out}"
+        )
+    names = _join_names([p.name for p in pockets])
+    return (
+        f"Your {names} pockets are locked and still hold money. Break each lock "
+        f"(it takes 48 hours, at no charge) or wait for the lock day, then {move_out}"
+    )
 
 
 def close_empty_pockets(db: Session, user_id: UUID, *, now: datetime | None = None) -> int:

@@ -73,16 +73,27 @@ def _money(value) -> str:
 
 
 def _lock_body(p: SavingsPocket, now: datetime) -> dict:
-    """Always present, so the app never tests for a missing key. ``until`` and
-    ``break_ready_at`` are ``null`` unless the lock is in force."""
+    """Always present, so the app never tests for a missing key. ``until``,
+    ``break_ready_at`` and ``break_available_at`` are ``null`` unless the lock is
+    in force (and, for the last, a cancelled break is holding the next one back)."""
     state = lock_state_of(p, now)
     in_force = state is not pocket_lock.LockState.none
     breaking = state is pocket_lock.LockState.breaking
+    # After a cancelled break, the first moment a new one may be asked; ``null``
+    # when a break can be asked now (or there is no lock in force).
+    hold = p.lock_break_next_at
+    held = (
+        in_force
+        and not breaking
+        and hold is not None
+        and pocket_lock.aware(now) < pocket_lock.aware(hold)
+    )
     return {
         "state": state.value,
         "until": p.lock_until.isoformat() if in_force else None,
         "break_requested_at": p.lock_break_requested_at.isoformat() if breaking else None,
         "break_ready_at": p.lock_break_effective_at.isoformat() if breaking else None,
+        "break_available_at": pocket_lock.aware(hold).isoformat() if held else None,
     }
 
 
@@ -170,6 +181,12 @@ async def list_pockets(
                 "min_days": pocket_lock.LOCK_MIN_DAYS,
                 "max_months": pocket_lock.LOCK_MAX_MONTHS,
                 "cooling_hours": int(pocket_lock.LOCK_COOLING.total_seconds() // 3600),
+                "break_cooldown_hours": int(pocket_lock.BREAK_COOLDOWN.total_seconds() // 3600),
+            },
+            # The display only target date: tomorrow at the earliest, 10 years at the latest.
+            "target_date_rules": {
+                "min_days": 1,
+                "max_years": pocket_lock.TARGET_DATE_MAX_YEARS,
             },
             "pockets": [pocket_body(p) for p in pockets],
         },
