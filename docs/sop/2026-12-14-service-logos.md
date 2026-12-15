@@ -39,5 +39,7 @@ No migration and no config.
 Add a logo: commit `app/static/betting_logos/<slug>.png` and deploy (the registry loads once per process). Roll back by reverting; the app treats a missing `logo_url` as `null` and a missing `streaming` as empty.
 
 ## Follow-ups
-Nine sites still have no file. Bet9ja refused the download (403); bangbet and naijabet offer only ICO or SVG; the others did not answer or refused the size check. Use a file from the operator, or one someone saves by hand.
+2026-12-15: `supabet.png` added (Wikimedia Commons, "Supabets Logo", CC BY-SA 4.0, credit in the README; branch `feature/more-betting-logos`). The sample captures in `docs/captures/service-logos/` were taken before this and still show `supabet` with a null `logo_url`; it now has one.
+
+Eight sites still have no file. Bet9ja refused the download (403); bangbet and naijabet offer only ICO or SVG; the others did not answer or refused the size check. Use a file from the operator, or one someone saves by hand.
 - 1xBet's file is 100x100 and taken from an event-logo path: replace it if the operator supplies a better one.

@@ -20,6 +20,7 @@ web address. They are the operators' marks, used to name the operator in our lis
 | `betway.png` | https://www.betway.com.ng/apple-touch-icon.png |
 | `livescorebet.png` | https://www.livescorebet.com/ng/images/favicon/favicon-144x144.png |
 | `sportybet.png` | https://www.sportybet.com/apple-touch-icon.png |
+| `supabet.png` | Wikimedia Commons, `File:SB-Logo RED.png` ("Supabets Logo", 550 px, 28 KB), by HistoryArchivist, CC BY-SA 4.0, https://commons.wikimedia.org/wiki/File:SB-Logo_RED.png. Credit required. |
 
-Still without a file: `bangbet`, `bet9ja`, `betland`, `betlion`, `cloudbet`,
-`merrybet`, `naijabet`, `nairabet`, `supabet`.
+Still without a file (their sites refuse automated requests or only offer tiny icons): `bangbet`, `bet9ja`, `betland`, `betlion`, `cloudbet`,
+`merrybet`, `naijabet`, `nairabet`.
