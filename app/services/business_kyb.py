@@ -486,14 +486,18 @@ class BusinessKybService:
     async def apply_kyb_status(self, business_id: uuid.UUID) -> Business:
         """Read the business's KYB status from Anchor and move to match it.
 
-        While Anchor waits for documents, anything the customer uploaded since
-        is sent first; a failed send is logged and the status is still read
+        While Anchor waits for documents (or has just been started and had no
+        document slots yet), anything not yet sent is sent first; a failed send is logged and the status is still read
         (the sweeper retries the send)."""
         b = self._db.get(Business, business_id)
         if b is None or b.anchor_customer_id is None or S(b.status) not in KYB_IN_FLIGHT:
             return b  # type: ignore[return-value]
         cid = b.anchor_customer_id
-        if b.status == S.awaiting_documents.value:
+        # Anchor makes its document slots a moment after the customer, so a
+        # send right after the create can find none (staging B10): documents
+        # still ``uploaded`` go out on a later read, while Anchor waits for
+        # them or has not asked yet.
+        if b.status in (S.awaiting_documents.value, S.kyb_submitted.value):
             try:
                 await self._send_documents(b)
             except AnchorError as exc:
