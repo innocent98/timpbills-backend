@@ -369,12 +369,13 @@ class BusinessKybService:
                     f"business_id={b.id}: an earlier Anchor create was never answered",
                 )
                 raise KybCreateUnknown(str(b.id))
+            # Build the request first: a failure here (a decrypt error) must not
+            # leave a marker for a create that never went out.
+            payload = self._business_input(b, officers)
             b.anchor_create_attempted_at = datetime.now(UTC)
             self._db.commit()
             try:
-                customer = await self._client.create_business_customer(
-                    self._business_input(b, officers)
-                )
+                customer = await self._client.create_business_customer(payload)
             except AnchorUnavailable:
                 raise  # the outcome is unknown: the marker stays
             except AnchorError as exc:
