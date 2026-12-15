@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/businesses/6962443e-8d85-477e-b627-83f0c266453e/documents",
+    "multipart": {
+      "doc_type": "TIN",
+      "text_value": "12345678"
+    },
+    "file": null
+  },
+  "status": 201,
+  "response": {
+    "success": true,
+    "data": {
+      "document": {
+        "id": "5b9cce22-6d00-4a8e-94f2-90a1447eecc8",
+        "doc_type": "TIN",
+        "status": "uploaded",
+        "text_value": "****5678",
+        "mime": null,
+        "size_bytes": null,
+        "uploaded_at": "2026-12-14T23:06:12.840297+00:00"
+      }
+    },
+    "error": null,
+    "request_id": "a33277a5a55e4b0abbb38e68cbd381bb"
+  }
+}

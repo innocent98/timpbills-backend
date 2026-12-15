@@ -1,0 +1,50 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/businesses/6962443e-8d85-477e-b627-83f0c266453e/officers/3abf7f2d-d943-4b32-8412-60a75e9ed5fd",
+    "body": {
+      "address": {
+        "address_line1": "1 Placeholder Road",
+        "city": "Ikeja",
+        "state": "Lagos",
+        "country": "NG"
+      }
+    }
+  },
+  "status": 200,
+  "response": {
+    "success": true,
+    "data": {
+      "officer": {
+        "id": "3abf7f2d-d943-4b32-8412-60a75e9ed5fd",
+        "is_self": true,
+        "is_director": true,
+        "is_owner": true,
+        "first_name": "<first_name>",
+        "middle_name": null,
+        "last_name": "<last_name>",
+        "date_of_birth": "<date_of_birth>",
+        "nationality": "NG",
+        "title": null,
+        "email": null,
+        "phone": null,
+        "address": {
+          "city": "Ikeja",
+          "state": "Lagos",
+          "country": "NG",
+          "postal_code": null,
+          "address_line1": "1 Placeholder Road",
+          "address_line2": null
+        },
+        "percentage_owned": "100.00",
+        "bvn": "<bvn>",
+        "id_type": "PASSPORT",
+        "id_number": "****0077",
+        "nin": null,
+        "details_status": "ok"
+      }
+    },
+    "error": null,
+    "request_id": "013a3a6b82c04f99b9c3631d122d6079"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/businesses?status=bogus",
+    "as": "compliance"
+  },
+  "status": 400,
+  "response": {
+    "success": false,
+    "data": null,
+    "error": {
+      "code": "INVALID_FILTER",
+      "message": "Unknown status.",
+      "details": {
+        "field": "status"
+      }
+    },
+    "request_id": "433a452b896b4171b784e57b754bd343"
+  }
+}

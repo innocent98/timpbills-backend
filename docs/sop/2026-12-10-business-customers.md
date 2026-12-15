@@ -14,6 +14,7 @@
 | B6 AML additions | `feature/business-aml` | #190 | PR open, not merged |
 | B7 Business account and ledger | `feature/business-accounts` | #174 | PR open, not merged |
 | B8 Merchant QR and paying a business | `feature/business-merchant-qr` | PR pending (builds on #174) | PR open, not merged |
+| B10 Staging proof (Anchor sandbox) | `docs/business-guide` | docs PR (this one) + backend #193, #198, #200, #201, #202 | See the B10 section: partly proven, KYB never finished in the sandbox |
 
 ---
 
@@ -458,4 +459,45 @@ Decision B8 (business money never mixes with personal money) and the plan's Task
 - A reversal after completion is only alerted: nothing gives the money back on our side automatically (needs payouts or an admin adjustment flow).
 - A merchant request QR can be paid twice if its first payment failed as absent and later turned up (short window; the alert names the request).
 - B10 staging run with the real business client: book transfer into a `CURRENT` account, webhook shape, timings.
+
+---
+
+## B10: Staging proof against the Anchor sandbox (2026-12-14 and 15)
+
+### What shipped
+A real run of the business framework on staging with `business_anchor_mode=sandbox` (Anchor's sandbox, no real money): onboarding, review, approval and the send to Anchor. It found five backend problems, all fixed and merged. It could **not** prove verification, the business account, the merchant code, a payment, or suspend with freeze, because the sandbox never finished KYB. Captures and the FE guide section carry the real responses. Docs PR: the one that adds this section.
+
+| Piece | Reference |
+|---|---|
+| Staging env line `BUSINESS_ANCHOR_MODES_ALLOWED=sandbox` (the second switch; the setting alone silently stays fake) | backend #193 |
+| Send the proprietor's BVN as `businessBvn`; a plain 400 or 422 refusal frees the create marker | #198, `docs/sop/2026-12-15-business-anchor-business-bvn.md` |
+| Director share 0; phones in Anchor's 11 digit local form | #200, `docs/sop/2026-12-15-business-anchor-officer-fields.md` |
+| Officer address, phone, email and a title from Anchor's list are required to submit (decided by Adebayo) | #201, `docs/sop/2026-12-15-business-officer-required-details.md` |
+| Documents Anchor had no slot for at the create are sent on a later read | #202 |
+
+### Why
+The business plan left Anchor's business behaviour open (questions K1 to K6). Only the real sandbox could answer them, and the fake client had hidden each of these gaps.
+
+### How the run went (decisions)
+- One staging business, one test owner, sandbox only, flags on for the run and off after (`business_enabled`, `business_qr_enabled` false and `business_anchor_mode` fake again at the end).
+- The sandbox refuses a create one field at a time, so each refusal was read with a one off script in the api container that printed only the status and Anchor's detail. A probe create with made up identity data (in memory, never saved) found the full list at once; it left one stray sandbox customer that blocked the real business name, so the business was renamed.
+- The owner BVN for the officer was read once on staging, passed straight into the request and never shown or saved (Adebayo's yes).
+- Rejected: editing the database to push the business to `verified`. That would have proven nothing about Anchor.
+
+### What's involved
+Captures `docs/fe-integration-captures/business/staging/` (README), FE guide section "Staging run (Task B10)", the backend PRs above. Run scripts and the ledger: `timp/docs/ledgers/2026-12-14-business-b6/` (outside this repo).
+
+### Verification
+| Proven live on the sandbox | Not proven |
+|---|---|
+| Anchor's own required document list; create accepted; officers and documents sent; KYB started and read as `pending`; request changes and resubmit loops; admin risk rating up, down and second admin approval; refusals for suspend, reactivate and unverified account and merchant code | KYB result (`verified`, rejected, awaiting documents), account opening and balance, merchant code and QR, paying a business, suspend with freeze and lifting it, screening decisions, complete review, other registration types |
+
+### Operate / roll back
+Staging settings are back to off and fake. The business `6962443e...` stays at `kyb_submitted` on staging (name "Placeholder Staging Traders Two") with Anchor sandbox customer `179734314216141-anc_bus_cst`; with the switches off nothing touches it. A second sandbox customer from the probe exists (`179733930942422-anc_bus_cst`, made up data). To finish the proof: have Anchor approve the sandbox customer (their dashboard or support), turn the switches on again, let the sweep move the business to `verified`, then capture the account, merchant code, payment, suspend and freeze.
+
+### Follow-ups
+- Ask Anchor how to complete a sandbox business KYB (K6), then finish the proof above.
+- The mobile app has no business screens: it needs the officer form (address, phone, email, title picker from `officer_titles`) and the review states (plan B19).
+- Admin console gaps (officer decision, name screening decision, rescreen, risk rating and history, suspend and reactivate with hold, complete review, CTR business rows) are in the shared notes of this session.
+- Officer changes after verification are not synced to Anchor (B18); no crypto or jewellery industry; a linked user officer is not held personally.
 

@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/businesses/6962443e-8d85-477e-b627-83f0c266453e/officers",
+    "body": {
+      "is_director": true,
+      "first_name": "<first_name>",
+      "last_name": "<last_name>",
+      "date_of_birth": "<date_of_birth>",
+      "bvn": "<bvn>",
+      "id_type": "PASSPORT",
+      "id_number": "A00000078",
+      "title": "Director"
+    }
+  },
+  "status": 409,
+  "response": {
+    "success": false,
+    "data": null,
+    "error": {
+      "code": "OFFICER_DUPLICATE",
+      "message": "This person is already listed.",
+      "details": null
+    },
+    "request_id": "fe91ae3af6574bfe8d759996bedef826"
+  }
+}

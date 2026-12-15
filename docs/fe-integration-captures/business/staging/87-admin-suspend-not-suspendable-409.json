@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/businesses/6962443e-8d85-477e-b627-83f0c266453e/suspend",
+    "as": "compliance",
+    "body": {
+      "reason_code": "aml_alert",
+      "note": "B10 staging proof"
+    }
+  },
+  "status": 409,
+  "response": {
+    "success": false,
+    "data": null,
+    "error": {
+      "code": "BUSINESS_NOT_SUSPENDABLE",
+      "message": "Only a verified business can be suspended. Reject it instead.",
+      "details": {
+        "current_status": "kyb_submitted"
+      }
+    },
+    "request_id": "1be1d5a0b112464eb5e5ad5257b421b8"
+  }
+}

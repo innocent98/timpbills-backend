@@ -1,0 +1,29 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/businesses/6962443e-8d85-477e-b627-83f0c266453e/officers",
+    "body": {
+      "is_self": true,
+      "is_director": true,
+      "is_owner": true,
+      "percentage_owned": "100",
+      "bvn": "<bvn>",
+      "id_type": "PASSPORT",
+      "id_number": "A00000077",
+      "first_name": "<first_name>",
+      "last_name": "<last_name>",
+      "date_of_birth": "<date_of_birth>"
+    }
+  },
+  "status": 422,
+  "response": {
+    "success": false,
+    "data": null,
+    "error": {
+      "code": "OWNER_DETAILS_MISMATCH",
+      "message": "The BVN does not match the one on your Timpbills account.",
+      "details": null
+    },
+    "request_id": "0d20bc735df649d1b51e1e67acedeb6b"
+  }
+}

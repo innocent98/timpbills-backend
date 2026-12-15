@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/businesses/6962443e-8d85-477e-b627-83f0c266453e/required-documents"
+  },
+  "status": 200,
+  "response": {
+    "success": true,
+    "data": {
+      "required_documents": [
+        {
+          "doc_type": "CERTIFICATE_OF_BUSINESS_NAME",
+          "description": "This is the Certificate showing that the Business Name has been registered with the CAC",
+          "input": "file",
+          "uploaded": true
+        },
+        {
+          "doc_type": "BN_NUMBER",
+          "description": "Business Registration number for Registered Business",
+          "input": "text",
+          "uploaded": true
+        },
+        {
+          "doc_type": "FORM_CAC_BN_1",
+          "description": "This is the application for registration of Business Name",
+          "input": "file",
+          "uploaded": true
+        },
+        {
+          "doc_type": "PROOF_OF_ADDRESS",
+          "description": "A document that proves an address such as utility bills etc.",
+          "input": "file",
+          "uploaded": true
+        }
+      ]
+    },
+    "error": null,
+    "request_id": "2af11f812e364673850aeae653fc8b02"
+  }
+}

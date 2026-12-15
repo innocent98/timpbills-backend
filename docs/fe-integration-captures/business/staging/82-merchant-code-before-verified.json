@@ -1,0 +1,17 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/transfers/scan/merchant-code"
+  },
+  "status": 404,
+  "response": {
+    "success": false,
+    "data": null,
+    "error": {
+      "code": "MERCHANT_NOT_AVAILABLE",
+      "message": "Your business cannot take payments yet.",
+      "details": null
+    },
+    "request_id": "02c1b1377a23480ab7eb1c98a3a1a2ce"
+  }
+}

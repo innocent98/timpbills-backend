@@ -1,0 +1,45 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/businesses/6962443e-8d85-477e-b627-83f0c266453e/risk-rating",
+    "as": "compliance",
+    "body": {
+      "rating": "medium",
+      "reason": "B10 staging proof, lowering needs a second admin"
+    }
+  },
+  "status": 202,
+  "response": {
+    "success": true,
+    "data": {
+      "outcome": "approval_requested",
+      "approval": {
+        "id": "df945543-9f86-4ac9-bd63-a964ccbf6b63",
+        "action_type": "business.risk_lower",
+        "summary": {
+          "business_id": "6962443e-8d85-477e-b627-83f0c266453e",
+          "to_rating": "medium"
+        },
+        "redacted": false,
+        "status": "pending",
+        "reason": "B10 staging proof, lowering needs a second admin",
+        "requested_by": {
+          "id": "85f07e04-28ef-4fa4-9b92-befb74a1da64",
+          "email": "<email>",
+          "full_name": "<full_name>"
+        },
+        "requested_at": "2026-12-15T16:17:01.967400+00:00",
+        "expires_at": "2026-12-16T16:17:01.967400+00:00",
+        "decided_by": null,
+        "decided_at": null,
+        "decision_reason": null,
+        "self_approved": false,
+        "executed_at": null,
+        "you_can_approve": false,
+        "you_can_reject": true
+      }
+    },
+    "error": null,
+    "request_id": "9ad4a80e99de458e80838dc55f07604b"
+  }
+}

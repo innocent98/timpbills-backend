@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/businesses/6962443e-8d85-477e-b627-83f0c266453e/officers/3abf7f2d-d943-4b32-8412-60a75e9ed5fd",
+    "body": {
+      "title": "Managing Director"
+    }
+  },
+  "status": 422,
+  "response": {
+    "success": false,
+    "data": null,
+    "error": {
+      "code": "VALIDATION_ERROR",
+      "message": "Validation failed",
+      "details": [
+        {
+          "type": "literal_error",
+          "loc": [
+            "body",
+            "title"
+          ],
+          "msg": "Input should be 'CEO', 'COO', 'CFO', 'President', 'CIO', 'VP', 'Treasurer', 'Controller', 'Manager', 'Partner' or 'Member'",
+          "input": "Managing Director",
+          "ctx": {
+            "expected": "'CEO', 'COO', 'CFO', 'President', 'CIO', 'VP', 'Treasurer', 'Controller', 'Manager', 'Partner' or 'Member'"
+          }
+        }
+      ]
+    },
+    "request_id": "b0131ba1b3fd4ca2a23310630a1cff31"
+  }
+}

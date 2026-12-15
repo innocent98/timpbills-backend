@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/businesses/6962443e-8d85-477e-b627-83f0c266453e/documents",
+    "multipart": {
+      "doc_type": "CERTIFICATE_OF_BUSINESS_NAME"
+    },
+    "file": "certificate.pdf"
+  },
+  "status": 201,
+  "response": {
+    "success": true,
+    "data": {
+      "document": {
+        "id": "2e9e054c-4e7b-49ac-bd8e-ce44a6bdc729",
+        "doc_type": "CERTIFICATE_OF_BUSINESS_NAME",
+        "status": "uploaded",
+        "text_value": null,
+        "mime": "application/pdf",
+        "size_bytes": 45,
+        "uploaded_at": "2026-12-14T22:41:45.411925+00:00"
+      }
+    },
+    "error": null,
+    "request_id": "c1115694a45947aeaed2205e92b1d194"
+  }
+}

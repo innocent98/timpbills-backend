@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/businesses/6962443e-8d85-477e-b627-83f0c266453e/request-changes",
+    "as": "compliance",
+    "body": {
+      "reasons": [
+        "SCREENING"
+      ],
+      "note": "internal note"
+    }
+  },
+  "status": 422,
+  "response": {
+    "success": false,
+    "data": null,
+    "error": {
+      "code": "REASON_UNKNOWN",
+      "message": "Pick one or more reasons from the list.",
+      "details": {
+        "unknown": [
+          "SCREENING"
+        ],
+        "allowed": [
+          "ADDRESS_DETAILS",
+          "DETAILS_DO_NOT_MATCH",
+          "DOCUMENT_NOT_ACCEPTED",
+          "OFFICER_DETAILS",
+          "OTHER_DETAILS",
+          "OWNERSHIP_DETAILS",
+          "REGISTRATION_DETAILS"
+        ]
+      }
+    },
+    "request_id": "ff0be55d1d8c4ab28f7ee2efffd176f1"
+  }
+}
