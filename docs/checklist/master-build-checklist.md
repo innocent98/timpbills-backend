@@ -152,6 +152,14 @@ Plan: `docs/superpowers/plans/2026-12-10-savings-pockets.md` (PR #139, merged 20
   - [x] 82 tests incl. 7 on real Postgres; Opus review no blocker
   - [x] App screens: `innocent98/timpbills#17` (`feature/pocket-free-lock-app`), PR open, simulator pass on staging 2026-12-15
   - [x] Staging captures: 34, `docs/fe-integration-captures/pockets-lock-staging/` (2026-12-15)
+- [x] Pocket gaps closed 2026-12-15 (backend `feature/pocket-gaps-backend`, app `feature/pocket-gaps-app`, PRs open, not merged; SOP `docs/sop/2026-12-15-pocket-gaps.md`)
+  - [x] Ready push: 15 minute sweep, once per lock (break finished, lock day); migration `202612310001`
+  - [x] Shortfall takes unlocked pockets first, a locked pocket only as a last resort, says so on the row, History label and push
+  - [x] Break, cancel, break loop: one break request per pocket per 24 hours (`POCKET_BREAK_COOLDOWN`, `lock.break_available_at`)
+  - [x] Account deletion names the locked pocket (`POCKET_LOCKED_NOT_EMPTY`)
+  - [x] 37 new tests (7 on real Postgres), 23 local captures; Opus review no blocker
+  - [x] App: edit or clear the target date from the pocket screen, deletion screen line (app PR innocent98/timpbills#18, open, 2026-12-15)
+  - [ ] Staging captures of the gaps after the backend is deployed
 - [ ] P6 mobile screens (timpbills) (2026-12-14: not done; screens run on sample data and are hidden; no Home route)
 - [ ] P7 staging proof, captures, FE guide refresh, SOP
 - [ ] Production: release, then `POCKETS_ENABLED` on (Adebayo's word)

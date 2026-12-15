@@ -61,8 +61,10 @@ New codes: `POCKET_LOCKED`, `POCKET_LOCK_BREAKING`, `POCKET_LOCK_DATE_INVALID`, 
 - Support: `GET /admin/users/{id}/pockets` shows `lock_state`, `lock_until` and `lock_break_ready_at` for a customer who asks why money cannot move.
 
 ## Follow-ups
-- App screens (lock toggle and date picker, countdown, break flow, the terms line, locked error handling): separate app PR after the pockets polish PR merges.
-- No push when a break finishes or a lock day arrives (needs a marker column and an hourly sweep). The app shows it itself for now.
-- `cover_shortfall` takes the newest pocket first and ignores locks; taking unlocked pockets first would keep locks whole (rare, forced path).
-- Account deletion refuses a non zero balance, so a customer with a locked pocket must break the lock (48 hours) first; the deletion error copy may deserve a line about it.
-- Break notices: a break, cancel, break loop is limited by the 6 per minute route limit only; a per pocket notice window would stop it entirely.
+All closed by the pocket gaps pass, see `docs/sop/2026-12-15-pocket-gaps.md`:
+- App screens: shipped in `innocent98/timpbills#17`.
+- Push when a break finishes or the lock day arrives: a 15 minute sweep (gaps item 1).
+- `cover_shortfall` ignoring locks: unlocked pockets first, a locked pocket only as a last resort (gaps item 3).
+- Account deletion copy for a locked pocket: `POCKET_LOCKED_NOT_EMPTY` (gaps item 5).
+- Break, cancel, break loop: one break request per pocket per 24 hours (gaps item 4).
+- Edit or clear the target date from the pocket screen: app (gaps item 2).

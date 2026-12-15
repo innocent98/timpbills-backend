@@ -83,3 +83,9 @@ class SavingsPocket(Base, TimestampMixin):
     # Break in progress: when it was asked and when the money becomes movable.
     lock_break_requested_at = Column(DateTime(timezone=True), nullable=True)
     lock_break_effective_at = Column(DateTime(timezone=True), nullable=True)
+    # Pocket gaps (2026-12-15): when the "your money is ready" push for this lock
+    # was claimed (one push per lock; cleared when the pocket is locked again),
+    # and the earliest moment a new break may be asked after one was cancelled
+    # (24 hours after the cancelled request: stops a break, cancel, break loop).
+    lock_ready_notified_at = Column(DateTime(timezone=True), nullable=True)
+    lock_break_next_at = Column(DateTime(timezone=True), nullable=True)

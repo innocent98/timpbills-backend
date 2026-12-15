@@ -113,6 +113,12 @@ celery_app.conf.beat_schedule = {
         "task": "app.workers.tasks.pocket_tasks.check_pocket_ledger",
         "schedule": crontab(hour=4, minute=41),
     },
+    # Pocket lock: tell the customer once when a finished break or the lock day
+    # makes the money movable. Idempotent; does nothing while POCKETS_ENABLED is off.
+    "sweep-pocket-lock-ready-every-15min": {
+        "task": "app.workers.tasks.pocket_tasks.sweep_pocket_lock_ready",
+        "schedule": crontab(minute="*/15"),
+    },
     # Two-person approvals older than 24 h are marked expired (and audited).
     "expire-admin-approvals-hourly": {
         "task": "app.workers.tasks.admin_tasks.expire_admin_approvals",

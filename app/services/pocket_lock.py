@@ -23,6 +23,8 @@ LAGOS = ZoneInfo("Africa/Lagos")
 LOCK_MIN_DAYS = 7  # a lock must run at least a week
 LOCK_MAX_MONTHS = 24  # and at most two years
 LOCK_COOLING = timedelta(hours=48)
+BREAK_COOLDOWN = timedelta(hours=24)  # after a cancelled break, before the next request
+READY_PUSH_STALE = timedelta(hours=24)  # an older "ready" moment is marked, never pushed
 TARGET_DATE_MAX_YEARS = 10
 
 _ISO_DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")

@@ -276,6 +276,19 @@ Amounts are always positive; the kind gives the direction. An entry's `reference
 
 **Every route here needs only the normal access token. No PIN, no idempotency key.**
 
+Capture names: `lock NN` is `pockets-lock-local/captures/NN-*.json`, `gaps NN` is `pockets-gaps-local/captures/NN-*.json` (pocket gaps, 2026-12-15).
+
+### Rules to read from the list (nothing hardcoded)
+
+`GET /pockets` carries, besides `lock_rules` (`min_days` 7, `max_months` 24, `cooling_hours` 48), two new keys (`gaps/19`):
+
+```json
+"lock_rules": { "min_days": 7, "max_months": 24, "cooling_hours": 48, "break_cooldown_hours": 24 },
+"target_date_rules": { "min_days": 1, "max_years": 10 }
+```
+
+Use `target_date_rules` for the target date picker: the earliest day is today plus `min_days`, the latest is today plus `max_years` years (Nigeria time). Editing or clearing the target date never changes the lock.
+
 ### The `lock` object (on every pocket, always present)
 
 ```json
@@ -288,12 +301,13 @@ Amounts are always positive; the kind gives the direction. An entry's `reference
     "state": "breaking",
     "until": "2027-02-13",
     "break_requested_at": "2026-12-15T08:50:58.916274+00:00",
-    "break_ready_at": "2026-12-17T08:50:58.916274+00:00"
+    "break_ready_at": "2026-12-17T08:50:58.916274+00:00",
+    "break_available_at": null
   }
 }
 ```
 
-(Trimmed from `lock/13-break-lock.json`, a pocket being broken.)
+(Trimmed from `lock/13-break-lock.json`, a pocket being broken. **`break_available_at` is new** (pocket gaps, 2026-12-15) and is on every pocket; the `lock/` captures from the first release do not have it, the `gaps/` captures do.)
 
 | `lock.state` | Meaning | `until` | `break_requested_at`, `break_ready_at` | What the app shows |
 |---|---|---|---|---|
@@ -301,6 +315,7 @@ Amounts are always positive; the kind gives the direction. An entry's `reference
 | `locked` | Money cannot move back or be deleted | the lock day | `null`, `null` | Lock badge, "Locked until {until}", a "Break lock" action |
 | `breaking` | Still locked; a break is cooling down | the lock day | both set (UTC, ISO) | "Ready on {break_ready_at, shown in the phone's time}", a "Cancel break" action |
 
+- **`break_available_at`** is `null` unless a break was cancelled in the last 24 hours and the pocket is `locked`. Then it is the first moment a new break may be asked (`gaps/05`, `"2026-12-16T11:43:36.140998+00:00"`). Show "You can break this lock again on {date and time}" and disable "Break lock" until then. See "Cancel the break".
 - `until` and `target_date` are **calendar days** (`YYYY-MM-DD`, Nigeria time). Show them as dates, never as times. `break_*` are timestamps with offset.
 - **`until` and `break_*` are `null` whenever `state` is `none`**, even if the pocket was locked before. Do not remember an old date.
 - The lock day itself is open: money can be moved back **on** the day `until` (from 00:00 Nigeria time).
@@ -391,6 +406,20 @@ No body. The pocket comes back with `lock.state` `breaking` (`lock/13`, shown ab
 
 No body. The pocket comes back `locked` again with the break fields `null` (`lock/17`). Asking to break again later starts a **fresh 48 hours** (`lock/19`): cancelling and re-asking never saves time.
 
+- **One break request per pocket per 24 hours (new).** After a cancel, asking again before 24 hours have passed **since the cancelled request** is 409 `POCKET_BREAK_COOLDOWN` (`gaps/06`, nothing changes, no push):
+
+```json
+{
+  "success": false, "data": null,
+  "error": {
+    "code": "POCKET_BREAK_COOLDOWN",
+    "message": "You cancelled a break on this pocket a short while ago. You can start a new one from 16 December 2026 at 12:43 pm.",
+    "details": null
+  }
+}
+```
+
+  The same moment is `lock.break_available_at` on the pocket after the cancel (`gaps/05`), so the app can show it and disable the button without trying. Once it has passed the request is a normal 200 and the field is `null` again (`gaps/07`). Cancelling late (24 hours or more after the request) leaves no hold. The hold is per pocket and never delays the lock day or a finished break. **UX consequence to surface:** when the customer cancels a break, tell them they can ask again after 24 hours.
 - 409 `POCKET_BREAK_NOT_PENDING` when no break is running (`lock/18`) **or when it already finished** (`lock/20`, the response is the same, the money can already be moved).
 
 ### After the wait, or after the lock day
@@ -422,9 +451,20 @@ Once `break_ready_at` or `until` has come, the pocket is `none` and moving back 
 
 With pockets switched off the lock is **not enforced**, so turning the feature off never strands money (`lock/42`: a pocket that was locked, moved back with the flag off). Setting a lock is 403 `FEATURE_DISABLED` (`lock/41`). Another customer's pocket is 404 `POCKET_NOT_FOUND` on all three lock routes (`lock/38`, `lock/39`).
 
-### Push
+### Push and inbox
 
-One push when a break starts (a security category notice, so a break the customer did not start is seen): title "Lock break started", body "Your {name} pocket will be ready on {date and time}. There is no charge. You can cancel the break in the app until then." Verified by tests (`tests/services/test_pocket_lock.py`), not captured (push delivery needs a device). There is **no push when the wait ends or the lock day arrives** in this release: the app should show it itself (pull to refresh, local notification at `break_ready_at` if the app wants one).
+All go to the notification inbox as well as push (`GET /notifications`), and are written to `notification_logs`.
+
+| Event (`type` in the inbox) | When | Title | Body | Category |
+|---|---|---|---|---|
+| `pocket_lock_break_started` | a break starts | Lock break started | Your {name} pocket will be ready on {date and time}. There is no charge. You can cancel the break in the app until then. | security (never switched off) |
+| `pocket_lock_ready` (new) | a break has finished | Your pocket is ready | The lock break on your {name} pocket is done. You can move the money back to your balance now. (`gaps/12`) | transaction alerts (the customer's preference applies) |
+| `pocket_lock_ready` (new) | the lock day has arrived | Your lock has ended | The lock on your {name} pocket has ended. You can move the money back to your balance now. (`gaps/14`) | transaction alerts |
+| `pocket_shortfall_lock_lifted` (new) | a forced shortfall had to use a locked pocket | Money moved from your pockets | We moved ₦25,000 from your pockets back to your balance to cover a balance correction. This included locked money in Rent, so the lock is lifted for the amount we moved. (`gaps/22`) | transaction alerts |
+
+- **One "ready" push per lock.** A sweep runs every 15 minutes, so it arrives up to about 15 minutes after the moment (the money is movable from the moment itself: the server decides, not the push). A second sweep sends nothing (`gaps/13`). A pocket that is empty, an old moment (more than 24 hours back) and an account on hold are marked and not pushed. Locking the pocket again earns a new push.
+- The app should still refresh the pocket when it opens or when a countdown ends: the push can be switched off or delayed.
+- The inbox row has no `reference` or `destination`: open the Pockets list.
 
 ## Errors
 
@@ -454,6 +494,108 @@ Every row is captured (file in the last column; `lock NN` means `pockets-lock-lo
 | 409 | `POCKET_ALREADY_LOCKED` | This pocket is already locked. | lock a pocket that is locked (another date) or being broken | refresh the pocket | lock 27 |
 | 409 | `POCKET_NOT_LOCKED` | This pocket is not locked. | break a pocket with no lock (or whose lock ended) | refresh the pocket | lock 23 |
 | 409 | `POCKET_BREAK_NOT_PENDING` | There is no lock break to cancel. | cancel when no break is running (or it already finished) | refresh the pocket | lock 18, 20 |
+| 409 | `POCKET_BREAK_COOLDOWN` | You cancelled a break on this pocket a short while ago. You can start a new one from 16 December 2026 at 12:43 pm. | break asked within 24 hours of a cancelled break | show the message; the pocket's `lock.break_available_at` has the same moment | gaps 06 |
+| 409 | `POCKET_CLOSED` | This pocket has been deleted. | any call on a deleted pocket | back to the list | 30 |
+| 409 | `POCKET_LIMIT_REACHED` | You can have up to 10 pockets. | create at the limit | show message | 33 |
+| 409 | `POCKET_KEY_REUSED` | This request was already used for a different move. | same key, different move | new key, retry | 11 |
+| 409 | `TX_IN_FLIGHT` | (not captured; tested) | another money move for this user is running | retry after a few seconds | |
+| 422 | `POCKET_AMOUNT_ABOVE_BALANCE` | That is more than this pocket holds. | move back more than the pocket holds | inline | 21 |
+| 422 | `POCKET_EMPTY` | There is no money in this pocket. | move back from an empty pocket | disable "Move back" when `balance` is 0 | 23 |
+| 423 | `ACCOUNT_RESTRICTED` | (not captured; tested) | suspended or closed account | the app's existing restricted screen | |
+| 426 | `APP_UPDATE_REQUIRED` | Please update Timpbills to continue. | build below the minimum | the existing update prompt | 46 |
+| 503 | `SERVICE_UNAVAILABLE` | (not captured) | lock service down | retry later | |
+
+The 402 code is the app's existing `INSUFFICIENT_BALANCE`, with pocket copy.
+
+## Field traps
+
+1. **`balance` is the whole account, including pocket money.** After saving ₦5,000, `GET /wallet` still says `balance` `50000.00`. Showing `balance` as spendable would offer money the customer cannot spend; every send would then fail with 402. Spendable is `available_balance`.
+2. **Three different "available" values can be on screen.** They all mean the same thing: what the customer can spend now. Use the newest one you have: a move answer's `data.available_balance`, then the list's or detail's, then `GET /wallet`'s.
+3. **`moved` vs `moved_to_balance`.** Deposit and move back say `moved`; delete says `moved_to_balance`.
+4. **`transaction` can be `null`** on delete (empty pocket). It is never null on a deposit or move back.
+5. **`goal_reached` means "reached at least once", not "at target now".** After the money moves back, `balance` is `0.00` and `progress_percent` is 0, but `goal_reached` stays `true` (`44-flag-off-withdraw.json`). Use `progress_percent` for the bar and `goal_reached` only for a badge, if at all.
+6. **`goal_reached_at` is `null` until reached.** It is present but null, never absent.
+7. **`amount_on_hold` only counts holds the customer was told about.** Compliance can place a hold the customer is never told about. It never appears in `amount_on_hold` or in any `available_balance` the app gets (`38-silent-hold-wallet.json`: a ₦15,000 silent hold, `available_balance` still `20000.00`). This is deliberate. Never compute `balance - amount_on_hold - pockets_total` yourself; show the backend's `available_balance`.
+
+## Holds
+
+A hold the customer was told about lowers `available_balance`, and pockets cannot take that money (`25-wallet-with-hold.json`: balance ₦50,000, on hold ₦44,000, saved ₦3,500, available ₦2,500). Adding ₦3,000 then gives 402 (`26`); adding ₦2,500 works (`27`). Moving money back always works under a hold (`28`).
+
+## Shortfall (rare; cannot be triggered from the app)
+
+If a debit the backend cannot refuse (money Anchor already moved) lowers the account below what is saved, the backend moves the gap back out of the pockets. **Order (changed 2026-12-15): unlocked pockets first (newest first), then a pocket with a break running, then a locked pocket, so a payment never fails for lack of funds and a lock gives way only as a last resort.** When a locked pocket is used:
+
+- the **lock stays on whatever is left** of that pocket (`lock` unchanged, `gaps/20`); only the amount taken is out of the lock. A pocket drained to zero keeps its lock date, so a later deposit is locked again;
+- the History row is titled **"Moved from Rent, lock lifted"** and its `meta` says so in plain words (`gaps/21`): `"note": "Moved from your locked Rent pocket to cover a balance correction. The lock is lifted for this amount."`, `"lock_lifted": true`;
+- the customer gets one push in place of the plain one (`pocket_shortfall_lock_lifted` above, `gaps/22`); a shortfall that stays inside unlocked pockets sends the plain "We moved ₦9,000 ..." push and the row is titled "Moved from Trip".
+
+The FE shows the History `label` as it is. **Captured live except the trigger**: the forced debit was a script call to the wallet service (the app cannot cause one); everything after it is a real API answer (`gaps/18` to `gaps/22`). With the flag off locks are not in the way and the old order (newest first) applies.
+
+## Deleting the account with money in a locked pocket
+
+`DELETE /api/v1/users/me` and the public `POST /api/v1/account/deletion-request` already refused a non empty balance (409 `WALLET_NOT_EMPTY`: "Withdraw your wallet balance before deleting your account."). **New:** when part of that balance is in a pocket whose lock is in force, the code is 409 **`POCKET_LOCKED_NOT_EMPTY`** and the message names the pocket and what to do (`gaps/23`):
+
+```json
+{
+  "success": false, "data": null,
+  "error": {
+    "code": "POCKET_LOCKED_NOT_EMPTY",
+    "message": "Your Rent pocket is locked until 14 April 2027 and still holds money. Break the lock (it takes 48 hours, at no charge) or wait for the lock day, then move your money out of your account before deleting it.",
+    "details": null
+  }
+}
+```
+
+Show the `message` as it is (the delete screen already does; an unknown 409 code must fall back to the message). Variants (from the service, tests only): a pocket whose break is running says "Your Rent pocket still holds money. Its lock break will be done on 17 December 2026 at 10:00 am. After that, move your money out of your account before deleting it."; several pockets are named together ("Your Rent and Car pockets are locked and still hold money. Break each lock ..."). A lock that has ended, or pockets switched off, gives the plain `WALLET_NOT_EMPTY`. The delete screen also carries a standing line about it (app PR).
+
+## Flag off
+
+With pockets switched off the lock is **not enforced**, so turning the feature off never strands money (`lock/42`: a pocket that was locked, moved back with the flag off). Setting a lock is 403 `FEATURE_DISABLED` (`lock/41`). Another customer's pocket is 404 `POCKET_NOT_FOUND` on all three lock routes (`lock/38`, `lock/39`).
+
+### Push and inbox
+
+All go to the notification inbox as well as push (`GET /notifications`), and are written to `notification_logs`.
+
+| Event (`type` in the inbox) | When | Title | Body | Category |
+|---|---|---|---|---|
+| `pocket_lock_break_started` | a break starts | Lock break started | Your {name} pocket will be ready on {date and time}. There is no charge. You can cancel the break in the app until then. | security (never switched off) |
+| `pocket_lock_ready` (new) | a break has finished | Your pocket is ready | The lock break on your {name} pocket is done. You can move the money back to your balance now. (`gaps/12`) | transaction alerts (the customer's preference applies) |
+| `pocket_lock_ready` (new) | the lock day has arrived | Your lock has ended | The lock on your {name} pocket has ended. You can move the money back to your balance now. (`gaps/14`) | transaction alerts |
+| `pocket_shortfall_lock_lifted` (new) | a forced shortfall had to use a locked pocket | Money moved from your pockets | We moved ₦25,000 from your pockets back to your balance to cover a balance correction. This included locked money in Rent, so the lock is lifted for the amount we moved. (`gaps/22`) | transaction alerts |
+
+- **One "ready" push per lock.** A sweep runs every 15 minutes, so it arrives up to about 15 minutes after the moment (the money is movable from the moment itself: the server decides, not the push). A second sweep sends nothing (`gaps/13`). A pocket that is empty, an old moment (more than 24 hours back) and an account on hold are marked and not pushed. Locking the pocket again earns a new push.
+- The app should still refresh the pocket when it opens or when a countdown ends: the push can be switched off or delayed.
+- The inbox row has no `reference` or `destination`: open the Pockets list.
+
+## Errors
+
+Every row is captured (file in the last column; `lock NN` means `pockets-lock-local/captures/NN-*.json`) except where marked.
+
+| Status | `code` | `message` (verbatim) | When | FE action | Capture |
+|---|---|---|---|---|---|
+| 400 | `POCKET_NAME_INVALID` | Give your pocket a name of 2 to 30 characters. | create, edit | inline on name | 04 |
+| 400 | `POCKET_TARGET_TOO_LOW` | Your target must be at least ₦1,000. | create, edit | inline on target | 05, 16 |
+| 400 | `POCKET_TARGET_TOO_HIGH` | (not captured; from the service) | target above ₦100,000,000 | inline on target | |
+| 400 | `POCKET_TARGET_INVALID` | (not captured) | not a number, or more than 2 decimals | inline | |
+| 400 | `POCKET_COLOUR_INVALID` | Choose one of the pocket colours. | unknown colour | should not happen with a picker | 06 |
+| 400 | `POCKET_AMOUNT_TOO_LOW` | Add at least ₦100 at a time. | deposit below `min_deposit` | inline | 12 |
+| 400 | `POCKET_AMOUNT_INVALID` | (not captured) | not a number, ≤ 0, or more than 2 decimals | inline | |
+| 400 | `IDEMPOTENCY_KEY_REQUIRED` | Idempotency-Key header required for this endpoint | header missing | app bug | 07 |
+| 401 | `PIN_TOKEN_REQUIRED` | Missing X-Pin-Token | deposit without PIN token | ask for the PIN | 08 |
+| 402 | `INSUFFICIENT_BALANCE` | Your balance is not enough to add this amount. | deposit above available | show message; keep the sheet open | 13, 26 |
+| 403 | `FEATURE_DISABLED` | Pockets are not available right now. | create, edit or deposit with the feature off | refresh the list (`enabled` false) | 42, 43 |
+| 403 | `POCKETS_NOT_AVAILABLE` | (not captured; tested) | Paystack wallet | hide the entry point (`pockets_enabled` false) | |
+| 404 | `POCKET_NOT_FOUND` | We could not find that pocket. | wrong id, or another user's pocket | back to the list | 31 |
+| 400 | `POCKET_LOCK_DATE_INVALID` | Choose a lock date from the calendar. | `lock_until` or `until` missing or not `YYYY-MM-DD` | inline on the date | lock 05, 28, 29 |
+| 400 | `POCKET_LOCK_TOO_SOON` | Choose a lock date at least 7 days from today. | lock day under 7 days away | inline on the date | lock 03, 30 |
+| 400 | `POCKET_LOCK_TOO_FAR` | Choose a lock date within 24 months from today. | lock day more than 24 months away | inline on the date | lock 04 |
+| 400 | `POCKET_TARGET_DATE_INVALID` | Choose a target date in the future, within 10 years. | target day today or earlier, over 10 years, or not a date | inline on the date | lock 06, 37 |
+| 409 | `POCKET_LOCKED` | This pocket is locked until 13 February 2027. The money is still yours. To use it sooner, break the lock and it will be ready 48 hours later, at no charge. | move back or delete (with money in it) while locked | show the message; offer "Break lock" | lock 08, 09, 10 |
+| 409 | `POCKET_LOCK_BREAKING` | You are breaking this lock. The money will be ready on 17 December 2026 at 9:50 am. You can cancel the break until then. | move back or delete while a break is running | show the message; offer "Cancel break" | lock 15, 16 |
+| 409 | `POCKET_ALREADY_LOCKED` | This pocket is already locked. | lock a pocket that is locked (another date) or being broken | refresh the pocket | lock 27 |
+| 409 | `POCKET_NOT_LOCKED` | This pocket is not locked. | break a pocket with no lock (or whose lock ended) | refresh the pocket | lock 23 |
+| 409 | `POCKET_BREAK_NOT_PENDING` | There is no lock break to cancel. | cancel when no break is running (or it already finished) | refresh the pocket | lock 18, 20 |
+| 409 | `POCKET_BREAK_COOLDOWN` | You cancelled a break on this pocket a short while ago. You can start a new one from 16 December 2026 at 12:43 pm. | break asked within 24 hours of a cancelled break | show the message; the pocket's `lock.break_available_at` has the same moment | gaps 06 |
 | 409 | `POCKET_CLOSED` | This pocket has been deleted. | any call on a deleted pocket | back to the list | 30 |
 | 409 | `POCKET_LIMIT_REACHED` | You can have up to 10 pockets. | create at the limit | show message | 33 |
 | 409 | `POCKET_KEY_REUSED` | This request was already used for a different move. | same key, different move | new key, retry | 11 |
@@ -694,5 +836,15 @@ Captured in `captures-admin/` by `capture_admin.py`, with real password and TOTP
 | Free lock on staging: create with lock and target date and its bad dates, deposit, withdraw (part and all) and delete refused, detail, list, break, second break, refused while breaking, cancel, cancel again 409, break again, lock an existing pocket, same date again, other date 409, bad dates, target date set, renamed, cleared, invalid, unknown pocket 404, delete of an empty locked pocket 200 | verified live on staging | `pockets-lock-staging/captures/01` to `34` |
 | Staging: 48 hour break finishing, lock day passing, flag off | **not exercised on staging** (needs a clock move or the flag off), shapes from the local run | lock 20 to 22, 31 to 33, 40 to 42 |
 | Staging: someone else's pocket 404 | not exercised on staging (one test user), shape from the local run | lock 38, 39 |
+| **Pocket gaps (2026-12-15), local run, `pockets-gaps-local/captures/` (23 captures, script `capture_pocket_gaps.py`)** | | |
+| Break, cancel, `break_available_at` on the pocket, break again 409 `POCKET_BREAK_COOLDOWN`, then 200 once the hold has passed | verified live; the passing of the hold was **simulated** by editing the stored time | gaps 03 to 08 |
+| "Ready" push after a finished break and on the lock day, once only (inbox rows, `notification_logs` rows `sent`) | verified live end to end except: the clock was moved by editing stored times and the sweep was **run as a function call** (eager Celery, fake push client) instead of by the beat schedule | gaps 11 to 14, `notification-logs.json` |
+| Shortfall: unlocked pockets first, locked pocket only as last resort, History label and note, push | verified live except the **forced debit, which was a script call** (the app cannot trigger one) | gaps 18 to 22 |
+| Account deletion refused with the locked pocket named | verified live (`DELETE /users/me`) | gaps 23 |
+| Public `POST /account/deletion-request` with a locked pocket | tests only (needs the customer's password) | `tests/api/test_account_deletion_endpoints.py` |
+| Deletion message for a running break and for several pockets | tests only | `tests/services/test_pocket_gaps.py` |
+| Delivery of the push to a device; the beat schedule firing the sweep on a worker | **not exercised** (no device, no worker in the local run) | |
+| Shortfall against locks, break loop and the sweep claim under real row locks | tests on real Postgres | `tests/pg/test_pocket_gaps_concurrency.py` (7) |
+| `target_date_rules` and `lock_rules.break_cooldown_hours` on the list | verified live | gaps 19 |
 
 On staging one small locked pocket (100 naira of sandbox money, `Lock check`) is left on the test user, because a locked pocket that holds money cannot be removed before its break ends.

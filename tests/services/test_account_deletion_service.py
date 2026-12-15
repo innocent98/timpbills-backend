@@ -135,3 +135,55 @@ async def test_request_deletion_on_already_anonymized_user_raises(db_session):
     svc = AccountDeletionService(db=db_session, token_store=_FakeTokenStore())
     with pytest.raises(ValueError, match="ALREADY_ANONYMIZED"):
         await svc.request_deletion(user=u)
+
+
+def _locked_pocket(db, user, *, name="Rent", balance="500.00", lock_until=None):
+
+    from app.db.models.savings_pocket import SavingsPocket
+
+    pocket = SavingsPocket(
+        user_id=user.id,
+        name=name,
+        target_amount=Decimal("10000"),
+        colour="green",
+        balance=Decimal(balance),
+        lock_until=lock_until or (datetime.now(UTC) + timedelta(days=30)).date(),
+    )
+    db.add(pocket)
+    db.commit()
+    return pocket
+
+
+@pytest.mark.asyncio
+async def test_deletion_names_the_locked_pocket_and_what_to_do(db_session, monkeypatch):
+    from app.core.config import settings
+    from app.services.account_deletion_service import PocketLockedNotEmpty
+
+    monkeypatch.setattr(settings, "POCKETS_ENABLED", True)
+    u = _user(db_session, balance="1500.00")
+    _locked_pocket(db_session, u, lock_until=(datetime.now(UTC) + timedelta(days=400)).date())
+    svc = AccountDeletionService(db=db_session, token_store=_FakeTokenStore())
+    with pytest.raises(PocketLockedNotEmpty) as exc:
+        await svc.request_deletion(user=u)
+    assert str(exc.value) == "POCKET_LOCKED_NOT_EMPTY"
+    assert exc.value.message.startswith("Your Rent pocket is locked until ")
+    assert "Break the lock" in exc.value.message and "move your money out" in exc.value.message
+    db_session.refresh(u)
+    assert u.deleted_at is None  # nothing changed
+
+
+@pytest.mark.asyncio
+async def test_deletion_keeps_the_plain_refusal_when_no_lock_is_in_force(db_session, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "POCKETS_ENABLED", True)
+    u = _user(db_session, balance="1500.00")
+    _locked_pocket(db_session, u, lock_until=(datetime.now(UTC) - timedelta(days=1)).date())
+    svc = AccountDeletionService(db=db_session, token_store=_FakeTokenStore())
+    with pytest.raises(ValueError, match="WALLET_NOT_EMPTY"):
+        await svc.request_deletion(user=u)
+    # With the flag off no lock is enforced, so the plain words apply too.
+    monkeypatch.setattr(settings, "POCKETS_ENABLED", False)
+    _locked_pocket(db_session, u, name="Car")
+    with pytest.raises(ValueError, match="WALLET_NOT_EMPTY"):
+        await svc.request_deletion(user=u)

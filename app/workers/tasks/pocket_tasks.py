@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from app.core.logger import log
 from app.db.session import SessionLocal
 from app.services.pocket_ledger_check import find_mismatches
+from app.services.pocket_lock_sweep import sweep_lock_ready
 from app.workers.celery_app import celery_app
 from app.workers.tasks.aml_tasks import ops_alert
 
@@ -44,5 +45,17 @@ def check_pocket_ledger_task() -> int:
     db = SessionLocal()
     try:
         return check_pocket_ledger(db)
+    finally:
+        db.close()
+
+
+@celery_app.task(name="app.workers.tasks.pocket_tasks.sweep_pocket_lock_ready")
+def sweep_pocket_lock_ready_task() -> dict:
+    """Every 15 minutes: tell customers once when a locked pocket's money is
+    movable (a finished break, or the lock day). Idempotent; does nothing while
+    ``POCKETS_ENABLED`` is off."""
+    db = SessionLocal()
+    try:
+        return sweep_lock_ready(db)
     finally:
         db.close()
