@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/businesses/6962443e-8d85-477e-b627-83f0c266453e/officers/3abf7f2d-d943-4b32-8412-60a75e9ed5fd",
+    "body": {
+      "title": "CEO"
+    }
+  },
+  "status": 409,
+  "response": {
+    "success": false,
+    "data": null,
+    "error": {
+      "code": "BUSINESS_NOT_EDITABLE",
+      "message": "This business cannot be changed right now.",
+      "details": {
+        "current_status": "kyb_submitted"
+      }
+    },
+    "request_id": "8216094904a24e85a74f5eabf0e72077"
+  }
+}

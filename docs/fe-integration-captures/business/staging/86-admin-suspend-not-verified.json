@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/businesses/6962443e-8d85-477e-b627-83f0c266453e/suspend",
+    "as": "compliance",
+    "body": {
+      "reason_code": "compliance_review",
+      "note": "B10 staging proof"
+    }
+  },
+  "status": 422,
+  "response": {
+    "success": false,
+    "data": null,
+    "error": {
+      "code": "REASON_UNKNOWN",
+      "message": "Pick a reason from the list.",
+      "details": {
+        "allowed": [
+          "fraud_suspected",
+          "aml_alert",
+          "mule_activity",
+          "account_takeover",
+          "sanctions_match",
+          "law_enforcement_request",
+          "anchor_request",
+          "kyc_failure",
+          "customer_request",
+          "other"
+        ]
+      }
+    },
+    "request_id": "e366d19fc4cb4e1e9bc8a1e51705e20f"
+  }
+}

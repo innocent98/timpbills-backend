@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/businesses/6962443e-8d85-477e-b627-83f0c266453e/risk-rating",
+    "as": "compliance",
+    "body": {
+      "rating": "medium",
+      "reason": "B10 staging proof, same rating"
+    }
+  },
+  "status": 409,
+  "response": {
+    "success": false,
+    "data": null,
+    "error": {
+      "code": "RISK_RATING_UNCHANGED",
+      "message": "The rating is already set to that value.",
+      "details": null
+    },
+    "request_id": "2a2f3ebbc2f548e58690b79e6e86f94c"
+  }
+}

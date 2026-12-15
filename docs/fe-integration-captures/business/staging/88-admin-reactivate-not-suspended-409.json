@@ -1,0 +1,21 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/businesses/6962443e-8d85-477e-b627-83f0c266453e/reactivate",
+    "as": "compliance",
+    "body": {
+      "note": "B10 staging proof"
+    }
+  },
+  "status": 409,
+  "response": {
+    "success": false,
+    "data": null,
+    "error": {
+      "code": "BUSINESS_NOT_SUSPENDED",
+      "message": "Compliance is not holding this business.",
+      "details": null
+    },
+    "request_id": "c1e7d7080e0d45948fb177ad7eca9d23"
+  }
+}

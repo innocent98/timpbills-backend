@@ -1,0 +1,149 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/businesses/me"
+  },
+  "status": 200,
+  "response": {
+    "success": true,
+    "data": {
+      "business": {
+        "id": "6962443e-8d85-477e-b627-83f0c266453e",
+        "status": "kyb_submitted",
+        "legal_name": "Placeholder Staging Traders Two",
+        "trading_name": "Placeholder Traders",
+        "registration_type": "Business_Name",
+        "registration_number": "BN1234567",
+        "date_of_registration": "2020-01-15",
+        "industry": "commerce_physical_goods",
+        "description": "Sells household goods in Ikeja",
+        "website": null,
+        "email_general": "hello@placeholder.example",
+        "email_support": "help@placeholder.example",
+        "email_dispute": "disputes@placeholder.example",
+        "phone": "<phone>",
+        "registered_address": {
+          "city": "Ikeja",
+          "state": "Lagos",
+          "country": "NG",
+          "postal_code": null,
+          "address_line1": "1 Placeholder Road",
+          "address_line2": null
+        },
+        "operating_address": {
+          "city": "Ikeja",
+          "state": "Lagos",
+          "country": "NG",
+          "postal_code": null,
+          "address_line1": "1 Placeholder Road",
+          "address_line2": null
+        },
+        "expected_monthly_volume": "under_1m",
+        "officers": [
+          {
+            "id": "3abf7f2d-d943-4b32-8412-60a75e9ed5fd",
+            "is_self": true,
+            "is_director": true,
+            "is_owner": true,
+            "first_name": "<first_name>",
+            "middle_name": null,
+            "last_name": "<last_name>",
+            "date_of_birth": "<date_of_birth>",
+            "nationality": "NG",
+            "title": "CEO",
+            "email": "<email>",
+            "phone": "<phone>",
+            "address": {
+              "city": "Ikeja",
+              "state": "Lagos",
+              "country": "NG",
+              "postal_code": null,
+              "address_line1": "1 Placeholder Road",
+              "address_line2": null
+            },
+            "percentage_owned": "100.00",
+            "bvn": "<bvn>",
+            "id_type": "PASSPORT",
+            "id_number": "****0077",
+            "nin": null,
+            "details_status": "ok"
+          }
+        ],
+        "documents": [
+          {
+            "id": "48c6a41e-a2de-4c24-b463-465430c3e033",
+            "doc_type": "BN_NUMBER",
+            "status": "sent",
+            "text_value": "BN1234567",
+            "mime": null,
+            "size_bytes": null,
+            "uploaded_at": "2026-12-15T15:45:01.743433+00:00"
+          },
+          {
+            "id": "2e9e054c-4e7b-49ac-bd8e-ce44a6bdc729",
+            "doc_type": "CERTIFICATE_OF_BUSINESS_NAME",
+            "status": "sent",
+            "text_value": null,
+            "mime": "application/pdf",
+            "size_bytes": 45,
+            "uploaded_at": "2026-12-15T15:45:02.487601+00:00"
+          },
+          {
+            "id": "e088d61e-cfa3-40b8-91c1-05be374aa5c7",
+            "doc_type": "FORM_CAC_BN_1",
+            "status": "sent",
+            "text_value": null,
+            "mime": "application/pdf",
+            "size_bytes": 45,
+            "uploaded_at": "2026-12-15T15:45:02.951981+00:00"
+          },
+          {
+            "id": "5b9cce22-6d00-4a8e-94f2-90a1447eecc8",
+            "doc_type": "TIN",
+            "status": "uploaded",
+            "text_value": "****5678",
+            "mime": null,
+            "size_bytes": null,
+            "uploaded_at": "2026-12-14T23:06:12.840297+00:00"
+          },
+          {
+            "id": "4f18ff5e-a569-42fc-b0d4-cb98d40b0bf3",
+            "doc_type": "PROOF_OF_ADDRESS",
+            "status": "sent",
+            "text_value": null,
+            "mime": "application/pdf",
+            "size_bytes": 45,
+            "uploaded_at": "2026-12-15T15:45:03.325188+00:00"
+          }
+        ],
+        "required_documents": [
+          "CERTIFICATE_OF_BUSINESS_NAME",
+          "BN_NUMBER",
+          "FORM_CAC_BN_1",
+          "PROOF_OF_ADDRESS"
+        ],
+        "officer_titles": [
+          "CEO",
+          "COO",
+          "CFO",
+          "President",
+          "CIO",
+          "VP",
+          "Treasurer",
+          "Controller",
+          "Manager",
+          "Partner",
+          "Member"
+        ],
+        "missing": [],
+        "review_reasons": [],
+        "can_edit": false,
+        "can_submit": false,
+        "created_at": "2026-12-14T22:40:23.596957+00:00",
+        "updated_at": "2026-12-15T16:00:13.523914+00:00"
+      }
+    },
+    "error": null,
+    "request_id": "d1fc3c4131d84f1bb81d1c4f5f68e0b3"
+  }
+}

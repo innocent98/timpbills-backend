@@ -1,0 +1,467 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/businesses/6962443e-8d85-477e-b627-83f0c266453e",
+    "as": "compliance"
+  },
+  "status": 200,
+  "response": {
+    "success": true,
+    "data": {
+      "id": "6962443e-8d85-477e-b627-83f0c266453e",
+      "status": "in_review",
+      "owner_user_id": "f38e28a8-ccbe-4b7d-be4e-bdfc4808143c",
+      "legal_name": "Placeholder Staging Traders",
+      "trading_name": "Placeholder Traders",
+      "registration_type": "Business_Name",
+      "registration_number": "BN1234567",
+      "date_of_registration": "2020-01-15",
+      "industry": "commerce_physical_goods",
+      "description": "Sells household goods in Ikeja",
+      "website": null,
+      "email_general": "hello@placeholder.example",
+      "email_support": "help@placeholder.example",
+      "email_dispute": "disputes@placeholder.example",
+      "phone": "<phone>",
+      "registered_address": {
+        "city": "Ikeja",
+        "state": "Lagos",
+        "country": "NG",
+        "postal_code": null,
+        "address_line1": "1 Placeholder Road",
+        "address_line2": null
+      },
+      "operating_address": {
+        "city": "Ikeja",
+        "state": "Lagos",
+        "country": "NG",
+        "postal_code": null,
+        "address_line1": "1 Placeholder Road",
+        "address_line2": null
+      },
+      "has_tin": true,
+      "expected_monthly_volume": "under_1m",
+      "risk_rating": "medium",
+      "verified_at": null,
+      "next_review_at": null,
+      "created_at": "2026-12-14T22:40:23.596957+00:00",
+      "updated_at": "2026-12-15T12:53:32.885894+00:00",
+      "review": {
+        "submitted_at": "2026-12-15T12:52:56.381862+00:00",
+        "review_started_at": "2026-12-15T12:52:56.381862+00:00",
+        "review_due_at": "2026-12-18T12:52:56.381862+00:00",
+        "overdue": false,
+        "periodic_review_due": false,
+        "claimed_by": {
+          "admin_id": "85f07e04-28ef-4fa4-9b92-befb74a1da64",
+          "email": "<email>"
+        },
+        "approved": {
+          "at": "2026-12-15T12:53:32.257218+00:00",
+          "by": {
+            "admin_id": "85f07e04-28ef-4fa4-9b92-befb74a1da64",
+            "email": "<email>"
+          }
+        },
+        "customer_reasons": []
+      },
+      "anchor": {
+        "customer_id": null,
+        "kyb_status": null,
+        "kyb_checked_at": null,
+        "send_in_progress": false,
+        "send_started_at": null,
+        "create_unknown": false
+      },
+      "officers": [
+        {
+          "id": "3abf7f2d-d943-4b32-8412-60a75e9ed5fd",
+          "user_id": "f38e28a8-ccbe-4b7d-be4e-bdfc4808143c",
+          "is_business_owner_user": true,
+          "is_director": true,
+          "is_owner": true,
+          "first_name": "<first_name>",
+          "middle_name": null,
+          "last_name": "<last_name>",
+          "maiden_name": null,
+          "date_of_birth": "<date_of_birth>",
+          "nationality": "NG",
+          "title": "CEO",
+          "email": "<email>",
+          "phone": "<phone>",
+          "address": {
+            "city": "Ikeja",
+            "state": "Lagos",
+            "country": "NG",
+            "postal_code": null,
+            "address_line1": "1 Placeholder Road",
+            "address_line2": null
+          },
+          "percentage_owned": "100.00",
+          "bvn": "<bvn>",
+          "id_type": "PASSPORT",
+          "id_number": "****0077",
+          "nin": null,
+          "anchor_officer_ids": {
+            "director": null,
+            "owner": null
+          },
+          "identity_check": "not_run",
+          "screening": "clear",
+          "is_pep": false
+        }
+      ],
+      "documents": [
+        {
+          "id": "48c6a41e-a2de-4c24-b463-465430c3e033",
+          "officer_id": null,
+          "doc_type": "BN_NUMBER",
+          "status": "uploaded",
+          "text_value": "BN1234567",
+          "has_file": false,
+          "mime": null,
+          "size_bytes": null,
+          "sha256": null,
+          "anchor_document_id": null,
+          "superseded": false,
+          "uploaded_at": "2026-12-14T22:41:44.898925+00:00"
+        },
+        {
+          "id": "2e9e054c-4e7b-49ac-bd8e-ce44a6bdc729",
+          "officer_id": null,
+          "doc_type": "CERTIFICATE_OF_BUSINESS_NAME",
+          "status": "uploaded",
+          "text_value": null,
+          "has_file": true,
+          "mime": "application/pdf",
+          "size_bytes": 45,
+          "sha256": "5a838678058f6de375e8635b5f2fea47a4e5f07cb1a882a44b10f39abc6f34ff",
+          "anchor_document_id": null,
+          "superseded": false,
+          "uploaded_at": "2026-12-14T22:41:45.411925+00:00"
+        },
+        {
+          "id": "e088d61e-cfa3-40b8-91c1-05be374aa5c7",
+          "officer_id": null,
+          "doc_type": "FORM_CAC_BN_1",
+          "status": "uploaded",
+          "text_value": null,
+          "has_file": true,
+          "mime": "application/pdf",
+          "size_bytes": 45,
+          "sha256": "5a838678058f6de375e8635b5f2fea47a4e5f07cb1a882a44b10f39abc6f34ff",
+          "anchor_document_id": null,
+          "superseded": false,
+          "uploaded_at": "2026-12-14T23:06:12.095076+00:00"
+        },
+        {
+          "id": "5b9cce22-6d00-4a8e-94f2-90a1447eecc8",
+          "officer_id": null,
+          "doc_type": "TIN",
+          "status": "uploaded",
+          "text_value": "****5678",
+          "has_file": false,
+          "mime": null,
+          "size_bytes": null,
+          "sha256": null,
+          "anchor_document_id": null,
+          "superseded": false,
+          "uploaded_at": "2026-12-14T23:06:12.840297+00:00"
+        },
+        {
+          "id": "4f18ff5e-a569-42fc-b0d4-cb98d40b0bf3",
+          "officer_id": null,
+          "doc_type": "PROOF_OF_ADDRESS",
+          "status": "uploaded",
+          "text_value": null,
+          "has_file": true,
+          "mime": "application/pdf",
+          "size_bytes": 45,
+          "sha256": "5a838678058f6de375e8635b5f2fea47a4e5f07cb1a882a44b10f39abc6f34ff",
+          "anchor_document_id": null,
+          "superseded": false,
+          "uploaded_at": "2026-12-14T23:06:13.546304+00:00"
+        }
+      ],
+      "events": [
+        {
+          "id": "cc99513c-725d-44e7-8db7-5f044014a28a",
+          "from_status": "in_review",
+          "to_status": "in_review",
+          "actor_type": "admin",
+          "actor_admin": {
+            "admin_id": "85f07e04-28ef-4fa4-9b92-befb74a1da64",
+            "email": "<email>"
+          },
+          "actor_user_id": null,
+          "reason_code": "compliance_approved",
+          "note": "B10 staging proof, sandbox",
+          "created_at": "2026-12-15T12:53:32.257218+00:00"
+        },
+        {
+          "id": "b97b6eef-4e38-47aa-9eb5-cb2baeb9068c",
+          "from_status": "submitted",
+          "to_status": "in_review",
+          "actor_type": "admin",
+          "actor_admin": {
+            "admin_id": "85f07e04-28ef-4fa4-9b92-befb74a1da64",
+            "email": "<email>"
+          },
+          "actor_user_id": null,
+          "reason_code": "claimed",
+          "note": "B10 staging proof",
+          "created_at": "2026-12-15T12:53:02.422497+00:00"
+        },
+        {
+          "id": "94ee2074-6032-402a-b2cc-99c8585b7142",
+          "from_status": "changes_requested",
+          "to_status": "submitted",
+          "actor_type": "user",
+          "actor_admin": null,
+          "actor_user_id": "f38e28a8-ccbe-4b7d-be4e-bdfc4808143c",
+          "reason_code": "resubmitted",
+          "note": null,
+          "created_at": "2026-12-15T12:52:56.381862+00:00"
+        },
+        {
+          "id": "759e4e44-4080-42e6-a706-04a0453c4fd4",
+          "from_status": "in_review",
+          "to_status": "changes_requested",
+          "actor_type": "admin",
+          "actor_admin": {
+            "admin_id": "85f07e04-28ef-4fa4-9b92-befb74a1da64",
+            "email": "<email>"
+          },
+          "actor_user_id": null,
+          "reason_code": "changes_requested",
+          "note": "B10 staging proof: Anchor sandbox allows only listed titles",
+          "created_at": "2026-12-15T12:52:53.231499+00:00"
+        },
+        {
+          "id": "2cbad4a9-aaf9-42d1-92c6-cf0a6af740bf",
+          "from_status": "in_review",
+          "to_status": "in_review",
+          "actor_type": "admin",
+          "actor_admin": {
+            "admin_id": "85f07e04-28ef-4fa4-9b92-befb74a1da64",
+            "email": "<email>"
+          },
+          "actor_user_id": null,
+          "reason_code": "compliance_approved",
+          "note": "B10 staging proof, sandbox",
+          "created_at": "2026-12-15T12:52:01.894720+00:00"
+        },
+        {
+          "id": "158bf71b-2764-445b-8284-8eec30b7a575",
+          "from_status": "submitted",
+          "to_status": "in_review",
+          "actor_type": "admin",
+          "actor_admin": {
+            "admin_id": "85f07e04-28ef-4fa4-9b92-befb74a1da64",
+            "email": "<email>"
+          },
+          "actor_user_id": null,
+          "reason_code": "claimed",
+          "note": "B10 staging proof",
+          "created_at": "2026-12-15T12:51:31.310084+00:00"
+        },
+        {
+          "id": "87544a2d-6db6-4cf5-8966-d397ccdd6983",
+          "from_status": "changes_requested",
+          "to_status": "submitted",
+          "actor_type": "user",
+          "actor_admin": null,
+          "actor_user_id": "f38e28a8-ccbe-4b7d-be4e-bdfc4808143c",
+          "reason_code": "resubmitted",
+          "note": null,
+          "created_at": "2026-12-15T12:51:06.816978+00:00"
+        },
+        {
+          "id": "2a66e9cc-60e9-41f0-b626-3b76daad711b",
+          "from_status": "in_review",
+          "to_status": "changes_requested",
+          "actor_type": "admin",
+          "actor_admin": {
+            "admin_id": "85f07e04-28ef-4fa4-9b92-befb74a1da64",
+            "email": "<email>"
+          },
+          "actor_user_id": null,
+          "reason_code": "changes_requested",
+          "note": "B10 staging proof: Anchor sandbox needs officer phone and email",
+          "created_at": "2026-12-15T12:51:03.746025+00:00"
+        },
+        {
+          "id": "6d2348c1-5645-4a06-8a39-a6764bf09128",
+          "from_status": "in_review",
+          "to_status": "in_review",
+          "actor_type": "admin",
+          "actor_admin": {
+            "admin_id": "85f07e04-28ef-4fa4-9b92-befb74a1da64",
+            "email": "<email>"
+          },
+          "actor_user_id": null,
+          "reason_code": "compliance_approved",
+          "note": "B10 staging proof, sandbox",
+          "created_at": "2026-12-15T12:50:01.932114+00:00"
+        },
+        {
+          "id": "1379d703-c097-4d2f-909e-d739bed24335",
+          "from_status": "submitted",
+          "to_status": "in_review",
+          "actor_type": "admin",
+          "actor_admin": {
+            "admin_id": "85f07e04-28ef-4fa4-9b92-befb74a1da64",
+            "email": "<email>"
+          },
+          "actor_user_id": null,
+          "reason_code": "claimed",
+          "note": "B10 staging proof, officer address added",
+          "created_at": "2026-12-15T12:49:34.077843+00:00"
+        },
+        {
+          "id": "9aecaabd-620e-42d1-aa46-69f8c5852569",
+          "from_status": "changes_requested",
+          "to_status": "submitted",
+          "actor_type": "user",
+          "actor_admin": null,
+          "actor_user_id": "f38e28a8-ccbe-4b7d-be4e-bdfc4808143c",
+          "reason_code": "resubmitted",
+          "note": null,
+          "created_at": "2026-12-15T12:49:32.508404+00:00"
+        },
+        {
+          "id": "8453f5a9-a48b-4034-a9be-1da515ef6ed9",
+          "from_status": "in_review",
+          "to_status": "changes_requested",
+          "actor_type": "admin",
+          "actor_admin": {
+            "admin_id": "85f07e04-28ef-4fa4-9b92-befb74a1da64",
+            "email": "<email>"
+          },
+          "actor_user_id": null,
+          "reason_code": "changes_requested",
+          "note": "B10 staging proof: Anchor sandbox needs the officer address",
+          "created_at": "2026-12-15T12:49:22.651514+00:00"
+        },
+        {
+          "id": "88a44051-4d99-4aa9-b556-ee6e73ba3066",
+          "from_status": "in_review",
+          "to_status": "in_review",
+          "actor_type": "admin",
+          "actor_admin": {
+            "admin_id": "85f07e04-28ef-4fa4-9b92-befb74a1da64",
+            "email": "<email>"
+          },
+          "actor_user_id": null,
+          "reason_code": "compliance_approved",
+          "note": "B10 staging proof, sandbox, after businessBvn fix",
+          "created_at": "2026-12-15T12:48:02.387964+00:00"
+        },
+        {
+          "id": "02bc908f-384a-4309-b99b-db8632a66f4d",
+          "from_status": "in_review",
+          "to_status": "in_review",
+          "actor_type": "admin",
+          "actor_admin": {
+            "admin_id": "85f07e04-28ef-4fa4-9b92-befb74a1da64",
+            "email": "<email>"
+          },
+          "actor_user_id": null,
+          "reason_code": "compliance_approved",
+          "note": "B10 staging proof, sandbox",
+          "created_at": "2026-12-15T11:32:01.394719+00:00"
+        },
+        {
+          "id": "2e1b6a5b-b095-454c-b6f3-bc2c94f6bb1e",
+          "from_status": "submitted",
+          "to_status": "in_review",
+          "actor_type": "admin",
+          "actor_admin": {
+            "admin_id": "85f07e04-28ef-4fa4-9b92-befb74a1da64",
+            "email": "<email>"
+          },
+          "actor_user_id": null,
+          "reason_code": "claimed",
+          "note": "B10 staging proof, sandbox",
+          "created_at": "2026-12-15T11:31:38.597080+00:00"
+        },
+        {
+          "id": "96969e01-ba77-42d4-8729-28b21ba1b50f",
+          "from_status": "changes_requested",
+          "to_status": "submitted",
+          "actor_type": "user",
+          "actor_admin": null,
+          "actor_user_id": "f38e28a8-ccbe-4b7d-be4e-bdfc4808143c",
+          "reason_code": "resubmitted",
+          "note": null,
+          "created_at": "2026-12-15T11:31:19.699383+00:00"
+        },
+        {
+          "id": "806dbb11-3413-43b5-b4a9-61bb6c5b0f67",
+          "from_status": "in_review",
+          "to_status": "changes_requested",
+          "actor_type": "admin",
+          "actor_admin": {
+            "admin_id": "85f07e04-28ef-4fa4-9b92-befb74a1da64",
+            "email": "<email>"
+          },
+          "actor_user_id": null,
+          "reason_code": "changes_requested",
+          "note": "B10 staging proof, awaiting sandbox",
+          "created_at": "2026-12-14T23:06:24.730168+00:00"
+        },
+        {
+          "id": "7f2f16d5-ebd6-4900-a2d1-6872b3fd9c5a",
+          "from_status": "submitted",
+          "to_status": "in_review",
+          "actor_type": "admin",
+          "actor_admin": {
+            "admin_id": "85f07e04-28ef-4fa4-9b92-befb74a1da64",
+            "email": "<email>"
+          },
+          "actor_user_id": null,
+          "reason_code": "claimed",
+          "note": "B10 staging proof",
+          "created_at": "2026-12-14T23:06:23.014568+00:00"
+        },
+        {
+          "id": "bf1afd79-0c16-41e5-980c-1177670c8e9a",
+          "from_status": "draft",
+          "to_status": "submitted",
+          "actor_type": "user",
+          "actor_admin": null,
+          "actor_user_id": "f38e28a8-ccbe-4b7d-be4e-bdfc4808143c",
+          "reason_code": "submitted",
+          "note": null,
+          "created_at": "2026-12-14T23:06:15.185564+00:00"
+        },
+        {
+          "id": "d7a2fb09-e5ed-4be5-8acc-7e9a3b9447eb",
+          "from_status": null,
+          "to_status": "draft",
+          "actor_type": "user",
+          "actor_admin": null,
+          "actor_user_id": "f38e28a8-ccbe-4b7d-be4e-bdfc4808143c",
+          "reason_code": null,
+          "note": null,
+          "created_at": "2026-12-14T22:40:23.611869+00:00"
+        }
+      ],
+      "account": null,
+      "permissions": {
+        "can_review": true,
+        "can_approve": true,
+        "can_suspend": true,
+        "can_approve_pep": false,
+        "can_request_pep_approval": true
+      },
+      "risk_reasons": [],
+      "risk_history": [],
+      "name_screening": "clear",
+      "compliance_hold": null,
+      "has_pep_officer": false
+    },
+    "error": null,
+    "request_id": "39ad1be70f804e669d8373c59aca7584"
+  }
+}

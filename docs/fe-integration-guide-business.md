@@ -91,6 +91,8 @@ When it can be edited: see `can_edit` in the view. Otherwise the answer is 409 [
 ```
 
 ## 3. Officers (directors and owners)
+
+> **Changed after the staging run (B10, PR 201): four officer details are now required to submit.** Every officer (not only the owner) needs `address`, `phone`, `email` and `title` before `POST /submit` is accepted. A draft still saves without them. `title` is one of `CEO, COO, CFO, President, CIO, VP, Treasurer, Controller, Manager, Partner, Member` (the list is in `officer_titles` on every business view; render a picker from it, never free text). `phone` is stored as 11 digit local (`+2348012345678` is saved as `08012345678`); anything not 11 digits after that is a 422. See "Staging run" below for the captured error bodies. The officer bodies further down in this section were captured before this change and show `title`, `email`, `phone` and `address` as `null`: that is still what a draft officer looks like.
 ### Add: `POST /api/v1/businesses/{id}/officers`
 The owner adds **themself first**, with `is_self: true` and their own BVN [B3-09]:
 ```json
@@ -567,7 +569,7 @@ A **different** admin with `business.approve_pep.approve` approves it in the inb
 7. **A sanctions decision is final.** It rejects a business that is not yet verified, or suspends a verified one, and opens an AML case on the owner. Confirm before sending.
 
 ### AML actions (Task B6)
-**Not captured live.** Taken from the code and `tests/business/test_business_aml.py`; B10 captures them on staging. All are `POST` under `/api/v1/admin/businesses/{id}` with the CSRF header.
+**Mostly not captured live.** Taken from the code and `tests/business/test_business_aml.py`; B10 captured rescreen, risk rating (raise, lower with a second admin, unchanged) and the two suspend and reactivate refusals on staging (see "Staging run"). The rest could not be run because the sandbox never verified a business. All are `POST` under `/api/v1/admin/businesses/{id}` with the CSRF header.
 
 | Action | Path and body | Permission | Answer |
 |---|---|---|---|
@@ -584,6 +586,78 @@ A **different** admin with `business.approve_pep.approve` approves it in the inb
 - New on queue rows: `periodic_review_due`, `next_review_at`. `overdue` is also true for a due periodic review.
 - Approve can now also answer 409 `BUSINESS_SCREENING_PENDING` (screen again, then approve) and `BUSINESS_OWNER_NOT_ACTIVE`; `details.officer_ids` may include the string `"name"`.
 - Cash report `GET /admin/aml/reports/ctr`: new top level `business_threshold`, and each row has `account_type` (`individual` or `business`), `business_id`, `business_name`.
+
+## Staging run (Task B10): the real Anchor sandbox
+
+**Captures:** `docs/fe-integration-captures/business/staging/` (README lists every file). Run on `staging-api.timpbills.com`, 2026-12-14 and 15, one test owner and one placeholder business, **Anchor sandbox** (`business_anchor_mode=sandbox`, no real money). Personal fields in the captures are masked as `<field>`. Backend builds: `9612dcb` (first run), `e95d034` (last run). Numbers in brackets are capture files in that folder (`S-40` in the table means `40-...json`).
+
+### What the sandbox taught us (all four are backend fixes, already merged)
+| Anchor sandbox answer (read from the real response) | Cause | Fix |
+|---|---|---|
+| 400 `businessBvn must not be blank` | a business name needs the proprietor's BVN | the create sends the owner's BVN (PR 198) |
+| 400 `phoneNumber size must be between 11 and 11` | Anchor wants 11 digit local numbers | phones are sent local, officer phones stored local (PR 200, PR 201) |
+| 400 `percentageOwned must not be null` | a director needs a share too | a director sends 0 (PR 200) |
+| officer without address, phone, email, or a title from Anchor's list | Anchor refuses them | now required to submit (PR 201) |
+| documents never sent: Anchor made the document slots after our send looked | the send found no slots | documents still `uploaded` go out on the next status read (PR 202) |
+
+**FE meaning:** none of these were visible to the owner before. They are why the officer form must ask for address, phone, email and a title, and why `OFFICER_DETAILS_INCOMPLETE` exists.
+
+### Required documents are Anchor's list in sandbox mode [40]
+With `business_anchor_mode=sandbox` the list comes from Anchor itself. For `Business_Name` it is exactly these four (descriptions are Anchor's own words, shown as returned):
+```json
+{"required_documents": [
+ {"doc_type": "CERTIFICATE_OF_BUSINESS_NAME", "description": "This is the Certificate showing that the Business Name has been registered with the CAC", "input": "file", "uploaded": true},
+ {"doc_type": "BN_NUMBER", "description": "Business Registration number for Registered Business", "input": "text", "uploaded": true},
+ {"doc_type": "FORM_CAC_BN_1", "description": "This is the application for registration of Business Name", "input": "file", "uploaded": true},
+ {"doc_type": "PROOF_OF_ADDRESS", "description": "A document that proves an address such as utility bills etc.", "input": "file", "uploaded": true}]}
+```
+- The earlier fake list (before the switch) also had `TIN`. A `TIN` upload made earlier stays stored (`status: "uploaded"`) and is **never sent**: Anchor has no slot for it. Do not show a `TIN` row when it is not in `required_documents`.
+- Descriptions are Anchor's wording, not ours: show `doc_type` with your own friendly label and treat `description` as a hint.
+- Other registration types (Private_Incorporated and so on) were **not** run against the sandbox.
+
+### New officer errors and view fields (captured)
+Bad title [95], 422:
+```json
+{"success": false, "data": null, "error": {"code": "VALIDATION_ERROR", "message": "Validation failed", "details": [{"type": "literal_error", "loc": ["body", "title"], "msg": "Input should be 'CEO', 'COO', 'CFO', 'President', 'CIO', 'VP', 'Treasurer', 'Controller', 'Manager', 'Partner' or 'Member'", "input": "Managing Director", "ctx": {"expected": "'CEO', 'COO', 'CFO', 'President', 'CIO', 'VP', 'Treasurer', 'Controller', 'Manager', 'Partner' or 'Member'"}}]}, "request_id": "<id>"}
+```
+Bad phone [96], 422: `details[0]` is `{"type": "value_error", "loc": ["body", "phone"], "msg": "Value error, Enter an 11 digit phone number, for example 08012345678.", "input": "0801234567", ...}`. **The 422 echoes the phone back in `input`** (BVN and ID numbers are never echoed).
+`officer_titles` on the business view [84]: `["CEO", "COO", "CFO", "President", "CIO", "VP", "Treasurer", "Controller", "Manager", "Partner", "Member"]`. A completed officer [84]: `title: "CEO"`, `address` as the object with all six keys, `details_status: "ok"`.
+**Not exercised live:** the `OFFICER_DETAILS_INCOMPLETE` submit refusal. It shipped after the owner had completed the officer, so it is taken from the code and `tests/business/test_businesses_api.py`: `SUBMIT_INCOMPLETE` 422 with a `missing` item `{"code": "OFFICER_DETAILS_INCOMPLETE", "message": "Add the missing details for this person.", "officer_id": "<uuid>", "fields": ["address", "phone", "email", "title"]}` (`fields` lists only what is missing). After verification the rule is not applied to an officer edit.
+Editing an officer once the business is with the partner [97], 409:
+```json
+{"success": false, "data": null, "error": {"code": "BUSINESS_NOT_EDITABLE", "message": "This business cannot be changed right now.", "details": {"current_status": "kyb_submitted"}}, "request_id": "<id>"}
+```
+
+### The review loop, real [30 to 39, 42 to 78]
+- Request changes sends the owner reasons in neutral words, e.g. `OFFICER_DETAILS`: "Some details for a director or owner are missing or incorrect." [48], `REGISTRATION_DETAILS`: "We could not confirm the registration details. Please check the registration number and date." [73]. `status` goes `in_review` to `changes_requested`, `can_edit` is `true`, and `review_reasons` carries them.
+- The owner edits (officer [50], [56], [62]; business name [73]) and resubmits (`POST /submit`, 200, `status: "submitted"`) [41, 51, 57, 63, 74]; the reasons clear. Compliance claims again [42, 52, 58, 64, 75].
+- Approve: 200 `{"outcome": "kyb_send_queued", "kyb_send_queued": true, "business": {...}}` with `status: "in_review"` [44, 46, 53, 59, 65, 70, 76]. **The status is still `in_review` right after approve**: the send runs in the background.
+- **Anchor refusing the send is invisible to the owner and shows in the admin view only as `status: "in_review"` with `review.approved` set and `anchor.customer_id: null`** [47, 54, 60, 66, 71]. The console needs an "approved, send not done" state with a retry (approve again is safe). Each refusal above was found this way.
+- A name already used at Anchor (here: a probe customer) is refused by Anchor as "Business Customer already exists with that name" and the marker `anchor.create_unknown` stays `true`; a person must check at Anchor before approving again (this is by design so a customer is never created twice).
+- When the send works [77]: `status: "kyb_submitted"`, `anchor`: `{"customer_id": "<anchor id>", "kyb_status": "pending", "kyb_checked_at": "...", "send_in_progress": false, "create_unknown": false}`. Owner view [78]: `status: "kyb_submitted"`, `can_edit: false`, `missing: []`.
+- After documents are sent [79, 80]: documents with `status: "sent"` are `BN_NUMBER`, `CERTIFICATE_OF_BUSINESS_NAME`, `FORM_CAC_BN_1`, `PROOF_OF_ADDRESS`; `TIN` stays `"uploaded"` (no slot).
+
+### What the sandbox did NOT do: KYB never finished
+More than two hours after KYB was started (and about half an hour after the documents were sent), the sandbox still answered `kyb_status: "pending"` and our status stayed `kyb_submitted`: **the sandbox did not approve, reject or ask for documents by itself**. We have no way to drive an outcome there (K6). So these were **NOT verified against the real partner**: `verified` and `active`, opening the business account, the real balance, the merchant code (owner), resolving it, paying a business from a user, suspend with the account freeze, and lifting it. Earlier fake-partner captures for those still stand (B7, B8) and are labelled as such. Someone with Anchor's dashboard (or Anchor support) must approve the sandbox customer before these can be proven.
+
+### Before verification, real responses
+- `GET /businesses/{id}/account` [81], 404: `{"code": "BUSINESS_ACCOUNT_NOT_OPEN", "message": "Your business account is not open yet.", "details": null}`.
+- `GET /transfers/scan/merchant-code` [82] and `POST /transfers/scan/merchant-code/reset` [83], 404: `{"code": "MERCHANT_NOT_AVAILABLE", "message": "Your business cannot take payments yet.", "details": null}`.
+- Show "being verified" and no QR until `status` is `verified` or `active`.
+
+### Admin actions on a business that is not verified yet (real)
+| Action | Capture | Answer |
+|---|---|---|
+| Suspend with an unknown reason | [86] | 422 `REASON_UNKNOWN`, `details.allowed` lists the codes (`fraud_suspected`, `aml_alert`, `mule_activity`, `account_takeover`, `sanctions_match`, `law_enforcement_request`, `anchor_request`, `kyc_failure`, `customer_request`, ...) |
+| Suspend | [87] | 409 `BUSINESS_NOT_SUSPENDABLE`, "Only a verified business can be suspended. Reject it instead.", `details.current_status` |
+| Reactivate | [88] | 409 `BUSINESS_NOT_SUSPENDED`, "Compliance is not holding this business." |
+| Rescreen | [89] | 200, the profile in `data` |
+| Risk rating to the same value | [90] | 409 `RISK_RATING_UNCHANGED`, "The rating is already set to that value." |
+| Risk rating up (medium to high) | [91] | 200 `{"outcome": "done", "business": {...}}` |
+| Risk rating down (high to medium) | [92] | **202** `{"outcome": "approval_requested", "approval": {"id": "<uuid>", "action_type": "business.risk_lower", "summary": {"business_id": "<uuid>", "to_rating": "medium"}, "status": "pending", ...}}` |
+| The second admin approves | [93] | 200, approval `status: "executed"`; `risk_history` [94] then lists both changes with `from_rating`, `to_rating`, `actor_type: "admin"`, `actor_id`, `approval_id` (set on the lowering) |
+
+**Not captured live:** screening decisions, suspend and reactivate when they succeed, complete review (all need a verified business or an open match). They stay as described in "AML actions (Task B6)".
 
 ## Caveats
 - **Merchant captures (B8) used the fake partner** for the business book transfer, with the money side also the fake. Where the money side is the real partner but the business side is still the fake (staging and production until B10), paying a business answers **503 `PAYMENTS_UNAVAILABLE`** and nothing is written: that is the backend refusing to debit a payer for money the fake cannot move (code and tests, not captured). The pending capture was made by telling the fake to answer PENDING and running the sweep step by script; the real partner's timings and webhook path are **NOT verified against Anchor**.
@@ -674,3 +748,22 @@ A **different** admin with `business.approve_pep.approve` approves it in the inb
 | B8: 503 `PAYMENTS_UNAVAILABLE` while the business side is fake and the money side real | no (tests) | |
 | B8: lost answer looked up, never sent twice; absent row failed | no (tests) | |
 | B8: business payment through the real partner's webhook | **no** (fake partner; tests cover routing) | |
+| **Staging run (B10), real Anchor sandbox, backend e95d034** | | |
+| Required documents are Anchor's own list in sandbox mode | yes (live) | S-40 |
+| Customer create accepted by the sandbox (after PR 198, 200, 201) | yes (live) | S-77 |
+| Sandbox refusals read: businessBvn, phone, percentageOwned, officer details, title list | yes (live; read from the real answers, found by script) | not saved as captures: the owner sees none of them |
+| Documents sent on a later read (PR 202); `TIN` has no slot | yes (live) | S-79, S-80 |
+| Officer bad title 422, bad phone 422, `officer_titles` on the view | yes (live) | S-95, S-96, S-84 |
+| Officer edit while with the partner: 409 | yes (live) | S-97 |
+| `OFFICER_DETAILS_INCOMPLETE` on submit | **no** (tests only) | |
+| Request changes (officer, registration reasons), edit, resubmit, claim, approve | yes (live) | S-42 to S-76 |
+| Name already used at Anchor: send refused, `create_unknown` stays | yes (live, by a probe customer) | S-71 area, not a saved capture |
+| KYB result from the sandbox (`verified`, rejected, awaiting documents) | **no: the sandbox stayed `pending`** | S-80, S-84 |
+| Business account opened, balance, `active` | **no** (never verified) | |
+| Merchant code before verification: 404 `MERCHANT_NOT_AVAILABLE` | yes (live) | S-82, S-83 |
+| Account before verification: 404 `BUSINESS_ACCOUNT_NOT_OPEN` | yes (live) | S-81 |
+| Merchant code, resolve, pay a business, suspend and freeze, lift | **no** (never verified); earlier fake-partner captures only | |
+| Admin: suspend and reactivate refusals, rescreen, risk rating up, down (202) and second admin approval | yes (live) | S-86 to S-94 |
+| Admin: screening decision, suspend and reactivate success, complete review | **no** | |
+| Non business-name registration types against the sandbox | **no** | |
+

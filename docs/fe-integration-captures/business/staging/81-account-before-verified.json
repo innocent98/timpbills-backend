@@ -1,0 +1,17 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/businesses/6962443e-8d85-477e-b627-83f0c266453e/account"
+  },
+  "status": 404,
+  "response": {
+    "success": false,
+    "data": null,
+    "error": {
+      "code": "BUSINESS_ACCOUNT_NOT_OPEN",
+      "message": "Your business account is not open yet.",
+      "details": null
+    },
+    "request_id": "35b166e60b15480fb3b0e2002cfd40b4"
+  }
+}
