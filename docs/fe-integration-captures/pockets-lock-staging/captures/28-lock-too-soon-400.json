@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/pockets/cadb2655-03a3-4968-9329-394e1c911b90/lock",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.3.0+20",
+      "X-App-Platform": "ios"
+    },
+    "body": {
+      "until": "2026-12-17"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "POCKET_LOCK_TOO_SOON",
+        "message": "Choose a lock date at least 7 days from today.",
+        "details": null
+      },
+      "request_id": "f22c8c18d802478dafb802b47c80b881"
+    }
+  }
+}

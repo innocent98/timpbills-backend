@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/pockets/5c3187dd-4fa3-4737-869f-d13090a276a1/withdrawals",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.3.0+20",
+      "X-App-Platform": "ios",
+      "Idempotency-Key": "<new uuid>"
+    },
+    "body": {
+      "amount": "50"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "POCKET_LOCK_BREAKING",
+        "message": "You are breaking this lock. The money will be ready on 17 December 2026 at 10:50 am. You can cancel the break until then.",
+        "details": null
+      },
+      "request_id": "2d13f1e029e04e64b7f799cadd7b0a15"
+    }
+  }
+}

@@ -53,6 +53,7 @@ New codes: `POCKET_LOCKED`, `POCKET_LOCK_BREAKING`, `POCKET_LOCK_DATE_INVALID`, 
 - Migration on a scratch Postgres 16: one head (`202612300001`), upgrade, downgrade, upgrade; `\d savings_pockets` shows the columns and constraint.
 - Live journey: 42 captures against the local app on Postgres and Redis with the flag on and off. Two of them move the clock by editing stored times (marked in the guide).
 - Python 3.11: the changed files compile on 3.11; CI is the authority.
+- Staging (2026-12-15, backend `0cad1f7`, Anchor sandbox): 34 live captures in `docs/fe-integration-captures/pockets-lock-staging/` (HTTP only; the 48 hour break finishing, the lock day and the flag off are not reachable there, so they stay local only). One small locked pocket (100 naira sandbox) is left on the test user. The app PR (`innocent98/timpbills#17`) was driven on a simulator against it.
 
 ## Operate / roll back
 - Needs no env change: it rides on `POCKETS_ENABLED`. Run `alembic upgrade head`.
