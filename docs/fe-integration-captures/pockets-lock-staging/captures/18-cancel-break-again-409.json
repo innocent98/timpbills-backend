@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/api/v1/pockets/5c3187dd-4fa3-4737-869f-d13090a276a1/lock/break",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.3.0+20",
+      "X-App-Platform": "ios"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "POCKET_BREAK_NOT_PENDING",
+        "message": "There is no lock break to cancel.",
+        "details": null
+      },
+      "request_id": "ea01002c97274ef398e9d2d6e6bce7c2"
+    }
+  }
+}

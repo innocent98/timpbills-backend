@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/api/v1/pockets/cadb2655-03a3-4968-9329-394e1c911b90",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.3.0+20",
+      "X-App-Platform": "ios"
+    },
+    "body": {
+      "target_date": "2020-01-01"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "POCKET_TARGET_DATE_INVALID",
+        "message": "Choose a target date in the future, within 10 years.",
+        "details": null
+      },
+      "request_id": "88f77e5334ad4f34af77e911bdf12592"
+    }
+  }
+}
