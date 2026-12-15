@@ -17,6 +17,9 @@ from app.api.deps import get_db, require_full_auth_gates
 from app.core.limiter import limiter
 from app.db.models._enums import UserAccessState, WalletProvider
 from app.db.models.app_setting import AppSetting
+from typing import get_args
+
+from app.schemas.business import OFFICER_TITLES, OfficerTitle
 from app.db.models.business import Business
 from app.db.models.business_document import BusinessDocument
 from app.db.models.business_officer import BusinessOfficer
@@ -330,6 +333,66 @@ async def test_submit_lists_missing_items(api):
         assert m["message"] and not any(ch in m["message"] for ch in "-–—")
     me = (await api.get("/api/v1/businesses/me")).json()["data"]["business"]
     assert me["can_submit"] is False and me["missing"]
+
+
+async def test_draft_may_lack_officer_details_but_submit_lists_them(api):
+    """Anchor refuses an officer without address, phone, email or a listed
+    title (B10): a draft saves anyway, a submit names what is missing."""
+    biz = await _create(api)
+    r = await _add_self(api, biz["id"], title=None, email=None, phone=None, address=None)
+    assert r.status_code == 201, r.text
+    officer = r.json()["data"]["officer"]
+    r = await api.post(f"/api/v1/businesses/{biz['id']}/submit")
+    assert r.status_code == 422 and r.json()["error"]["code"] == "SUBMIT_INCOMPLETE"
+    item = next(
+        m
+        for m in r.json()["error"]["details"]["missing"]
+        if m["code"] == "OFFICER_DETAILS_INCOMPLETE"
+    )
+    assert item["officer_id"] == officer["id"]
+    assert item["fields"] == ["address", "phone", "email", "title"]
+    assert item["message"] == "Add the missing details for this person."
+
+
+async def test_filling_the_officer_details_clears_the_item(api):
+    biz = await _create(api)
+    r = await _add_self(api, biz["id"], title=None, email=None, phone=None, address=None)
+    oid = r.json()["data"]["officer"]["id"]
+    r = await api.patch(
+        f"/api/v1/businesses/{biz['id']}/officers/{oid}",
+        json={
+            "title": "Partner",
+            "email": "owner@placeholder.example",
+            "phone": "+2348012345678",
+            "address": {"address_line1": "1 Placeholder Road", "city": "Ikeja", "state": "Lagos"},
+        },
+    )
+    assert r.status_code == 200, r.text
+    me = (await api.get("/api/v1/businesses/me")).json()["data"]["business"]
+    assert "OFFICER_DETAILS_INCOMPLETE" not in [m["code"] for m in me["missing"]]
+
+
+async def test_officer_phone_is_stored_in_anchors_local_form(api):
+    biz = await _create(api)
+    r = await _add_self(api, biz["id"], phone="+2348012345678")
+    assert r.status_code == 201, r.text
+    assert r.json()["data"]["officer"]["phone"] == "08012345678"
+
+
+async def test_officer_phone_that_is_not_11_digits_is_refused(api):
+    biz = await _create(api)
+    r = await _add_self(api, biz["id"], phone="0801234567")
+    assert r.status_code == 422
+
+
+async def test_officer_title_must_be_on_anchors_list_and_the_list_is_in_the_view(api):
+    biz = await _create(api)
+    r = await _add_self(api, biz["id"], title="Managing Director")
+    assert r.status_code == 422
+    assert (await _add_self(api, biz["id"], title="VP")).status_code == 201
+    me = (await api.get("/api/v1/businesses/me")).json()["data"]["business"]
+    assert me["officer_titles"] == list(OFFICER_TITLES)
+    assert list(get_args(OfficerTitle)) == list(OFFICER_TITLES)
 
 
 async def test_submit_moves_to_submitted_and_records_event(api):

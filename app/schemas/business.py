@@ -9,12 +9,53 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from app.db.models._enums import BusinessVolumeBand, OfficerIdType
+from app.integrations.anchor.business_schemas import to_anchor_phone
 
 _DIGITS_11 = r"^\d{11}$"
+
+# The titles Anchor accepts for an officer (its sandbox refuses any other
+# value). The app shows these as a picker: ``officer_titles`` in the business view.
+OFFICER_TITLES = (
+    "CEO",
+    "COO",
+    "CFO",
+    "President",
+    "CIO",
+    "VP",
+    "Treasurer",
+    "Controller",
+    "Manager",
+    "Partner",
+    "Member",
+)
+OfficerTitle = Literal[
+    "CEO",
+    "COO",
+    "CFO",
+    "President",
+    "CIO",
+    "VP",
+    "Treasurer",
+    "Controller",
+    "Manager",
+    "Partner",
+    "Member",
+]
+
+
+def _local_phone(value: str | None) -> str | None:
+    """An officer phone is stored the way Anchor needs it: 11 digits, local."""
+    if value is None:
+        return None
+    local = to_anchor_phone(value)
+    if len(local) != 11 or not local.isdigit():
+        raise ValueError("Enter an 11 digit phone number, for example 08012345678.")
+    return local
 
 
 class AddressIn(BaseModel):
@@ -105,10 +146,16 @@ class OfficerCreate(BaseModel):
     maiden_name: str | None = Field(default=None, max_length=100)
     date_of_birth: date | None = None
     nationality: str = Field(default="NG", pattern=r"^[A-Z]{2}$")
-    title: str | None = Field(default=None, max_length=64)
+    title: OfficerTitle | None = None
     email: EmailStr | None = None
     phone: str | None = Field(default=None, pattern=r"^\+?\d{10,14}$")
     address: AddressIn | None = None
+
+    @field_validator("phone")
+    @classmethod
+    def _phone_local(cls, v: str | None) -> str | None:
+        return _local_phone(v)
+
     bvn: str = Field(pattern=_DIGITS_11, repr=False)
     id_type: OfficerIdType
     id_number: str = Field(min_length=5, max_length=20, pattern=r"^[A-Za-z0-9]+$", repr=False)
@@ -125,10 +172,16 @@ class OfficerUpdate(BaseModel):
 
     is_director: bool | None = None
     is_owner: bool | None = None
-    title: str | None = Field(default=None, max_length=64)
+    title: OfficerTitle | None = None
     email: EmailStr | None = None
     phone: str | None = Field(default=None, pattern=r"^\+?\d{10,14}$")
     address: AddressIn | None = None
+
+    @field_validator("phone")
+    @classmethod
+    def _phone_local(cls, v: str | None) -> str | None:
+        return _local_phone(v)
+
     nationality: str | None = Field(default=None, pattern=r"^[A-Z]{2}$")
     id_type: OfficerIdType | None = None
     id_number: str | None = Field(
