@@ -133,6 +133,17 @@ def to_anchor_industry(our_key: str) -> str:
         raise ValueError("unknown industry") from None
 
 
+def to_anchor_phone(value: str) -> str:
+    """Anchor's sandbox wants an 11 digit local number ("phoneNumber size must
+    be between 11 and 11", staging B10). We accept ``+2348012345678``, so turn
+    the country code form into the local ``08012345678``. Any other shape goes
+    through untouched and Anchor says what it thinks."""
+    digits = "".join(c for c in value if c.isdigit())
+    if digits.startswith("234") and len(digits) == 13:
+        return "0" + digits[3:]
+    return digits or value
+
+
 def from_anchor_industry(value: str) -> str | None:
     """Anchor's answer (either spelling) back to our key; None when unknown."""
     key = our_industry_key(value)
@@ -246,7 +257,7 @@ class OfficerInput(BaseModel):
         }
         for key, value in (
             ("email", self.email),
-            ("phoneNumber", self.phone),
+            ("phoneNumber", to_anchor_phone(self.phone) if self.phone else None),
             ("title", self.title),
         ):
             if value:
@@ -254,8 +265,12 @@ class OfficerInput(BaseModel):
         if self.address is not None:
             out["address"] = self.address.to_anchor()
         # Docs: "applies only to OWNER" (an example sends 0 for a director).
+        # The sandbox refuses a director without it ("percentageOwned must not
+        # be null", staging B10), so a director sends 0.
         if self.role == "OWNER" and self.percentage_owned is not None:
             out["percentageOwned"] = float(self.percentage_owned)
+        elif self.role == "DIRECTOR":
+            out["percentageOwned"] = 0
         return out
 
 

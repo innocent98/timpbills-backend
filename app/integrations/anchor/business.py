@@ -42,6 +42,7 @@ from app.integrations.anchor.business_schemas import (
     from_anchor_industry,
     normalize_kyb_status,
     to_anchor_industry,
+    to_anchor_phone,
 )
 from app.integrations.anchor.client import AnchorClient
 from app.integrations.anchor.errors import AnchorError, AnchorUnavailable
@@ -223,7 +224,7 @@ def business_customer_body(b: BusinessInput) -> dict[str, Any]:
                         "main": b.main_address.to_anchor(),
                         "registered": b.registered_address.to_anchor(),
                     },
-                    "phoneNumber": b.phone,
+                    "phoneNumber": to_anchor_phone(b.phone),
                 },
                 "officers": [o.to_anchor() for o in b.officers],
                 "metadata": {"timpbills_business_id": b.ref},
