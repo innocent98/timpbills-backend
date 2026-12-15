@@ -138,3 +138,24 @@ async def test_admin_pockets_user_without_pockets(admin_ctx, login_admin):
     u = _user(db, pockets_total="0.00")
     data = (await client.get(f"{API}/users/{u.id}/pockets")).json()["data"]
     assert data["pockets"] == [] and data["total_matches_pockets"] is True
+
+
+@pytest.mark.asyncio
+async def test_admin_pockets_shows_why_money_cannot_move_back(admin_ctx, login_admin):
+    from datetime import UTC, datetime, timedelta
+
+    client, db, _ = admin_ctx
+    await login_admin(role=AdminRole.support)
+    u = _user(db)
+    plain = _pocket(db, u, "Plain", "100.00", [("deposit", "100")])
+    locked = _pocket(db, u, "Locked", "300.00", [("deposit", "300")])
+    day = (datetime.now(UTC) + timedelta(days=30)).date()
+    locked.lock_until = day
+    db.commit()
+    data = (await client.get(f"{API}/users/{u.id}/pockets")).json()["data"]
+    by_id = {p["id"]: p for p in data["pockets"]}
+    assert by_id[str(plain.id)]["lock_state"] == "none"
+    assert by_id[str(plain.id)]["lock_until"] is None
+    assert by_id[str(locked.id)]["lock_state"] == "locked"
+    assert by_id[str(locked.id)]["lock_until"] == day.isoformat()
+    assert by_id[str(locked.id)]["lock_break_ready_at"] is None

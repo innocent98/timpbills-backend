@@ -19,6 +19,14 @@ deposit cannot be used to measure it. Pocket money never leaves the account,
 and every spend checks the true ``available_balance`` (holds and pockets both
 subtracted), so a hold still stops exactly the held amount.
 
+Free lock (2026-12-15): a pocket may carry an opt in lock until a date. While
+locked, moving money back and deleting a pocket that holds money are refused
+here, on the server, under the same pocket row lock the move takes, so a break,
+a withdrawal and the lock date cannot interleave. Nothing about the lock costs
+money; a forced shortfall move (``cover_shortfall``) is not a withdrawal and is
+never blocked. With ``POCKETS_ENABLED`` off the lock is not enforced, so
+switching the flag off never strands money (plan 9).
+
 Pocket names are user text. They go in the transaction ``meta`` (History shows
 "Saved to Rent") but never into logs or ops alerts; those carry ids and kobo.
 """
@@ -29,7 +37,7 @@ import re
 import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 from uuid import UUID
@@ -60,6 +68,7 @@ from app.db.models.savings_pocket_entry import SavingsPocketEntry
 from app.db.models.transaction import Transaction
 from app.db.models.user import User
 from app.db.models.wallet import Wallet
+from app.services import pocket_lock
 from app.services import transaction_facts_service as facts
 from app.services.app_setting_service import AppSettingService
 from app.services.ops_alerts import OpsAlertKind, flag_tx_for_ops
@@ -75,6 +84,9 @@ SHORTFALL_REASON = "balance_correction"
 # Suspended and closed users cannot sign in; restricted users may move money
 # between their balance and pockets both ways (decision P11: nothing leaves).
 _NO_POCKET_STATES = frozenset({UserAccessState.suspended, UserAccessState.closed})
+
+
+_UNSET: Any = object()
 
 
 class PocketError(Exception):
@@ -109,6 +121,24 @@ ERRORS: dict[str, tuple[int, str]] = {
     "POCKET_AMOUNT_ABOVE_BALANCE": (422, "That is more than this pocket holds."),
     # The app's existing 402 code; pocket copy (a deposit is not a purchase).
     "INSUFFICIENT_BALANCE": (402, "Your balance is not enough to add this amount."),
+    # Free lock: no fee, no penalty. Copy has no dashes and no interest words.
+    "POCKET_LOCKED": (
+        409,
+        "This pocket is locked until {until}. The money is still yours. To use it sooner, "
+        "break the lock and it will be ready 48 hours later, at no charge.",
+    ),
+    "POCKET_LOCK_BREAKING": (
+        409,
+        "You are breaking this lock. The money will be ready on {ready}. "
+        "You can cancel the break until then.",
+    ),
+    "POCKET_LOCK_DATE_INVALID": (400, "Choose a lock date from the calendar."),
+    "POCKET_LOCK_TOO_SOON": (400, "Choose a lock date at least 7 days from today."),
+    "POCKET_LOCK_TOO_FAR": (400, "Choose a lock date within 24 months from today."),
+    "POCKET_TARGET_DATE_INVALID": (400, "Choose a target date in the future, within 10 years."),
+    "POCKET_ALREADY_LOCKED": (409, "This pocket is already locked."),
+    "POCKET_NOT_LOCKED": (409, "This pocket is not locked."),
+    "POCKET_BREAK_NOT_PENDING": (409, "There is no lock break to cancel."),
     "POCKET_KEY_REUSED": (409, "This request was already used for a different move."),
     "TX_IN_FLIGHT": (409, "Transaction is still being processed; retry shortly"),
     "SERVICE_UNAVAILABLE": (503, "This service is not available right now"),
@@ -130,6 +160,11 @@ def _limit_err(code: str, limits: PocketLimits) -> PocketError:
             max_open=limits.max_open,
         ),
     )
+
+
+def _lock_err(code: str, **fields: str) -> PocketError:
+    status, message = ERRORS[code]
+    return PocketError(code, status, message.format(**fields))
 
 
 @dataclass
@@ -189,6 +224,36 @@ def clean_colour(raw: Any) -> str:
         return PocketColour(raw).value
     except ValueError:
         raise _err("POCKET_COLOUR_INVALID") from None
+
+
+def clean_lock_until(raw: Any, now: datetime) -> date:
+    """A lock day: 7 days to 24 months from today (Lagos)."""
+    day = pocket_lock.parse_day(raw)
+    if day is None:
+        raise _err("POCKET_LOCK_DATE_INVALID")
+    today = pocket_lock.today_lagos(now)
+    if day < today + timedelta(days=pocket_lock.LOCK_MIN_DAYS):
+        raise _err("POCKET_LOCK_TOO_SOON")
+    if day > pocket_lock.add_months(today, pocket_lock.LOCK_MAX_MONTHS):
+        raise _err("POCKET_LOCK_TOO_FAR")
+    return day
+
+
+def clean_target_date(raw: Any, now: datetime) -> date:
+    """A display only target day: tomorrow or later, within 10 years."""
+    day = pocket_lock.parse_day(raw)
+    today = pocket_lock.today_lagos(now)
+    if (
+        day is None
+        or day <= today
+        or day > pocket_lock.add_months(today, 12 * pocket_lock.TARGET_DATE_MAX_YEARS)
+    ):
+        raise _err("POCKET_TARGET_DATE_INVALID")
+    return day
+
+
+def lock_state_of(pocket: SavingsPocket, now: datetime) -> pocket_lock.LockState:
+    return pocket_lock.lock_state(pocket.lock_until, pocket.lock_break_effective_at, now)
 
 
 def history_label(tx_type: TransactionType, meta: dict | None) -> str | None:
@@ -266,6 +331,21 @@ def _send_shortfall_notice(user_id: UUID, amount: Decimal) -> None:
     # Push and inbox only (no email): neutral words, no reason.
     _dispatch_safely(
         user_id, None, NotificationEvent.pocket_shortfall, {"amount": _fmt_naira(amount)}
+    )
+
+
+def _send_break_notice(user_id: UUID, name: str, ready: str) -> None:
+    from app.services.notification_service import (  # noqa: PLC0415
+        NotificationEvent,
+        _dispatch_safely,
+    )
+
+    # Push and inbox: tells the owner, so a break they did not start is seen.
+    _dispatch_safely(
+        user_id,
+        None,
+        NotificationEvent.pocket_lock_break_started,
+        {"name": name, "ready": ready},
     )
 
 
@@ -583,13 +663,25 @@ class PocketService:
 
     # ── create and edit ──────────────────────────────────────────────────────
 
-    def create(self, user_id: UUID, *, name: Any, target_amount: Any, colour: Any) -> SavingsPocket:
+    def create(
+        self,
+        user_id: UUID,
+        *,
+        name: Any,
+        target_amount: Any,
+        colour: Any,
+        target_date: Any = None,
+        lock_until: Any = None,
+    ) -> SavingsPocket:
         self._require_enabled()
         self._require_user(user_id)
         limits = self.limits()
         clean = clean_name(name)
         target = clean_target(target_amount, limits)
         colour_value = clean_colour(colour)
+        now = self._now()
+        target_day = None if target_date is None else clean_target_date(target_date, now)
+        lock_day = None if lock_until is None else clean_lock_until(lock_until, now)
         try:
             # The wallet row lock serialises two creates of the same user, so
             # the open count cannot pass the limit.
@@ -611,6 +703,8 @@ class PocketService:
                 colour=colour_value,
                 balance=_ZERO,
                 status=PocketStatus.open.value,
+                target_date=target_day,
+                lock_until=lock_day,
             )
             self._db.add(pocket)
             self._db.commit()
@@ -629,7 +723,9 @@ class PocketService:
         name: Any = None,
         target_amount: Any = None,
         colour: Any = None,
+        target_date: Any = _UNSET,
     ) -> SavingsPocket:
+        """``target_date`` is the one field where ``None`` means clear it."""
         self._require_enabled()
         self._require_user(user_id)
         limits = self.limits()
@@ -644,6 +740,10 @@ class PocketService:
                 pocket.target_amount = clean_target(target_amount, limits)
             if colour is not None:
                 pocket.colour = clean_colour(colour)
+            if target_date is not _UNSET:
+                pocket.target_date = (
+                    None if target_date is None else clean_target_date(target_date, self._now())
+                )
             self._mark_goal(pocket)
             self._db.commit()
         except Exception:
@@ -657,6 +757,104 @@ class PocketService:
             pocket.target_amount
         ):
             pocket.goal_reached_at = self._now()
+
+    # ── free lock ────────────────────────────────────────────────────────────
+
+    def _refuse_if_locked(self, pocket: SavingsPocket) -> None:
+        """Refuse a move of this pocket's money while it is locked. Called with
+        the wallet and pocket row locks held, and reads the clock only now, so
+        the answer is the state at the moment this request owns the row.
+
+        With the flag off the lock is not enforced: switching pockets off must
+        never strand money (plan 9)."""
+        if not settings.POCKETS_ENABLED:
+            return
+        now = self._now()
+        state = lock_state_of(pocket, now)
+        if state is pocket_lock.LockState.locked:
+            raise _lock_err("POCKET_LOCKED", until=pocket_lock.format_day(pocket.lock_until))
+        if state is pocket_lock.LockState.breaking:
+            raise _lock_err(
+                "POCKET_LOCK_BREAKING",
+                ready=pocket_lock.format_moment(pocket.lock_break_effective_at),
+            )
+
+    def _lock_edit(self, user_id: UUID, pocket_id: UUID, edit: Callable[[SavingsPocket], None]):
+        """Run ``edit`` on the pocket under the wallet then pocket row locks (the
+        one lock order) and commit. No money moves, so no money lock."""
+        try:
+            self._lock_wallet(user_id, anchor_only=False)
+            pocket = self._lock_pocket(user_id, pocket_id)
+            edit(pocket)
+            self._db.commit()
+        except Exception:
+            self._db.rollback()
+            raise
+        return pocket
+
+    def set_lock(self, user_id: UUID, pocket_id: UUID, until: Any) -> SavingsPocket:
+        """Lock a pocket until a day. Only an unlocked pocket (no lock, an
+        ended lock, or a finished break) can be locked. Asking again for the
+        lock it already has answers with it, so a retry after a lost reply is
+        safe."""
+        self._require_enabled()
+        self._require_user(user_id)
+        day = clean_lock_until(until, self._now())
+
+        def edit(pocket: SavingsPocket) -> None:
+            state = lock_state_of(pocket, self._now())
+            if state is not pocket_lock.LockState.none:
+                if state is pocket_lock.LockState.locked and pocket.lock_until == day:
+                    return
+                raise _err("POCKET_ALREADY_LOCKED")
+            pocket.lock_until = day
+            pocket.lock_break_requested_at = None
+            pocket.lock_break_effective_at = None
+
+        pocket = self._lock_edit(user_id, pocket_id, edit)
+        log.info("pocket_lock_set user=%s pocket=%s", user_id, pocket.id)
+        return pocket
+
+    def request_break(self, user_id: UUID, pocket_id: UUID) -> SavingsPocket:
+        """Start breaking the lock: the money becomes movable 48 hours later (or
+        when the lock ends, if that is sooner). Free. A second request while one
+        is running changes nothing, so the clock can neither be extended nor
+        shortened by repeating it; cancelling and asking again starts afresh."""
+        self._require_user(user_id)
+        started: list[datetime] = []
+
+        def edit(pocket: SavingsPocket) -> None:
+            now = self._now()
+            state = lock_state_of(pocket, now)
+            if state is pocket_lock.LockState.none:
+                raise _err("POCKET_NOT_LOCKED")
+            if state is pocket_lock.LockState.breaking:
+                return
+            pocket.lock_break_requested_at = now
+            pocket.lock_break_effective_at = pocket_lock.break_ready_at(now, pocket.lock_until)
+            started.append(pocket.lock_break_effective_at)
+            name = pocket.name
+            ready = pocket_lock.format_moment(pocket.lock_break_effective_at)
+            after_commit(self._db, lambda: _send_break_notice(user_id, name, ready))
+
+        pocket = self._lock_edit(user_id, pocket_id, edit)
+        if started:
+            log.info("pocket_lock_break_requested user=%s pocket=%s", user_id, pocket.id)
+        return pocket
+
+    def cancel_break(self, user_id: UUID, pocket_id: UUID) -> SavingsPocket:
+        """Keep the lock: drop a break that has not finished yet."""
+        self._require_user(user_id)
+
+        def edit(pocket: SavingsPocket) -> None:
+            if lock_state_of(pocket, self._now()) is not pocket_lock.LockState.breaking:
+                raise _err("POCKET_BREAK_NOT_PENDING")
+            pocket.lock_break_requested_at = None
+            pocket.lock_break_effective_at = None
+
+        pocket = self._lock_edit(user_id, pocket_id, edit)
+        log.info("pocket_lock_break_cancelled user=%s pocket=%s", user_id, pocket.id)
+        return pocket
 
     # ── money moves ──────────────────────────────────────────────────────────
 
@@ -727,6 +925,7 @@ class PocketService:
                 raise _err("POCKET_EMPTY")
             if take > held:
                 raise _err("POCKET_AMOUNT_ABOVE_BALANCE")
+            self._refuse_if_locked(pocket)
             pocket.balance = held - take
             tx = _record_move(
                 self._db,
@@ -759,6 +958,7 @@ class PocketService:
             held = Decimal(pocket.balance)
             tx = None
             if held > 0:
+                self._refuse_if_locked(pocket)
                 pocket.balance = _ZERO
                 tx = _record_move(
                     self._db,

@@ -22,10 +22,15 @@
         "can_create": true,
         "min_deposit": "100.00",
         "min_target": "1000.00",
+        "lock_rules": {
+          "min_days": 7,
+          "max_months": 24,
+          "cooling_hours": 48
+        },
         "pockets": []
       },
       "error": null,
-      "request_id": "30b0b9e16a78434ba513a6517af31766"
+      "request_id": "6d4b861a46a940379cab9e60fb2ff0f9"
     }
   }
 }

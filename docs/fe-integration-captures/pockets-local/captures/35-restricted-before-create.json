@@ -20,7 +20,7 @@
       "success": true,
       "data": {
         "pocket": {
-          "id": "68169377-d072-4637-90f2-d65aecf57c68",
+          "id": "1a620e54-89c9-4cfe-a9c3-909bcb1b7662",
           "name": "School fees",
           "colour": "green",
           "colour_hex": "#067647",
@@ -31,11 +31,18 @@
           "goal_reached": false,
           "goal_reached_at": null,
           "status": "open",
-          "created_at": "2026-12-10T09:32:09.830065+00:00"
+          "target_date": null,
+          "lock": {
+            "state": "none",
+            "until": null,
+            "break_requested_at": null,
+            "break_ready_at": null
+          },
+          "created_at": "2026-12-15T08:51:14.010248+00:00"
         }
       },
       "error": null,
-      "request_id": "592c5eab7bf646e8a008cc149efd5dc1"
+      "request_id": "b4379f72fffc4efda8815901c27fa284"
     }
   }
 }

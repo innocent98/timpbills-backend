@@ -20,7 +20,7 @@
       "success": true,
       "data": {
         "pocket": {
-          "id": "5bd31c72-6074-4c11-b707-24aafabb7a8c",
+          "id": "21b5d8ef-b1ab-4fed-9361-3d62b69c7425",
           "name": "Goal 10",
           "colour": "amber",
           "colour_hex": "#B54708",
@@ -31,11 +31,18 @@
           "goal_reached": false,
           "goal_reached_at": null,
           "status": "open",
-          "created_at": "2026-12-10T09:32:09.756755+00:00"
+          "target_date": null,
+          "lock": {
+            "state": "none",
+            "until": null,
+            "break_requested_at": null,
+            "break_ready_at": null
+          },
+          "created_at": "2026-12-15T08:51:13.983297+00:00"
         }
       },
       "error": null,
-      "request_id": "64796fb6dc214649a8245a291b53ef7d"
+      "request_id": "f18dc2489a69411ba1a92a6438836902"
     }
   }
 }

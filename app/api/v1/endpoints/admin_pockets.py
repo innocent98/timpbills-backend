@@ -12,6 +12,7 @@ balance matches the entries (the nightly check, for one user).
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Annotated
 from uuid import UUID
@@ -29,6 +30,7 @@ from app.db.models.transaction import Transaction
 from app.db.models.user import User
 from app.db.models.wallet import Wallet
 from app.services.admin_audit_service import AdminAuditService
+from app.services.pocket_service import lock_state_of
 from app.utils.responses import success
 
 router = APIRouter(prefix="/admin", tags=["admin-pockets"])
@@ -78,6 +80,7 @@ async def admin_user_pockets(
         .all()
     )
     out = []
+    now = datetime.now(UTC)
     open_total = Decimal("0")
     for p in pockets:
         if p.status == PocketStatus.open.value:
@@ -101,6 +104,10 @@ async def admin_user_pockets(
                 "entries_total": _money(nets.get(p.id, 0)),
                 "matches_entries": Decimal(p.balance) == Decimal(nets.get(p.id, 0)),
                 "goal_reached_at": _iso(p.goal_reached_at),
+                # Why a customer cannot move money back (the free lock).
+                "lock_state": lock_state_of(p, now).value,
+                "lock_until": p.lock_until.isoformat() if p.lock_until else None,
+                "lock_break_ready_at": _iso(p.lock_break_effective_at),
                 "created_at": _iso(p.created_at),
                 "closed_at": _iso(p.closed_at),
                 "entries": [

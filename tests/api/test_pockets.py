@@ -127,6 +127,7 @@ async def test_list_feeds_the_screen(client, db_session):
         "can_create": True,
         "min_deposit": "100.00",
         "min_target": "1000.00",
+        "lock_rules": {"min_days": 7, "max_months": 24, "cooling_hours": 48},
         "pockets": [],
     }
     a = await _create(client, headers, name="Rent", target="10000")

@@ -20,7 +20,7 @@
       "success": true,
       "data": {
         "pocket": {
-          "id": "fdff4475-45de-4754-97f9-3570c9392a9a",
+          "id": "8331f66d-99da-430a-82d2-dc76f7dad560",
           "name": "Rent",
           "colour": "green",
           "colour_hex": "#067647",
@@ -31,11 +31,18 @@
           "goal_reached": false,
           "goal_reached_at": null,
           "status": "open",
-          "created_at": "2026-12-10T09:32:08.789572+00:00"
+          "target_date": null,
+          "lock": {
+            "state": "none",
+            "until": null,
+            "break_requested_at": null,
+            "break_ready_at": null
+          },
+          "created_at": "2026-12-15T08:51:13.459217+00:00"
         }
       },
       "error": null,
-      "request_id": "51239c145a5d4130b22a15eeb0992c50"
+      "request_id": "afb9f018ddae4640b124efacdefc9973"
     }
   }
 }

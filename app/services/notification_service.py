@@ -159,6 +159,8 @@ class NotificationEvent(str, Enum):
     # Savings pockets (decision P12): money moved back from pockets to cover a
     # balance correction. Neutral words, push and inbox only.
     pocket_shortfall                = "pocket_shortfall"
+    # Free lock on a pocket (2026-12-15): a break was started. No fee, no penalty.
+    pocket_lock_break_started       = "pocket_lock_break_started"
     # AML Task 9: transfer reports and returned transfers. Copy is in RECALL_COPY.
     transfer_report_received        = "transfer_report_received"
     transfer_report_resolved        = "transfer_report_resolved"
@@ -253,6 +255,7 @@ EVENT_CATEGORY: dict[NotificationEvent, NotificationCategory] = {
     NotificationEvent.funds_on_hold: NotificationCategory.security,
     NotificationEvent.funds_hold_released: NotificationCategory.security,
     NotificationEvent.pocket_shortfall: NotificationCategory.transaction_alerts,
+    NotificationEvent.pocket_lock_break_started: NotificationCategory.security,
     NotificationEvent.transfer_report_received: NotificationCategory.transaction_alerts,
     NotificationEvent.transfer_report_resolved: NotificationCategory.transaction_alerts,
     NotificationEvent.transfer_review_recipient: NotificationCategory.security,
@@ -701,6 +704,12 @@ def _push_copy(event: NotificationEvent, ctx: dict[str, Any]) -> _PushCopy | Non
             title="Money moved from your pockets",
             body=f"We moved ₦{ctx['amount']} from your pockets back to your balance "
                  "to cover a balance correction.",
+        )
+    if event is NotificationEvent.pocket_lock_break_started:
+        return _PushCopy(
+            title="Lock break started",
+            body=f"Your {ctx['name']} pocket will be ready on {ctx['ready']}. "
+                 "There is no charge. You can cancel the break in the app until then.",
         )
     if event is NotificationEvent.bank_transfer_successful:
         return _PushCopy(

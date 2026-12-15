@@ -22,9 +22,14 @@
         "can_create": true,
         "min_deposit": "100.00",
         "min_target": "1000.00",
+        "lock_rules": {
+          "min_days": 7,
+          "max_months": 24,
+          "cooling_hours": 48
+        },
         "pockets": [
           {
-            "id": "fdff4475-45de-4754-97f9-3570c9392a9a",
+            "id": "8331f66d-99da-430a-82d2-dc76f7dad560",
             "name": "House rent",
             "colour": "violet",
             "colour_hex": "#5B3FE6",
@@ -35,10 +40,17 @@
             "goal_reached": false,
             "goal_reached_at": null,
             "status": "open",
-            "created_at": "2026-12-10T09:32:08.789572+00:00"
+            "target_date": null,
+            "lock": {
+              "state": "none",
+              "until": null,
+              "break_requested_at": null,
+              "break_ready_at": null
+            },
+            "created_at": "2026-12-15T08:51:13.459217+00:00"
           },
           {
-            "id": "7987c68f-b6b0-4de0-b04c-af6b717ec5f9",
+            "id": "b6ccefc7-5eed-48af-ac22-2a47acebb8dd",
             "name": "New phone",
             "colour": "pink",
             "colour_hex": "#C11574",
@@ -47,14 +59,21 @@
             "progress_percent": 100,
             "left_to_save": "0.00",
             "goal_reached": true,
-            "goal_reached_at": "2026-12-10T09:32:09.137369+00:00",
+            "goal_reached_at": "2026-12-15T08:51:13.605926+00:00",
             "status": "open",
-            "created_at": "2026-12-10T09:32:09.106943+00:00"
+            "target_date": null,
+            "lock": {
+              "state": "none",
+              "until": null,
+              "break_requested_at": null,
+              "break_ready_at": null
+            },
+            "created_at": "2026-12-15T08:51:13.587807+00:00"
           }
         ]
       },
       "error": null,
-      "request_id": "8ea15fbd3f974ed798faabce1ad38844"
+      "request_id": "b31e4f1194794f218cf35388290c6252"
     }
   }
 }

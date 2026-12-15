@@ -17,6 +17,10 @@ class PocketCreateRequest(BaseModel):
     name: Any = None
     target_amount: Any = None
     colour: Any = None
+    # Both optional. ``target_date`` is display only; ``lock_until`` is the free
+    # lock (a ``YYYY-MM-DD`` day, Africa/Lagos).
+    target_date: Any = None
+    lock_until: Any = None
 
 
 class PocketUpdateRequest(BaseModel):
@@ -25,6 +29,14 @@ class PocketUpdateRequest(BaseModel):
     name: Any = None
     target_amount: Any = None
     colour: Any = None
+    # Sent as ``null`` it clears the target date; left out it is unchanged.
+    target_date: Any = None
+
+
+class PocketLockRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    until: Any = None
 
 
 class PocketDepositRequest(BaseModel):

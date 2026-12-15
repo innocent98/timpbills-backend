@@ -1,0 +1,79 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/pockets",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.3.0+20",
+      "X-App-Platform": "ios"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "enabled": false,
+        "total_saved": "28000.00",
+        "available_balance": "22000.00",
+        "pocket_count": 2,
+        "max_pockets": 10,
+        "can_create": false,
+        "min_deposit": "100.00",
+        "min_target": "1000.00",
+        "lock_rules": {
+          "min_days": 7,
+          "max_months": 24,
+          "cooling_hours": 48
+        },
+        "pockets": [
+          {
+            "id": "e80eeca0-9942-40fe-91a3-ef535b15776f",
+            "name": "Rent",
+            "colour": "green",
+            "colour_hex": "#067647",
+            "balance": "20000.00",
+            "target_amount": "100000.00",
+            "progress_percent": 20,
+            "left_to_save": "80000.00",
+            "goal_reached": false,
+            "goal_reached_at": null,
+            "status": "open",
+            "target_date": "2027-04-14",
+            "lock": {
+              "state": "none",
+              "until": null,
+              "break_requested_at": null,
+              "break_ready_at": null
+            },
+            "created_at": "2026-12-15T08:50:58.767284+00:00"
+          },
+          {
+            "id": "923dec68-2e1e-41c5-b6c6-eec7e107c4c4",
+            "name": "New phone",
+            "colour": "violet",
+            "colour_hex": "#5B3FE6",
+            "balance": "8000.00",
+            "target_amount": "50000.00",
+            "progress_percent": 16,
+            "left_to_save": "42000.00",
+            "goal_reached": false,
+            "goal_reached_at": null,
+            "status": "open",
+            "target_date": null,
+            "lock": {
+              "state": "locked",
+              "until": "2027-02-13",
+              "break_requested_at": null,
+              "break_ready_at": null
+            },
+            "created_at": "2026-12-15T08:50:59.112408+00:00"
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "37c90863473048ae9e87a74cb0e7acbd"
+    }
+  }
+}

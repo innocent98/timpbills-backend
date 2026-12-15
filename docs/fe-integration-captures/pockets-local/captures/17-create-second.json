@@ -20,7 +20,7 @@
       "success": true,
       "data": {
         "pocket": {
-          "id": "7987c68f-b6b0-4de0-b04c-af6b717ec5f9",
+          "id": "b6ccefc7-5eed-48af-ac22-2a47acebb8dd",
           "name": "New phone",
           "colour": "pink",
           "colour_hex": "#C11574",
@@ -31,11 +31,18 @@
           "goal_reached": false,
           "goal_reached_at": null,
           "status": "open",
-          "created_at": "2026-12-10T09:32:09.106943+00:00"
+          "target_date": null,
+          "lock": {
+            "state": "none",
+            "until": null,
+            "break_requested_at": null,
+            "break_ready_at": null
+          },
+          "created_at": "2026-12-15T08:51:13.587807+00:00"
         }
       },
       "error": null,
-      "request_id": "b5adaba7d04e46c59384ba01001f85e9"
+      "request_id": "20764790e5814e84903094c86afe3043"
     }
   }
 }
