@@ -58,7 +58,13 @@ from app.db.models.business_verification_event import BusinessVerificationEvent
 from app.db.models.user import User
 from app.db.models.wallet import Wallet
 from app.integrations.anchor.business_schemas import INDUSTRIES
-from app.schemas.business import BusinessCreate, BusinessUpdate, OfficerCreate, OfficerUpdate
+from app.schemas.business import (
+    OFFICER_TITLES,
+    BusinessCreate,
+    BusinessUpdate,
+    OfficerCreate,
+    OfficerUpdate,
+)
 from app.services import business_risk_service as risk
 from app.services import business_screening as screening
 from app.services import business_settings
@@ -120,6 +126,7 @@ _MISSING_TEXT = {
     "OWNERSHIP_INCOMPLETE": "List everyone who owns {threshold}% or more of the business.",
     "OWNERSHIP_OVER_100": "Ownership shares add up to more than 100%.",
     "DOCUMENT_MISSING": "Upload this document.",
+    "OFFICER_DETAILS_INCOMPLETE": "Add the missing details for this person.",
     "OFFICER_DETAILS_MISMATCH": "Some details for this person do not match our records.",
     "OFFICER_DETAILS_PENDING": "We are still checking some details. Please try again later.",
     "BUSINESS_DETAILS_PENDING": "We are still checking some details. Please try again later.",
@@ -561,9 +568,7 @@ class BusinessService:
         if o.screening in _OPEN_SCREENING:
             # Removing them would take the match away from compliance. The
             # words stay neutral (tipping off).
-            raise _err(
-                "OFFICER_DETAILS_PENDING", 409, _MISSING_TEXT["OFFICER_DETAILS_PENDING"]
-            )
+            raise _err("OFFICER_DETAILS_PENDING", 409, _MISSING_TEXT["OFFICER_DETAILS_PENDING"])
         if o.user_id == user.id:
             raise _err(
                 "OWNER_OFFICER_REQUIRED",
@@ -687,6 +692,25 @@ class BusinessService:
         says it cannot submit."""
         officers = self.officers(b)
         missing = self._officer_missing(b, officers)
+        # A submit rule only: after verification an officer change must not be
+        # blocked by details an older officer never had (``_check_structure``).
+        for o in officers:
+            # Anchor refuses an officer without these (staging B10). A draft
+            # may lack them; a submit may not.
+            fields = [
+                name
+                for name, ok in (
+                    ("address", bool(o.address)),
+                    ("phone", bool(o.phone)),
+                    ("email", bool(o.email)),
+                    ("title", o.title in OFFICER_TITLES),
+                )
+                if not ok
+            ]
+            if fields:
+                missing.append(
+                    _missing("OFFICER_DETAILS_INCOMPLETE", officer_id=str(o.id), fields=fields)
+                )
         uploaded = {
             d.doc_type
             for d in self.documents(b)
@@ -845,6 +869,7 @@ class BusinessService:
             "officers": [self.officer_view(o, b.owner_user_id) for o in self.officers(b)],
             "documents": [self.document_view(d) for d in self.documents(b)],
             "required_documents": required_types,
+            "officer_titles": list(OFFICER_TITLES),
             "missing": missing,
             # Task B5: why compliance asked for changes (or refused), in
             # neutral words only.

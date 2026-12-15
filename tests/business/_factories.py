@@ -91,6 +91,11 @@ def make_officer(
         "last_name": "Placeholder",
         "date_of_birth": date(1990, 5, 1),
         "nationality": "NG",
+        # A submit needs these (Anchor refuses an officer without them).
+        "title": "CEO",
+        "email": "officer@placeholder.example",
+        "phone": "08000000000",
+        "address": {"address_line1": "1 Placeholder Road", "city": "Ikeja", "state": "Lagos"},
     }
     fields.update(kw)
     o = BusinessOfficer(**fields)
@@ -166,6 +171,11 @@ def officer_payload(*, bvn: str, **kw) -> dict:
         "bvn": bvn,
         "id_type": "PASSPORT",
         "id_number": "A00000077",  # placeholder
+        # Anchor refuses an officer without these (B10): a submit needs them.
+        "title": "CEO",
+        "email": "officer@placeholder.example",
+        "phone": "08000000000",
+        "address": {"address_line1": "1 Placeholder Road", "city": "Ikeja", "state": "Lagos"},
     }
     base.update(kw)
     return base
