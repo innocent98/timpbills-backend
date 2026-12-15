@@ -158,7 +158,7 @@ Plan: `docs/superpowers/plans/2026-12-10-savings-pockets.md` (PR #139, merged 20
   - [x] Break, cancel, break loop: one break request per pocket per 24 hours (`POCKET_BREAK_COOLDOWN`, `lock.break_available_at`)
   - [x] Account deletion names the locked pocket (`POCKET_LOCKED_NOT_EMPTY`)
   - [x] 37 new tests (7 on real Postgres), 23 local captures; Opus review no blocker
-  - [ ] App: edit or clear the target date from the pocket screen, deletion screen line (app PR, in progress)
+  - [x] App: edit or clear the target date from the pocket screen, deletion screen line (app PR innocent98/timpbills#18, open, 2026-12-15)
   - [ ] Staging captures of the gaps after the backend is deployed
 - [ ] P6 mobile screens (timpbills) (2026-12-14: not done; screens run on sample data and are hidden; no Home route)
 - [ ] P7 staging proof, captures, FE guide refresh, SOP
