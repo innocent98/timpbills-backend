@@ -55,6 +55,7 @@ def test_shipped_logos_are_pngs_named_by_operator_slug():
         "betway",
         "livescorebet",
         "sportybet",
+        "supabet",
     ]
     for f in files:
         assert f.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), f.name
