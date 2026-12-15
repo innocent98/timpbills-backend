@@ -156,7 +156,8 @@ async def test_create_body_and_parsed_answer(make_client):
     assert attrs["contact"]["email"]["dispute"] == "disputes@placeholder.example"
     assert attrs["metadata"] == {"timpbills_business_id": "biz-ref-1"}
     director, owner = attrs["officers"]
-    assert "percentageOwned" not in director  # "applies only to OWNER"
+    # The sandbox refuses a director without a share (staging B10): 0.
+    assert director["percentageOwned"] == 0
     assert owner["percentageOwned"] == 60.0
     assert owner["identificationType"] == "PASSPORT"
     assert out.id == "1-anc_bus_cst"
@@ -172,6 +173,32 @@ async def test_percent_owned_both_spellings(make_client, key):
     c = make_client(lambda r: httpx.Response(200, json=_customer_answer(share_key=key)))
     out = await c.get_business_customer("1-anc_bus_cst")
     assert out.officers[1].percent_owned == Decimal("60")
+
+
+@pytest.mark.parametrize(
+    ("given", "sent"),
+    [
+        ("+2348012345678", "08012345678"),
+        ("2348012345678", "08012345678"),
+        ("08012345678", "08012345678"),
+        ("+14155550123", "14155550123"),
+    ],
+)
+async def test_phones_go_in_anchors_local_format(make_client, given, sent):
+    """Anchor's sandbox wants 11 digits ("phoneNumber size must be between 11
+    and 11"): the country code form is turned into the local one."""
+    seen = {}
+
+    def handler(request: httpx.Request):
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json=_customer_answer())
+
+    officer = _officer("OWNER", Decimal("100")).model_copy(update={"phone": given})
+    c = make_client(handler)
+    await c.create_business_customer(_business(phone=given, officers=[officer]))
+    attrs = seen["body"]["data"]["attributes"]
+    assert attrs["contact"]["phoneNumber"] == sent
+    assert attrs["officers"][0]["phoneNumber"] == sent
 
 
 def test_officer_input_repr_hides_ids():
