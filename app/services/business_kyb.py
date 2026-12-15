@@ -58,7 +58,7 @@ from app.integrations.anchor.business_schemas import (
     CustomerDocument,
     OfficerInput,
 )
-from app.integrations.anchor.errors import AnchorError
+from app.integrations.anchor.errors import AnchorError, AnchorUnavailable
 from app.services import business_freeze_service, business_risk_service, business_screening
 from app.services.business_review_reasons import PARTNER_CHANGE_REASON
 from app.services.business_state import KYB_IN_FLIGHT, can_move, transition
@@ -194,6 +194,19 @@ class BusinessKybService:
             percentage_owned=o.percentage_owned if role == "OWNER" else None,
         )
 
+    @staticmethod
+    def _business_bvn(b: Business, officers: list[BusinessOfficer]) -> str | None:
+        """Anchor's sandbox refuses a Business_Name customer without
+        ``businessBvn`` (answer 400 "businessBvn must not be blank", staging
+        B10). A business name has no BVN of its own: it is the proprietor's,
+        so send the owner officer's, the account holder's first. Other
+        registration types: not sent (not yet required by any Anchor answer)."""
+        if b.registration_type != "Business_Name":
+            return None
+        owners = [o for o in officers if o.is_owner and o.bvn_ciphertext]
+        owners.sort(key=lambda o: o.user_id != b.owner_user_id)
+        return decrypt_pii(owners[0].bvn_ciphertext) if owners else None
+
     def _business_input(self, b: Business, officers: list[BusinessOfficer]) -> BusinessInput:
         return BusinessInput(
             ref=str(b.id),
@@ -210,6 +223,7 @@ class BusinessKybService:
             main_address=Address(**b.operating_address),
             registered_address=Address(**b.registered_address),
             officers=[self._officer_input(o, e.role) for o in officers for e in _entries(o)],
+            business_bvn=self._business_bvn(b, officers),
         )
 
     @staticmethod
@@ -355,11 +369,29 @@ class BusinessKybService:
                     f"business_id={b.id}: an earlier Anchor create was never answered",
                 )
                 raise KybCreateUnknown(str(b.id))
+            # Build the request first: a failure here (a decrypt error) must not
+            # leave a marker for a create that never went out.
+            payload = self._business_input(b, officers)
             b.anchor_create_attempted_at = datetime.now(UTC)
             self._db.commit()
-            customer = await self._client.create_business_customer(
-                self._business_input(b, officers)
-            )
+            try:
+                customer = await self._client.create_business_customer(payload)
+            except AnchorUnavailable:
+                raise  # the outcome is unknown: the marker stays
+            except AnchorError as exc:
+                # Only a plain validation refusal (400 or 422) proves nothing was
+                # created. "Already exists" answers (a subclass: email or BVN in
+                # use, duplicate) may be our own earlier lost create, and 408,
+                # 409, 429 are ambiguous: those keep the marker.
+                if type(exc) is AnchorError and exc.status in (400, 422):
+                    self._db.rollback()
+                    self._db.execute(
+                        update(Business)
+                        .where(Business.id == b.id)
+                        .values(anchor_create_attempted_at=None)
+                    )
+                    self._db.commit()
+                raise
             b.anchor_customer_id = customer.id
             self._match(officers, customer.officers)
             self._db.commit()  # the customer exists at Anchor: never create it twice

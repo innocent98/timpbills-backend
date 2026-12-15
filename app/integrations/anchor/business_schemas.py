@@ -286,8 +286,9 @@ class BusinessInput(BaseModel):
     main_address: Address
     registered_address: Address
     officers: list[OfficerInput]
-    # Question K2: what Anchor means by businessBvn is not documented. Sent
-    # only when the caller sets it.
+    # Question K2: Anchor's docs do not say what businessBvn is. Its sandbox
+    # refuses a Business_Name customer without it (staging B10); the service
+    # sends the proprietor's BVN. Sent only when the caller sets it.
     business_bvn: str | None = Field(default=None, repr=False)
 
 

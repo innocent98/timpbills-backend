@@ -29,7 +29,7 @@ from app.db.models.business_document import BusinessDocument, document_seal_owne
 from app.db.models.business_officer import BusinessOfficer
 from app.db.models.business_verification_event import BusinessVerificationEvent
 from app.db.models.webhook_event import WebhookEvent
-from app.integrations.anchor.errors import AnchorUnavailable
+from app.integrations.anchor.errors import AnchorEmailInUse, AnchorError, AnchorUnavailable
 from app.integrations.anchor.fake_business import reset_fake_business_anchor
 from app.main import app
 from app.services import anchor_events
@@ -266,6 +266,83 @@ async def test_unanswered_create_is_never_repeated(db_session, fake, monkeypatch
     assert fake.calls == [] and alerts == ["business_kyb_create_unknown"]
     db_session.expire_all()
     assert db_session.get(Business, b.id).kyb_send_started_at is None
+
+
+async def _capture_create(fake, monkeypatch, error: Exception | None = None):
+    seen: list = []
+    real = fake.create_business_customer
+
+    async def spy(business):
+        seen.append(business)
+        if error is not None:
+            raise error
+        return await real(business)
+
+    monkeypatch.setattr(fake, "create_business_customer", spy)
+    return seen
+
+
+async def test_business_name_sends_the_proprietors_bvn(db_session, fake, monkeypatch):
+    """Anchor's sandbox answered 400 "businessBvn must not be blank" for a
+    Business_Name customer (staging B10): send the account holder's BVN."""
+    seen = await _capture_create(fake, monkeypatch)
+    b = _ready(db_session)
+    b.registration_type = "Business_Name"
+    holder = (
+        db_session.query(BusinessOfficer).filter_by(business_id=b.id, user_id=b.owner_user_id).one()
+    )
+    holder.created_at = datetime.now(UTC) + timedelta(minutes=1)  # created after the other owner
+    db_session.commit()
+    await _kyb(db_session, fake).send_to_anchor(b.id)
+    assert seen[0].business_bvn == OWNER_BVN != OWNER2_BVN
+
+
+async def test_other_registration_types_send_no_business_bvn(db_session, fake, monkeypatch):
+    seen = await _capture_create(fake, monkeypatch)
+    b = _ready(db_session)
+    await _kyb(db_session, fake).send_to_anchor(b.id)
+    assert b.registration_type == "Private_Incorporated" and seen[0].business_bvn is None
+
+
+@pytest.mark.parametrize("status", [400, 422])
+async def test_refused_create_may_be_tried_again(db_session, fake, monkeypatch, status):
+    """Anchor answered 400 or 422: nothing was created, so no "unknown" marker
+    stays and the next send goes through."""
+    await _capture_create(fake, monkeypatch, AnchorError(status, "businessBvn must not be blank"))
+    b = _ready(db_session)
+    with pytest.raises(AnchorError):
+        await _kyb(db_session, fake).send_to_anchor(b.id)
+    db_session.expire_all()
+    b = db_session.get(Business, b.id)
+    assert b.anchor_create_attempted_at is None and b.kyb_send_started_at is None
+    monkeypatch.setattr(
+        fake, "create_business_customer", type(fake).create_business_customer.__get__(fake)
+    )
+    b = await _kyb(db_session, fake).send_to_anchor(b.id)
+    assert b.anchor_customer_id is not None and b.status != "in_review"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        AnchorUnavailable(0, "ReadTimeout"),
+        AnchorError(409, "conflict"),
+        AnchorError(500, "server error"),
+        AnchorError(429, "slow"),
+        AnchorEmailInUse(400, "customer with this email exists"),
+    ],
+)
+async def test_ambiguous_create_answers_keep_the_unknown_marker(
+    db_session, fake, monkeypatch, error
+):
+    """A timeout, 409, 429, or an "already exists" answer may be our own earlier
+    create: the marker stays."""
+    await _capture_create(fake, monkeypatch, error)
+    b = _ready(db_session)
+    with pytest.raises(AnchorError):
+        await _kyb(db_session, fake).send_to_anchor(b.id)
+    db_session.expire_all()
+    assert db_session.get(Business, b.id).anchor_create_attempted_at is not None
 
 
 # ── Anchor's answers ────────────────────────────────────────────────────
