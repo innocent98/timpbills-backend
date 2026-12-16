@@ -19,7 +19,8 @@
 set -uo pipefail
 
 # ---- Configuration ----
-DEPLOY_DIR="/opt/timpbills"
+# The stack this copy belongs to (staging and production each have their own).
+DEPLOY_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 BACKUP_DIR="${DEPLOY_DIR}/backups"
 ENV_FILE="${DEPLOY_DIR}/.env"
 DOCKER="$(command -v docker || echo /usr/bin/docker)"
@@ -36,7 +37,7 @@ fi
 _env_val() { grep "^${1}=" "$ENV_FILE" 2>/dev/null | head -1 | cut -d= -f2- || echo ""; }
 
 COMPOSE_PROJECT_NAME="$(_env_val COMPOSE_PROJECT_NAME)"
-COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-timpbills}"
+COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-$(basename "$DEPLOY_DIR")}"
 DB_CONTAINER="${COMPOSE_PROJECT_NAME}_db"
 DB_USER="$(_env_val POSTGRES_USER)"
 DB_NAME="$(_env_val POSTGRES_DB)"
