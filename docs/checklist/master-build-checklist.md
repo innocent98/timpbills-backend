@@ -13,7 +13,8 @@ GitHub task lists so progress is visible at a glance. Complements the SOPs
 
 - Modules mapped: 5 (Admin console API, Wallet funding, Session resilience, Phase 2 biometric backend, Passwordless biometric sign in) (original 2026-09-12 count, kept for history)
 - Reconciled 2026-12-11: 38 module sections. ✅ done: 8. 🟨 merged or built, not finished or not in production: 23. 🟦 planned, not built: 0. No status marker (older sections): 7.
-- Production backend: `0b33a6f` (release of 2026-11-18). Everything merged since then is on `develop` (`d378fed` on 2026-12-14, single alembic head 202612280001) and staging only; the production release waits for Adebayo's word.
+- Production backend: `0b33a6f` (release of 2026-11-18). Everything merged since then is on `develop` (`f2030b32` on 2026-12-16, single alembic head 202612310001) and staging only; the production release waits for Adebayo's word.
+- 2026-12-16 (lead 15 reconcile): pocket free lock and pocket gaps (#195, #199), business officers and KYB documents (#198, #200 to #202), business staging proof (#203) and the release switches (#204 to #207) are merged. No open PRs in any repo.
 - 2026-12-14 (lead 13): AML Tasks 7 to 11, broadcast, send shortcuts, editable rewards and the admin console screens merged and on staging. Mobile design branch merged into timpbills `main` (#5, `444ead7`). Running: newest iOS fix, app polish, business B6 and B10.
 - Added 2026-12-11: Scan to pay, Savings pockets, Cashback and Earn, Virtual cards, Business customers framework. AML and Post-Anchor products moved from 🟦 to 🟨.
 - This file is NOT yet a complete map of the whole backend - it is seeded from
@@ -147,20 +148,21 @@ Plan: `docs/superpowers/plans/2026-12-10-savings-pockets.md` (PR #139, merged 20
 - [x] P4 history, statement, spend, reports, deletion, facts (#157, `bc1694e`)
 - [x] P5 admin read and nightly check (#158, `279520d`)
 - [x] Flaky pocket ledger test fixed (PR #166 `fix/pocket-ledger-test-flaky`, merged 2026-12-10)
-- [x] Free lock (target date, opt in lock until a date, 48 hour break, no fee): backend built 2026-12-15 on `feature/pocket-free-lock`, PR to `develop` open, not merged; SOP `docs/sop/2026-12-15-pocket-free-lock.md`; FE guide section "Free lock and target date"
+- [x] Free lock (target date, opt in lock until a date, 48 hour break, no fee): merged to `develop` 2026-12-15 (#195, staging captures #197), production pending; SOP `docs/sop/2026-12-15-pocket-free-lock.md`; FE guide section "Free lock and target date"
   - [x] Migration `202612300001`, `pocket_lock.py` rules, service checks under the row locks, 3 routes, admin read fields, break push
   - [x] 82 tests incl. 7 on real Postgres; Opus review no blocker
-  - [x] App screens: `innocent98/timpbills#17` (`feature/pocket-free-lock-app`), PR open, simulator pass on staging 2026-12-15
+  - [x] App screens: `innocent98/timpbills#17` (`feature/pocket-free-lock-app`), merged 2026-12-15, simulator pass on staging 2026-12-15
   - [x] Staging captures: 34, `docs/fe-integration-captures/pockets-lock-staging/` (2026-12-15)
-- [x] Pocket gaps closed 2026-12-15 (backend `feature/pocket-gaps-backend`, app `feature/pocket-gaps-app`, PRs open, not merged; SOP `docs/sop/2026-12-15-pocket-gaps.md`)
+- [x] Pocket gaps closed 2026-12-15 (backend #199, app innocent98/timpbills#18, both merged 2026-12-15; SOP `docs/sop/2026-12-15-pocket-gaps.md`)
   - [x] Ready push: 15 minute sweep, once per lock (break finished, lock day); migration `202612310001`
   - [x] Shortfall takes unlocked pockets first, a locked pocket only as a last resort, says so on the row, History label and push
   - [x] Break, cancel, break loop: one break request per pocket per 24 hours (`POCKET_BREAK_COOLDOWN`, `lock.break_available_at`)
   - [x] Account deletion names the locked pocket (`POCKET_LOCKED_NOT_EMPTY`)
   - [x] 37 new tests (7 on real Postgres), 23 local captures; Opus review no blocker
-  - [x] App: edit or clear the target date from the pocket screen, deletion screen line (app PR innocent98/timpbills#18, open, 2026-12-15)
+  - [x] App: edit or clear the target date from the pocket screen, deletion screen line (app PR innocent98/timpbills#18, merged 2026-12-15)
   - [ ] Staging captures of the gaps after the backend is deployed
-- [ ] P6 mobile screens (timpbills) (2026-12-14: not done; screens run on sample data and are hidden; no Home route)
+- [x] P6 mobile screens (timpbills#9, merged 2026-12-14; free lock and gaps screens #17, #18)
+- [ ] Ready push (`pocket_lock_ready`) seen on staging: needs a finished 48 hour break
 - [ ] P7 staging proof, captures, FE guide refresh, SOP
 - [ ] Production: release, then `POCKETS_ENABLED` on (Adebayo's word)
 
@@ -199,7 +201,7 @@ Plan: `docs/superpowers/plans/2026-12-10-virtual-cards.md` (PR #137, merged 2026
 - [ ] C11 sandbox proof and live captures (after A2)
 - Follow-ups: see "Deferred follow-ups" (cards)
 
-## 🟨 Business customers framework (B1 to B5, B7, B8 merged to `develop`; B6 and B10 in progress since 2026-12-14; production pending)
+## 🟨 Business customers framework (B1 to B10 merged to `develop` as far as the Anchor sandbox allows; behind flags; production pending)
 
 Plan: `docs/superpowers/plans/2026-12-10-business-customers.md` (PR #146, merged 2026-12-10). SOP: `docs/sop/2026-12-10-business-customers.md`. FE guide: `docs/fe-integration-guide-business.md`. Everything behind flags.
 
@@ -208,11 +210,13 @@ Plan: `docs/superpowers/plans/2026-12-10-business-customers.md` (PR #146, merged
 - [x] B3 business onboarding API (profile, officers, documents, submit) (#159, merged 2026-12-11, `0009b96`), FE guide + SOP; migration 202612250002
 - [x] B4 KYB with Anchor, webhook routing by customer type, KYB sweeper (#161, stacked on #159, merged 2026-12-11, `f7e130e`): send claim, no double create, GET-confirmed status, awaiting documents upload path, 15 min sweep; migration 202612250003
 - [x] B5 admin review API + permissions (claim, request changes, reject, approve via Celery, audited downloads, masked officer ids) (#165, stacked on #161, head 7890b9cf, Opus fixed, merged 2026-12-11, `34cb26b`); migration 202612250004
-- [ ] B6 AML additions (started 2026-12-11 in a builder session; the 2026-12-10 line "B6 not started, waits for Adebayo" is superseded) (restarted 2026-12-14 on `feature/business-aml`)
+- [x] B6 AML additions (#190, merged 2026-12-14)
 - [x] B7 business account opening and ledger (started 2026-12-11) (merged, #174)
 - [x] B8 merchant QR and paying a business (started 2026-12-11) (merged, #175)
 - [x] B9 admin console screens (business review, marketing #22, 2026-12-14; detail and actions not exercised on staging: no business account there)
-- [ ] B10 staging proof, captures, FE guide, SOP, not started
+- [x] B10 staging proof against the Anchor sandbox, captures, FE guide, SOP (#203, merged 2026-12-15), with the fixes it found (#198, #200, #202) and officer details required at submit (#201)
+- [ ] Everything after business verification (account, balance, merchant code, pay a business, suspend and freeze): NOT proven, the sandbox left KYB `pending`
+- [ ] App business sign up screens: ON HOLD (Adebayo 2026-12-15)
 
 ## 🟨 Anchor BaaS phase 7, Paystack migration and production cut-over (rollout gate #80 and migration #81 merged; production cut-over Tasks 14 to 17 not started), production unchanged
 
@@ -408,7 +412,23 @@ Plan: `docs/superpowers/plans/2026-12-04-anchor-phase4-money-out.md` (approved 2
 - [ ] L3 option A executed in phase 7 (no-BVN users browse only; card rail and PendingBillIntent deleted)
 - Deferred minors: see the ledger (triage table in the final review entry) and the PR body
 
-## 🟨 Gift cards on Sogo (merged to `develop` 2026-11-27, #47 `474b432`), flag off
+## 🟨 Production release preparation (2026-12-15/16; release itself NOT approved)
+
+SOP: `docs/sop/2026-12-16-prod-release-switches.md`. Merging `develop` into `main` auto deploys production.
+
+- [x] #204 production Sogo live keys and live base URL (`https://api.sogo.africa/v1`)
+- [x] #205 gift card markup 2% (staging and production); betting fee stays 0
+- [x] #206 first live Sogo purchase recorded (Sogo marked it failed, customer refunded in full) and the webhook release step
+- [x] #207 production env: `ANCHOR_ENABLED`, `BILL_SHOWMAX_ENABLED`, `BILL_JAMB_ENABLED` set to false; `AML_COUNTERPARTY_HASH_KEY` added (never change it)
+- [x] Production count of tier 0/1 wallets above the new ₦200,000 cap: 0 (Adebayo, 2026-12-16; rerun if the release slips weeks)
+- [ ] Database backup taken immediately before the release
+- [ ] Release `develop` to `main` (Adebayo's word); watch migrations and the new `broadcast-worker` container
+- [ ] Release the admin console (marketing `develop` to `main`) right after, or admins cannot sign in
+- [ ] Check `/webhooks/sogo` no longer answers 404, then re-enable the webhook in the Sogo dashboard
+
+Rule that holds after release: do not set `min_app_build_*` (would block the 1.2.7 app's purchases) or `anchor_rollout`.
+
+## 🟨 Gift cards on Sogo (merged to `develop` 2026-11-27, #47 `474b432`), on staging with sandbox keys; production pending
 
 Spec: `docs/superpowers/specs/2026-11-27-sogo-gift-cards-design.md`. SOP: `docs/sop/2026-11-27-gift-cards-sogo.md`.
 FE guide: `docs/fe-integration-guide-gift-cards.md`. Buy only; selling is out of scope (Sogo invite-only).
@@ -426,7 +446,9 @@ FE guide: `docs/fe-integration-guide-gift-cards.md`. Buy only; selling is out of
 - [x] Sandbox captures on staging: catalogue, quotes, purchase to success via real webhook, purchase errors (`docs/captures/gift-cards-sandbox/`, 2026-11-30)
 - [ ] Sandbox refund and stays-processing outcomes: tried 2026-11-30, Sogo's simulation did not trigger (3 buys all completed); waiting on Sogo's answer
 - [ ] Code retrieval verified against live Sogo (sandbox cannot: webhook has no codes, GET always 404; confirmed 2026-11-30)
-- [ ] Production: Sogo KYB + Agent Tier, live keys, markup from Sogo margins
+- [x] Production: live keys and base URL (#204), 2% markup (#205)
+- [ ] Production: a live purchase that is DELIVERED (the 2026-12-16 test failed at Sogo and was refunded; ask Sogo why)
+- [ ] Production: confirm Sogo KYB and Agent Tier status
 
 ## ✅ New VTPass services: released to production 2026-11-18 (#45, `0b33a6f`)
 
@@ -604,7 +626,7 @@ Auth: opaque admin session cookie (`require_admin`) + double-submit CSRF
   - [x] Opus review: merge as is; Low 1 (409 timing) fixed with a dummy verify, Low 3 wording corrected
   - [ ] Low 2 follow-up: keep the OTP row on an ambiguous provider error (timeout), delete only on a clear rejection
 
-## Session resilience (backend) - in review: PR #28 to develop (opened 2026-10-10)
+## Session resilience (backend) - released to production 2026-11-18 (PR #28, with #29)
 
 Branch `fix/session-resilience` (rebased on develop 2026-10-10); spec `docs/superpowers/specs/2026-10-03-session-resilience-and-token-receipt-design.md`.
 
@@ -632,7 +654,7 @@ Branch `fix/session-resilience` (rebased on develop 2026-10-10); spec `docs/supe
   - [ ] Remove the legacy no-`refresh_token` branch of `/pin/change` once app >= 1.2.5+8 is the minimum supported
   - [x] Biometric key revoked on PIN change, both paths (merged with #31's `delete_biometric_key`)
 
-## Phase 2 - Biometric unlock and payments (backend) - merged to develop 2026-10-13 (PR #31)
+## Phase 2 - Biometric unlock and payments (backend) - released to production 2026-11-18 (PR #31)
 
 Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13-biometric-unlock-and-payments-design.md`; SOP `2026-10-13-biometric-backend.md`; FE guide `fe-integration-guide-biometric.md` (captured live, 2026-10-13).
 
@@ -666,7 +688,7 @@ Branch `feat/biometric` (62f7d24..HEAD); spec `docs/superpowers/specs/2026-10-13
 - [x] Mobile design branch merged into timpbills `main` (#5, `444ead7`)
 - [ ] Newest iOS crash in the live App Store build: cause confirmed (no UIScene); hotfix 1.2.8 (11) ready to archive, timpbills #6 carries it to `main` as 1.2.9 (12); not yet run on iOS 27 or uploaded
 - [ ] Anchor cut-over: minimum app build is now 12, not 11 (runbook R1 = 1.2.9)
-- [ ] App polish and remaining design screens; Weysure tile opens the intro screen (`fix/app-polish`, started 2026-12-14)
+- [ ] App polish and remaining design screens (polish and the Weysure tile merged in timpbills#7; remaining screens not checked)
 - [ ] With Anchor off the app still shows the Cards tab and Home Request button (only if a release with Anchor off is chosen)
 - [ ] Before recall is used: `COMPLIANCE_ALERT_EMAIL`, two admins who can decide, terms wording for forced reversal
 - [ ] Marketing repo dependency advisories (noticed by a console builder; not triaged)
