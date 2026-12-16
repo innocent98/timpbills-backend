@@ -38,3 +38,17 @@ SQL
 ## Operate / roll back
 
 To turn one on again, edit the flag, `scripts/env.sh encrypt production`, and release.
+
+## All Sogo services on (2026-12-16, Adebayo: "we need all sogo services on in production")
+
+`BILL_BETTING_ENABLED=true` and `BILL_EPIN_ENABLED=true`, beside gift cards which were already on.
+Anchor, Showmax and JAMB stay off.
+
+| Service | State before release |
+|---|---|
+| Gift cards | Live purchase and refund seen once from a local server; no live delivery yet |
+| Betting funding | Tried on the Sogo sandbox only. Fee 0, so no margin from our fee |
+| ePIN recharge cards | **Never run against Sogo, sandbox or live.** Buy the smallest card first |
+
+Unverified: that the live Sogo key has the bills scope betting needs. Store app 1.2.7 has no screens for
+these, so test with a new app build against production.
