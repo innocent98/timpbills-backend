@@ -424,6 +424,7 @@ SOP: `docs/sop/2026-12-16-prod-release-switches.md`. Merging `develop` into `mai
 - [ ] Database backup taken immediately before the release
 - [ ] Release `develop` to `main` (Adebayo's word); watch migrations and the new `broadcast-worker` container
 - [ ] Release the admin console (marketing `develop` to `main`) right after, or admins cannot sign in
+  - Do NOT merge marketing `develop` into `main` directly: `main` reverted console PRs #4 to #6 (2026-12-11, #8), so a plain merge conflicts and silently leaves those files out. On a release branch from `develop`, run `git merge -s ours origin/main`, copy `docs/sop/2026-12-11-admin-console-prod-revert-and-staging-branch.md` from `main`, then open the PR into `main` (rehearsed locally 2026-12-16: merges cleanly, code equals `develop`)
 - [ ] Check `/webhooks/sogo` no longer answers 404, then re-enable the webhook in the Sogo dashboard
 
 Rule that holds after release: do not set `min_app_build_*` (would block the 1.2.7 app's purchases) or `anchor_rollout`.
