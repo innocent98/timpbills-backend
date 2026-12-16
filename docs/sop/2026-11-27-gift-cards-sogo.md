@@ -97,3 +97,14 @@ Adebayo wants gift cards in the app. Sogo is Nigerian, prices and settles in nai
 - Sogo's real webhook carries no codes. With `GET /transactions` 404 in sandbox, `codes_status` can never reach `delivered` on staging: every sandbox success ends in `ops_review` after 24 h. Code delivery is verifiable only on the first live purchase.
 
 **Outcome simulation did not trigger:** after Adebayo funded ₦200k, two more buys were built to hit the documented sandbox outcomes: ₦30,900 (refund if kobo counts) and 3 x $19.41 = ₦95,499.99 (stays processing). Both completed; Sogo's webhooks show it received those exact amounts (`docs/captures/gift-cards-sandbox/32-sogo-webhooks-all-raw.json`). The real refund and processing paths stay unverified against Sogo. Staging test wallet left at ₦73,924.97; the three sandbox gift card rows will go to `ops_review` after 24 h (expected: codes are never deliverable in sandbox).
+
+## Live test and webhook, 2026-12-16
+
+- First live purchase (₦309 Mobile Legends NG, Sogo reference `GCBU202612161351S53578520`), run from a
+  local server: Sogo marked it failed ("Gift card purchase failed.") about 4 minutes later and refunded it.
+  The reconcile task refunded the customer in full. The live refund path works; a live delivery is not yet proven.
+- Sogo disabled the production webhook because `https://api.timpbills.com/api/v1/webhooks/sogo` could not be
+  reached: production still runs the 18 November release, which has no such route (404).
+- Operate: after the production release, check the route answers (a plain GET should not be 404), then
+  re-enable the webhook in the Sogo dashboard. Gift cards also settle by polling every 2 minutes
+  (`reconcile_gift_cards`), which is what settled the test purchase with no webhook.
