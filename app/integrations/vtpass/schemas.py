@@ -58,6 +58,14 @@ class BillPurchaseResponse(BaseModel):
     # Human-readable description from VTPass, e.g. "TRANSACTION SUCCESSFUL".
     description: str = ""
 
+    # VTPass commission for this bill, as a rate and its type ("percent" or
+    # "flat"), read from content.transactions.commission_details. None when
+    # VTPass sent none or it is unreadable. The amount VTPass reports differs
+    # between the pay answer and the requery answer, so only the rate is
+    # trusted; the amount is computed (see BillService).
+    commission_rate: Decimal | None = None
+    commission_rate_type: str | None = None
+
     # Full VTPass response body — persisted on the Transaction row for
     # audit (we never trust it for business logic; use the typed fields
     # above).

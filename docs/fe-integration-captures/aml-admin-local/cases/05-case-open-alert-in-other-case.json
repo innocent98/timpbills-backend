@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/aml/cases",
+    "body": {
+      "user_id": "66ded619-8d0b-4a45-8786-f0845e5301f9",
+      "source": "alert",
+      "alert_ids": [
+        "a8ff2588-1756-4d9d-ae07-2bc2966f1209"
+      ]
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "d1f7edb3f0b241a39e47d958ce9309bd",
+      "error": {
+        "code": "ALERT_IN_OTHER_CASE",
+        "message": "That alert is already in another case.",
+        "details": {
+          "alert_id": "a8ff2588-1756-4d9d-ae07-2bc2966f1209"
+        }
+      }
+    }
+  }
+}

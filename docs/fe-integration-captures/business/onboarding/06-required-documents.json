@@ -1,0 +1,65 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/businesses/0a7a899a-3e2f-46dc-badf-8655caffb0a7/required-documents"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "required_documents": [
+          {
+            "doc_type": "CERTIFICATE_OF_INCORPORATION",
+            "description": "Certificate of incorporation",
+            "input": "file",
+            "uploaded": false
+          },
+          {
+            "doc_type": "FORM_CAC_2",
+            "description": "Statement of share capital and return of allotment",
+            "input": "file",
+            "uploaded": false
+          },
+          {
+            "doc_type": "FORM_CAC_3",
+            "description": "Notice of registered address",
+            "input": "file",
+            "uploaded": false
+          },
+          {
+            "doc_type": "FORM_CAC_7",
+            "description": "Particulars of directors",
+            "input": "file",
+            "uploaded": false
+          },
+          {
+            "doc_type": "MEMORANDUM_OF_ASSOCIATION",
+            "description": "Memorandum and articles of association",
+            "input": "file",
+            "uploaded": false
+          },
+          {
+            "doc_type": "RC_NUMBER",
+            "description": "RC number",
+            "input": "text",
+            "uploaded": false
+          },
+          {
+            "doc_type": "TIN",
+            "description": "Tax identification number",
+            "input": "text",
+            "uploaded": false
+          },
+          {
+            "doc_type": "PROOF_OF_ADDRESS",
+            "description": "Proof of business address",
+            "input": "file",
+            "uploaded": false
+          }
+        ]
+      },
+      "error": null
+    }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor card client) by scripts/capture_cards.py. Not an Anchor sandbox or live capture. Tokens, PINs, signatures, seeded identity data, user ids and card ids are placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/cards/00000000-0000-0000-0000-c00000000004/fund",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN",
+      "X-Pin-Token": "PLACEHOLDER-PIN-TOKEN",
+      "Idempotency-Key": "0df5cac4-658d-4df1-baa2-0ebb967616ed",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "amount": "100000"
+    }
+  },
+  "response": {
+    "status": 402,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "INSUFFICIENT_BALANCE",
+        "message": "Your balance is not enough for this.",
+        "details": null
+      },
+      "request_id": "5cd9892dd55245efa4b99866ded5a3f8"
+    }
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/holds",
+    "headers": {
+      "X-CSRF-Token": "<csrf-token>"
+    },
+    "body": {
+      "user_id": "97c274f1-435f-411b-a09e-a32e04b06988",
+      "min_amount": "1000.00",
+      "reason_code": "fraud_suspected",
+      "note": "Many new recipients this week"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "07b3078f-8880-4d55-a693-48db10d5f798",
+        "user_id": "97c274f1-435f-411b-a09e-a32e04b06988",
+        "min_amount": "1000.00",
+        "reason_code": "fraud_suspected",
+        "note": "Many new recipients this week",
+        "case_id": null,
+        "status": "active",
+        "placed_by": "2888b88b-badb-40fa-a411-702105bb345b",
+        "created_at": "2026-12-10T08:48:40.904332+00:00",
+        "ends_at": null,
+        "ended_at": null,
+        "ended_by": null,
+        "end_reason": null
+      },
+      "error": null,
+      "request_id": "90789b41bf08469fb067caa308e3df3f"
+    }
+  }
+}

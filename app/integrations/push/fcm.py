@@ -61,6 +61,11 @@ _FCM_SEND_URL = (
 # Scope required by the FCM HTTP v1 API.
 _FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging"
 
+# Must match MainActivity.ALERTS_CHANNEL_ID in the mobile app. Android
+# keeps a channel's importance once created, so never repoint this at an
+# existing channel to change behaviour; add a new id in both places.
+ANDROID_ALERTS_CHANNEL_ID = "timpbills_alerts"
+
 # Refresh the access token when it's within this many seconds of expiry.
 # 60s buffer avoids racing a token that's still "valid" but will expire
 # mid-request on the wire.
@@ -346,8 +351,21 @@ def _build_fcm_message(
             "title": title,
             "body": body,
         },
-        "android": {"priority": "high"},
-        "apns": {"headers": {"apns-priority": "10"}},
+        # Heads-up popup + sound. Android shows a popup only on a HIGH
+        # importance channel; the app creates `timpbills_alerts` in its
+        # MainActivity (and makes it FCM's default). iOS stays silent
+        # unless aps.sound is set.
+        "android": {
+            "priority": "high",
+            "notification": {
+                "channel_id": ANDROID_ALERTS_CHANNEL_ID,
+                "sound": "default",
+            },
+        },
+        "apns": {
+            "headers": {"apns-priority": "10"},
+            "payload": {"aps": {"sound": "default"}},
+        },
     }
     if data:
         message["data"] = {k: str(v) for k, v in data.items()}

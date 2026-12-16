@@ -1,0 +1,32 @@
+{
+  "step": "device-run-bank-status-active",
+  "captured_at": "2026-12-03T00:24:50Z",
+  "elapsed_s": 0.94,
+  "request": {
+    "method": "GET",
+    "url": "https://staging-api.timpbills.com/api/v1/account/bank",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER_ACCESS_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "enabled": true,
+        "status": "active",
+        "account_number": "PLACEHOLDER_10_DIGITS",
+        "account_name": "PLACEHOLDER_SANDBOX_SURNAME PLACEHOLDER_SANDBOX_FIRST_NAME",
+        "bank_name": "PROVIDUS BANK",
+        "bvn_phone_masked": null,
+        "needs_phone_input": false,
+        "message": null,
+        "bvn_step_available": false
+      },
+      "error": null,
+      "request_id": "a4e52538381841edb8c74e8881b872b7"
+    }
+  }
+}

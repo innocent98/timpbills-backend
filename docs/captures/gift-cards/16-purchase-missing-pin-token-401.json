@@ -1,0 +1,32 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Sogo client) by scripts/capture_gift_cards.py. Not a Sogo sandbox or live capture. Tokens, PINs, signatures, gift card codes and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/bills/gift-cards",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN",
+      "Idempotency-Key": "capture-gc-0003",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "product_id": 18270,
+      "country_code": "US",
+      "amount": "25",
+      "quantity": 1,
+      "expected_amount": "40850.00"
+    }
+  },
+  "response": {
+    "status": 401,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "PIN_TOKEN_REQUIRED",
+        "message": "Missing X-Pin-Token",
+        "details": null
+      },
+      "request_id": "ea522f13d3174e34a2aad3dd1fbf0f6a"
+    }
+  }
+}

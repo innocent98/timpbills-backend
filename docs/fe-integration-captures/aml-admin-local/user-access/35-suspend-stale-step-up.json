@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/users/ca32c9d0-9f08-4c75-b558-4950d52bab61/suspend",
+    "body": {
+      "reason_code": "aml_alert"
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "1aee3c1658b446fd8bc5ea3a79bc7197",
+      "error": {
+        "code": "STEP_UP_REQUIRED",
+        "message": "Confirm with your authenticator code to continue",
+        "details": {
+          "max_age_seconds": 300
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/transfer-reports/edcff61c-cf52-4e2e-8265-aa20afe64246/hold",
+    "headers": {
+      "X-CSRF-Token": "<csrf-token>"
+    },
+    "body": {
+      "note": "Wrong person, money still there",
+      "confirmed_unintended_recipient": true
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "ADMIN_FORBIDDEN",
+        "message": "Your role does not allow this action",
+        "details": {
+          "permission": "recall.decide"
+        }
+      },
+      "request_id": "6838ff5458ac43e092e382406cbac029"
+    }
+  }
+}

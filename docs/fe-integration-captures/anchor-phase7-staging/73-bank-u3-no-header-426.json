@@ -1,0 +1,27 @@
+{
+  "step": "73-bank-u3-no-header-426",
+  "user": "test user 3",
+  "note": "min build 11, no headers: account route",
+  "elapsed_s": 0.52,
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/account/bank",
+    "headers": {
+      "Authorization": "PLACEHOLDER_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 426,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "APP_UPDATE_REQUIRED",
+        "message": "Please update Timpbills to continue.",
+        "details": null
+      },
+      "request_id": "a2830d5ffaaa497bb5bbf693b4d60ea6"
+    }
+  }
+}

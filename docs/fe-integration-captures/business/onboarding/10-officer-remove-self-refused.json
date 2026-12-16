@@ -1,0 +1,18 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/api/v1/businesses/0a7a899a-3e2f-46dc-badf-8655caffb0a7/officers/ce283f62-e13c-445a-87f1-dce43e160d6c"
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "OWNER_OFFICER_REQUIRED",
+        "message": "You must stay listed as a director or an owner.",
+        "details": null
+      }
+    }
+  }
+}

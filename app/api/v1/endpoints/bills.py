@@ -18,6 +18,7 @@ from app.api.deps import (
     require_idempotency_key,
     require_pin_token,
     require_service_enabled,
+    require_supported_app,
 )
 from app.core.config import settings
 from app.core.limiter import limiter, per_user_or_ip
@@ -68,6 +69,20 @@ from app.schemas.bills import (
     SmartcardValidationRequest,
     SmartcardValidationResponse,
 )
+from app.services.anchor_money_errors import (
+    BALANCE_MOVING_MESSAGE,
+    BVN_REQUIRED_MESSAGE,
+    PAYMENTS_UNAVAILABLE_MESSAGE,
+    AccountFrozen,
+    BalanceMoving,
+    PaymentDeclined,
+    PaymentsUnavailable,
+    PurchaseInFlight,
+    WalletFrozenUntilBvn,
+    spend_locked_details,
+    spend_locked_error,
+)
+from app.services.betting_service import is_known_minor
 from app.services.bill_service import (
     EDUCATION_MAX_QUANTITY,
     EDUCATION_SERVICE_EXAM,
@@ -95,22 +110,89 @@ router = APIRouter(prefix="/bills", tags=["bills"])
 
 
 async def _tx_in_flight(
-    idem: IdempotencyService, user: User, idem_key: str,
+    idem: IdempotencyService, user: User, idem_key: str, *, with_reference: bool = True,
 ) -> HTTPException:
     """409 TX_IN_FLIGHT, with the transaction reference when the sentinel
-    already knows it (the client then polls that reference)."""
+    already knows it (the client then polls that reference). The Anchor lock
+    path passes ``with_reference=False``: that reference is this request's own
+    already-failed tx, not an in-flight one."""
     detail: dict = {
         "code": "TX_IN_FLIGHT",
         "message": "Transaction is still being processed; retry shortly",
     }
-    try:
-        reference = await idem.in_flight_reference(user_id=str(user.id), key=idem_key)
-    except RedisError as exc:
-        log.warning("tx_in_flight: reference read failed: %s", exc)
-        reference = None
+    reference = None
+    if with_reference:
+        try:
+            reference = await idem.in_flight_reference(user_id=str(user.id), key=idem_key)
+        except RedisError as exc:
+            log.warning("tx_in_flight: reference read failed: %s", exc)
     if reference:
         detail["details"] = {"reference": reference}
     return HTTPException(status_code=409, detail=detail)
+
+
+ACCOUNT_FROZEN_MESSAGE = "Your account is on hold. Please contact support."
+PAYMENT_DECLINED_MESSAGE = "This payment could not go through. No money left your account."
+
+# Raised by the Anchor money path (BillService._execute_bill). In every case
+# the tx is already failed and nothing was debited, so the idempotency slot is
+# released and the user may retry.
+ANCHOR_PURCHASE_ERRORS = (
+    WalletFrozenUntilBvn,
+    PaymentsUnavailable,
+    AccountFrozen,
+    PaymentDeclined,
+    PurchaseInFlight,
+)
+
+
+def spend_locked_http_error(exc: Exception) -> HTTPException:
+    """423 over-cap or 409 BALANCE_MOVING (migration credit outstanding)."""
+    status, code, message = spend_locked_error(exc)
+    detail: dict = {"code": code, "message": message}
+    details = spend_locked_details(exc)
+    if details:
+        detail["details"] = details
+    return HTTPException(status_code=status, detail=detail)
+
+
+async def anchor_purchase_http_error(
+    exc: Exception, idem: IdempotencyService, user: User, idem_key: str,
+) -> HTTPException:
+    """Map an Anchor money error to its HTTPException and release the
+    idempotency sentinel (after reading the reference it carries)."""
+    if isinstance(exc, PurchaseInFlight):
+        http = await _tx_in_flight(idem, user, idem_key, with_reference=False)
+    elif isinstance(exc, BalanceMoving):
+        http = HTTPException(
+            status_code=409,
+            detail={"code": "BALANCE_MOVING", "message": BALANCE_MOVING_MESSAGE},
+        )
+    elif isinstance(exc, WalletFrozenUntilBvn):
+        http = HTTPException(
+            status_code=403,
+            detail={"code": "BVN_REQUIRED", "message": BVN_REQUIRED_MESSAGE},
+        )
+    elif isinstance(exc, AccountFrozen):
+        http = HTTPException(
+            status_code=403,
+            detail={"code": "ACCOUNT_FROZEN", "message": ACCOUNT_FROZEN_MESSAGE},
+        )
+    elif isinstance(exc, PaymentDeclined):
+        http = HTTPException(
+            status_code=422,
+            detail={"code": "PAYMENT_DECLINED", "message": PAYMENT_DECLINED_MESSAGE},
+        )
+    else:
+        http = HTTPException(
+            status_code=503,
+            detail={
+                "code": "PAYMENTS_UNAVAILABLE",
+                "message": PAYMENTS_UNAVAILABLE_MESSAGE,
+            },
+        )
+    await idem.release_in_flight(user_id=str(user.id), key=idem_key)
+    return http
 
 
 def _track_reference(
@@ -191,6 +273,9 @@ def _cap_for(service_id: str) -> Decimal:
 # transact (streaming-only providers like ShowMax don't fit the
 # validate-smartcard + variation-code flow yet).
 _CABLE_SUPPORTED_IDS = {"dstv", "gotv", "startimes"}
+# Sold as a voucher from the same VTPass category. Listed apart: installed apps
+# treat every `providers` entry as a smartcard provider.
+_CABLE_STREAMING_IDS = {"showmax"}
 
 
 @router.get("/services", response_model=None)
@@ -199,7 +284,10 @@ async def list_enabled_services(
     user: User = Depends(require_full_auth_gates),
 ):
     """Which of the newer VTPass services the server currently allows."""
-    body = ServiceAvailabilityResponse(enabled=enabled_services())
+    enabled = enabled_services()
+    if "betting" in enabled and is_known_minor(user):
+        enabled = [s for s in enabled if s != "betting"]  # N5: hidden for under-18s
+    body = ServiceAvailabilityResponse(enabled=enabled)
     return success(
         body.model_dump(mode="json"),
         request_id=getattr(request.state, "request_id", None),
@@ -342,7 +430,7 @@ async def list_intl_airtime_variations(
     )
 
 
-@router.post("/airtime/international", response_model=None, status_code=200)
+@router.post("/airtime/international", response_model=None, status_code=200, dependencies=[Depends(require_supported_app)])
 @limiter.limit("30/minute", key_func=per_user_or_ip)
 async def purchase_intl_airtime(
     request: Request,
@@ -431,18 +519,8 @@ async def purchase_intl_airtime(
                     "message": "International airtime is temporarily unavailable. Please try again shortly.",
                 },
             )
-        except WalletSpendLocked:
-            raise HTTPException(
-                status_code=423,
-                detail={
-                    "code": "WALLET_SPEND_LOCKED",
-                    "message": (
-                        "Your wallet is on hold because a recent transfer put "
-                        "your balance above your KYC limit. Upgrade your KYC to "
-                        "spend from your wallet."
-                    ),
-                },
-            )
+        except WalletSpendLocked as exc:
+            raise spend_locked_http_error(exc)
         except InsufficientBalance:
             raise HTTPException(
                 status_code=402,
@@ -468,6 +546,8 @@ async def purchase_intl_airtime(
             response_status=200, response_body=body_out,
         )
         return body_out
+    except ANCHOR_PURCHASE_ERRORS as exc:
+        raise await anchor_purchase_http_error(exc, idem, user, idem_key)
     except HTTPException:
         await idem.release_in_flight(user_id=str(user.id), key=idem_key)
         raise
@@ -478,7 +558,7 @@ async def purchase_intl_airtime(
         raise
 
 
-@router.post("/airtime", response_model=None, status_code=200)
+@router.post("/airtime", response_model=None, status_code=200, dependencies=[Depends(require_supported_app)])
 @limiter.limit("30/minute", key_func=per_user_or_ip)
 async def purchase_airtime(
     request: Request,
@@ -519,18 +599,8 @@ async def purchase_airtime(
                 phone=body.phone,
                 amount_ngn=body.amount,
             )
-        except WalletSpendLocked:
-            raise HTTPException(
-                status_code=423,
-                detail={
-                    "code": "WALLET_SPEND_LOCKED",
-                    "message": (
-                        "Your wallet is on hold because a recent transfer put "
-                        "your balance above your KYC limit. Upgrade your KYC to "
-                        "spend from your wallet."
-                    ),
-                },
-            )
+        except WalletSpendLocked as exc:
+            raise spend_locked_http_error(exc)
         except InsufficientBalance:
             raise HTTPException(
                 status_code=402,
@@ -560,6 +630,8 @@ async def purchase_airtime(
             response_status=200, response_body=body_out,
         )
         return body_out
+    except ANCHOR_PURCHASE_ERRORS as exc:
+        raise await anchor_purchase_http_error(exc, idem, user, idem_key)
     except HTTPException:
         # Known/expected error — release the sentinel so the user can retry
         # with the same Idempotency-Key after fixing the underlying issue
@@ -630,7 +702,7 @@ async def validate_meter(
     )
 
 
-@router.post("/electricity", response_model=None, status_code=200)
+@router.post("/electricity", response_model=None, status_code=200, dependencies=[Depends(require_supported_app)])
 @limiter.limit("30/minute", key_func=per_user_or_ip)
 async def purchase_electricity(
     request: Request,
@@ -664,7 +736,8 @@ async def purchase_electricity(
         )
 
     # ── Pre-flight 2: wallet balance ────────────────────────────────────
-    if wallet_svc.balance(user_id=UUID(str(user.id))) < body.amount:
+    # Spendable money: holds and savings pockets are not (pockets plan 4.1).
+    if wallet_svc.available_balance(user_id=UUID(str(user.id))) < body.amount:
         raise HTTPException(
             status_code=402,
             detail={"code": "INSUFFICIENT_BALANCE",
@@ -724,18 +797,8 @@ async def purchase_electricity(
                 phone=user.phone,
                 amount_ngn=body.amount,
             )
-        except WalletSpendLocked:
-            raise HTTPException(
-                status_code=423,
-                detail={
-                    "code": "WALLET_SPEND_LOCKED",
-                    "message": (
-                        "Your wallet is on hold because a recent transfer put "
-                        "your balance above your KYC limit. Upgrade your KYC to "
-                        "spend from your wallet."
-                    ),
-                },
-            )
+        except WalletSpendLocked as exc:
+            raise spend_locked_http_error(exc)
         except InsufficientBalance:
             raise HTTPException(
                 status_code=402,
@@ -763,6 +826,8 @@ async def purchase_electricity(
             response_status=200, response_body=body_out,
         )
         return body_out
+    except ANCHOR_PURCHASE_ERRORS as exc:
+        raise await anchor_purchase_http_error(exc, idem, user, idem_key)
     except HTTPException:
         await idem.release_in_flight(user_id=str(user.id), key=idem_key)
         raise
@@ -788,18 +853,23 @@ async def list_cable_providers(
     VTPass under the same identifier but is streaming-only — we exclude
     it to avoid confusing the smartcard prompt."""
     catalog = await bill_svc.list_service_catalog(identifier="tv-subscription")
-    providers = [
-        CableProviderView(
-            id=s.service_id,
-            name=s.name,
-            image=s.image,
-            minimum_amount=s.minimum_amount,
-            maximum_amount=s.maximum_amount,
-        )
-        for s in catalog.services
-        if s.service_id in _CABLE_SUPPORTED_IDS
-    ]
-    body = CableProviderListResponse(providers=providers)
+    def views(ids: set[str]) -> list[CableProviderView]:
+        return [
+            CableProviderView(
+                id=s.service_id,
+                name=s.name,
+                image=s.image,
+                minimum_amount=s.minimum_amount,
+                maximum_amount=s.maximum_amount,
+            )
+            for s in catalog.services
+            if s.service_id in ids
+        ]
+
+    body = CableProviderListResponse(
+        providers=views(_CABLE_SUPPORTED_IDS),
+        streaming=views(_CABLE_STREAMING_IDS),
+    )
     return success(
         body.model_dump(mode="json"),
         request_id=getattr(request.state, "request_id", None),
@@ -931,7 +1001,7 @@ async def list_cable_plans(
     )
 
 
-@router.post("/cable", response_model=None, status_code=200)
+@router.post("/cable", response_model=None, status_code=200, dependencies=[Depends(require_supported_app)])
 @limiter.limit("30/minute", key_func=per_user_or_ip)
 async def purchase_cable(
     request: Request,
@@ -1014,18 +1084,8 @@ async def purchase_cable(
                 status_code=400,
                 detail={"code": "UNKNOWN_CABLE_PLAN", "message": str(exc)},
             )
-        except WalletSpendLocked:
-            raise HTTPException(
-                status_code=423,
-                detail={
-                    "code": "WALLET_SPEND_LOCKED",
-                    "message": (
-                        "Your wallet is on hold because a recent transfer put "
-                        "your balance above your KYC limit. Upgrade your KYC to "
-                        "spend from your wallet."
-                    ),
-                },
-            )
+        except WalletSpendLocked as exc:
+            raise spend_locked_http_error(exc)
         except InsufficientBalance:
             raise HTTPException(
                 status_code=402,
@@ -1055,6 +1115,8 @@ async def purchase_cable(
             response_status=200, response_body=body_out,
         )
         return body_out
+    except ANCHOR_PURCHASE_ERRORS as exc:
+        raise await anchor_purchase_http_error(exc, idem, user, idem_key)
     except HTTPException:
         await idem.release_in_flight(user_id=str(user.id), key=idem_key)
         raise
@@ -1107,7 +1169,7 @@ async def list_showmax_plans(
     )
 
 
-@router.post("/showmax", response_model=None, status_code=200)
+@router.post("/showmax", response_model=None, status_code=200, dependencies=[Depends(require_supported_app)])
 @limiter.limit("30/minute", key_func=per_user_or_ip)
 async def purchase_showmax(
     request: Request,
@@ -1174,18 +1236,8 @@ async def purchase_showmax(
                     "message": "Showmax is temporarily unavailable. Please try again shortly.",
                 },
             )
-        except WalletSpendLocked:
-            raise HTTPException(
-                status_code=423,
-                detail={
-                    "code": "WALLET_SPEND_LOCKED",
-                    "message": (
-                        "Your wallet is on hold because a recent transfer put "
-                        "your balance above your KYC limit. Upgrade your KYC to "
-                        "spend from your wallet."
-                    ),
-                },
-            )
+        except WalletSpendLocked as exc:
+            raise spend_locked_http_error(exc)
         except InsufficientBalance:
             raise HTTPException(
                 status_code=402,
@@ -1211,6 +1263,8 @@ async def purchase_showmax(
             response_status=200, response_body=body_out,
         )
         return body_out
+    except ANCHOR_PURCHASE_ERRORS as exc:
+        raise await anchor_purchase_http_error(exc, idem, user, idem_key)
     except HTTPException:
         await idem.release_in_flight(user_id=str(user.id), key=idem_key)
         raise
@@ -1322,7 +1376,7 @@ async def validate_jamb_profile(
     )
 
 
-@router.post("/education", response_model=None, status_code=200)
+@router.post("/education", response_model=None, status_code=200, dependencies=[Depends(require_supported_app)])
 @limiter.limit("30/minute", key_func=per_user_or_ip)
 async def purchase_education(
     request: Request,
@@ -1418,18 +1472,8 @@ async def purchase_education(
                     "message": "This service is temporarily unavailable. Please try again shortly.",
                 },
             )
-        except WalletSpendLocked:
-            raise HTTPException(
-                status_code=423,
-                detail={
-                    "code": "WALLET_SPEND_LOCKED",
-                    "message": (
-                        "Your wallet is on hold because a recent transfer put "
-                        "your balance above your KYC limit. Upgrade your KYC to "
-                        "spend from your wallet."
-                    ),
-                },
-            )
+        except WalletSpendLocked as exc:
+            raise spend_locked_http_error(exc)
         except InsufficientBalance:
             raise HTTPException(
                 status_code=402,
@@ -1454,6 +1498,8 @@ async def purchase_education(
             response_status=200, response_body=body_out,
         )
         return body_out
+    except ANCHOR_PURCHASE_ERRORS as exc:
+        raise await anchor_purchase_http_error(exc, idem, user, idem_key)
     except HTTPException:
         await idem.release_in_flight(user_id=str(user.id), key=idem_key)
         raise
@@ -1494,7 +1540,7 @@ async def list_data_plans(
     )
 
 
-@router.post("/data", response_model=None, status_code=200)
+@router.post("/data", response_model=None, status_code=200, dependencies=[Depends(require_supported_app)])
 @limiter.limit("30/minute", key_func=per_user_or_ip)
 async def purchase_data(
     request: Request,
@@ -1551,18 +1597,8 @@ async def purchase_data(
                 status_code=400,
                 detail={"code": "UNKNOWN_DATA_PLAN", "message": str(exc)},
             )
-        except WalletSpendLocked:
-            raise HTTPException(
-                status_code=423,
-                detail={
-                    "code": "WALLET_SPEND_LOCKED",
-                    "message": (
-                        "Your wallet is on hold because a recent transfer put "
-                        "your balance above your KYC limit. Upgrade your KYC to "
-                        "spend from your wallet."
-                    ),
-                },
-            )
+        except WalletSpendLocked as exc:
+            raise spend_locked_http_error(exc)
         except InsufficientBalance:
             raise HTTPException(
                 status_code=402,
@@ -1586,6 +1622,8 @@ async def purchase_data(
             response_status=200, response_body=body_out,
         )
         return body_out
+    except ANCHOR_PURCHASE_ERRORS as exc:
+        raise await anchor_purchase_http_error(exc, idem, user, idem_key)
     except HTTPException:
         await idem.release_in_flight(user_id=str(user.id), key=idem_key)
         raise

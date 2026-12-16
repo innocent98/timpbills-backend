@@ -1,0 +1,23 @@
+{
+  "note": "Explicit phone resend while the SMS provider fails.",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/auth/phone/resend",
+    "body": {
+      "phone": "08000000777"
+    }
+  },
+  "response": {
+    "status": 503,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "OTP_SEND_FAILED",
+        "message": "We could not send your verification code. Please try again.",
+        "details": null
+      },
+      "request_id": "1862d8f3df3e433dabd36f6cbdd51ad7"
+    }
+  }
+}

@@ -1,0 +1,17 @@
+# scripts/migrate_wallets_to_anchor.py (no flags = dry run), staging api container, 2026-12-09, before test user 3 activated
+# 4 Paystack wallets on staging, none with an active Anchor account yet: all skipped_not_active.
+DRY RUN
+eligible=0
+zero_balance=0
+skipped_in_flight=0
+skipped_not_active=4
+already_done=0
+needs_ops=0
+eligible_total_kobo=0
+batch_users=0
+batch_total_kobo=0
+over_max_total_users=0
+staged_outstanding_kobo=0
+master_needed_kobo=0
+master_floor_kobo=5000000
+master_available_kobo=95710800

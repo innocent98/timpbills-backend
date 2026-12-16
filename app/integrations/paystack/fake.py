@@ -21,6 +21,8 @@ class FakePaystackClient:
     _outcomes: dict[str, str] = field(default_factory=dict)
     initialized: list[tuple[str, int]] = field(default_factory=list)
     customers: list[str] = field(default_factory=list)
+    deactivated: list[str] = field(default_factory=list)
+    _deactivate_rejects: set = field(default_factory=set)
     assigned: list[tuple[str, str, str, str]] = field(default_factory=list)
     _assign_raises: bool = False
     _assign_rejects: str | None = None
@@ -46,6 +48,10 @@ class FakePaystackClient:
         will_raise_on_assign. Mirrors a real 400 such as "fidelity-bank is
         not available in test mode". Clears itself after firing once."""
         self._assign_rejects = message
+
+    def will_reject_deactivate(self, dedicated_account_id: str) -> None:
+        """Deactivating this dedicated account id is rejected BY Paystack."""
+        self._deactivate_rejects.add(dedicated_account_id)
 
     # Protocol
     async def initialize(
@@ -122,6 +128,11 @@ class FakePaystackClient:
         self, *, account_number: str, provider_slug: str
     ) -> AssignDedicatedAccountResponse:
         return AssignDedicatedAccountResponse(status=True, message="requery queued")
+
+    async def deactivate_dedicated_account(self, *, dedicated_account_id: str) -> None:
+        if dedicated_account_id in self._deactivate_rejects:
+            raise PaystackError("Dedicated account could not be deactivated")
+        self.deactivated.append(dedicated_account_id)
 
     def will_have_dedicated_account(
         self, *, customer_code: str, account_number: str = "9988776655",

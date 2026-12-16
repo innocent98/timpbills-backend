@@ -1,0 +1,114 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/transactions?limit=5",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.3.0+20",
+      "X-App-Platform": "ios"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "reference": "202612151244TMPK7528a59PC7N7Z5F7",
+            "type": "pocket_withdrawal",
+            "status": "success",
+            "amount": "25000.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-15T11:44:49.983283Z",
+            "category": null,
+            "label": "Moved from Rent, lock lifted",
+            "meta": {
+              "note": "Moved from your locked Rent pocket to cover a balance correction. The lock is lifted for this amount.",
+              "cause": "anchor_mirror",
+              "reason": "balance_correction",
+              "pocket_id": "7be031ab-80dc-406e-be2f-aedb785809cb",
+              "lock_lifted": true,
+              "pocket_name": "Rent",
+              "pocket_colour": "green"
+            }
+          },
+          {
+            "reference": "202612151244TMPK7528a5NWHFTQRMRZ",
+            "type": "pocket_withdrawal",
+            "status": "success",
+            "amount": "5000.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-15T11:44:49.939146Z",
+            "category": null,
+            "label": "Moved from Trip",
+            "meta": {
+              "cause": "anchor_mirror",
+              "reason": "balance_correction",
+              "pocket_id": "b4ee90f9-7c62-44ee-ad4e-3a2b3def147a",
+              "pocket_name": "Trip",
+              "pocket_colour": "violet"
+            }
+          },
+          {
+            "reference": "202612151244TMPK7528a5G10RZNAB9T",
+            "type": "pocket_withdrawal",
+            "status": "success",
+            "amount": "4000.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-15T11:44:49.924518Z",
+            "category": null,
+            "label": "Moved from Phone",
+            "meta": {
+              "cause": "anchor_mirror",
+              "reason": "balance_correction",
+              "pocket_id": "5acfce54-df29-404c-97c6-94a18d9cb703",
+              "pocket_name": "Phone",
+              "pocket_colour": "pink"
+            }
+          },
+          {
+            "reference": "202612151244TMPK7528a5GQ7MV0PH0P",
+            "type": "pocket_deposit",
+            "status": "success",
+            "amount": "4000.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-15T11:44:49.886853Z",
+            "category": null,
+            "label": "Saved to Phone",
+            "meta": {
+              "pocket_id": "5acfce54-df29-404c-97c6-94a18d9cb703",
+              "pocket_name": "Phone",
+              "pocket_colour": "pink"
+            }
+          },
+          {
+            "reference": "202612151244TMPK7528a5HYHF1ZC9TX",
+            "type": "pocket_deposit",
+            "status": "success",
+            "amount": "5000.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-15T11:44:49.337550Z",
+            "category": null,
+            "label": "Saved to Trip",
+            "meta": {
+              "pocket_id": "b4ee90f9-7c62-44ee-ad4e-3a2b3def147a",
+              "pocket_name": "Trip",
+              "pocket_colour": "violet"
+            }
+          }
+        ],
+        "total": 6
+      },
+      "error": null,
+      "request_id": "e841d82cb59c43b9b77799145355b58f"
+    }
+  },
+  "note": "Simulated: a forced debit (money Anchor already moved), run as a call to WalletService.debit(forced=anchor_mirror); the app cannot trigger one."
+}

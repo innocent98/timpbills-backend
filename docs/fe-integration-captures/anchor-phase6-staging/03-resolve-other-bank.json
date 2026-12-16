@@ -1,0 +1,33 @@
+{
+  "user": "u2",
+  "note": "",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transfers/bank/resolve",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN"
+    },
+    "body": {
+      "bank_code": "000013",
+      "account_number": "PLACEHOLDER_NUBAN_OTHER"
+    }
+  },
+  "response": {
+    "status": 200,
+    "elapsed_ms": 818,
+    "body": {
+      "success": true,
+      "data": {
+        "route": "bank",
+        "beneficiary_ref": "PLACEHOLDER_BENEFICIARY_REF_A",
+        "account_name": "PLACEHOLDER_NAME_OTHER",
+        "bank_name": "GTBANK PLC",
+        "expires_in": 600
+      },
+      "error": null,
+      "request_id": "3a5012dea5944a9dab4135ba61960fff"
+    }
+  }
+}

@@ -147,3 +147,58 @@ def test_scrub_removes_unique_element_token_and_main_token():
 def test_mask_non_dict_items_are_hidden():
     out = mask_tx_meta({"delivered_items": ["RAWPIN123456", ["NESTEDPIN9999"], {"value": "ABCDEFGH"}]})
     assert out["delivered_items"] == ["****", "****", {"value": "****EFGH"}]
+
+
+def test_mask_gift_card_item_value_pin_url():
+    meta = {
+        "delivered_items": [
+            {"kind": "gift_card", "value": "ABCD-EFGH-1234", "serial": None, "pin": "9911",
+             "url": "https://claim.example/x", "expires_at": None}
+        ]
+    }
+    item = mask_tx_meta(meta)["delivered_items"][0]
+    assert item["value"] == "****"
+    assert item["pin"] == "****"
+    assert item["url"] == "****"
+    assert item["expires_at"] is None
+
+
+def test_scrub_removes_gift_card_codes():
+    from app.utils.masking import scrub_sogo_payload
+
+    out = scrub_sogo_payload(
+        {"data": {"reference": "R1", "gift_card_codes": [{"code": "ABC"}]}}
+    )
+    assert out == {"data": {"reference": "R1"}}
+
+
+def test_gift_card_item_masks_everything_but_kind_and_expiry():
+    item = {
+        "kind": "gift_card", "value": "ABCD-EFGH-9999", "serial": "SER123456",
+        "pin": "123456", "url": "https://x/claim", "expires_at": "2027-01-01",
+    }
+    out = mask_tx_meta({"delivered_items": [item]})["delivered_items"][0]
+    assert out == {
+        "kind": "gift_card", "value": "****", "serial": "****",
+        "pin": "****", "url": "****", "expires_at": "2027-01-01",
+    }
+
+
+def test_mask_tx_meta_masks_bank_account_number_to_last_four():
+    from app.utils.masking import mask_tx_meta
+
+    out = mask_tx_meta({"account_number": "0123456789", "bank_name": "ACCESS BANK"})
+    assert out["account_number"] == "****6789"
+    assert out["bank_name"] == "ACCESS BANK"
+
+
+def test_without_internal_meta_removes_only_ops_keys():
+    from app.utils.masking import INTERNAL_META_KEYS, without_internal_meta
+
+    meta = {"phone": "08012345678", "delivered_items": [{"value": "x"}]}
+    meta.update({k: 1 for k in INTERNAL_META_KEYS})
+    assert without_internal_meta(meta) == {
+        "phone": "08012345678", "delivered_items": [{"value": "x"}],
+    }
+    assert "ops_alerts" in meta  # input untouched
+    assert without_internal_meta(None) == {}

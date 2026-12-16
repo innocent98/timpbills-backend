@@ -15,9 +15,10 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.logger import log
-from app.db.models._enums import VirtualAccountStatus
+from app.db.models._enums import VirtualAccountStatus, WalletProvider
 from app.db.models.user import User
 from app.db.models.virtual_account import VirtualAccount
+from app.db.models.wallet import Wallet
 from app.integrations.paystack.base import PaymentProvider
 
 # Statuses where a DVA already exists and must NOT be re-provisioned.
@@ -32,6 +33,11 @@ _LIVE_STATUSES = frozenset(
 
 class KycRequired(Exception):
     """User's KYC tier is below the tier-1 gate for provisioning a DVA."""
+
+
+class WalletOnAnchor(Exception):
+    """The user's wallet is held at Anchor: a Paystack DVA would credit the
+    mirror with money Anchor does not hold (permanent drift)."""
 
 
 def split_full_name(full_name: str) -> tuple[str, str, str]:
@@ -76,6 +82,10 @@ class VirtualAccountService:
     ) -> VirtualAccount:
         if user.kyc_level.numeric < 1:
             raise KycRequired()
+
+        wallet = self._db.query(Wallet).filter(Wallet.user_id == user.id).first()
+        if wallet is not None and wallet.provider is WalletProvider.anchor:
+            raise WalletOnAnchor()
 
         existing = self.get_for_user(user_id=user.id)
         if existing is not None and existing.status in _LIVE_STATUSES:

@@ -1,0 +1,35 @@
+{
+  "step": "31-wallet-u3-after-activation",
+  "user": "test user 3",
+  "note": "about 1 minute after activation",
+  "elapsed_s": 0.54,
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/wallet",
+    "headers": {
+      "X-App-Version": "1.2.8+11",
+      "X-App-Platform": "ios",
+      "Authorization": "PLACEHOLDER_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "balance": "1000.00",
+        "balance_cap": "300000.00",
+        "currency": "NGN",
+        "provider": "anchor",
+        "card_funding_enabled": false,
+        "frozen_until_bvn": false,
+        "bank_transfers_enabled": true,
+        "spend_locked": false,
+        "spend_locked_reason": null
+      },
+      "error": null,
+      "request_id": "ba9bab5be97441e58ea5d0c7aec2f93b"
+    }
+  }
+}

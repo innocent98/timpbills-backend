@@ -87,3 +87,32 @@ async def test_cancel_without_pending_deletion_409(db_session, client):
                           json={"identifier": "g@h.co", "password": "Secret123"})
     assert r.status_code == 409
     assert r.json()["error"]["code"] == "NOT_PENDING_DELETION"
+
+
+@pytest.mark.asyncio
+async def test_deletion_request_with_a_locked_pocket_names_it_409(db_session, client, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    from app.core.config import settings
+    from app.db.models.savings_pocket import SavingsPocket
+
+    monkeypatch.setattr(settings, "POCKETS_ENABLED", True)
+    u = _seed(db_session, email="p@q.co", phone="+2348100000031", balance="500.00")
+    db_session.add(
+        SavingsPocket(
+            user_id=u.id,
+            name="Rent",
+            target_amount=Decimal("10000"),
+            colour="green",
+            balance=Decimal("500.00"),
+            lock_until=(datetime.now(UTC) + timedelta(days=30)).date(),
+        )
+    )
+    db_session.commit()
+    r = await client.post("/api/v1/account/deletion-request",
+                          json={"identifier": "p@q.co", "password": "Secret123"})
+    assert r.status_code == 409
+    err = r.json()["error"]
+    assert err["code"] == "POCKET_LOCKED_NOT_EMPTY"
+    assert err["message"].startswith("Your Rent pocket is locked until ")
+    assert "Break the lock" in err["message"]

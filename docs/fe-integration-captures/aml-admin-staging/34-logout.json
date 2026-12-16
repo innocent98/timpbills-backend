@@ -1,0 +1,19 @@
+{
+  "captured_on": "staging",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/logout",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "logged_out": true
+      },
+      "error": null,
+      "request_id": "30cbd35f9f594d188bd584532b4dc4b9"
+    }
+  }
+}

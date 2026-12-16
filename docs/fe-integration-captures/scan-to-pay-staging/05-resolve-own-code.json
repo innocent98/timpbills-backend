@@ -1,0 +1,26 @@
+{
+  "_note": "Captured against STAGING (https://staging-api.timpbills.com) with staging test users by a harness outside the repo. Tokens, phones, emails, names, ids and account numbers are placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/transfers/scan/resolve",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER_TOKEN"
+    },
+    "body": {
+      "code": "AYHnJG62_w-17wb9CEr7dN7Tcgb_H1GzH67JlvIOErIlVQfV"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "CANNOT_SEND_TO_SELF",
+        "message": "You cannot send money to yourself.",
+        "details": null
+      },
+      "request_id": "PLACEHOLDER_TRACE_ID"
+    }
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "captured_at": "2026-11-29T23:18:10Z",
+  "env": "staging (Sogo sandbox)",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/bills/gift-cards",
+    "headers": [
+      "Authorization: Bearer <access token placeholder>",
+      "Idempotency-Key: 2afd3d7a-e4f5-4070-8801-9be70b3181d8",
+      "X-Pin-Token: <pin_token placeholder>"
+    ],
+    "body": {
+      "product_id": 20563,
+      "country_code": "US",
+      "amount": "20",
+      "quantity": 1,
+      "expected_amount": "30900.00"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "202611300018TMPfc201eJSX7J7S03W",
+        "status": "processing",
+        "amount": "30900.00",
+        "quantity": 1
+      },
+      "error": null,
+      "request_id": "643a92ae341647debca66843591aca09"
+    }
+  }
+}

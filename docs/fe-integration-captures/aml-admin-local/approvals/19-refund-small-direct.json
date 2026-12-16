@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/refunds/APR-DEMO-SMALL/trigger",
+    "body": {
+      "reason": "Provider failed, customer charged"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "transaction_reference": "APR-DEMO-SMALL",
+        "transaction_status": "refunded",
+        "refund_reference": "202612091933TMPR73e9f2MVNZZF1EAA",
+        "refund_amount": "1000.00",
+        "was_created": true
+      },
+      "error": null,
+      "request_id": "77e7d915c3144e42b2c739049f525b37"
+    }
+  }
+}

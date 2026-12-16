@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/businesses/faae6108-fd03-4e06-b63b-6d59668c7961/request-changes",
+    "json": {
+      "reasons": [
+        "SCREENING"
+      ],
+      "note": "internal note"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "REASON_UNKNOWN",
+        "message": "Pick one or more reasons from the list.",
+        "details": {
+          "unknown": [
+            "SCREENING"
+          ],
+          "allowed": [
+            "ADDRESS_DETAILS",
+            "DETAILS_DO_NOT_MATCH",
+            "DOCUMENT_NOT_ACCEPTED",
+            "OFFICER_DETAILS",
+            "OTHER_DETAILS",
+            "OWNERSHIP_DETAILS",
+            "REGISTRATION_DETAILS"
+          ]
+        }
+      }
+    }
+  }
+}

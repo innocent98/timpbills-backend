@@ -1,0 +1,43 @@
+{
+  "captured_at": "2026-11-29T22:57:20Z",
+  "env": "staging (Sogo sandbox)",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/bills/gift-cards/quote",
+    "headers": [
+      "Authorization: Bearer <access token placeholder>"
+    ],
+    "body": {
+      "product_id": 5,
+      "country_code": "US",
+      "amount": "10",
+      "quantity": 6
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "VALIDATION_ERROR",
+        "message": "Validation failed",
+        "details": [
+          {
+            "type": "value_error",
+            "loc": [
+              "body",
+              "quantity"
+            ],
+            "msg": "Value error, quantity must be at most 5",
+            "input": 6,
+            "ctx": {
+              "error": {}
+            }
+          }
+        ]
+      },
+      "request_id": "4d0e615c898c45e5b3818a306af4b3d8"
+    }
+  }
+}

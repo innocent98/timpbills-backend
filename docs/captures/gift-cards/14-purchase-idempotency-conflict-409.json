@@ -1,0 +1,33 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Sogo client) by scripts/capture_gift_cards.py. Not a Sogo sandbox or live capture. Tokens, PINs, signatures, gift card codes and seeded identity data are replaced by placeholders. Same key, different body.",
+  "request": {
+    "method": "POST",
+    "path": "/bills/gift-cards",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN",
+      "X-Pin-Token": "PLACEHOLDER-PIN-TOKEN",
+      "Idempotency-Key": "capture-gc-0001",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "product_id": 18270,
+      "country_code": "US",
+      "amount": "25",
+      "quantity": 2,
+      "expected_amount": "40850.00"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "IDEMPOTENCY_CONFLICT",
+        "message": "Idempotency key reused with different request",
+        "details": null
+      },
+      "request_id": "dea95b7cbc864fa69edc98726c42f0d4"
+    }
+  }
+}

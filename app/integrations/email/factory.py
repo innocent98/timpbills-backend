@@ -10,7 +10,7 @@ rather than silently not-sending real email.
 The selection rule is identical in spirit to termii's ``_is_fake_env``:
 fake is chosen by KEY presence + FORCE_FAKE flag, never by env NAME.
 """
-from app.core.config import settings
+from app.core.config import FAKE_ELIGIBLE_ENVS, settings
 from app.integrations.email.base import EmailProvider
 from app.integrations.email.fake import FakeEmailClient
 from app.integrations.email.resend import ResendClient
@@ -22,8 +22,7 @@ _fake_singleton: FakeEmailClient = FakeEmailClient()
 
 # Environments where FORCE_FAKE_PROVIDERS=true (or default-to-fake) is
 # honored. Any other env (staging / preview / prod / typo) refuses the
-# fake loudly. Identical set to termii's _FAKE_ELIGIBLE_ENVS.
-_FAKE_ELIGIBLE_ENVS = frozenset({"dev", "development", "test", "testing", "local"})
+# fake loudly. Shared set: app.core.config.FAKE_ELIGIBLE_ENVS.
 
 
 class FakeEmailInEligibleEnvError(RuntimeError):
@@ -39,12 +38,12 @@ class FakeEmailInEligibleEnvError(RuntimeError):
 def _is_fake_env() -> bool:
     env = getattr(settings, "ENVIRONMENT", "dev").lower()
     force_fake = bool(settings.FORCE_FAKE_PROVIDERS)
-    if env not in _FAKE_ELIGIBLE_ENVS:
+    if env not in FAKE_ELIGIBLE_ENVS:
         if force_fake:
             raise FakeEmailInEligibleEnvError(
                 f"FORCE_FAKE_PROVIDERS=true is not allowed in "
                 f"ENVIRONMENT={env!r}. The email fake logs OTP codes to "
-                f"stdout and is only usable in {sorted(_FAKE_ELIGIBLE_ENVS)}."
+                f"stdout and is only usable in {sorted(FAKE_ELIGIBLE_ENVS)}."
             )
         if not settings.RESEND_API_KEY:
             # Non-dev env with no API key: the real client can't send.

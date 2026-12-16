@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/aml/watchlist?status=active",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "id": "f96d910b-11fb-42ff-aa68-a7ed25ecc5f8",
+            "kind": "account",
+            "display": "••••••2345",
+            "subject": "Police letter ref 0001 (placeholder)",
+            "list_type": "law_enforcement",
+            "note": "Account named in a police letter",
+            "status": "active",
+            "added_by": "e0b097f2-098f-45f2-8945-242336e9c357",
+            "approval_id": "f429e7cb-80f3-4459-9ffa-326ce93969d5",
+            "created_at": "2026-12-11T12:47:55.906384+00:00",
+            "expires_at": null,
+            "removed_at": null,
+            "removed_by": null,
+            "removal_reason": null
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "d7c3f72cfed744d890f8a5ad1283c44d"
+    }
+  }
+}

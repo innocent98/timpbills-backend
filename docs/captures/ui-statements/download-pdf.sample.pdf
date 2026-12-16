@@ -1,0 +1,60 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [4 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
+endobj
+5 0 obj
+<< /Length 1901 >>
+stream
+BT
+/F1 7 Tf
+9.5 TL
+36 796 Td
+(Timpbills) Tj T*
+(Account statement) Tj T*
+() Tj T*
+(Name:     Capture Tester) Tj T*
+(Account:  9000000001) Tj T*
+(Period:   2026-11-01 to 2026-11-30  \(Africa/Lagos\)) Tj T*
+(Created:  2026-12-09 19:35) Tj T*
+() Tj T*
+(Date             Reference              Description                    Status          Credit       Debit) Tj T*
+(---------------------------------------------------------------------------------------------------------) Tj T*
+(2026-11-02 09:00 TMPST000000001         Wallet funding                 success      120000.00            ) Tj T*
+(2026-11-03 10:00 TMPST000000002         To Ada Obi: Lunch              success                    2500.00) Tj T*
+(2026-11-04 11:00 TMPST000000003         To Rent Landlord, ACCESS BANK  success                   30000.00) Tj T*
+(2026-11-04 11:00 TMPST000000004         Transfer fee                   success                      10.00) Tj T*
+(2026-11-05 08:00 TMPST000000005         Airtime                        success                    1000.00) Tj T*
+(2026-11-06 10:00 TMPST000000006         Data                           failed                     2000.00) Tj T*
+(2026-11-06 10:00 TMPST000000007         Refund                         success        2000.00            ) Tj T*
+(2026-11-07 12:00 TMPST000000008         From Ben Eze                   success        4000.00            ) Tj T*
+(2026-11-08 13:00 TMPST000000009         To =HYPERLINK\(1\): +cmd|x       success                     700.00) Tj T*
+(2026-11-09 14:00 TMPST000000010         Gift card                      pending                    5000.00) Tj T*
+(---------------------------------------------------------------------------------------------------------) Tj T*
+(Total credits: 124000.00    Total debits: 39210.00) Tj T*
+(Totals leave out failed and refunded transactions and refund credits.) Tj T*
+(10 transaction\(s\).) Tj T*
+ET
+endstream
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000210 00000 n 
+0000000336 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+2289
+%%EOF

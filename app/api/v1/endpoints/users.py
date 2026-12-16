@@ -29,6 +29,7 @@ from app.schemas.notification_preference import (
     NotificationPreferenceResponse,
     NotificationPreferenceUpdate,
 )
+from app.services.account_deletion_service import CARD_DELETION_ERRORS, PocketLockedNotEmpty
 from app.services.avatar_service import AvatarService, AvatarUploadError
 from app.services.token_store import TokenStore
 from app.utils.responses import success
@@ -62,6 +63,7 @@ def _prefs_payload(prefs: NotificationPreference) -> NotificationPreferenceRespo
         referral_updates=prefs.referral_updates,
         promotions=prefs.promotions,
         email_notifications=prefs.email_notifications,
+        announcements=prefs.announcements,
     )
 
 
@@ -131,7 +133,7 @@ async def upload_avatar(
         msg = str(e)
         if "exceeds" in msg:
             raise HTTPException(
-                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
                 detail={"code": "AVATAR_TOO_LARGE", "message": msg},
             )
         if "JPEG or PNG" in msg:
@@ -218,6 +220,21 @@ async def soft_delete_me(
     try:
         await svc.request_deletion(user=current_user)
     except ValueError as e:
+        if str(e) == "ACCOUNT_RESTRICTED":
+            from app.services.user_access_errors import (  # noqa: PLC0415
+                ACCOUNT_RESTRICTED_CODE,
+                ACCOUNT_RESTRICTED_MESSAGE,
+            )
+
+            raise HTTPException(
+                status_code=423,
+                detail={"code": ACCOUNT_RESTRICTED_CODE, "message": ACCOUNT_RESTRICTED_MESSAGE},
+            ) from e
+        if isinstance(e, PocketLockedNotEmpty):
+            raise HTTPException(
+                status_code=409,
+                detail={"code": str(e), "message": e.message},
+            ) from e
         if str(e) == "WALLET_NOT_EMPTY":
             raise HTTPException(
                 status_code=409,
@@ -225,6 +242,11 @@ async def soft_delete_me(
                     "code": "WALLET_NOT_EMPTY",
                     "message": "Withdraw your wallet balance before deleting your account.",
                 },
+            ) from e
+        if str(e) in CARD_DELETION_ERRORS:
+            raise HTTPException(
+                status_code=409,
+                detail={"code": str(e), "message": CARD_DELETION_ERRORS[str(e)]},
             ) from e
         raise
     return None

@@ -1,0 +1,34 @@
+{
+  "_note": "Captured from the running app (local uvicorn) by scripts/capture_help_content.py. Not a staging capture. The shipped content file: no FAQs yet, published contacts.",
+  "request": {
+    "method": "GET",
+    "path": "/help",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "public, max-age=300",
+      "etag": "\"a87448d993df13cf\""
+    },
+    "body": {
+      "success": true,
+      "data": {
+        "version": "2026-12-09.1",
+        "contacts": {
+          "email": "support@timpbills.com",
+          "phone": "+2347038671205",
+          "phone_display": "+234 703 867 1205",
+          "whatsapp_url": "https://wa.me/2347038671205",
+          "hours": null
+        },
+        "categories": [],
+        "faqs": []
+      },
+      "error": null,
+      "request_id": "7bf11052dbaf4a1195c8441d32698a7b"
+    }
+  }
+}

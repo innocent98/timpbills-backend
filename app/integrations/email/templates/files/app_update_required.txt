@@ -1,0 +1,12 @@
+{% if reminder %}Reminder: update Timpbills by {{ date }}
+
+A required update is coming on {{ date }}. Update Timpbills from the store now so your money actions do not pause. Your money is safe.
+{% else %}Update Timpbills before {{ date }}
+
+A required update is coming on {{ date }}. Update Timpbills from the store now. After that day, money actions will pause until you update. Your money is safe.
+{% endif %}
+Open the App Store or Google Play, search for Timpbills and tap Update.
+
+Need help? Reply to this email.
+
+Timpbills.

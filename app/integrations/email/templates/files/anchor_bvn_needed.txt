@@ -1,0 +1,7 @@
+Verify your BVN
+
+Timpbills accounts now need a BVN.{% if amount %} Your balance of ₦{{ amount }} is safe.{% endif %} Verify your BVN in the app to {% if amount %}use it{% else %}keep adding money and paying bills{% endif %}.
+
+Need help? Reply to this email.
+
+Timpbills.

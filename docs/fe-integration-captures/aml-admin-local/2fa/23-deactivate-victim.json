@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/api/v1/admin/admins/e7f2ef95-1355-406a-adc7-b0cab256b6bc",
+    "body": {
+      "is_active": false,
+      "reason": "left the company"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "e7f2ef95-1355-406a-adc7-b0cab256b6bc",
+        "email": "victim@twofa.example.com",
+        "full_name": "Capture Admin",
+        "role": "support",
+        "is_active": false,
+        "last_login_at": "2026-12-09T17:55:36.508716+00:00",
+        "created_at": "2026-12-09T17:50:24.160728+00:00"
+      },
+      "error": null,
+      "request_id": "3537717102fb4f87879482fa85184348"
+    }
+  }
+}

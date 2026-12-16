@@ -1,0 +1,26 @@
+{
+  "note": "Same phone, different email: unchanged 409.",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/auth/register",
+    "body": {
+      "phone": "08000000777",
+      "email": "someone.else@example.com",
+      "full_name": "Placeholder Alpha",
+      "password": "<redacted placeholder password>"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "USER_ALREADY_EXISTS",
+        "message": "User already exists",
+        "details": null
+      },
+      "request_id": "75781ea92a5043cf94a944662af822ae"
+    }
+  }
+}

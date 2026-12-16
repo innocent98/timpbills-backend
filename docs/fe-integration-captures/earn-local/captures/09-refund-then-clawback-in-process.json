@@ -1,0 +1,15 @@
+{
+  "note": "Refund made with credit_refund_ex (what the admin refund endpoint calls), then the hourly Earn sweep's clawback step, both in process.",
+  "data": {
+    "clawback_report": {
+      "done": 1,
+      "staged": 0,
+      "inflight": 0,
+      "short": 0,
+      "waiting": 0
+    },
+    "earning_status": "moved",
+    "clawback_status": "done",
+    "clawback_reference": "202612101004TMP684942V4XQYNXFG8"
+  }
+}

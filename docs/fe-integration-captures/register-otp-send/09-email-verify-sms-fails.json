@@ -1,0 +1,28 @@
+{
+  "note": "Email code from the resumed signup verifies; the inline phone SMS fails, reported as phone_otp_sent=false.",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/auth/email/verify",
+    "body": {
+      "email": "sendfail.user@example.com",
+      "code": "<placeholder 6 digit code>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "email_verified": true,
+        "phone_verified": false,
+        "pin_set": false,
+        "next_action": "phone_verification_required",
+        "pin_setup_token": null,
+        "tokens": null,
+        "phone_otp_sent": false
+      },
+      "error": null,
+      "request_id": "4593e8d1666945df902b9f6a57413c83"
+    }
+  }
+}

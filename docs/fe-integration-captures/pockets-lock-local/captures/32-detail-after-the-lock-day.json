@@ -1,0 +1,55 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/pockets/923dec68-2e1e-41c5-b6c6-eec7e107c4c4",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.3.0+20",
+      "X-App-Platform": "ios"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "pocket": {
+          "id": "923dec68-2e1e-41c5-b6c6-eec7e107c4c4",
+          "name": "Phone",
+          "colour": "violet",
+          "colour_hex": "#5B3FE6",
+          "balance": "8000.00",
+          "target_amount": "50000.00",
+          "progress_percent": 16,
+          "left_to_save": "42000.00",
+          "goal_reached": false,
+          "goal_reached_at": null,
+          "status": "open",
+          "target_date": null,
+          "lock": {
+            "state": "none",
+            "until": null,
+            "break_requested_at": null,
+            "break_ready_at": null
+          },
+          "created_at": "2026-12-15T08:50:59.112408+00:00"
+        },
+        "available_balance": "22000.00",
+        "entries": [
+          {
+            "id": "5e9ac896-b99c-4a4d-8e39-8b511db198c5",
+            "kind": "deposit",
+            "amount": "8000.00",
+            "pocket_balance_after": "8000.00",
+            "reference": "202612150950TMPK5b685fH5XXG49MQ9",
+            "created_at": "2026-12-15T08:50:59.178711+00:00"
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "2b35ee78e66c4330a9b844cb730edd9d"
+    }
+  },
+  "note": "The clock was moved by editing the stored times of this pocket (see the script header)."
+}

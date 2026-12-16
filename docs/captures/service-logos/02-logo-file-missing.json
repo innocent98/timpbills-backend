@@ -1,0 +1,26 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE providers) by scripts/capture_service_logos.py. Not a staging or live capture. No file for this operator.",
+  "request": {
+    "method": "GET",
+    "path": "/static/betting-logos/bet9ja.png",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json",
+      "content-length": "143"
+    },
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "NOT_FOUND",
+        "message": "Not found",
+        "details": null
+      },
+      "request_id": "f62b48b13817426b98ffa9f5b9ac4cdf"
+    }
+  }
+}

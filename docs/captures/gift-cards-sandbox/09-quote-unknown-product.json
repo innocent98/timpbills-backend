@@ -1,0 +1,30 @@
+{
+  "captured_at": "2026-11-29T22:57:20Z",
+  "env": "staging (Sogo sandbox)",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/bills/gift-cards/quote",
+    "headers": [
+      "Authorization: Bearer <access token placeholder>"
+    ],
+    "body": {
+      "product_id": 999999,
+      "country_code": "US",
+      "amount": "10",
+      "quantity": 1
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "UNKNOWN_GIFT_CARD_PRODUCT",
+        "message": "unknown gift card product 999999",
+        "details": null
+      },
+      "request_id": "00e1d7cdac0d4fc6a9a5abe96e32cfe6"
+    }
+  }
+}

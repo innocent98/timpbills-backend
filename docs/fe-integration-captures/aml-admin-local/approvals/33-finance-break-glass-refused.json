@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/approvals/517eb279-d536-499a-a254-ef692171998e/approve",
+    "body": {
+      "break_glass": true
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "41e4b4974a67402587a8ce54ab81d6f9",
+      "error": {
+        "code": "ADMIN_FORBIDDEN",
+        "message": "Your role does not allow this action",
+        "details": {
+          "permission": "settings.limits.approve"
+        }
+      }
+    }
+  }
+}

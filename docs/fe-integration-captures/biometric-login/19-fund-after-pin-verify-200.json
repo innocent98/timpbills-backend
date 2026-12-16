@@ -1,0 +1,31 @@
+{
+  "_note": "Captured live by scripts/capture_biometric_login.py. Tokens trimmed to 12 chars, phone/email/name/user id and PIN replaced by placeholders; key ids, device ids, nonces, signatures and public keys are PLACEHOLDER values that will not verify.",
+  "request": {
+    "method": "POST",
+    "path": "/wallet/fund",
+    "headers": {
+      "Authorization": "Bearer eyJhbGciOiJI...",
+      "X-Pin-Token": "<pin_token>",
+      "Idempotency-Key": "00000000-0000-4000-8000-900000000002",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "amount": "5000.00"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "202611271851TMPeebe4eCNDQDV5KYY",
+        "authorization_url": "https://checkout.paystack.com/fake/202611271851TMPeebe4eCNDQDV5KYY",
+        "amount": "5000.00",
+        "fee": "0.00"
+      },
+      "error": null,
+      "request_id": "108adbe24ee0433dad95950803e87ce2"
+    }
+  },
+  "_how": "Fake payment provider (FORCE_FAKE_PROVIDERS=true); the authorization_url is not a real checkout."
+}

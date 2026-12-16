@@ -141,3 +141,61 @@ def test_parse_missing_data_branch_defaults_safely(monkeypatch):
     assert result.liveness_passed is False
     assert result.face_match is False
     assert result.masked_id == "••"
+
+
+def test_parse_bvn_record_identity_fields(monkeypatch):
+    client = _client(monkeypatch)
+    payload = {
+        "entity": {
+            "reference_id": "KYC-BVN-2",
+            "verification_status": "Completed",
+            "verification_type": "BVN",
+            "data": {
+                "government_data": {
+                    "status": True,
+                    "data": {
+                        "bvn": {
+                            "entity": {
+                                "bvn": "22222222211",
+                                "first_name": "Ada",
+                                "middle_name": "Grace",
+                                "last_name": "Obi",
+                                "gender": "Female",
+                                "phone_number1": "08012345678",
+                                "phone_number2": "08099999999",
+                            }
+                        }
+                    },
+                },
+                "selfie": {"status": True},
+            },
+        }
+    }
+    result = client._parse_result(payload)
+    assert result.id_number.get_secret_value() == "22222222211"
+    assert "22222222211" not in repr(result)
+    assert result.identity_phone == "08012345678"
+    assert result.identity_gender == "Female"
+    assert (result.identity_first_name, result.identity_middle_name, result.identity_last_name) == (
+        "Ada", "Grace", "Obi",
+    )
+
+
+def test_parse_falls_back_to_phone_number(monkeypatch):
+    client = _client(monkeypatch)
+    payload = {
+        "entity": {
+            "verification_status": "Completed",
+            "verification_type": "BVN",
+            "data": {
+                "government_data": {
+                    "status": True,
+                    "data": {"bvn": {"entity": {"bvn": "22222222211", "phone_number": "07011112222"}}},
+                },
+                "selfie": {"status": True},
+            },
+        }
+    }
+    result = client._parse_result(payload)
+    assert result.identity_phone == "07011112222"
+    assert result.identity_gender is None

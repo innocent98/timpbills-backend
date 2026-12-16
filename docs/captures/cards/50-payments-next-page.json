@@ -1,0 +1,39 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor card client) by scripts/capture_cards.py. Not an Anchor sandbox or live capture. Tokens, PINs, signatures, seeded identity data, user ids and card ids are placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/cards/00000000-0000-0000-0000-c00000000009/payments?limit=3&cursor=MjAyNi0xMi0xMFQxNjo1OTowOS41MjM1NTYrMDA6MDB8MDM2MGIzYTMtNGUwOS00ZTg2LWExM2YtOTg2YWE2NWNmMGRm",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "payments": [
+          {
+            "id": "6b0d2db6-a021-4ffb-b499-b3fd7c635896",
+            "status": "authorized",
+            "amount": "1500.00",
+            "amount_settled": null,
+            "amount_refunded": null,
+            "amount_reversed": null,
+            "spent": "1500.00",
+            "currency": "NGN",
+            "merchant_name": "NETFLIX.COM",
+            "merchant_category_code": "5815",
+            "merchant_country": "US",
+            "decline_reason": null,
+            "transaction_date": "2026-12-10T16:59:09.506956+00:00"
+          }
+        ],
+        "next_cursor": null
+      },
+      "error": null,
+      "request_id": "003b12daea5f4484852554f6cb535a37"
+    }
+  }
+}

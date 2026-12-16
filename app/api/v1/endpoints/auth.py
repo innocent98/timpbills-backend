@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from uuid import UUID
 
-from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, Header, HTTPException, Request
 from fastapi import status as http_status
 from loguru import logger
 from sqlalchemy.exc import SQLAlchemyError
@@ -18,6 +18,7 @@ from app.api.deps import (
 )
 from app.core.config import settings
 from app.core.limiter import limiter, per_user_or_ip, pin_login_bucket, pin_login_key
+from app.core.redis_keys import bsid_from_claims
 from app.core.security import decode_token, hash_password_async, verify_password_async
 from app.db.models.biometric_key import BiometricKey
 from app.db.models.user import User
@@ -42,9 +43,10 @@ from app.schemas.password_change import PasswordChangeRequest
 from app.schemas.phone_change import PhoneChangeConfirm, PhoneChangeRequest
 from app.schemas.pin import VerifyPinRequest, VerifyPinResponse
 from app.schemas.pin_change import PinChangeRequest
-from app.schemas.user_update import GenderEnum, UserResponse, UserUpdateRequest
+from app.schemas.user_update import GenderEnum, IdentityOut, UserResponse, UserUpdateRequest
 from app.services.auth_service import AuthService
 from app.services.biometric_revocation import delete_biometric_key
+from app.services.identity_lock import FieldLocked, check_update, identity
 from app.services.pin_service import (
     AccountDisabled,
     InvalidPin,
@@ -90,10 +92,21 @@ def _build_me_response(user: User, db: Session) -> UserResponse:
         biometric_available=settings.AUTH_BIOMETRIC_ENABLED,
         biometric_enabled=bio_row is not None,
         biometric_device_id=bio_row.device_id if bio_row is not None else None,
+        biometric_login_available=(
+            settings.AUTH_BIOMETRIC_ENABLED and settings.AUTH_BIOMETRIC_LOGIN_ENABLED
+        ),
+        access_state=user.access_state.value if user.access_state else "active",
+        identity=IdentityOut(**identity(user)),
     )
 
 _ERROR_MAP: dict[str, tuple[int, str]] = {
     "USER_ALREADY_EXISTS": (409, "User already exists"),
+    # Register / email resend: the provider refused or failed the OTP send.
+    # Retryable: a register retry with the same details resumes the signup.
+    "OTP_SEND_FAILED": (
+        503,
+        "We could not send your verification code. Please try again.",
+    ),
     "USER_NOT_FOUND": (404, "User not found"),
     "INVALID_PHONE_FORMAT": (400, "Invalid phone number format"),
     "NO_ACTIVE_OTP": (400, "No active OTP"),
@@ -120,6 +133,11 @@ _ERROR_MAP: dict[str, tuple[int, str]] = {
     "BIOMETRIC_NOT_ENROLLED": (404, "Biometrics are not enrolled for this account"),
     "BIOMETRIC_INVALID_SIGNATURE": (401, "Biometric verification failed"),
     "CHALLENGE_EXPIRED": (410, "Biometric challenge expired or already used"),
+    # Passwordless biometric login.
+    "BIOMETRIC_LOGIN_DISABLED": (503, "Biometric sign in is temporarily disabled"),
+    "BIOMETRIC_PAUSED": (423, "Biometric sign in is paused for a short while"),
+    "NOT_ME_LINK_INVALID": (410, "This link has expired or was already used"),
+    "PIN_REQUIRED": (403, "Enter your PIN to approve your first payment after signing in"),
     # B11: /auth/pin/set scoped-token contract.
     "INVALID_PIN_SETUP_TOKEN": (401, "Invalid or expired pin_setup token"),
     "GATES_NOT_MET":           (400, "Email or phone verification not complete"),
@@ -461,13 +479,18 @@ async def logout(
                 jti=refresh_payload["jti"],
             )
 
-    # Logout is a session reset: the device key must not outlive it. Runs
-    # after both token revocations and never changes logout's outcome.
+    # Logout is a session reset: the device key must not outlive it, unless
+    # passwordless biometric sign in is on (the key then survives sign out so
+    # the user can come back with a fingerprint). Runs after both token
+    # revocations and never changes logout's outcome.
+    keep_key = bool(
+        settings.AUTH_BIOMETRIC_ENABLED and settings.AUTH_BIOMETRIC_LOGIN_ENABLED
+    )
     try:
         biometric_user_id = UUID(str(claims.get("sub")))
     except (TypeError, ValueError):
         biometric_user_id = None  # no parseable sub: nothing to clear
-    if biometric_user_id is not None:
+    if biometric_user_id is not None and not keep_key:
         try:
             delete_biometric_key(db, biometric_user_id)
             db.commit()
@@ -575,14 +598,24 @@ async def change_pin(
 async def forgot_password(
     request: Request,
     req: ForgotPasswordRequest,
+    background_tasks: BackgroundTasks,
     svc: AuthService = Depends(get_auth_service),
 ):
-    try:
-        await svc.forgot_password(req.identifier)
-    except ValueError:
-        # silent success to prevent enumeration
-        pass
+    # Everything (lookup, code hash, SMS/email send) runs after the response, so
+    # response time is the same for a registered and an unknown identifier. The
+    # request-scoped session and clients stay open until the task finishes.
+    background_tasks.add_task(_send_password_reset, svc, req.identifier)
     return success({"ok": True}, request_id=getattr(request.state, "request_id", None))
+
+
+async def _send_password_reset(svc: AuthService, identifier: str) -> None:
+    try:
+        await svc.forgot_password(identifier)
+    except Exception as exc:  # noqa: BLE001 - nobody is left to tell; never raise
+        # The identifier (phone or email) is deliberately not logged.
+        # error, not warning: with the 500 gone this line is the only signal
+        # of a total delivery failure.
+        logger.error("auth: password reset send failed err={}", exc)
 
 
 @router.post("/password/reset")
@@ -691,6 +724,17 @@ async def patch_me(
     if "gender" in update_dict and isinstance(update_dict["gender"], GenderEnum):
         update_dict["gender"] = update_dict["gender"].value
 
+    # Identity-verified fields are fixed (gap 19; rule in identity_lock): the
+    # BVN name and gender, and the date of birth (betting's 18+ rule reads it).
+    # The whole request is refused, nothing is applied.
+    try:
+        check_update(user, update_dict)
+    except FieldLocked as locked:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": locked.code, "message": locked.message},
+        ) from None
+
     for key, value in update_dict.items():
         setattr(user, key, value)
 
@@ -715,9 +759,12 @@ async def verify_pin_endpoint(
     body: VerifyPinRequest,
     svc: PinService = Depends(get_pin_service),
     user: User = Depends(get_current_user),
+    claims: dict = Depends(get_current_token_claims),
 ):
     try:
-        token = await svc.verify_async(user_id=user.id, pin=body.pin)
+        token = await svc.verify_async(
+            user_id=user.id, pin=body.pin, bsid=bsid_from_claims(claims)
+        )
     except PinNotSet:
         _raise("PIN_NOT_SET")
     except PinLocked:

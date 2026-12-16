@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transactions/202612141620TMPT5128e5R5CPEAE4RS/report",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.2.8+11",
+      "X-App-Platform": "ios"
+    },
+    "body": {
+      "reason": "wrong_person",
+      "note": "I picked the wrong contact"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "64402e67-2e64-4912-bc94-c72f283ea032",
+        "status": "open"
+      },
+      "error": null,
+      "request_id": "d8c4aec0121e4a9c81f02f260be31a88"
+    }
+  }
+}

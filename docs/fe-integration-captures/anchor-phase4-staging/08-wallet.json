@@ -1,0 +1,26 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/wallet",
+    "headers": {
+      "Content-Type": "application/json",
+      "Authorization": "PLACEHOLDER_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "balance": "300.00",
+        "balance_cap": "500000.00",
+        "currency": "NGN",
+        "provider": "anchor",
+        "card_funding_enabled": false
+      },
+      "error": null,
+      "request_id": "80ef38b813204c36a0818a37a7a0f7cb"
+    }
+  }
+}

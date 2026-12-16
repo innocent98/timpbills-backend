@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/admins",
+    "body": {
+      "email": "new.finance@dedupe.example.com",
+      "full_name": "Other Name",
+      "role": "compliance",
+      "password": "<generated per run>"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "a1c5b1d32b3a4844a4de20ead3fb8c08",
+      "error": {
+        "code": "APPROVAL_ALREADY_PENDING",
+        "message": "The same request is already waiting for approval.",
+        "details": null
+      }
+    }
+  }
+}

@@ -8,12 +8,18 @@ docs (https://docs.dojah.io/docs/technical-reference/get-verification-details),
 from typing import Any, Literal
 
 import httpx
+from pydantic import SecretStr
 from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
-from app.core.config import settings
+from app.core.config import DOJAH_PROD_HOST, DOJAH_SANDBOX_HOST, settings
 from app.integrations.dojah.schemas import KycVerificationResult
 
 _KycStatus = Literal["success", "pending", "failed"]
+
+
+def _str_or_none(value: Any) -> str | None:
+    text = str(value).strip() if value is not None else ""
+    return text or None
 
 
 def _is_retryable_dojah_error(exc: BaseException) -> bool:
@@ -43,8 +49,8 @@ class DojahError(Exception):
     pass
 
 
-_DEFAULT_PROD_HOST = "https://api.dojah.io"
-_SANDBOX_HOST = "https://sandbox.dojah.io"
+_DEFAULT_PROD_HOST = DOJAH_PROD_HOST
+_SANDBOX_HOST = DOJAH_SANDBOX_HOST
 
 
 def _resolve_base_url() -> str:
@@ -58,11 +64,7 @@ def _resolve_base_url() -> str:
     ``DOJAH_BASE_URL`` to something other than the ``api.dojah.io`` default
     (a proxy, a pinned test host) still overrides.
     """
-    configured = (settings.DOJAH_BASE_URL or "").rstrip("/")
-    if configured and configured != _DEFAULT_PROD_HOST:
-        return configured
-    env = (settings.DOJAH_ENVIRONMENT or "sandbox").lower()
-    return _SANDBOX_HOST if env == "sandbox" else _DEFAULT_PROD_HOST
+    return settings.dojah_base_url()
 
 
 class DojahClient:
@@ -85,7 +87,9 @@ class DojahClient:
         stop=stop_after_attempt(3),
         wait=wait_exponential(multiplier=1, min=1, max=8),
     )
-    async def fetch_verification(self, *, reference_id: str) -> KycVerificationResult:
+    async def fetch_raw(self, *, reference_id: str) -> dict[str, Any]:
+        """The verification payload for one widget reference (KYC and the N18
+        customer step-up read the same endpoint)."""
         async with httpx.AsyncClient(timeout=15) as c:
             r = await c.get(
                 f"{self._base}{self._ENDPOINT_PATH}",
@@ -93,7 +97,10 @@ class DojahClient:
                 headers=self._headers,
             )
             r.raise_for_status()
-        return self._parse_result(r.json())
+        return r.json()
+
+    async def fetch_verification(self, *, reference_id: str) -> KycVerificationResult:
+        return self._parse_result(await self.fetch_raw(reference_id=reference_id))
 
     # REAL Dojah response shape (verified against a live sandbox verification,
     # 2026-07-11) — the whole verification is nested under `entity`:
@@ -164,4 +171,12 @@ class DojahClient:
             identity_name=identity_name,
             identity_dob=None,
             failure_reason=None,
+            id_number=SecretStr(id_str) if id_str else None,
+            identity_phone=_str_or_none(
+                gov_record.get("phone_number1") or gov_record.get("phone_number")
+            ),
+            identity_gender=_str_or_none(gov_record.get("gender")),
+            identity_first_name=_str_or_none(first_name),
+            identity_last_name=_str_or_none(last_name),
+            identity_middle_name=_str_or_none(gov_record.get("middle_name")),
         )

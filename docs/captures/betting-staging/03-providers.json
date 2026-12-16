@@ -1,0 +1,93 @@
+{
+  "_note": "Captured from the staging deployment against the Sogo SANDBOX by scripts/capture_betting_staging.py. Tokens, PINs, identity data and the betting account id are replaced by placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/bills/betting/providers",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "providers": [
+          {
+            "slug": "bet9ja",
+            "name": "Bet9ja",
+            "init": "BE"
+          },
+          {
+            "slug": "sportybet",
+            "name": "SportyBet",
+            "init": "SP"
+          },
+          {
+            "slug": "betking",
+            "name": "BetKing",
+            "init": "BE"
+          },
+          {
+            "slug": "1xbet",
+            "name": "1xBet",
+            "init": "1X"
+          },
+          {
+            "slug": "nairabet",
+            "name": "NairaBet",
+            "init": "NA"
+          },
+          {
+            "slug": "betway",
+            "name": "Betway",
+            "init": "BE"
+          },
+          {
+            "slug": "bangbet",
+            "name": "BangBet",
+            "init": "BA"
+          },
+          {
+            "slug": "betland",
+            "name": "Betland",
+            "init": "BE"
+          },
+          {
+            "slug": "betlion",
+            "name": "BetLion",
+            "init": "BE"
+          },
+          {
+            "slug": "cloudbet",
+            "name": "Cloudbet",
+            "init": "CL"
+          },
+          {
+            "slug": "livescorebet",
+            "name": "LiveScoreBet",
+            "init": "LI"
+          },
+          {
+            "slug": "merrybet",
+            "name": "MerryBet",
+            "init": "ME"
+          },
+          {
+            "slug": "naijabet",
+            "name": "NaijaBet",
+            "init": "NA"
+          },
+          {
+            "slug": "supabet",
+            "name": "SupaBet",
+            "init": "SU"
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "4fd8bcf65ae34d2395aba05fa95d2609"
+    }
+  }
+}

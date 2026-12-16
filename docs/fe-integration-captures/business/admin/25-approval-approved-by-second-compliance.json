@@ -1,0 +1,44 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/approvals/0b50bde3-9746-452d-8e8a-625817a51ecb/approve",
+    "json": {
+      "reason": "agree, low exposure"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "0b50bde3-9746-452d-8e8a-625817a51ecb",
+        "action_type": "business.approve_pep",
+        "summary": {
+          "business_id": "f16c8ea3-ff93-49de-a56e-507c7a6946e0"
+        },
+        "redacted": false,
+        "status": "executed",
+        "reason": "source of funds explained",
+        "requested_by": {
+          "id": "5decb668-dfa6-404b-aa0a-8db57aa6d311",
+          "email": "capture_compliance_90a4@placeholder.example",
+          "full_name": "Placeholder Compliance"
+        },
+        "requested_at": "2026-12-10T16:36:03.454175+00:00",
+        "expires_at": "2026-12-11T16:36:03.454175+00:00",
+        "decided_by": {
+          "id": "a5510d97-7c72-49ea-8f19-b179b6523aa8",
+          "email": "capture_compliance_d609@placeholder.example",
+          "full_name": "Placeholder Compliance"
+        },
+        "decided_at": "2026-12-10T16:36:03.482323+00:00",
+        "decision_reason": "agree, low exposure",
+        "self_approved": false,
+        "executed_at": "2026-12-10T16:36:03.482323+00:00",
+        "you_can_approve": false,
+        "you_can_reject": false
+      },
+      "error": null
+    }
+  }
+}

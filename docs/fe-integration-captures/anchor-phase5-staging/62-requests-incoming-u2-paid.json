@@ -1,0 +1,34 @@
+{
+  "user": "u2",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/transfers/requests?direction=incoming&status=paid",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "elapsed_ms": 591,
+    "body": {
+      "success": true,
+      "data": [
+        {
+          "id": "2b95889f-898e-459d-a56a-48875d401c1e",
+          "status": "paid",
+          "amount": "200.00",
+          "narration": "request 1",
+          "other_party_name": "PLACEHOLDER_NAME",
+          "direction": "incoming",
+          "expires_at": "2026-12-15T14:38:24.007069Z",
+          "created_at": "2026-12-08T14:38:24.049112Z"
+        }
+      ],
+      "error": null,
+      "request_id": "bcc36ba00fb24d9fba934b06df0accc1"
+    }
+  }
+}

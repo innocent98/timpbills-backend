@@ -1,0 +1,32 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/bills/airtime",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.2.8+11",
+      "X-Pin-Token": "<pin-token>",
+      "Idempotency-Key": "<uuid>"
+    },
+    "body": {
+      "network": "mtn",
+      "phone": "08000000501",
+      "amount": "500"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "202612101522TMPeb02a5967652BHV0",
+        "status": "success",
+        "delivered_amount": "500",
+        "requested_amount": "500",
+        "partial": false
+      },
+      "error": null,
+      "request_id": "b0b36ecc97df48988e19cf4cf38fd571"
+    }
+  }
+}

@@ -1,0 +1,166 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/businesses/me"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "business": {
+          "id": "a6b07fac-8353-46ce-9e03-a3695212af83",
+          "status": "rejected",
+          "legal_name": "Placeholder Traders Ltd",
+          "trading_name": null,
+          "registration_type": "Private_Incorporated",
+          "registration_number": "RC1234567",
+          "date_of_registration": "2020-01-15",
+          "industry": "commerce_physical_goods",
+          "description": "Sells household goods in Ikeja [kyb:approved]",
+          "website": null,
+          "email_general": "hello@placeholder.example",
+          "email_support": "help@placeholder.example",
+          "email_dispute": "disputes@placeholder.example",
+          "phone": "08000000000",
+          "registered_address": {
+            "city": "Ikeja",
+            "state": "Lagos",
+            "country": "NG",
+            "postal_code": null,
+            "address_line1": "1 Placeholder Road",
+            "address_line2": null
+          },
+          "operating_address": {
+            "city": "Ikeja",
+            "state": "Lagos",
+            "country": "NG",
+            "postal_code": null,
+            "address_line1": "1 Placeholder Road",
+            "address_line2": null
+          },
+          "expected_monthly_volume": "1m_to_10m",
+          "officers": [
+            {
+              "id": "8f29de86-3195-4db3-a611-0b3e86178023",
+              "is_self": true,
+              "is_director": true,
+              "is_owner": true,
+              "first_name": "Adaeze",
+              "middle_name": null,
+              "last_name": "Verified",
+              "date_of_birth": "1988-03-04",
+              "nationality": "NG",
+              "title": null,
+              "email": null,
+              "phone": null,
+              "address": null,
+              "percentage_owned": "100.00",
+              "bvn": "****4941",
+              "id_type": "PASSPORT",
+              "id_number": "****0077",
+              "nin": null,
+              "details_status": "ok"
+            }
+          ],
+          "documents": [
+            {
+              "id": "540c0a83-0b16-44ea-97b1-7a04c0f96641",
+              "doc_type": "CERTIFICATE_OF_INCORPORATION",
+              "status": "uploaded",
+              "text_value": null,
+              "mime": "application/pdf",
+              "size_bytes": 46,
+              "uploaded_at": "2026-12-10T16:36:03.606646+00:00"
+            },
+            {
+              "id": "36dd07d9-71de-46ab-b88f-e38cae520425",
+              "doc_type": "FORM_CAC_2",
+              "status": "uploaded",
+              "text_value": null,
+              "mime": "application/pdf",
+              "size_bytes": 46,
+              "uploaded_at": "2026-12-10T16:36:03.621683+00:00"
+            },
+            {
+              "id": "52af98e1-dc87-44b6-b117-791736d77838",
+              "doc_type": "FORM_CAC_3",
+              "status": "uploaded",
+              "text_value": null,
+              "mime": "application/pdf",
+              "size_bytes": 46,
+              "uploaded_at": "2026-12-10T16:36:03.633737+00:00"
+            },
+            {
+              "id": "ea950862-2fbd-4662-99bb-e8a1f8194d3a",
+              "doc_type": "FORM_CAC_7",
+              "status": "uploaded",
+              "text_value": null,
+              "mime": "application/pdf",
+              "size_bytes": 46,
+              "uploaded_at": "2026-12-10T16:36:03.645927+00:00"
+            },
+            {
+              "id": "b0a2b7f3-9848-4df1-b151-8b49eb7881af",
+              "doc_type": "MEMORANDUM_OF_ASSOCIATION",
+              "status": "uploaded",
+              "text_value": null,
+              "mime": "application/pdf",
+              "size_bytes": 46,
+              "uploaded_at": "2026-12-10T16:36:03.661484+00:00"
+            },
+            {
+              "id": "23e2baa5-e234-4e64-9bfa-1ab5e9624787",
+              "doc_type": "PROOF_OF_ADDRESS",
+              "status": "uploaded",
+              "text_value": null,
+              "mime": "application/pdf",
+              "size_bytes": 46,
+              "uploaded_at": "2026-12-10T16:36:03.677643+00:00"
+            },
+            {
+              "id": "87553a2f-20e4-4570-813e-6236024bfa09",
+              "doc_type": "RC_NUMBER",
+              "status": "uploaded",
+              "text_value": "RC1234567",
+              "mime": null,
+              "size_bytes": null,
+              "uploaded_at": "2026-12-10T16:36:03.690140+00:00"
+            },
+            {
+              "id": "881760ea-4c81-429d-bd24-e21840205333",
+              "doc_type": "TIN",
+              "status": "uploaded",
+              "text_value": "****5678",
+              "mime": null,
+              "size_bytes": null,
+              "uploaded_at": "2026-12-10T16:36:03.705318+00:00"
+            }
+          ],
+          "required_documents": [
+            "CERTIFICATE_OF_INCORPORATION",
+            "FORM_CAC_2",
+            "FORM_CAC_3",
+            "FORM_CAC_7",
+            "MEMORANDUM_OF_ASSOCIATION",
+            "RC_NUMBER",
+            "TIN",
+            "PROOF_OF_ADDRESS"
+          ],
+          "missing": [],
+          "review_reasons": [
+            {
+              "code": "BUSINESS_NOT_APPROVED",
+              "message": "We are unable to approve this business profile."
+            }
+          ],
+          "can_edit": false,
+          "can_submit": false,
+          "created_at": "2026-12-10T16:36:03.572206+00:00",
+          "updated_at": "2026-12-10T16:36:03.750511+00:00"
+        }
+      },
+      "error": null
+    }
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "captured_on": "staging",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/admins",
+    "body": {
+      "email": "aml.capture.pending.compliance@example.com",
+      "full_name": "Pending Compliance",
+      "role": "compliance",
+      "password": "<password>"
+    }
+  },
+  "response": {
+    "status": 202,
+    "body": {
+      "success": true,
+      "data": {
+        "approval_required": true,
+        "approval": {
+          "id": "c925ed45-d5dd-4e29-b480-df9334a80493",
+          "action_type": "admin.create_privileged",
+          "summary": {
+            "email": "aml.capture.pending.compliance@example.com",
+            "full_name": "Pending Compliance",
+            "role": "compliance"
+          },
+          "status": "pending",
+          "reason": "Create compliance admin aml.capture.pending.compliance@example.com",
+          "requested_by": {
+            "id": "556e11c9-35e0-46da-9a2d-5d578a774acf",
+            "email": "aml.capture.superadmin@example.com",
+            "full_name": "AML Capture Super"
+          },
+          "requested_at": "2026-12-09T22:35:02.927061+00:00",
+          "expires_at": "2026-12-10T22:35:02.927061+00:00",
+          "decided_by": null,
+          "decided_at": null,
+          "decision_reason": null,
+          "self_approved": false,
+          "executed_at": null,
+          "you_can_approve": false,
+          "you_can_reject": true
+        }
+      },
+      "error": null,
+      "request_id": "ad62b0ad129044239a53b228d6597e45"
+    }
+  }
+}

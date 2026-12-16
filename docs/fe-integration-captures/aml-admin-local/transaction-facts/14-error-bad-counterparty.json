@@ -1,0 +1,21 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/transactions?counterparty=not-a-key",
+    "headers": null,
+    "body": null
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "INVALID_FILTER",
+        "message": "Invalid value for counterparty",
+        "details": null
+      },
+      "request_id": "f43f733d4f10495c9720e99ba640d297"
+    }
+  }
+}

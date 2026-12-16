@@ -1,0 +1,22 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_frequent_banks.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/transfers/banks/frequent",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 401,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "UNAUTHORIZED",
+        "message": "Missing credentials",
+        "details": null
+      },
+      "request_id": "d97a1cad0bee46188573b4c702647b85"
+    }
+  }
+}

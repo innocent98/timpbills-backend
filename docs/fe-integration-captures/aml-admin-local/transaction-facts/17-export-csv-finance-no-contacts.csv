@@ -1,0 +1,6 @@
+reference,created_at,type,status,amount,fee,direction,customer_id,customer_name,counterparty_name,counterparty_mask,counterparty_key
+202612100912TMPa89d49V9HRH9DFXH,2026-12-10T08:12:01.212751+00:00,wallet_funding,processing,5000.00,0.00,in,a89d493d-7019-4877-8cb1-8c9481cec252,Ada Demo,,,
+202612100912TMPa89d49SSJYTY5S7A,2026-12-10T08:12:00.990696+00:00,wallet_funding,pending,40000.00,0.00,in,a89d493d-7019-4877-8cb1-8c9481cec252,Ada Demo,DAYO DEMO,******3210,bank:aea5937cb0a57da01b8dff18b7c04eeb
+202612100912TMPI3a4a285P9QBEMWFR,2026-12-10T08:12:00.987379+00:00,p2p_received,success,1500.00,0.00,in,3a4a288f-1a39-4ec4-b3c0-aad9e9c1f52c,Bola Demo,Ada Demo,,user:a89d493d-7019-4877-8cb1-8c9481cec252
+202612100912TMPTa89d49RQRK181VJ5,2026-12-10T08:12:00.981056+00:00,p2p_sent,pending,1500.00,0.00,out,a89d493d-7019-4877-8cb1-8c9481cec252,Ada Demo,Bola Demo,,user:3a4a288f-1a39-4ec4-b3c0-aad9e9c1f52c
+202612100912TMPBa89d49PBET61TKSA,2026-12-10T08:12:00.963707+00:00,bank_transfer,pending,25000.00,0.00,out,a89d493d-7019-4877-8cb1-8c9481cec252,Ada Demo,CHI DEMO,******6789,bank:bbb80ded3a7f7cba3c42102ff8acd99c

@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/transactions/RBAC-DEMO-1",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "RBAC-DEMO-1",
+        "type": "airtime",
+        "status": "success",
+        "amount": "100.00",
+        "fee": "0.00",
+        "meta": {},
+        "created_at": "2026-12-09T17:23:11.581376+00:00",
+        "user": {
+          "id": "2374f22c-1bf3-4c24-804a-4928854e1e90",
+          "full_name": "Demo Customer",
+          "email": null,
+          "phone": null,
+          "kyc_tier": 0,
+          "wallet_balance": "0.00",
+          "created_at": "2026-12-09T17:23:11.575381+00:00"
+        },
+        "payment": null,
+        "refund": null,
+        "events": []
+      },
+      "error": null,
+      "request_id": "d556ab4363b14c248a4991431eed4170"
+    }
+  }
+}

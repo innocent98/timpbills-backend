@@ -575,3 +575,44 @@ def test_extract_purchased_code_fallback(service, raw, expected):
 def test_structured_field_wins_over_purchased_code():
     raw = {"Pin": "Pin : 1111", "purchased_code": "Pin : 2222"}
     assert extract_delivered_items("jamb", raw)[0]["value"] == "1111"
+
+
+# ── gift card codes ─────────────────────────────────────────────────────
+
+
+def test_parse_code_pin_url():
+    from app.services.delivered_items import parse_gift_card_codes
+
+    items = parse_gift_card_codes(
+        [{"code": "ABCD-1234", "pin": "9911", "claim_url": "https://claim.example/x",
+          "expiry": "2027-01-01", "serial": "SER1"}]
+    )
+    assert items == [
+        {"kind": "gift_card", "value": "ABCD-1234", "serial": "SER1", "pin": "9911",
+         "url": "https://claim.example/x", "expires_at": "2027-01-01"}
+    ]
+
+
+def test_parse_card_number_only():
+    from app.services.delivered_items import parse_gift_card_codes
+
+    (item,) = parse_gift_card_codes([{"card_number": "5555000011112222", "card_pin": "1234"}])
+    assert item["value"] == "5555000011112222"
+    assert item["serial"] is None  # the card number was used as the value
+    assert item["pin"] == "1234"
+    assert item["url"] is None
+
+
+def test_parse_unknown_keys_skipped_without_values_in_log(log_lines):
+    from app.services.delivered_items import parse_gift_card_codes
+
+    assert parse_gift_card_codes([{"mystery": "SECRET-VALUE-77", "other": "x"}]) == []
+    text = " ".join(m for _, m in log_lines)
+    assert "mystery" in text
+    assert "SECRET-VALUE-77" not in text
+
+
+def test_parse_string_element():
+    from app.services.delivered_items import parse_gift_card_codes
+
+    assert parse_gift_card_codes(["  XYZ-1 "]) == [{"kind": "gift_card", "value": "XYZ-1"}]

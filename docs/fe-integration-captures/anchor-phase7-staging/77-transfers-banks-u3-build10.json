@@ -1,0 +1,29 @@
+{
+  "step": "77-transfers-banks-u3-build10",
+  "user": "test user 3",
+  "note": "min build 11, build 10: bank list",
+  "elapsed_s": 0.45,
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/transfers/banks",
+    "headers": {
+      "Authorization": "PLACEHOLDER_TOKEN",
+      "X-App-Version": "1.2.7+10",
+      "X-App-Platform": "ios"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 426,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "APP_UPDATE_REQUIRED",
+        "message": "Please update Timpbills to continue.",
+        "details": null
+      },
+      "request_id": "7c9b44477cb749f9aef07608c19abdfb"
+    }
+  }
+}

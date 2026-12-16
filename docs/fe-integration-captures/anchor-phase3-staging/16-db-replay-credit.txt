@@ -1,0 +1,18 @@
+# Staging DB, read-only, captured 2026-12-03T15:39:23Z. The replay of stored transaction.created rows after #68 (41d9cab) deployed.
+# Columns: provider_event_id | event_type | processed | attempts | last_error | created_at | updated_at
+anchor:17963088273453299-anc_et_ts|transaction.created|t|0|ignored:unknown_account|2026-12-03 14:40:27.673081+00|2026-12-03 15:36:03.059887+00
+anchor:17963091285873313-anc_et_ts|transaction.created|t|0|ignored:unknown_account|2026-12-03 14:45:28.875606+00|2026-12-03 15:36:04.065196+00
+anchor:17963091296733315-anc_et_ts|transaction.created|t|0|ignored:unknown_account|2026-12-03 14:45:30.024858+00|2026-12-03 15:36:04.796954+00
+anchor:17963094309283336-anc_et_ts|transaction.created|t|0||2026-12-03 14:50:31.239779+00|2026-12-03 15:36:05.49745+00
+
+# wallet_credit_keys (anchor_py)
+anchor_py:179630939911820-anc_py|2026-12-03 15:36:05.422753+00
+
+# payments (anchor_py): provider_reference | provider | method | status | created_at
+anchor_py:179630939911820-anc_py|anchor|bank_transfer|success|2026-12-03 15:36:05.38578+00
+
+# Test user 1 transactions: type | status | amount | funding_channel | credit_source | anchor_payment_id | created_at
+wallet_funding|success|100.00|anchor_nip|replay|179630939911820-anc_py|2026-12-03 15:36:05.375167+00
+
+# Test user 1 wallet: provider | balance
+anchor|100.00

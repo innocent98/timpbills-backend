@@ -1,0 +1,56 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor card client) by scripts/capture_cards.py. Not an Anchor sandbox or live capture. Tokens, PINs, signatures, seeded identity data, user ids and card ids are placeholders. The user's own freeze from the not_recognised report stays.",
+  "request": {
+    "method": "POST",
+    "path": "/admin/cards/00000000-0000-0000-0000-c00000000015/compliance-unfreeze",
+    "headers": {
+      "Cookie": "admin_session=PLACEHOLDER-ADMIN-SESSION; admin_csrf=PLACEHOLDER-CSRF",
+      "X-CSRF-Token": "PLACEHOLDER-CSRF",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "reason": "Review closed"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "card": {
+          "id": "00000000-0000-0000-0000-c00000000015",
+          "user_id": "00000000-0000-0000-0000-u00000000018",
+          "status": "frozen",
+          "app_status": "frozen",
+          "frozen_by_user": true,
+          "held_for_compliance": false,
+          "last4": "9301",
+          "masked_pan": "506099******9301",
+          "brand": null,
+          "currency": "NGN",
+          "balance": "0.00",
+          "balance_checked_at": "2026-12-10T17:50:55.673714+00:00",
+          "open_transfers": 0,
+          "admin_unfund_pending": false,
+          "created_at": "2026-12-10T17:50:54.587734+00:00",
+          "activated_at": "2026-12-10T17:50:54.642563+00:00",
+          "failed_at": null,
+          "failure_reason": null,
+          "terminate_requested_at": null,
+          "terminated_at": null,
+          "compliance": {
+            "frozen_at": null,
+            "last_error": null,
+            "admin_hold": null,
+            "access_state": "active",
+            "access_reason_code": null,
+            "terminate_reason": null
+          }
+        },
+        "anchor_sync": "ok"
+      },
+      "error": null,
+      "request_id": "b6d34a1ab1214af082c9e0c853d9f7cc"
+    }
+  }
+}

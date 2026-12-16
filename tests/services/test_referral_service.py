@@ -260,7 +260,7 @@ def test_lifetime_cap_voids_row_referee_still_credited(db_session):
 
 
 def test_referrer_wallet_cap_exceeded_voids_with_push(db_session):
-    """Referrer's wallet is at tier-0 cap of 50,000 — crediting +100 would
+    """Referrer's wallet is at tier-0 cap of 200,000 — crediting +100 would
     push over. Row voids with referrer_wallet_cap_exceeded; referee gets
     their +50; push fires to referrer about KYC upgrade."""
     _seed_settings(db_session)
@@ -272,7 +272,7 @@ def test_referrer_wallet_cap_exceeded_voids_with_push(db_session):
     w.get_or_create(user_id=referrer.id)
     w.get_or_create(user_id=referee.id)
     # Push referrer to one-naira-below-cap so +100 referrer reward would exceed
-    w.credit(user_id=referrer.id, amount=Decimal("49999"))
+    w.credit(user_id=referrer.id, amount=Decimal("199999"))
 
     push = _PushRecorder()
     svc = _make_service(db_session, push=push)
@@ -282,7 +282,7 @@ def test_referrer_wallet_cap_exceeded_voids_with_push(db_session):
     db_session.refresh(referral)
     assert referral.status is ReferralStatus.voided
     assert referral.void_reason == "referrer_wallet_cap_exceeded"
-    assert w.balance(user_id=referrer.id) == Decimal("49999")  # unchanged
+    assert w.balance(user_id=referrer.id) == Decimal("199999")  # unchanged
     assert w.balance(user_id=referee.id) == Decimal("50")  # credited
 
     events = [e[0] for e in push.sent]
@@ -304,7 +304,7 @@ def test_referee_wallet_cap_exceeded_marks_referee_cap_pending(db_session):
     w.get_or_create(user_id=referrer.id)
     w.get_or_create(user_id=referee.id)
     # Push referee one-naira-below-cap so +50 referee reward would exceed
-    w.credit(user_id=referee.id, amount=Decimal("49999"))
+    w.credit(user_id=referee.id, amount=Decimal("199999"))
 
     svc = _make_service(db_session)
     result = svc.attempt_credit(referee_user_id=referee.id, qualifying_tx_id=uuid4())
@@ -314,7 +314,7 @@ def test_referee_wallet_cap_exceeded_marks_referee_cap_pending(db_session):
     assert referral.status is ReferralStatus.referee_cap_pending
     # Referrer was credited; referee balance unchanged
     assert w.balance(user_id=referrer.id) == Decimal("100")
-    assert w.balance(user_id=referee.id) == Decimal("49999")
+    assert w.balance(user_id=referee.id) == Decimal("199999")
 
 
 # ── Referrer inactive ───────────────────────────────────────────────────
@@ -445,3 +445,46 @@ def test_voided_row_is_noop_on_retry(db_session):
     assert result.outcome is ReferralCreditOutcome.noop_already_processed
     # Referee should still only have one credit (50)
     assert WalletService(db=db_session).balance(user_id=referee.id) == Decimal("50")
+
+
+# ── amounts are admin editable: a row keeps what it was paid ─────────────
+
+
+def _set(db, key, value) -> None:
+    db.get(AppSetting, key).value = str(value)
+    db.commit()
+
+
+def test_a_credited_row_keeps_the_amounts_it_was_paid(db_session):
+    _seed_settings(db_session, REFERRAL_LIFETIME_CAP_NAIRA="1100")
+    referrer = _seed_user(db_session)
+    first, second = _seed_user(db_session), _seed_user(db_session)
+    old = _seed_referral(db_session, referrer, first)
+    _seed_referral(db_session, referrer, second)
+    svc = _make_service(db_session)
+    svc.attempt_credit(referee_user_id=first.id, qualifying_tx_id=uuid4())
+    db_session.refresh(old)
+    assert (old.referrer_reward_amount, old.referee_reward_amount) == (100, 50)
+    # Raising the reward must not reprice the first friend: 100 + 1000 fits the cap.
+    _set(db_session, "REFERRAL_REWARD_REFERRER_NAIRA", 1000)
+    result = svc.attempt_credit(referee_user_id=second.id, qualifying_tx_id=uuid4())
+    assert result.outcome is ReferralCreditOutcome.credited
+
+
+def test_a_welcome_amount_of_nothing_pays_the_inviter_only(db_session):
+    _seed_settings(db_session, REFERRAL_REWARD_REFEREE_NAIRA="0")
+    referrer, referee = _seed_user(db_session), _seed_user(db_session)
+    referral = _seed_referral(db_session, referrer, referee)
+    wallet = WalletService(db=db_session)
+    wallet.get_or_create(user_id=referrer.id)
+    wallet.get_or_create(user_id=referee.id)
+    push = _PushRecorder()
+    result = _make_service(db_session, push=push).attempt_credit(
+        referee_user_id=referee.id, qualifying_tx_id=uuid4()
+    )
+    assert result.outcome is ReferralCreditOutcome.credited
+    assert wallet.balance(user_id=referrer.id) == Decimal("100")
+    assert wallet.balance(user_id=referee.id) == Decimal("0")
+    assert [e[0] for e in push.sent] == ["referral_credited"]
+    db_session.refresh(referral)
+    assert referral.referee_reward_amount == 0

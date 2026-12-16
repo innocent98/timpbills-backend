@@ -1,0 +1,144 @@
+{
+  "captured_on": "staging",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/audit-log?actor=556e11c9-35e0-46da-9a2d-5d578a774acf&limit=5",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "id": 18,
+            "occurred_at": "2026-12-09T21:11:01.455099+00:00",
+            "actor": {
+              "id": "556e11c9-35e0-46da-9a2d-5d578a774acf",
+              "email": "aml.capture.superadmin@example.com",
+              "role": "superadmin"
+            },
+            "action": "admin.step_up",
+            "target_type": "admin",
+            "target_id": "556e11c9-35e0-46da-9a2d-5d578a774acf",
+            "before": null,
+            "after": {
+              "via": "totp"
+            },
+            "reason": null,
+            "approval_id": null,
+            "ip_address": "<ip>",
+            "user_agent": "python-httpx/0.29.0",
+            "request_id": "21daa9c8ae084a049e24ce3fb080ceb7",
+            "prev_hash": "531ecd51c54728ca02fd9d1c79f134b6907aea0c17d55c46b87652203c790c98",
+            "row_hash": "d05f3200d9373200da49644b3367bc6c240601650e1803eea503b880c0067b32"
+          },
+          {
+            "id": 17,
+            "occurred_at": "2026-12-09T21:10:31.143540+00:00",
+            "actor": {
+              "id": "556e11c9-35e0-46da-9a2d-5d578a774acf",
+              "email": "aml.capture.superadmin@example.com",
+              "role": "superadmin"
+            },
+            "action": "admin.login",
+            "target_type": "admin",
+            "target_id": "556e11c9-35e0-46da-9a2d-5d578a774acf",
+            "before": null,
+            "after": {
+              "factor": "totp"
+            },
+            "reason": null,
+            "approval_id": null,
+            "ip_address": "<ip>",
+            "user_agent": "python-httpx/0.29.0",
+            "request_id": "5da0e36423c1447baed043e7c9e51e34",
+            "prev_hash": "8da09901d394ea666cd9f853d9d5968825371ae2ab1751a05488694aa63a4a18",
+            "row_hash": "531ecd51c54728ca02fd9d1c79f134b6907aea0c17d55c46b87652203c790c98"
+          },
+          {
+            "id": 16,
+            "occurred_at": "2026-12-09T21:10:28.881231+00:00",
+            "actor": {
+              "id": "556e11c9-35e0-46da-9a2d-5d578a774acf",
+              "email": "aml.capture.superadmin@example.com",
+              "role": "superadmin"
+            },
+            "action": "admin.2fa_failed",
+            "target_type": "admin",
+            "target_id": "556e11c9-35e0-46da-9a2d-5d578a774acf",
+            "before": null,
+            "after": {
+              "via": "totp"
+            },
+            "reason": null,
+            "approval_id": null,
+            "ip_address": "<ip>",
+            "user_agent": "python-httpx/0.29.0",
+            "request_id": "1f26cbefd661407d8f55f03d45664627",
+            "prev_hash": "66e47b7cec63b594df12d9a6cca369de5c14a2dbc8ba8cb061d9a213c14b357a",
+            "row_hash": "8da09901d394ea666cd9f853d9d5968825371ae2ab1751a05488694aa63a4a18"
+          },
+          {
+            "id": 5,
+            "occurred_at": "2026-12-09T21:07:06.178680+00:00",
+            "actor": {
+              "id": "556e11c9-35e0-46da-9a2d-5d578a774acf",
+              "email": "aml.capture.superadmin@example.com",
+              "role": "superadmin"
+            },
+            "action": "admin.create",
+            "target_type": "admin",
+            "target_id": "035befe1-77b6-49a3-8346-6b37221da262",
+            "before": null,
+            "after": {
+              "role": "finance",
+              "email": "a***@e***.com~9f6151",
+              "full_name": "<real-admin-name>",
+              "is_active": true
+            },
+            "reason": null,
+            "approval_id": null,
+            "ip_address": "<ip>",
+            "user_agent": "python-httpx/0.29.0",
+            "request_id": "f476a3d0fa3f488d8b0e10d6bd18b333",
+            "prev_hash": "ff4c36f3be1962ad1ff6b299de4cf1825f0601b6bb30d683bf078f1602301dd7",
+            "row_hash": "8f0b6a6e68ab8a08bc6a08b4bcfbb384408ba80c0319c50264e540f87f0d67aa"
+          },
+          {
+            "id": 4,
+            "occurred_at": "2026-12-09T21:07:05.701875+00:00",
+            "actor": {
+              "id": "556e11c9-35e0-46da-9a2d-5d578a774acf",
+              "email": "aml.capture.superadmin@example.com",
+              "role": "superadmin"
+            },
+            "action": "admin.create",
+            "target_type": "admin",
+            "target_id": "ea415805-80c2-4441-b3af-fc099bbb1d5d",
+            "before": null,
+            "after": {
+              "role": "support",
+              "email": "a***@e***.com~cd9f6e",
+              "full_name": "<real-admin-name>",
+              "is_active": true
+            },
+            "reason": null,
+            "approval_id": null,
+            "ip_address": "<ip>",
+            "user_agent": "python-httpx/0.29.0",
+            "request_id": "0360ecd3f0154b7cbf313f712eb7c76c",
+            "prev_hash": "d7e13f832581e2ff576e0b38df028f4c8590c6a9ae1f2f15e7de13a12c1cdae4",
+            "row_hash": "ff4c36f3be1962ad1ff6b299de4cf1825f0601b6bb30d683bf078f1602301dd7"
+          }
+        ],
+        "total": 8,
+        "limit": 5,
+        "offset": 0
+      },
+      "error": null,
+      "request_id": "564a0d6add8943d2be4be814f6d737eb"
+    }
+  }
+}

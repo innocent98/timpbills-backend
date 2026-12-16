@@ -1,0 +1,25 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor card client) by scripts/capture_cards.py. Not an Anchor sandbox or live capture. Tokens, PINs, signatures, seeded identity data, user ids and card ids are placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/cards",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN",
+      "X-Pin-Token": "PLACEHOLDER-PIN-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "IDEMPOTENCY_KEY_REQUIRED",
+        "message": "Idempotency-Key header required for this endpoint",
+        "details": null
+      },
+      "request_id": "90e19fbd197c4ac593ae2949ecf60d2c"
+    }
+  }
+}

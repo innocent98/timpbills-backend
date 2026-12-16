@@ -124,6 +124,9 @@ class CableProviderView(BaseModel):
 
 class CableProviderListResponse(BaseModel):
     providers: list[CableProviderView]
+    # Voucher-only providers (ShowMax): no smartcard, so not in `providers`.
+    # Sent so the app can show their logo.
+    streaming: list[CableProviderView] = []
 
 
 class SmartcardValidationRequest(BaseModel):

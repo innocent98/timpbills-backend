@@ -1,0 +1,29 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/admins",
+    "body": {
+      "email": "compliance@rbac.example.com",
+      "full_name": "Compliance Person",
+      "role": "compliance",
+      "password": "<generated per run>"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "2097c21a-d1f2-4b82-b249-b7549913d4e1",
+        "email": "compliance@rbac.example.com",
+        "full_name": "Compliance Person",
+        "role": "compliance",
+        "is_active": true,
+        "last_login_at": null,
+        "created_at": "2026-12-09T17:23:11.327727+00:00"
+      },
+      "error": null,
+      "request_id": "c7bebe7bbf8c41d588d5ace02bc666c8"
+    }
+  }
+}

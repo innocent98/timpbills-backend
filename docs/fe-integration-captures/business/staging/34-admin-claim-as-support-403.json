@@ -1,0 +1,20 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/businesses/6962443e-8d85-477e-b627-83f0c266453e/claim",
+    "as": "support"
+  },
+  "status": 403,
+  "response": {
+    "success": false,
+    "data": null,
+    "error": {
+      "code": "ADMIN_FORBIDDEN",
+      "message": "Your role does not allow this action",
+      "details": {
+        "permission": "business.review"
+      }
+    },
+    "request_id": "9543299f2f8d42e0bd30e77fc4609229"
+  }
+}

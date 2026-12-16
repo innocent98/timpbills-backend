@@ -1,0 +1,33 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Sogo client) by scripts/capture_gift_cards.py. Not a Sogo sandbox or live capture. Tokens, PINs, signatures, gift card codes and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/bills/gift-cards",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN",
+      "X-Pin-Token": "PLACEHOLDER-PIN-TOKEN",
+      "Idempotency-Key": "capture-gc-0005",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "product_id": 18270,
+      "country_code": "US",
+      "amount": "30",
+      "quantity": 1,
+      "expected_amount": "40850.00"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "INVALID_GIFT_CARD_AMOUNT",
+        "message": "This amount is not available for this gift card.",
+        "details": null
+      },
+      "request_id": "cce6cd081cec471bbe89abbf0b4677de"
+    }
+  }
+}

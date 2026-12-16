@@ -1,0 +1,19 @@
+[2026-12-03 15:36:00,429: INFO/MainProcess] Task app.workers.tasks.anchor_tasks.sweep_anchor_accounts[9e4c09f1-87f6-4f56-b852-02419e47044e] received
+[2026-12-03 15:36:00,595: INFO/MainProcess] Task app.workers.tasks.anchor_tasks.replay_anchor_events[062f5b2c-cb79-4f9e-9d93-c0dd864ed80c] received
+[2026-12-03 15:36:00,739: INFO/ForkPoolWorker-1] Task app.workers.tasks.anchor_tasks.sweep_anchor_accounts[9e4c09f1-87f6-4f56-b852-02419e47044e] succeeded in 0.04399179480969906s: 0
+[2026-12-03 15:36:02,621: INFO/ForkPoolWorker-1] HTTP Request: GET https://api.sandbox.getanchor.co/api/v1/transactions/1796308826568299-anc_txn "HTTP/1.1 200 "
+[2026-12-03 15:36:03,037: INFO/ForkPoolWorker-1] HTTP Request: GET https://api.sandbox.getanchor.co/api/v1/payments/179630882137417-anc_py?include=PaymentSettlement "HTTP/1.1 200 "
+2026-12-03 15:36:03.055 | WARNING  | app.services.anchor_inbound_service:apply_payment:300 - anchor_payment_unknown_account payment=179630882137417-anc_py account=17961631169632-anc_acc
+[2026-12-03 15:36:03,658: INFO/ForkPoolWorker-1] HTTP Request: GET https://api.sandbox.getanchor.co/api/v1/transactions/1796309127825310-anc_txn "HTTP/1.1 200 "
+[2026-12-03 15:36:04,046: INFO/ForkPoolWorker-1] HTTP Request: GET https://api.sandbox.getanchor.co/api/v1/payments/179630907456818-anc_py?include=PaymentSettlement "HTTP/1.1 200 "
+2026-12-03 15:36:04.058 | WARNING  | app.services.anchor_inbound_service:apply_payment:300 - anchor_payment_unknown_account payment=179630907456818-anc_py account=17961631169632-anc_acc
+[2026-12-03 15:36:04,428: INFO/ForkPoolWorker-1] HTTP Request: GET https://api.sandbox.getanchor.co/api/v1/transactions/1796309128927313-anc_txn "HTTP/1.1 200 "
+[2026-12-03 15:36:04,792: INFO/ForkPoolWorker-1] HTTP Request: GET https://api.sandbox.getanchor.co/api/v1/payments/179630910861219-anc_py?include=PaymentSettlement "HTTP/1.1 200 "
+2026-12-03 15:36:04.796 | WARNING  | app.services.anchor_inbound_service:apply_payment:300 - anchor_payment_unknown_account payment=179630910861219-anc_py account=17961631169632-anc_acc
+[2026-12-03 15:36:04,973: INFO/ForkPoolWorker-1] HTTP Request: GET https://api.sandbox.getanchor.co/api/v1/transactions/1796309430179326-anc_txn "HTTP/1.1 200 "
+[2026-12-03 15:36:05,327: INFO/ForkPoolWorker-1] HTTP Request: GET https://api.sandbox.getanchor.co/api/v1/payments/179630939911820-anc_py?include=PaymentSettlement "HTTP/1.1 200 "
+[2026-12-03 15:36:05,563: INFO/ForkPoolWorker-1] Task app.workers.tasks.anchor_tasks.replay_anchor_events[062f5b2c-cb79-4f9e-9d93-c0dd864ed80c] succeeded in 4.760682614054531s: 4
+[2026-12-03 15:38:00,105: INFO/MainProcess] Task app.workers.tasks.anchor_tasks.sweep_anchor_accounts[cd1bddf9-39ac-4133-9593-2ca639501706] received
+[2026-12-03 15:38:00,183: INFO/MainProcess] Task app.workers.tasks.anchor_tasks.replay_anchor_events[a17bba1c-16f4-40e7-9041-68a28ed084b6] received
+[2026-12-03 15:38:00,244: INFO/ForkPoolWorker-1] Task app.workers.tasks.anchor_tasks.sweep_anchor_accounts[cd1bddf9-39ac-4133-9593-2ca639501706] succeeded in 0.029348693788051605s: 0
+[2026-12-03 15:38:00,325: INFO/ForkPoolWorker-1] Task app.workers.tasks.anchor_tasks.replay_anchor_events[a17bba1c-16f4-40e7-9041-68a28ed084b6] succeeded in 0.02285976428538561s: 0

@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/businesses/6962443e-8d85-477e-b627-83f0c266453e",
+    "body": {
+      "trading_name": "Too Late"
+    }
+  },
+  "status": 409,
+  "response": {
+    "success": false,
+    "data": null,
+    "error": {
+      "code": "BUSINESS_NOT_EDITABLE",
+      "message": "This business cannot be changed right now.",
+      "details": {
+        "current_status": "submitted"
+      }
+    },
+    "request_id": "853f264ee1fc44008bfe34c2a30b8b2e"
+  }
+}

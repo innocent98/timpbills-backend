@@ -1,0 +1,31 @@
+{
+  "_note": "Captured from the running app (local uvicorn and Celery worker, scratch DB, FAKE push) by scripts/capture_broadcasts.py. Not a staging or live capture.",
+  "request": {
+    "method": "POST",
+    "path": "/admin/broadcasts",
+    "headers": {
+      "X-CSRF-Token": "PLACEHOLDER-CSRF"
+    },
+    "body": {
+      "type": "announcement",
+      "title": "Cards \u2014 now",
+      "body": "Create a naira card in the app.",
+      "destination": "cards"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "BROADCAST_COPY_INVALID",
+        "message": "Do not use long dashes in the title. Use a comma, a full stop or 'to'.",
+        "details": {
+          "field": "title"
+        }
+      },
+      "request_id": "PLACEHOLDER"
+    }
+  }
+}

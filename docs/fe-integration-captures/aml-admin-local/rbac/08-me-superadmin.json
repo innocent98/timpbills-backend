@@ -1,0 +1,52 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/me",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "admin": {
+          "id": "5c258eaf-8b8a-4edc-80a6-74f5c86ee4b8",
+          "email": "boss@rbac.example.com",
+          "full_name": "Boss Admin",
+          "role": "superadmin"
+        },
+        "permissions": [
+          "admins.manage",
+          "aml.export",
+          "aml.rules.approve",
+          "aml.work",
+          "anchor.retry",
+          "anchor.view",
+          "approvals.view",
+          "approvals.view_own",
+          "audit.view",
+          "audit.view_own",
+          "funds.hold",
+          "payments.hold",
+          "recall.decide",
+          "refund.large.approve",
+          "refund.trigger",
+          "reports.resolve",
+          "reports.view",
+          "settings.limits.approve",
+          "settings.view",
+          "tx.export",
+          "tx.requery",
+          "tx.view",
+          "users.edit",
+          "users.reactivate.approve",
+          "users.restrict",
+          "users.view"
+        ],
+        "mfa_enrolled": false
+      },
+      "error": null,
+      "request_id": "ed9121abea1e43078728cb40b041641b"
+    }
+  }
+}

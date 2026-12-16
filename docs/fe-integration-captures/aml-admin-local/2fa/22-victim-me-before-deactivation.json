@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/me",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "admin": {
+          "id": "e7f2ef95-1355-406a-adc7-b0cab256b6bc",
+          "email": "victim@twofa.example.com",
+          "full_name": "Capture Admin",
+          "role": "support"
+        },
+        "permissions": [
+          "anchor.view",
+          "approvals.view_own",
+          "audit.view_own",
+          "refund.request",
+          "reports.resolve",
+          "reports.view",
+          "tx.requery",
+          "tx.view",
+          "users.edit",
+          "users.view"
+        ],
+        "mfa_enrolled": true
+      },
+      "error": null,
+      "request_id": "09edf96ae135439e936c1c3ae8298562"
+    }
+  }
+}

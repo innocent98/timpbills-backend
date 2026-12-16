@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/pockets/923dec68-2e1e-41c5-b6c6-eec7e107c4c4/lock",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.3.0+20",
+      "X-App-Platform": "ios"
+    },
+    "body": {}
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "POCKET_LOCK_DATE_INVALID",
+        "message": "Choose a lock date from the calendar.",
+        "details": null
+      },
+      "request_id": "811af717f5b747f6b30512bb7afb496f"
+    }
+  }
+}

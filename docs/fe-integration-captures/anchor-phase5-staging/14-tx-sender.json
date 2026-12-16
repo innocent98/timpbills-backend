@@ -1,0 +1,38 @@
+{
+  "user": "u1",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/transactions/202612081537TMPT3c2eecPKTFD4GKEZ",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "elapsed_ms": 901,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "202612081537TMPT3c2eecPKTFD4GKEZ",
+        "type": "p2p_sent",
+        "status": "success",
+        "amount": "100.00",
+        "fee": "0.00",
+        "currency": "NGN",
+        "created_at": "2026-12-08T14:37:19.594803Z",
+        "meta": {
+          "narration": "lunch money",
+          "paid_from": "anchor",
+          "recipient_name": "PLACEHOLDER_NAME_USER_2",
+          "idempotency_key": "PLACEHOLDER_UUID_V4_A",
+          "counterparty_reference": "202612081537TMPI27d241YR13VN8JQS"
+        }
+      },
+      "error": null,
+      "request_id": "7ac8cd87989f45bab2b05200c03b8756"
+    }
+  }
+}

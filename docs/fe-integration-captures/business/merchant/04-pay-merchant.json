@@ -1,0 +1,31 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transfers/p2p",
+    "headers": {
+      "Authorization": "<placeholder>",
+      "X-Pin-Token": "<placeholder>",
+      "Idempotency-Key": "4ce25b25-13f5-4ffc-87a7-39564816a6af"
+    },
+    "json": {
+      "recipient_ref": "PLACEHOLDER_RECIPIENT_REF",
+      "amount": "1500.00",
+      "narration": "Two bags of rice"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "202612111343TMPT2634a9DABR2Z8RYA",
+        "status": "success",
+        "amount": "1500.00",
+        "recipient_name": "Placeholder Traders Ltd",
+        "narration": "Two bags of rice",
+        "created_at": "2026-12-11T12:43:39.380393Z"
+      },
+      "error": null
+    }
+  }
+}

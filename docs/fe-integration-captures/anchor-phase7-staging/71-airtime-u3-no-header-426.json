@@ -1,0 +1,34 @@
+{
+  "step": "71-airtime-u3-no-header-426",
+  "user": "test user 3",
+  "note": "min build 11, no version headers: refused before any purchase",
+  "elapsed_s": 0.47,
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/bills/airtime",
+    "headers": {
+      "Content-Type": "application/json",
+      "Authorization": "PLACEHOLDER_TOKEN",
+      "X-Pin-Token": "PLACEHOLDER_TOKEN",
+      "Idempotency-Key": "PLACEHOLDER_UUID_V4"
+    },
+    "body": {
+      "network": "mtn",
+      "phone": "PLACEHOLDER_PHONE",
+      "amount": "100"
+    }
+  },
+  "response": {
+    "status": 426,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "APP_UPDATE_REQUIRED",
+        "message": "Please update Timpbills to continue.",
+        "details": null
+      },
+      "request_id": "af827bab67e74e77a60395ef6232fa20"
+    }
+  }
+}

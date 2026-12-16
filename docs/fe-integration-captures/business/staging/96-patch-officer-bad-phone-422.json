@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/businesses/6962443e-8d85-477e-b627-83f0c266453e/officers/3abf7f2d-d943-4b32-8412-60a75e9ed5fd",
+    "body": {
+      "phone": "<phone>"
+    }
+  },
+  "status": 422,
+  "response": {
+    "success": false,
+    "data": null,
+    "error": {
+      "code": "VALIDATION_ERROR",
+      "message": "Validation failed",
+      "details": [
+        {
+          "type": "value_error",
+          "loc": [
+            "body",
+            "phone"
+          ],
+          "msg": "Value error, Enter an 11 digit phone number, for example 08012345678.",
+          "input": "0801234567",
+          "ctx": {
+            "error": {}
+          }
+        }
+      ]
+    },
+    "request_id": "6d38f37397a144c0957c9db51a226559"
+  }
+}

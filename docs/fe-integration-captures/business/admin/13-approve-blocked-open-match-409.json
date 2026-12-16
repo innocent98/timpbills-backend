@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/businesses/faae6108-fd03-4e06-b63b-6d59668c7961/approve",
+    "json": {
+      "note": "checked documents and names"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "BUSINESS_SCREENING_OPEN",
+        "message": "Decide every screening match before approving.",
+        "details": {
+          "officer_ids": [
+            "928b8a98-5e8f-4a24-adc7-c49a5b833aaf"
+          ]
+        }
+      }
+    }
+  }
+}

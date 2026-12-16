@@ -1,0 +1,36 @@
+{
+  "_note": "Captured from the running app (local uvicorn) by scripts/capture_help_content.py. Not a staging capture. An old ETag: full 200 body.",
+  "request": {
+    "method": "GET",
+    "path": "/help",
+    "headers": {
+      "If-None-Match": "\"0000000000000000\""
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "public, max-age=300",
+      "etag": "\"a87448d993df13cf\""
+    },
+    "body": {
+      "success": true,
+      "data": {
+        "version": "2026-12-09.1",
+        "contacts": {
+          "email": "support@timpbills.com",
+          "phone": "+2347038671205",
+          "phone_display": "+234 703 867 1205",
+          "whatsapp_url": "https://wa.me/2347038671205",
+          "hours": null
+        },
+        "categories": [],
+        "faqs": []
+      },
+      "error": null,
+      "request_id": "a010051cafd6494a976b4e1e155ef214"
+    }
+  }
+}

@@ -1,0 +1,125 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/aml/alerts",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "id": "3218beff-4095-469b-ac82-903f9e51a605",
+            "rule_code": "R12",
+            "rule_name": "New account sending a lot",
+            "user": {
+              "id": "c5ca523a-8eb6-4733-bc6c-9091d73b2b10",
+              "full_name": "Capture Passthrough"
+            },
+            "severity": "low",
+            "status": "new",
+            "shadow": true,
+            "context": {
+              "money_out": "550000.00",
+              "references": [
+                "TPCAP8a52bbc243c1"
+              ],
+              "account_age_days": 5
+            },
+            "assigned_to": null,
+            "due_at": "2026-12-21T13:19:47.398659+00:00",
+            "overdue": false,
+            "created_at": "2026-12-14T13:19:47.398659+00:00",
+            "closed_at": null,
+            "closed_by": null,
+            "closing_note": null
+          },
+          {
+            "id": "49e1ac6d-4859-49cc-b5c7-bc7032079629",
+            "rule_code": "R04",
+            "rule_name": "Money in and straight out again",
+            "user": {
+              "id": "c5ca523a-8eb6-4733-bc6c-9091d73b2b10",
+              "full_name": "Capture Passthrough"
+            },
+            "severity": "high",
+            "status": "new",
+            "shadow": true,
+            "context": {
+              "times": 3,
+              "received": [
+                "600000.00",
+                "600000.00",
+                "600000.00"
+              ],
+              "passed_on": "1650000.00",
+              "references": [
+                "TPCAP335cc699a7ab",
+                "TPCAP06c7b4cf59cd",
+                "TPCAP60d9911ff935",
+                "TPCAP4ab892729a17",
+                "TPCAP90c11a9909b7",
+                "TPCAP8a52bbc243c1"
+              ],
+              "would_hold": true
+            },
+            "assigned_to": null,
+            "due_at": "2026-12-15T13:19:47.398659+00:00",
+            "overdue": false,
+            "created_at": "2026-12-14T13:19:47.398659+00:00",
+            "closed_at": null,
+            "closed_by": null,
+            "closing_note": null
+          },
+          {
+            "id": "e94d4569-03ef-45b8-95b2-e0e60ff9be8c",
+            "rule_code": "R01",
+            "rule_name": "Many transfers in a short time",
+            "user": {
+              "id": "f83df923-522b-436b-b0f7-e5d0efc03dc4",
+              "full_name": "Capture Busy"
+            },
+            "severity": "medium",
+            "status": "new",
+            "shadow": true,
+            "context": {
+              "last_hour": 10,
+              "references": [
+                "TPCAPfd5f0759f292",
+                "TPCAPb1b2f13c861b",
+                "TPCAP56c2ce7ef011",
+                "TPCAPe051cdb520ec",
+                "TPCAP27f5558a4312",
+                "TPCAPe3d751d85689",
+                "TPCAP78ad922b655b",
+                "TPCAP60803329fad2",
+                "TPCAP053c2acddc2b",
+                "TPCAP46ab3d28eae5"
+              ],
+              "last_24_hours": 10,
+              "total_24_hours": "15000.00"
+            },
+            "assigned_to": null,
+            "due_at": "2026-12-17T13:19:47.398659+00:00",
+            "overdue": false,
+            "created_at": "2026-12-14T13:19:47.398659+00:00",
+            "closed_at": null,
+            "closed_by": null,
+            "closing_note": null
+          }
+        ],
+        "total": 3,
+        "limit": 50,
+        "offset": 0,
+        "counts": {
+          "open": 0,
+          "overdue": 0
+        }
+      },
+      "error": null,
+      "request_id": "564174bc7dfc4f609b754df39eea0fcf"
+    }
+  }
+}

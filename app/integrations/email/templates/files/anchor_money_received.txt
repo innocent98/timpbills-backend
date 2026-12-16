@@ -1,0 +1,10 @@
+Money received
+
+₦{{ amount }}{% if sender_name %} from {{ sender_name }}{% endif %} has landed in your Timpbills account.
+Your new balance is ₦{{ balance }}.
+
+Reference: {{ reference }}
+
+Need help? Reply to this email.
+
+Timpbills

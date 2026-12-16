@@ -1,0 +1,30 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_statements.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. Eleventh counted download inside the hour.",
+  "request": {
+    "method": "GET",
+    "path": "/statements/download?from=2026-11-01&to=2026-11-30&format=csv",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 429,
+    "headers": {
+      "retry-after": "3600",
+      "content-type": "application/json"
+    },
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "RATE_LIMITED",
+        "message": "Too many requests. Please wait a moment and try again.",
+        "details": {
+          "retry_after_seconds": 3600
+        }
+      },
+      "request_id": "a50bc9a587714c4a9cc0de9b267c5443"
+    }
+  }
+}

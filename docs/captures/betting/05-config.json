@@ -1,0 +1,32 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Sogo client) by scripts/capture_betting.py. Not a Sogo sandbox or live capture. Tokens, PINs, signatures, gift card codes and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/bills/betting/config",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "min_amount": "100",
+        "max_amount": "50000",
+        "quick_amounts": [
+          500,
+          1000,
+          2000,
+          5000
+        ],
+        "fee": "0",
+        "age_notice": "18+",
+        "play_note": "Play for fun and only stake what you can afford to lose."
+      },
+      "error": null,
+      "request_id": "b4df90cfe37f4dc3a0ed311dbf8535bc"
+    }
+  }
+}

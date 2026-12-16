@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/anchor/drifts",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "id": "4095044e-033d-443a-a971-40880f2f79e7",
+            "user_id": "384bec62-04d0-41be-9b6e-c484ce5d7e6a",
+            "user_email": null,
+            "status": "open",
+            "anchor_available": "1500.00",
+            "mirror": "1000.00",
+            "diff": "500.00",
+            "first_seen_at": "2026-12-09T21:02:35.383825+00:00",
+            "last_seen_at": "2026-12-09T21:02:35.383825+00:00",
+            "passes": 3,
+            "note": null
+          }
+        ],
+        "total": 1,
+        "limit": 20,
+        "offset": 0
+      },
+      "error": null,
+      "request_id": "16c23d8414b84235b2c7bf0f539d1de2"
+    }
+  }
+}

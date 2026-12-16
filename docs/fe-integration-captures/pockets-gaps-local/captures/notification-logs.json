@@ -1,0 +1,22 @@
+[
+  {
+    "event": "pocket_lock_ready",
+    "channel": "NotificationChannel.push",
+    "status": "NotificationLogStatus.sent"
+  },
+  {
+    "event": "pocket_lock_ready",
+    "channel": "NotificationChannel.push",
+    "status": "NotificationLogStatus.sent"
+  },
+  {
+    "event": "pocket_shortfall",
+    "channel": "NotificationChannel.push",
+    "status": "NotificationLogStatus.sent"
+  },
+  {
+    "event": "pocket_shortfall_lock_lifted",
+    "channel": "NotificationChannel.push",
+    "status": "NotificationLogStatus.sent"
+  }
+]

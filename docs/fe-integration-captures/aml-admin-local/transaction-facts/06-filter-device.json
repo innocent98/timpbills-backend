@@ -1,0 +1,34 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/transactions?device_id=0f8fad5b-d9cb-469f-a165-70867728950e",
+    "headers": null,
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "reference": "202612100912TMPa89d49V9HRH9DFXH",
+            "type": "wallet_funding",
+            "status": "processing",
+            "amount": "5000.00",
+            "customer_name": "Ada Demo",
+            "created_at": "2026-12-10T08:12:01.212751+00:00",
+            "direction": "in",
+            "counterparty_name": null,
+            "counterparty_mask": null
+          }
+        ],
+        "total": 1,
+        "limit": 20,
+        "offset": 0
+      },
+      "error": null,
+      "request_id": "1e83437f96b9458395f5460960b57c3c"
+    }
+  }
+}

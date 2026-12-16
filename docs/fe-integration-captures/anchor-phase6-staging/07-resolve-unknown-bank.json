@@ -1,0 +1,31 @@
+{
+  "user": "u2",
+  "note": "123456 is not in the bank list. (999999 IS in Anchor's list as 'NIP VIRTUAL BANK' and resolves 200.)",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transfers/bank/resolve",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN"
+    },
+    "body": {
+      "bank_code": "123456",
+      "account_number": "PLACEHOLDER_NUBAN_OTHER"
+    }
+  },
+  "response": {
+    "status": 422,
+    "elapsed_ms": 608,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "BANK_NOT_SUPPORTED",
+        "message": "This bank is not supported.",
+        "details": null
+      },
+      "request_id": "d112c53903d6403dba8f205c5fe6ab7e"
+    }
+  }
+}

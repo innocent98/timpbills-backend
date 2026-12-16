@@ -63,7 +63,9 @@ def _user_id():
         db.close()
 
 
-def set_state(*, email_verified: bool) -> None:
+def set_state(
+    *, email_verified: bool, phone_verified: bool = True, deleted: bool = False,
+) -> None:
     """Known state: no reset OTPs (so the cooldown is clear)."""
     from app.db.models.otp import OtpCode, OtpPurpose
     from app.db.models.user import User
@@ -72,6 +74,9 @@ def set_state(*, email_verified: bool) -> None:
     try:
         u = db.query(User).filter(User.phone == PHONE).one()
         u.email_verified = email_verified
+        u.is_phone_verified = phone_verified
+        u.deleted_at = datetime.now(UTC) if deleted else None
+        u.is_active = not deleted
         db.query(OtpCode).filter(
             OtpCode.user_id == u.id, OtpCode.purpose == OtpPurpose.password_reset,
         ).delete()
@@ -141,7 +146,7 @@ def main() -> None:
     server = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(PORT)],
         cwd=ROOT, env={**os.environ},
-        stdout=open("/tmp/claude-501/password-reset-capture-api.log", "ab"), stderr=subprocess.STDOUT,
+        stdout=open(os.environ.get("CAPTURE_API_LOG", os.devnull), "ab"), stderr=subprocess.STDOUT,
     )
     try:
         for _ in range(60):
@@ -166,6 +171,15 @@ def main() -> None:
         set_state(email_verified=False)
         call("unverified-email-identifier-falls-back-to-sms", {"identifier": EMAIL})
         call("error-422-missing-identifier", {}, effects=False)
+
+        time.sleep(62)
+        # Minute 3: 2026-12-09 hardening (verified phone only, grace window).
+        set_state(email_verified=True, phone_verified=False)
+        call("unverified-phone-gets-email-only", {"identifier": LOCAL_PHONE})
+        set_state(email_verified=False, phone_verified=False)
+        call("nothing-verified-gets-nothing", {"identifier": LOCAL_PHONE})
+        set_state(email_verified=True, phone_verified=True, deleted=True)
+        call("deletion-grace-window-gets-nothing", {"identifier": LOCAL_PHONE})
     finally:
         set_state(email_verified=True)
         server.send_signal(2)

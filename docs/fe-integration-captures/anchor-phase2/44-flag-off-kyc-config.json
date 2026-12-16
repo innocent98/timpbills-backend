@@ -1,0 +1,29 @@
+{
+  "step": "flag-off-kyc-config",
+  "captured_at": "2026-12-02T20:06:46Z",
+  "elapsed_s": 0.02,
+  "request": {
+    "method": "GET",
+    "url": "http://127.0.0.1:8021/api/v1/kyc/config",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER_ACCESS_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "app_id": null,
+        "public_key": null,
+        "bvn_widget_id": null,
+        "nin_widget_id": null,
+        "environment": "sandbox",
+        "anchor_enabled": false
+      },
+      "error": null,
+      "request_id": "ddea43daf2b84eb8a33a75371107e454"
+    }
+  }
+}

@@ -22,10 +22,12 @@ transient email outage should never break the request that triggered
 the notification — the tx is already committed, money already moved.
 """
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from decimal import Decimal
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from app.core.logger import log
 from app.db.models.notification_log import NotificationChannel, NotificationLog
@@ -68,6 +70,13 @@ class NotificationEvent(str, Enum):
     # WAEC / JAMB purchase delivered. The email carries the PINs (and
     # serials / tokens); the push never does.
     education_pins_delivered        = "education_pins_delivered"
+    # Gift card codes are stored and ready. Push only: the code never travels
+    # in a push body or an email.
+    gift_card_delivered             = "gift_card_delivered"
+    # A betting account was funded (Sogo confirmed). Push only.
+    betting_funded                  = "betting_funded"
+    # Recharge card packs are sealed and ready. Push only: never any card data.
+    epin_ready                      = "epin_ready"
     # Reserved for a future flow (e.g. ops-initiated refunds, reconcile
     # worker refunds where we want a distinct user-visible message).
     refund_complete                 = "refund_complete"
@@ -78,6 +87,9 @@ class NotificationEvent(str, Enum):
     referrer_signup_notified        = "referrer_signup_notified"
     referral_credited               = "referral_credited"
     welcome_bonus                   = "welcome_bonus"
+    # A referral reward booked from Master into an Anchor account and
+    # confirmed by Anchor (sent by AnchorMoneyService.settle, never earlier).
+    referral_reward_credited        = "referral_reward_credited"
     kyc_verification_success        = "kyc_verification_success"
     kyc_verification_failed         = "kyc_verification_failed"
     # Dedicated Virtual Account (Paystack) provisioning outcomes. Push +
@@ -95,6 +107,71 @@ class NotificationEvent(str, Enum):
     # catch someone else enrolling their face/finger. Push always; email
     # only when the address is verified (caller passes "" otherwise).
     BIOMETRIC_ENABLED               = "biometric_enabled"
+    # Sent on every successful passwordless biometric sign in. The email
+    # carries the single-use "This was not me" link.
+    BIOMETRIC_SIGN_IN               = "biometric_sign_in"
+    # Anchor savings account is open and its account number is ready.
+    anchor_account_opened           = "anchor_account_opened"
+    # Money landed in the user's Anchor account (inbound bank transfer).
+    anchor_money_received           = "anchor_money_received"
+    # User to user transfers (phase 5): push + email for both sides.
+    p2p_sent                        = "p2p_sent"
+    p2p_received                    = "p2p_received"
+    # Money requests (phase 5): push only, no email.
+    money_request_received          = "money_request_received"
+    money_request_paid              = "money_request_paid"
+    money_request_declined          = "money_request_declined"
+    # Bank transfers out (phase 6): push + email, sent after the settle commit.
+    bank_transfer_successful        = "bank_transfer_successful"
+    bank_transfer_failed            = "bank_transfer_failed"
+    bank_transfer_reversed          = "bank_transfer_reversed"
+    # Phase 7 migration notices (push + email, category security: always on).
+    anchor_account_moved            = "anchor_account_moved"
+    anchor_bvn_needed               = "anchor_bvn_needed"
+    dva_retiring_reminder           = "dva_retiring_reminder"
+    frozen_balance_reminder         = "frozen_balance_reminder"
+    # Finding (h): warn old store builds before min_app_build_* is raised.
+    app_update_required             = "app_update_required"
+    # AML Task 5a: admin access changes (push + email, category security).
+    # Copy never says why (no tipping off).
+    account_restricted              = "account_restricted"
+    account_suspended               = "account_suspended"
+    account_reactivated             = "account_reactivated"
+    # Admin broadcasts (spec 2026-12-14). Sent by BroadcastSender, never by
+    # ``dispatch``: listed here so the inbox type and the preference gate have
+    # one source of truth.
+    announcement                    = "announcement"
+    promotion                       = "promotion"
+    # Virtual cards (plan 2026-12-10-virtual-cards).
+    card_ready                      = "card_ready"
+    card_creation_failed            = "card_creation_failed"
+    card_funded                     = "card_funded"
+    card_funding_failed             = "card_funding_failed"
+    card_unfunded                   = "card_unfunded"
+    card_unfunding_failed           = "card_unfunding_failed"
+    # AML Task 6b: payment holds and wallet holds. Same neutral rules.
+    transfer_under_review           = "transfer_under_review"
+    protection_weakening_scheduled  = "protection_weakening_scheduled"
+    transfer_released               = "transfer_released"
+    transfer_blocked                = "transfer_blocked"
+    funds_on_hold                   = "funds_on_hold"
+    funds_hold_released             = "funds_hold_released"
+    # Savings pockets (decision P12): money moved back from pockets to cover a
+    # balance correction. Neutral words, push and inbox only.
+    pocket_shortfall                = "pocket_shortfall"
+    # Free lock on a pocket (2026-12-15): a break was started. No fee, no penalty.
+    pocket_lock_break_started       = "pocket_lock_break_started"
+    # Pocket gaps (2026-12-15): the money in a locked pocket is movable now (a
+    # finished break or the lock day), and a forced shortfall had to take money
+    # from a locked pocket.
+    pocket_lock_ready               = "pocket_lock_ready"
+    pocket_shortfall_lock_lifted    = "pocket_shortfall_lock_lifted"
+    # AML Task 9: transfer reports and returned transfers. Copy is in RECALL_COPY.
+    transfer_report_received        = "transfer_report_received"
+    transfer_report_resolved        = "transfer_report_resolved"
+    transfer_review_recipient       = "transfer_review_recipient"
+    transfer_return_debited         = "transfer_return_debited"
+    transfer_return_credited        = "transfer_return_credited"
 
 
 # ─── Notification categories (Sprint 5c · Task 5.2) ─────────────────────────
@@ -115,6 +192,7 @@ class NotificationCategory(str, Enum):
     transaction_alerts = "transaction_alerts"
     referral_updates = "referral_updates"
     promotions = "promotions"
+    announcements = "announcements"
     # Always-on security alerts. Deliberately has NO NotificationPreference
     # column and is never user-toggleable: neither push nor email gating
     # consults user preferences for it, so an attacker with a live session
@@ -127,6 +205,8 @@ class NotificationCategory(str, Enum):
 # entirely — tests/services/test_notification_gating.py pins coverage so a
 # new event without a category entry breaks loudly at CI.
 EVENT_CATEGORY: dict[NotificationEvent, NotificationCategory] = {
+    NotificationEvent.announcement:                NotificationCategory.announcements,
+    NotificationEvent.promotion:                   NotificationCategory.promotions,
     NotificationEvent.bill_success:                NotificationCategory.transaction_alerts,
     NotificationEvent.bill_failure_refund:         NotificationCategory.transaction_alerts,
     NotificationEvent.wallet_funded:               NotificationCategory.transaction_alerts,
@@ -134,16 +214,60 @@ EVENT_CATEGORY: dict[NotificationEvent, NotificationCategory] = {
     NotificationEvent.cable_activated:             NotificationCategory.transaction_alerts,
     NotificationEvent.showmax_voucher_delivered:   NotificationCategory.transaction_alerts,
     NotificationEvent.education_pins_delivered:    NotificationCategory.transaction_alerts,
+    NotificationEvent.gift_card_delivered:         NotificationCategory.transaction_alerts,
+    NotificationEvent.betting_funded:              NotificationCategory.transaction_alerts,
+    NotificationEvent.epin_ready:                  NotificationCategory.transaction_alerts,
     NotificationEvent.refund_complete:             NotificationCategory.transaction_alerts,
     NotificationEvent.referrer_signup_notified:    NotificationCategory.referral_updates,
     NotificationEvent.referral_credited:           NotificationCategory.referral_updates,
     NotificationEvent.welcome_bonus:               NotificationCategory.referral_updates,
+    NotificationEvent.referral_reward_credited:    NotificationCategory.referral_updates,
     NotificationEvent.kyc_verification_success:    NotificationCategory.transaction_alerts,
     NotificationEvent.kyc_verification_failed:     NotificationCategory.transaction_alerts,
     NotificationEvent.dva_ready:                   NotificationCategory.transaction_alerts,
     NotificationEvent.dva_failed:                  NotificationCategory.transaction_alerts,
     NotificationEvent.account_deletion_requested:  NotificationCategory.transaction_alerts,
     NotificationEvent.BIOMETRIC_ENABLED:           NotificationCategory.security,
+    NotificationEvent.BIOMETRIC_SIGN_IN:           NotificationCategory.security,
+    NotificationEvent.anchor_account_opened:       NotificationCategory.transaction_alerts,
+    NotificationEvent.anchor_money_received:       NotificationCategory.transaction_alerts,
+    NotificationEvent.p2p_sent:                    NotificationCategory.transaction_alerts,
+    NotificationEvent.p2p_received:                NotificationCategory.transaction_alerts,
+    NotificationEvent.money_request_received:      NotificationCategory.transaction_alerts,
+    NotificationEvent.money_request_paid:          NotificationCategory.transaction_alerts,
+    NotificationEvent.money_request_declined:      NotificationCategory.transaction_alerts,
+    NotificationEvent.bank_transfer_successful:    NotificationCategory.transaction_alerts,
+    NotificationEvent.bank_transfer_failed:        NotificationCategory.transaction_alerts,
+    NotificationEvent.bank_transfer_reversed:      NotificationCategory.transaction_alerts,
+    NotificationEvent.anchor_account_moved:        NotificationCategory.security,
+    NotificationEvent.anchor_bvn_needed:           NotificationCategory.security,
+    NotificationEvent.dva_retiring_reminder:       NotificationCategory.security,
+    NotificationEvent.frozen_balance_reminder:     NotificationCategory.security,
+    NotificationEvent.app_update_required:         NotificationCategory.security,
+    NotificationEvent.account_restricted:          NotificationCategory.security,
+    NotificationEvent.account_suspended:           NotificationCategory.security,
+    NotificationEvent.account_reactivated:         NotificationCategory.security,
+    NotificationEvent.card_ready:                  NotificationCategory.transaction_alerts,
+    NotificationEvent.card_creation_failed:        NotificationCategory.transaction_alerts,
+    NotificationEvent.card_funded:                 NotificationCategory.transaction_alerts,
+    NotificationEvent.card_funding_failed:         NotificationCategory.transaction_alerts,
+    NotificationEvent.card_unfunded:               NotificationCategory.transaction_alerts,
+    NotificationEvent.card_unfunding_failed:       NotificationCategory.transaction_alerts,
+    NotificationEvent.transfer_under_review: NotificationCategory.security,
+    NotificationEvent.protection_weakening_scheduled: NotificationCategory.security,
+    NotificationEvent.transfer_released: NotificationCategory.security,
+    NotificationEvent.transfer_blocked: NotificationCategory.security,
+    NotificationEvent.funds_on_hold: NotificationCategory.security,
+    NotificationEvent.funds_hold_released: NotificationCategory.security,
+    NotificationEvent.pocket_shortfall: NotificationCategory.transaction_alerts,
+    NotificationEvent.pocket_lock_break_started: NotificationCategory.security,
+    NotificationEvent.pocket_lock_ready: NotificationCategory.transaction_alerts,
+    NotificationEvent.pocket_shortfall_lock_lifted: NotificationCategory.transaction_alerts,
+    NotificationEvent.transfer_report_received: NotificationCategory.transaction_alerts,
+    NotificationEvent.transfer_report_resolved: NotificationCategory.transaction_alerts,
+    NotificationEvent.transfer_review_recipient: NotificationCategory.security,
+    NotificationEvent.transfer_return_debited: NotificationCategory.security,
+    NotificationEvent.transfer_return_credited: NotificationCategory.security,
 }
 
 
@@ -161,6 +285,7 @@ class _ResolvedPrefs:
     referral_updates:    bool = True
     promotions:          bool = False
     email_notifications: bool = True
+    announcements:       bool = True
 
     def push_allowed(self, category: NotificationCategory) -> bool:
         if category is NotificationCategory.transaction_alerts:
@@ -169,6 +294,8 @@ class _ResolvedPrefs:
             return self.referral_updates
         if category is NotificationCategory.promotions:
             return self.promotions
+        if category is NotificationCategory.announcements:
+            return self.announcements
         return True  # security: never preference-gated
 
     @property
@@ -177,6 +304,78 @@ class _ResolvedPrefs:
 
 
 _DEFAULT_PREFS = _ResolvedPrefs()
+
+
+# AML Task 5a, plan 4.9: (title, body) for push and email. Neutral on purpose:
+# never AML, alert, case, review, suspicion or investigation, and no dashes.
+ACCESS_COPY: dict[NotificationEvent, tuple[str, str]] = {
+    NotificationEvent.account_restricted: (
+        "Some actions on your account are limited",
+        "We have limited some actions on your account. You can still receive money. "
+        "Please contact support to continue.",
+    ),
+    NotificationEvent.account_suspended: (
+        "Your account is on hold",
+        "Your account is on hold. Please contact support.",
+    ),
+    NotificationEvent.account_reactivated: (
+        "Your account is active again",
+        "Your account is active again. Thank you for your patience.",
+    ),
+    NotificationEvent.protection_weakening_scheduled: (
+        "A protection on your account is changing",
+        "You asked to turn off or loosen Night Shield or Large amount check. It takes effect in 12 hours. If this was not you, turn it back on in the app now and contact support.",
+    ),
+    NotificationEvent.transfer_under_review: (
+        "Your transfer is paused",
+        "This transfer is paused for a moment. Nothing has left your wallet. We will tell you when you can try again.",
+    ),
+    NotificationEvent.transfer_released: (
+        "You can send your transfer now",
+        "You can try the transfer again within 24 hours.",
+    ),
+    NotificationEvent.transfer_blocked: (
+        "Your transfer could not be completed",
+        "This transfer cannot be completed. Nothing has left your wallet. Please contact support.",
+    ),
+    NotificationEvent.funds_on_hold: (
+        "Part of your balance is on hold",
+        "Part of your balance is on hold. Please contact support.",
+    ),
+    NotificationEvent.funds_hold_released: (
+        "Your full balance is available",
+        "Your full balance is available again.",
+    ),
+}
+
+
+# AML Task 9, (title, body). Never a reason and no dashes. Kept apart from
+# ACCESS_COPY: the recipient notice has to say the payment is being reviewed.
+RECALL_COPY: dict[NotificationEvent, tuple[str, str]] = {
+    NotificationEvent.transfer_report_received: (
+        "We received your report",
+        "We received your report about a transfer and will update you.",
+    ),
+    NotificationEvent.transfer_report_resolved: (
+        "Your report has been closed",
+        "We have finished looking into your report. Please contact support if you have questions.",
+    ),
+    NotificationEvent.transfer_review_recipient: (
+        "A payment you received is being reviewed",
+        "A payment you received is being reviewed. Support will contact you.",
+    ),
+    NotificationEvent.transfer_return_debited: (
+        "Money was returned from your wallet",
+        "Money from a transfer you received has been returned to the sender. "
+        "Please contact support if you have questions.",
+    ),
+    NotificationEvent.transfer_return_credited: (
+        "Money is back in your wallet",
+        "Money from your transfer has been returned to your wallet.",
+    ),
+}
+# Events whose push body and email subject are the same words every time.
+_FIXED_COPY = {**ACCESS_COPY, **RECALL_COPY}
 
 
 def _resolve_prefs(db: "Session | None", user_id: str) -> _ResolvedPrefs:
@@ -220,12 +419,15 @@ def _resolve_prefs(db: "Session | None", user_id: str) -> _ResolvedPrefs:
         referral_updates=bool(row.referral_updates),
         promotions=bool(row.promotions),
         email_notifications=bool(row.email_notifications),
+        announcements=bool(row.announcements),
     )
 
 
 # Maps event → (email_template_name, push_title_template, push_body_key)
 # None means "no email for this event" / "no push for this event".
 _EMAIL_TEMPLATES: dict[NotificationEvent, str | None] = {
+    NotificationEvent.announcement:                None,
+    NotificationEvent.promotion:                   None,
     NotificationEvent.bill_success:                "bill_success",
     NotificationEvent.bill_failure_refund:         "bill_failure_refund",
     NotificationEvent.wallet_funded:               "wallet_funded",
@@ -233,17 +435,104 @@ _EMAIL_TEMPLATES: dict[NotificationEvent, str | None] = {
     NotificationEvent.cable_activated:             "cable_activated",
     NotificationEvent.showmax_voucher_delivered:   "showmax_voucher_delivered",
     NotificationEvent.education_pins_delivered:    "education_pins_delivered",
+    NotificationEvent.gift_card_delivered:         None,
+    NotificationEvent.betting_funded:              None,
+    NotificationEvent.epin_ready:                  None,
     NotificationEvent.refund_complete:             None,
     NotificationEvent.referrer_signup_notified:    None,
     NotificationEvent.referral_credited:           None,
     NotificationEvent.welcome_bonus:               None,
+    NotificationEvent.referral_reward_credited:    None,
     NotificationEvent.kyc_verification_success:    "kyc_verification_success",
     NotificationEvent.kyc_verification_failed:     "kyc_verification_failed",
     NotificationEvent.dva_ready:                   None,
     NotificationEvent.dva_failed:                  None,
     NotificationEvent.account_deletion_requested:  "account_deletion_requested",
     NotificationEvent.BIOMETRIC_ENABLED:           "biometric_enabled",
+    NotificationEvent.BIOMETRIC_SIGN_IN:           "biometric_sign_in",
+    NotificationEvent.anchor_account_opened:       "anchor_account_opened",
+    NotificationEvent.anchor_money_received:       "anchor_money_received",
+    NotificationEvent.p2p_sent:                    "p2p_sent",
+    NotificationEvent.p2p_received:                "p2p_received",
+    NotificationEvent.money_request_received:      None,
+    NotificationEvent.money_request_paid:          None,
+    NotificationEvent.money_request_declined:      None,
+    NotificationEvent.bank_transfer_successful:    "bank_transfer_successful",
+    NotificationEvent.bank_transfer_failed:        "bank_transfer_failed",
+    NotificationEvent.bank_transfer_reversed:      "bank_transfer_reversed",
+    NotificationEvent.anchor_account_moved:        "anchor_account_moved",
+    NotificationEvent.anchor_bvn_needed:           "anchor_bvn_needed",
+    NotificationEvent.dva_retiring_reminder:       "dva_retiring_reminder",
+    NotificationEvent.frozen_balance_reminder:     "frozen_balance_reminder",
+    NotificationEvent.app_update_required:         "app_update_required",
+    NotificationEvent.account_restricted:          "account_restricted",
+    NotificationEvent.account_suspended:           "account_suspended",
+    NotificationEvent.account_reactivated:         "account_reactivated",
+    NotificationEvent.card_ready:                  None,
+    NotificationEvent.card_creation_failed:        None,
+    NotificationEvent.card_funded:                 None,
+    NotificationEvent.card_funding_failed:         None,
+    NotificationEvent.card_unfunded:               None,
+    NotificationEvent.card_unfunding_failed:       None,
+    NotificationEvent.transfer_under_review: "transfer_under_review",
+    NotificationEvent.protection_weakening_scheduled: "protection_weakening_scheduled",
+    NotificationEvent.transfer_released: "transfer_released",
+    NotificationEvent.transfer_blocked: "transfer_blocked",
+    NotificationEvent.funds_on_hold: "funds_on_hold",
+    NotificationEvent.funds_hold_released: "funds_hold_released",
+    NotificationEvent.transfer_report_received: "transfer_report_received",
+    NotificationEvent.transfer_report_resolved: "transfer_report_resolved",
+    NotificationEvent.transfer_review_recipient: "transfer_review_recipient",
+    NotificationEvent.transfer_return_debited: "transfer_return_debited",
+    NotificationEvent.transfer_return_credited: "transfer_return_credited",
 }
+
+
+def _balance_or_upgrade(ctx: dict[str, Any]) -> str:
+    """N8: a spend-locked recipient gets the upgrade sentence, never the
+    balance sentence."""
+    if ctx.get("over_cap"):
+        return "Upgrade your account to spend it."
+    return f"New balance ₦{ctx['balance']}."
+
+
+def _note_sentence(ctx: dict[str, Any]) -> str:
+    note = (ctx.get("narration") or "").strip()
+    return f" Note: {note}" if note else ""
+
+
+def _app_update_push(ctx: dict[str, Any]) -> "_PushCopy":
+    """Plain words, no dashes. The first notice says what happens after the
+    date; the reminder keeps it short. Both say the money is safe."""
+    date = ctx["date"]
+    if ctx.get("reminder"):
+        return _PushCopy(
+            title=f"Reminder: update Timpbills by {date}",
+            body=f"A required update is coming on {date}. Update Timpbills from the "
+                 "store now so your money actions do not pause. Your money is safe.",
+        )
+    return _PushCopy(
+        title=f"Update Timpbills before {date}",
+        body=f"A required update is coming on {date}. Update Timpbills from the "
+             "store now. After that day, money actions will pause until you update. "
+             "Your money is safe.",
+    )
+
+
+def _bvn_needed_body(ctx: dict[str, Any]) -> str:
+    """Exact plan copy when there is a balance to name. A user who only holds
+    an old account number (nothing in the wallet) gets the same message
+    without the balance sentence, never "₦0.00 is safe"."""
+    if ctx.get("amount"):
+        return (
+            "Timpbills accounts now need a BVN. "
+            f"Your balance of ₦{ctx['amount']} is safe. "
+            "Verify your BVN in the app to use it."
+        )
+    return (
+        "Timpbills accounts now need a BVN. "
+        "Verify your BVN in the app to keep adding money and paying bills."
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -255,6 +544,8 @@ class _PushCopy:
 def _push_copy(event: NotificationEvent, ctx: dict[str, Any]) -> _PushCopy | None:
     """Short push copy per event. Kept compact because push notifications
     are truncated aggressively by iOS/Android on the lock screen."""
+    if event in (NotificationEvent.announcement, NotificationEvent.promotion):
+        return _PushCopy(title=ctx["title"], body=ctx["body"])
     if event is NotificationEvent.bill_success:
         if ctx.get("partial"):
             return _PushCopy(
@@ -306,6 +597,23 @@ def _push_copy(event: NotificationEvent, ctx: dict[str, Any]) -> _PushCopy | Non
             title="Your exam PINs are ready",
             body=f"{ctx.get('plan_name', '')}. Open the app to see them.",
         )
+    if event is NotificationEvent.epin_ready:
+        # Never card data: push bodies sit on lock screens.
+        name = ctx.get("network_name")
+        subject = f"Your {name} recharge cards" if name else "Your recharge cards"
+        return _PushCopy(title="Recharge cards ready", body=f"{subject} are ready. Open the app to see them.")
+    if event is NotificationEvent.betting_funded:
+        label = ctx.get("provider_label")
+        subject = f"Your {label} account" if label else "Your betting account"
+        return _PushCopy(title="Betting account funded", body=f"{subject} was funded.")
+    if event is NotificationEvent.gift_card_delivered:
+        # Never the code: push bodies sit on lock screens.
+        brand = ctx.get("brand")
+        subject = f"Your {brand} gift card" if brand else "Your gift card"
+        return _PushCopy(
+            title="Gift card ready",
+            body=f"{subject} is ready. Open the app to see it.",
+        )
     if event is NotificationEvent.kyc_verification_success:
         return _PushCopy(
             title=f"KYC verified, you're now Tier {ctx.get('tier')}",
@@ -327,6 +635,11 @@ def _push_copy(event: NotificationEvent, ctx: dict[str, Any]) -> _PushCopy | Non
         return _PushCopy(
             title="Referral reward credited",
             body=f"₦{amount} added to your wallet for a successful referral.",
+        )
+    if event is NotificationEvent.referral_reward_credited:
+        return _PushCopy(
+            title="Referral reward",
+            body=f"₦{ctx.get('amount', '')} referral reward is in your account.",
         )
     if event is NotificationEvent.welcome_bonus:
         amount = ctx.get("amount_naira", "")
@@ -353,11 +666,180 @@ def _push_copy(event: NotificationEvent, ctx: dict[str, Any]) -> _PushCopy | Non
             body=f"Your account is scheduled for deletion on "
                  f"{ctx.get('scheduled_date', '')}. Tap to cancel if this was not you.",
         )
+    if event is NotificationEvent.anchor_account_opened:
+        return _PushCopy(
+            title="Your account is ready",
+            body=f"Your Timpbills account is ready. Account number "
+                 f"{ctx.get('account_number', '')}, {ctx.get('bank_name', 'Providus Bank')}. "
+                 "Share it to receive money from any bank.",
+        )
+    if event is NotificationEvent.anchor_money_received:
+        sender = (ctx.get("sender_name") or "").strip()
+        if sender:
+            body = f"₦{ctx['amount']} from {sender}. New balance ₦{ctx['balance']}."
+        else:
+            body = f"₦{ctx['amount']} received. New balance ₦{ctx['balance']}."
+        return _PushCopy(title="Money received", body=body)
+    if event is NotificationEvent.anchor_account_moved:
+        return _PushCopy(
+            title="Your new Timpbills account",
+            body=f"Your balance is now in your new account: {ctx['bank_name']}, "
+                 f"{ctx['account_number']}. Use this number to add money from any bank.",
+        )
+    if event is NotificationEvent.anchor_bvn_needed:
+        return _PushCopy(title="Verify your BVN", body=_bvn_needed_body(ctx))
+    if event is NotificationEvent.dva_retiring_reminder:
+        return _PushCopy(
+            title="Your old account number stops soon",
+            body=f"From {ctx['date']}, money sent to your old Timpbills account number "
+                 f"will not arrive. Use your new number: {ctx['bank_name']}, "
+                 f"{ctx['account_number']}.",
+        )
+    if event is NotificationEvent.frozen_balance_reminder:
+        return _PushCopy(
+            title="Verify your BVN",
+            body=f"Your balance of ₦{ctx['amount']} is safe. Verify your BVN in the app "
+                 "to use it.",
+        )
+    if event is NotificationEvent.app_update_required:
+        return _app_update_push(ctx)
+    if event in _FIXED_COPY:
+        title, body = _FIXED_COPY[event]
+        return _PushCopy(title=title, body=body)
+    if event is NotificationEvent.pocket_shortfall:
+        return _PushCopy(
+            title="Money moved from your pockets",
+            body=f"We moved ₦{ctx['amount']} from your pockets back to your balance "
+                 "to cover a balance correction.",
+        )
+    if event is NotificationEvent.pocket_lock_ready:
+        if ctx.get("reason") == "break":
+            return _PushCopy(
+                title="Your pocket is ready",
+                body=f"The lock break on your {ctx['name']} pocket is done. "
+                     "You can move the money back to your balance now.",
+            )
+        return _PushCopy(
+            title="Your lock has ended",
+            body=f"The lock on your {ctx['name']} pocket has ended. "
+                 "You can move the money back to your balance now.",
+        )
+    if event is NotificationEvent.pocket_shortfall_lock_lifted:
+        return _PushCopy(
+            title="Money moved from your pockets",
+            body=f"We moved ₦{ctx['amount']} from your pockets back to your balance "
+                 f"to cover a balance correction. This included locked money in "
+                 f"{ctx['names']}, so the lock is lifted for the amount we moved.",
+        )
+    if event is NotificationEvent.pocket_lock_break_started:
+        return _PushCopy(
+            title="Lock break started",
+            body=f"Your {ctx['name']} pocket will be ready on {ctx['ready']}. "
+                 "There is no charge. You can cancel the break in the app until then.",
+        )
+    if event is NotificationEvent.bank_transfer_successful:
+        return _PushCopy(
+            title="Transfer successful",
+            body=f"₦{ctx['amount']} sent to {ctx['account_name']}, {ctx['bank_name']}.",
+        )
+    if event is NotificationEvent.bank_transfer_failed:
+        if not ctx.get("refund"):
+            # Nothing was debited (a free transfer that never reached Anchor).
+            return _PushCopy(
+                title="Transfer failed",
+                body=f"Your transfer of ₦{ctx['amount']} to {ctx['account_name']} did not "
+                     "go through. No money left your account.",
+            )
+        return _PushCopy(
+            title="Transfer failed",
+            body=f"Your transfer of ₦{ctx['amount']} to {ctx['account_name']} did not go "
+                 f"through. ₦{ctx['refund']} is back in your balance.",
+        )
+    if event is NotificationEvent.bank_transfer_reversed:
+        return _PushCopy(
+            title="Transfer returned",
+            body=f"Your transfer of ₦{ctx['amount']} to {ctx['account_name']} was returned "
+                 f"by the bank. ₦{ctx['refund']} is back in your balance.",
+        )
+    if event is NotificationEvent.p2p_sent:
+        return _PushCopy(
+            title="Money sent",
+            body=f"₦{ctx['amount']} sent to {ctx['recipient_name']}. "
+                 f"New balance ₦{ctx['balance']}.",
+        )
+    if event is NotificationEvent.p2p_received:
+        if ctx.get("suppress_push"):
+            # The requester gets money_request_paid instead (L13); the
+            # email for this event still goes.
+            return None
+        return _PushCopy(
+            title="Money received",
+            body=f"₦{ctx['amount']} from {ctx['sender_name']}. "
+                 f"{_balance_or_upgrade(ctx)}{_note_sentence(ctx)}",
+        )
+    if event is NotificationEvent.money_request_received:
+        return _PushCopy(
+            title="Money request",
+            body=f"{ctx['requester_name']} is requesting ₦{ctx['amount']}.",
+        )
+    if event is NotificationEvent.money_request_paid:
+        return _PushCopy(
+            title="Request paid",
+            body=f"{ctx['payee_name']} paid your request of ₦{ctx['amount']}. "
+                 f"{_balance_or_upgrade(ctx)}",
+        )
+    if event is NotificationEvent.money_request_declined:
+        return _PushCopy(
+            title="Request declined",
+            body=f"{ctx['payee_name']} declined your request of ₦{ctx['amount']}.",
+        )
+    if event is NotificationEvent.card_ready:
+        return _PushCopy(
+            title="Your virtual card is ready",
+            body="Add money to your card from your balance to start paying online.",
+        )
+    if event is NotificationEvent.card_creation_failed:
+        if ctx.get("fee"):
+            return _PushCopy(
+                title="We could not create your card",
+                body=f"Your ₦{ctx['fee']} fee is on its way back to your balance.",
+            )
+        return _PushCopy(
+            title="We could not create your card",
+            body="No money left your balance. You can try again.",
+        )
+    if event is NotificationEvent.card_funded:
+        return _PushCopy(
+            title="Money added to your card",
+            body=f"₦{ctx.get('amount', '')} is now on your virtual card.",
+        )
+    if event is NotificationEvent.card_funding_failed:
+        return _PushCopy(
+            title="We could not add money to your card",
+            body="Nothing left your balance.",
+        )
+    if event is NotificationEvent.card_unfunded:
+        return _PushCopy(
+            title="Money moved to your balance",
+            body=f"₦{ctx.get('amount', '')} is back in your balance.",
+        )
+    if event is NotificationEvent.card_unfunding_failed:
+        return _PushCopy(
+            title="We could not move money from your card",
+            body="Your card balance has not changed.",
+        )
     if event is NotificationEvent.BIOMETRIC_ENABLED:
         return _PushCopy(
             title="Biometric sign in turned on",
             body=f"{ctx.get('method', '')} was turned on for your Timpbills account "
                  f"on {ctx.get('device', '')}. If this wasn't you, change your PIN now.",
+        )
+    if event is NotificationEvent.BIOMETRIC_SIGN_IN:
+        return _PushCopy(
+            title="New sign in",
+            body=f"You signed in with {ctx.get('method', '')} on {ctx.get('device', '')} "
+                 f"at {ctx.get('time', '')}. If this was not you, use the link in our "
+                 f"email to lock your account.",
         )
     return None
 
@@ -407,6 +889,10 @@ class NotificationService:
         email channel. Both lookups go through ``_resolve_prefs`` which
         falls back to spec defaults on any miss/error so a transient DB
         blip never silently drops a transactional push."""
+        # In-app inbox first: it is the history, so it does not depend on the
+        # user's push preferences or on a device being registered.
+        self._record_inbox(user_id=user_id, event=event, context=context)
+
         prefs = _resolve_prefs(self._db, user_id)
         category = EVENT_CATEGORY.get(event)
 
@@ -429,6 +915,47 @@ class NotificationService:
         if push_allowed:
             await self._maybe_push(
                 user_id=user_id, event=event, context=context,
+            )
+
+    def _record_inbox(
+        self, *, user_id: str, event: NotificationEvent, context: dict[str, Any]
+    ) -> None:
+        """One inbox row with the push copy (UI gap 16). Best effort: an
+        inbox write must never cost the user their push or email."""
+        if self._db is None:
+            return
+        copy = _push_copy(event, context)
+        if copy is None:
+            return
+        try:
+            from app.db.models.user import User  # noqa: PLC0415
+            from app.services.inbox_service import InboxService  # noqa: PLC0415
+
+            uid = UUID(str(user_id))
+            # Erasure runs once per user: a late webhook, retry or broadcast
+            # must not write PII back for an anonymised account. Users inside
+            # the deletion grace still get rows (they can cancel; the purge
+            # removes them when the account is anonymised).
+            anonymized = (
+                self._db.query(User.anonymized_at).filter(User.id == uid).scalar()
+            )
+            if anonymized is not None:
+                return
+            InboxService(self._db).record(
+                user_id=uid,
+                event=event.value,
+                title=copy.title,
+                body=copy.body,
+                reference=str(context.get("reference") or "") or None,
+            )
+        except Exception as exc:  # noqa: BLE001
+            try:
+                self._db.rollback()
+            except Exception:  # noqa: BLE001, S110
+                pass
+            log.warning(
+                "notify: inbox write failed event=%s user=%s err=%s",
+                event.value, user_id, type(exc).__name__,
             )
 
     # ── Best-effort audit logging (Task 13) ──────────────────────────────
@@ -664,8 +1191,38 @@ def _email_subject(event: NotificationEvent, ctx: dict[str, Any]) -> str:
         return "We couldn't verify your identity"
     if event is NotificationEvent.account_deletion_requested:
         return "Your Timpbills account deletion request"
+    if event is NotificationEvent.anchor_account_opened:
+        return "Your Timpbills account is ready"
+    if event is NotificationEvent.anchor_money_received:
+        return f"Money received: ₦{ctx.get('amount')}"
+    if event is NotificationEvent.anchor_account_moved:
+        return "Your new Timpbills account number"
+    if event is NotificationEvent.anchor_bvn_needed:
+        return "Verify your BVN to use your balance"
+    if event is NotificationEvent.dva_retiring_reminder:
+        return "Your old Timpbills account number stops soon"
+    if event is NotificationEvent.frozen_balance_reminder:
+        return "Your Timpbills balance is waiting for you"
+    if event in _FIXED_COPY:
+        return _FIXED_COPY[event][0]
+    if event is NotificationEvent.app_update_required:
+        if ctx.get("reminder"):
+            return f"Reminder: please update Timpbills before {ctx['date']}"
+        return f"Please update Timpbills before {ctx['date']}"
+    if event is NotificationEvent.bank_transfer_successful:
+        return "Transfer successful"
+    if event is NotificationEvent.bank_transfer_failed:
+        return "Transfer failed"
+    if event is NotificationEvent.bank_transfer_reversed:
+        return "Transfer returned"
+    if event is NotificationEvent.p2p_sent:
+        return f"Money sent: ₦{ctx.get('amount')}"
+    if event is NotificationEvent.p2p_received:
+        return f"Money received: ₦{ctx.get('amount')}"
     if event is NotificationEvent.BIOMETRIC_ENABLED:
         return "Biometric sign in was turned on"
+    if event is NotificationEvent.BIOMETRIC_SIGN_IN:
+        return "New sign in to your Timpbills account"
     return "Timpbills notification"
 
 
@@ -699,6 +1256,12 @@ def build_bill_context(
     return ctx
 
 
+def build_referral_reward_context(*, amount: Decimal, reference: str) -> dict[str, Any]:
+    """Context for referral_reward_credited. Money pre-formatted like
+    ``build_money_received_context``."""
+    return {"amount": f"{amount:,.2f}", "reference": reference}
+
+
 def build_wallet_funded_context(
     *, amount: Decimal, balance: Decimal, reference: str, channel: str | None = None,
 ) -> dict[str, Any]:
@@ -708,6 +1271,232 @@ def build_wallet_funded_context(
         "reference": reference,
         "channel":   channel,
     }
+
+
+def build_money_received_context(
+    *,
+    amount: Decimal,
+    balance: Decimal,
+    reference: str,
+    sender_name: str | None = None,
+) -> dict[str, Any]:
+    """Context for anchor_money_received. Money is pre-formatted with two
+    decimals and thousands separators; a blank sender is omitted."""
+    return {
+        "amount":      f"{amount:,.2f}",
+        "balance":     f"{balance:,.2f}",
+        "reference":   reference,
+        "sender_name": (sender_name or "").strip() or None,
+    }
+
+
+def _naira(amount: Decimal) -> str:
+    return f"{amount:,.2f}"
+
+
+def build_account_moved_context(*, bank_name: str, account_number: str) -> dict[str, Any]:
+    """Context for anchor_account_moved. The account number goes to its owner
+    only (push and email); callers never log it."""
+    return {"bank_name": bank_name, "account_number": account_number}
+
+
+def build_bvn_needed_context(*, amount: Decimal | None) -> dict[str, Any]:
+    """Context for anchor_bvn_needed. ``amount`` is the frozen balance, or
+    None/zero when the user only holds an old account number."""
+    return {"amount": _naira(amount) if amount else None}
+
+
+def build_app_update_context(*, date_text: str, reminder: bool) -> dict[str, Any]:
+    """Context for app_update_required. ``date_text`` is the pre-formatted day the
+    minimum build is raised, e.g. "14 January 2027". ``reminder`` picks the copy."""
+    return {"date": date_text, "reminder": reminder}
+
+
+def build_frozen_reminder_context(*, amount: Decimal) -> dict[str, Any]:
+    return {"amount": _naira(amount)}
+
+
+def build_dva_retiring_context(
+    *, date_text: str, bank_name: str, account_number: str
+) -> dict[str, Any]:
+    """``date_text`` is the pre-formatted last day, e.g. "12 January 2027"."""
+    return {"date": date_text, "bank_name": bank_name, "account_number": account_number}
+
+
+def build_bank_transfer_context(
+    *,
+    amount: Decimal,
+    reference: str,
+    account_name: str,
+    bank_name: str,
+    refund: Decimal | None = None,
+) -> dict[str, Any]:
+    """Context for bank_transfer_successful / _failed / _reversed. Never carries
+    the account number or the narration. ``refund`` is the total that came back
+    (amount, fee and stamp duty) on a failed or reversed transfer."""
+    return {
+        "amount": _naira(amount),
+        "reference": reference,
+        "account_name": account_name,
+        "bank_name": bank_name,
+        "refund": _naira(refund) if refund else None,
+    }
+
+
+def build_p2p_sent_context(
+    *,
+    amount: Decimal,
+    balance: Decimal,
+    reference: str,
+    recipient_name: str,
+    narration: str | None = None,
+) -> dict[str, Any]:
+    """Context for p2p_sent (sender push + email). Names are the full
+    verified names from the transaction meta."""
+    return {
+        "amount": _naira(amount),
+        "balance": _naira(balance),
+        "reference": reference,
+        "recipient_name": recipient_name,
+        "narration": (narration or "").strip() or None,
+    }
+
+
+def build_p2p_received_context(
+    *,
+    amount: Decimal,
+    balance: Decimal,
+    reference: str,
+    sender_name: str,
+    narration: str | None = None,
+    over_cap: bool = False,
+    suppress_push: bool = False,
+) -> dict[str, Any]:
+    """Context for p2p_received. ``over_cap`` (wallet spend-locked after the
+    credit, N8) swaps the balance sentence for the upgrade copy;
+    ``suppress_push`` is set when the transfer paid a request and the
+    requester gets money_request_paid instead (the email still goes)."""
+    return {
+        "amount": _naira(amount),
+        "balance": _naira(balance),
+        "reference": reference,
+        "sender_name": sender_name,
+        "narration": (narration or "").strip() or None,
+        "over_cap": bool(over_cap),
+        "suppress_push": bool(suppress_push),
+    }
+
+
+def build_money_request_received_context(
+    *, amount: Decimal, requester_name: str, request_id: str
+) -> dict[str, Any]:
+    """Push only. Never carries the narration (it is on the Requests screen)."""
+    return {
+        "amount": _naira(amount),
+        "requester_name": requester_name,
+        "reference": request_id,
+    }
+
+
+def build_money_request_paid_context(
+    *,
+    amount: Decimal,
+    balance: Decimal,
+    payee_name: str,
+    reference: str,
+    over_cap: bool = False,
+) -> dict[str, Any]:
+    return {
+        "amount": _naira(amount),
+        "balance": _naira(balance),
+        "payee_name": payee_name,
+        "reference": reference,
+        "over_cap": bool(over_cap),
+    }
+
+
+def build_money_request_declined_context(
+    *, amount: Decimal, payee_name: str, request_id: str
+) -> dict[str, Any]:
+    return {
+        "amount": _naira(amount),
+        "payee_name": payee_name,
+        "reference": request_id,
+    }
+
+
+def _dispatch_safely(user_id: UUID, user_email: str | None, event: NotificationEvent,
+                     context: dict[str, Any]) -> None:
+    """Queue one notification. Never raises."""
+    try:
+        from app.workers.tasks.notification_tasks import dispatch_delay  # noqa: PLC0415
+
+        dispatch_delay(
+            user_id=str(user_id), user_email=user_email or "", event=event, context=context
+        )
+    except Exception as exc:  # noqa: BLE001
+        log.warning("notify queue failed event=%s err=%s", event.value, type(exc).__name__)
+
+
+def notify_money_request_received(db: Any, request_id: UUID) -> bool:
+    """Task 7 calls this after it commits a new request. Push to the payee
+    only. Never raises; returns whether a push was queued."""
+    try:
+        from app.db.models.money_request import MoneyRequest  # noqa: PLC0415
+        from app.db.models.user import User  # noqa: PLC0415
+        from app.services.p2p_recipient_service import display_name  # noqa: PLC0415
+
+        req = db.get(MoneyRequest, request_id)
+        if req is None:
+            return False
+        requester = db.get(User, req.requester_id)
+        payee = db.get(User, req.payee_id)
+        if requester is None or payee is None:
+            return False
+        _dispatch_safely(
+            payee.id,
+            None,
+            NotificationEvent.money_request_received,
+            build_money_request_received_context(
+                amount=Decimal(req.amount),
+                requester_name=display_name(requester),
+                request_id=str(req.id),
+            ),
+        )
+        return True
+    except Exception as exc:  # noqa: BLE001
+        log.warning("notify money_request_received failed err=%s", type(exc).__name__)
+        return False
+
+
+def notify_money_request_declined(db: Any, request_id: UUID) -> bool:
+    """Task 7 calls this after it commits a decline. Push to the requester."""
+    try:
+        from app.db.models.money_request import MoneyRequest  # noqa: PLC0415
+        from app.db.models.user import User  # noqa: PLC0415
+        from app.services.p2p_recipient_service import display_name  # noqa: PLC0415
+
+        req = db.get(MoneyRequest, request_id)
+        if req is None:
+            return False
+        requester = db.get(User, req.requester_id)
+        payee = db.get(User, req.payee_id)
+        if requester is None or payee is None:
+            return False
+        _dispatch_safely(
+            requester.id,
+            None,
+            NotificationEvent.money_request_declined,
+            build_money_request_declined_context(
+                amount=Decimal(req.amount),
+                payee_name=display_name(payee),
+                request_id=str(req.id),
+            ),
+        )
+        return True
+    except Exception as exc:  # noqa: BLE001
+        log.warning("notify money_request_declined failed err=%s", type(exc).__name__)
+        return False
 
 
 def build_electricity_token_context(
@@ -820,6 +1609,9 @@ _TX_TYPE_LABELS = {
     "flight":      "flight",
     "education":   "exam PIN",
     "international_airtime": "international airtime",
+    "gift_card":   "Gift card",
+    "betting":     "betting funding",
+    "epin":        "recharge cards",
 }
 
 
@@ -845,6 +1637,39 @@ def build_biometric_enabled_context(
     return {
         "method": _BIOMETRIC_METHOD_LABELS.get(biometric_type, "Biometric sign in"),
         "device": _BIOMETRIC_DEVICE_LABELS.get(platform, "a new device"),
+    }
+
+
+_BIOMETRIC_SIGN_IN_METHODS = {
+    "face_id": "Face ID",
+    "touch_id": "Touch ID",
+    "fingerprint": "fingerprint",
+    "face": "face unlock",
+}
+
+
+def build_biometric_sign_in_context(
+    *,
+    biometric_type: str,
+    platform: str,
+    signed_in_at: datetime,
+    not_me_url: str,
+) -> dict[str, Any]:
+    """Shape the context for biometric_sign_in. Time is shown in WAT
+    (Africa/Lagos), e.g. "27 Nov 2026, 5:30 PM WAT". No em/en dashes."""
+    if signed_in_at.tzinfo is None:
+        signed_in_at = signed_in_at.replace(tzinfo=UTC)
+    local = signed_in_at.astimezone(ZoneInfo("Africa/Lagos"))
+    hour = local.hour % 12 or 12
+    time_str = (
+        f"{local.strftime('%d %b %Y')}, {hour}:{local.minute:02d} "
+        f"{'AM' if local.hour < 12 else 'PM'} WAT"
+    )
+    return {
+        "method": _BIOMETRIC_SIGN_IN_METHODS.get(biometric_type, "biometric sign in"),
+        "device": _BIOMETRIC_DEVICE_LABELS.get(platform, "a new device"),
+        "time": time_str,
+        "not_me_url": not_me_url,
     }
 
 

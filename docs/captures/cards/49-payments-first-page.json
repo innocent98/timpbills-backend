@@ -1,0 +1,69 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor card client) by scripts/capture_cards.py. Not an Anchor sandbox or live capture. Tokens, PINs, signatures, seeded identity data, user ids and card ids are placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/cards/00000000-0000-0000-0000-c00000000009/payments?limit=3",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "payments": [
+          {
+            "id": "011d42fa-0805-484c-bebc-3278ff38c0e4",
+            "status": "refunded",
+            "amount": "1000.00",
+            "amount_settled": "1000.00",
+            "amount_refunded": "500.00",
+            "amount_reversed": null,
+            "spent": "500.00",
+            "currency": "NGN",
+            "merchant_name": "JUMIA",
+            "merchant_category_code": "4899",
+            "merchant_country": "NG",
+            "decline_reason": null,
+            "transaction_date": "2026-12-10T16:59:09.548186+00:00"
+          },
+          {
+            "id": "dcc5704f-320e-4d5e-8ae6-7b2bc960e726",
+            "status": "declined",
+            "amount": "9000.00",
+            "amount_settled": null,
+            "amount_refunded": null,
+            "amount_reversed": null,
+            "spent": "0.00",
+            "currency": "NGN",
+            "merchant_name": "STEAM",
+            "merchant_category_code": "5815",
+            "merchant_country": "NG",
+            "decline_reason": "Insufficient funds",
+            "transaction_date": "2026-12-10T16:59:09.535856+00:00"
+          },
+          {
+            "id": "0360b3a3-4e09-4e86-a13f-986aa65cf0df",
+            "status": "settled",
+            "amount": "2000.00",
+            "amount_settled": "2000.00",
+            "amount_refunded": null,
+            "amount_reversed": null,
+            "spent": "2000.00",
+            "currency": "NGN",
+            "merchant_name": "SPOTIFY",
+            "merchant_category_code": "5815",
+            "merchant_country": "NG",
+            "decline_reason": null,
+            "transaction_date": "2026-12-10T16:59:09.523556+00:00"
+          }
+        ],
+        "next_cursor": "MjAyNi0xMi0xMFQxNjo1OTowOS41MjM1NTYrMDA6MDB8MDM2MGIzYTMtNGUwOS00ZTg2LWExM2YtOTg2YWE2NWNmMGRm"
+      },
+      "error": null,
+      "request_id": "040c78b3fe4047c3a1e95313971ce851"
+    }
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Sogo client) by scripts/capture_epin.py. Not a Sogo sandbox or live capture. Tokens, PINs, signatures, pack images and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/bills/epin/202612091851TMPa0fed5EX35WJ2Y6V/packs/2/image",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 404,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "NOT_FOUND",
+        "message": "Not found",
+        "details": null
+      },
+      "request_id": "46d1ccd6d61f46318fd52dd629db264c"
+    }
+  }
+}

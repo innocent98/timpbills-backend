@@ -1,0 +1,13 @@
+Captured against the scratch Postgres with psql, as the table owner (statements typed one at a time):
+
+> UPDATE admin_audit_log SET reason='x' WHERE id=(select max(id) from admin_audit_log)
+ERROR:  admin_audit_log is append-only: UPDATE is not allowed
+CONTEXT:  PL/pgSQL function admin_audit_log_block_mutation() line 3 at RAISE
+
+> DELETE FROM admin_audit_log
+ERROR:  admin_audit_log is append-only: DELETE is not allowed
+CONTEXT:  PL/pgSQL function admin_audit_log_block_mutation() line 3 at RAISE
+
+> TRUNCATE admin_audit_log
+ERROR:  admin_audit_log is append-only: TRUNCATE is not allowed
+CONTEXT:  PL/pgSQL function admin_audit_log_block_mutation() line 3 at RAISE

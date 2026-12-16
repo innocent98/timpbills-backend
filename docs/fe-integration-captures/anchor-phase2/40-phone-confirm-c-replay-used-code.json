@@ -1,0 +1,28 @@
+{
+  "step": "phone-confirm-c-replay-used-code",
+  "captured_at": "2026-12-02T20:04:22Z",
+  "elapsed_s": 0.02,
+  "request": {
+    "method": "POST",
+    "url": "http://127.0.0.1:8021/api/v1/account/bank/phone/confirm",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER_ACCESS_TOKEN"
+    },
+    "body": {
+      "code": "PLACEHOLDER_OTPC"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "NOT_IN_PHONE_REVERIFY",
+        "message": "Your account does not need a phone check right now.",
+        "details": null
+      },
+      "request_id": "3df68d2e83fe418c8cc7cdc3e44c1c7d"
+    }
+  }
+}

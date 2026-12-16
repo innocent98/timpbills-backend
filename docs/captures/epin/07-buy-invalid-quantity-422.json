@@ -1,0 +1,33 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Sogo client) by scripts/capture_epin.py. Not a Sogo sandbox or live capture. Tokens, PINs, signatures, pack images and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/bills/epin",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN",
+      "X-Pin-Token": "PLACEHOLDER-PIN-TOKEN",
+      "Idempotency-Key": "capture-ep-0002",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "tab": "airtime",
+      "network": "mtn",
+      "value": 500,
+      "quantity": 6,
+      "expected_amount": "30000"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "INVALID_EPIN_REQUEST",
+        "message": "You can buy 1 to 5 packs at a time.",
+        "details": null
+      },
+      "request_id": "d17ec77b54cc4f9ba64a5e2eac4054e8"
+    }
+  }
+}

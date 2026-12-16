@@ -1,0 +1,29 @@
+{
+  "user": "u2",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transfers/requests/2b95889f-898e-459d-a56a-48875d401c1e/pay",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN",
+      "X-Pin-Token": "PLACEHOLDER_TOKEN",
+      "Idempotency-Key": "PLACEHOLDER_UUID_V4_F"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 409,
+    "elapsed_ms": 662,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "REQUEST_NOT_OPEN",
+        "message": "This request is no longer open.",
+        "details": null
+      },
+      "request_id": "882914f0f0134ee3911e47a14eb0c989"
+    }
+  }
+}

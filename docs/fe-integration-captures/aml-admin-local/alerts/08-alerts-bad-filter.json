@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/aml/alerts?status=bogus",
+    "body": null
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "36da0774f4ab42128fcf7f73b92aa6a4",
+      "error": {
+        "code": "INVALID_FILTER",
+        "message": "Invalid status",
+        "details": {
+          "field": "status"
+        }
+      }
+    }
+  }
+}

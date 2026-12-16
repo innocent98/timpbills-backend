@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/refunds/ANY-REF/trigger",
+    "body": {
+      "reason": "customer complained"
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "ADMIN_FORBIDDEN",
+        "message": "Your role does not allow this action",
+        "details": {
+          "permission": "refund.trigger"
+        }
+      },
+      "request_id": "09b3dc8e36db49239998d9d78111f753"
+    }
+  }
+}

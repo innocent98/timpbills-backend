@@ -1,0 +1,42 @@
+{
+  "user": "u2",
+  "note": "",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transfers/bank",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN",
+      "X-Pin-Token": "PLACEHOLDER_TOKEN",
+      "Idempotency-Key": "PLACEHOLDER_UUID_V4_I"
+    },
+    "body": {
+      "beneficiary_ref": "PLACEHOLDER_BENEFICIARY_REF_A",
+      "amount": "10000.00",
+      "expected_fee": "10.00",
+      "narration": "school fees"
+    }
+  },
+  "response": {
+    "status": 200,
+    "elapsed_ms": 2451,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "202612082206TMPB27d2417G8N3T42Y3",
+        "status": "processing",
+        "amount": "10000.00",
+        "fee": "10.00",
+        "stamp_duty": "50.00",
+        "total": "10060.00",
+        "recipient_name": "PLACEHOLDER_NAME",
+        "bank_name": "GTBANK PLC",
+        "narration": "school fees",
+        "created_at": "2026-12-08T21:06:35.020230Z"
+      },
+      "error": null,
+      "request_id": "f1ae5d4d8eb643b3ac59391baea62b27"
+    }
+  }
+}

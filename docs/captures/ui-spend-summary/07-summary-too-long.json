@@ -1,0 +1,24 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_spend_summary.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/transactions/summary?from=2026-01-01&to=2026-12-31",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "INVALID_RANGE",
+        "message": "Choose a range of 1 to 93 days, with the end date on or after the start.",
+        "details": null
+      },
+      "request_id": "625da160f28f4776bf468efe12e261e5"
+    }
+  }
+}

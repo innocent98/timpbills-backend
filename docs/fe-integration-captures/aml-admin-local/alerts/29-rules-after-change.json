@@ -1,0 +1,259 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/aml/rules",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "engine_mode": "shadow",
+        "last_full_run_at": "2026-12-14T13:19:47.398659+00:00",
+        "rules": [
+          {
+            "code": "R01",
+            "name": "Many transfers in a short time",
+            "description": "Money sent many times within one hour or within 24 hours.",
+            "enabled": true,
+            "severity": "medium",
+            "action": "alert",
+            "can_hold": false,
+            "params": {
+              "per_day": 30,
+              "per_hour": 8
+            },
+            "version": 2,
+            "updated_by": "14e92952-c97b-4644-81d6-a8ad1c41056d",
+            "updated_at": "2026-12-14T13:19:47.717588+00:00"
+          },
+          {
+            "code": "R02",
+            "name": "Daily limit nearly used up again and again",
+            "description": "Sending most of the daily limit on several days within a week.",
+            "enabled": true,
+            "severity": "medium",
+            "action": "alert",
+            "can_hold": false,
+            "params": {
+              "days": 3,
+              "window_days": 7,
+              "percent_of_daily": 90
+            },
+            "version": 1,
+            "updated_by": null,
+            "updated_at": "2026-12-14T13:19:27.293783+00:00"
+          },
+          {
+            "code": "R03",
+            "name": "Transfers just under the limit",
+            "description": "Several transfers in a day, each just under the per transfer limit.",
+            "enabled": true,
+            "severity": "medium",
+            "action": "alert",
+            "can_hold": false,
+            "params": {
+              "low_percent": 90,
+              "high_percent": 100,
+              "window_hours": 24,
+              "min_transfers": 3
+            },
+            "version": 1,
+            "updated_by": null,
+            "updated_at": "2026-12-14T13:19:27.293783+00:00"
+          },
+          {
+            "code": "R04",
+            "name": "Money in and straight out again",
+            "description": "Large credits mostly sent on within an hour, repeatedly in a week.",
+            "enabled": true,
+            "severity": "medium",
+            "action": "hold",
+            "can_hold": true,
+            "params": {
+              "min_times": 2,
+              "high_times": 3,
+              "min_inbound": "200000",
+              "out_percent": 80,
+              "window_days": 7,
+              "within_minutes": 60,
+              "high_min_inbound": "500000"
+            },
+            "version": 1,
+            "updated_by": null,
+            "updated_at": "2026-12-14T13:19:27.293783+00:00"
+          },
+          {
+            "code": "R05",
+            "name": "Many new recipients",
+            "description": "Money sent to several people or accounts never paid before.",
+            "enabled": true,
+            "severity": "medium",
+            "action": "alert",
+            "can_hold": false,
+            "params": {
+              "min_new": 5,
+              "window_hours": 24
+            },
+            "version": 1,
+            "updated_by": null,
+            "updated_at": "2026-12-14T13:19:27.293783+00:00"
+          },
+          {
+            "code": "R06",
+            "name": "Quiet account suddenly active",
+            "description": "No transaction for months, then a large amount within a day.",
+            "enabled": true,
+            "severity": "medium",
+            "action": "alert",
+            "can_hold": false,
+            "params": {
+              "min_amount": "100000",
+              "dormant_days": 90,
+              "window_hours": 24
+            },
+            "version": 1,
+            "updated_by": null,
+            "updated_at": "2026-12-14T13:19:27.293783+00:00"
+          },
+          {
+            "code": "R07",
+            "name": "One large amount",
+            "description": "A single large transfer or credit.",
+            "enabled": true,
+            "severity": "medium",
+            "action": "hold",
+            "can_hold": true,
+            "params": {
+              "high_amount": "3000000",
+              "medium_amount": "1000000"
+            },
+            "version": 1,
+            "updated_by": null,
+            "updated_at": "2026-12-14T13:19:27.293783+00:00"
+          },
+          {
+            "code": "R08",
+            "name": "Repeated wrong PINs or failed face checks",
+            "description": "Repeated PIN lockouts or failed face checks, a sign someone else is trying.",
+            "enabled": true,
+            "severity": "high",
+            "action": "alert",
+            "can_hold": false,
+            "params": {
+              "window_days": 7,
+              "pin_lockouts": 3,
+              "face_failures": 5
+            },
+            "version": 1,
+            "updated_by": null,
+            "updated_at": "2026-12-14T13:19:27.293783+00:00"
+          },
+          {
+            "code": "R09",
+            "name": "Device or address shared by accounts",
+            "description": "One phone used by several accounts, or many accounts on one network address.",
+            "enabled": true,
+            "severity": "high",
+            "action": "alert",
+            "can_hold": false,
+            "params": {
+              "ip_users": 5,
+              "ip_severity": "low",
+              "device_users": 3,
+              "ip_window_hours": 24,
+              "device_window_days": 30
+            },
+            "version": 1,
+            "updated_by": null,
+            "updated_at": "2026-12-14T13:19:27.293783+00:00"
+          },
+          {
+            "code": "R10",
+            "name": "Transfers to unrelated names",
+            "description": "Bank transfers to several names sharing no part with the sender's name.",
+            "enabled": true,
+            "severity": "low",
+            "action": "alert",
+            "can_hold": false,
+            "params": {
+              "min_names": 3,
+              "min_total": "200000",
+              "window_days": 7
+            },
+            "version": 1,
+            "updated_by": null,
+            "updated_at": "2026-12-14T13:19:27.293783+00:00"
+          },
+          {
+            "code": "R11",
+            "name": "Money from many senders",
+            "description": "Credits from many different senders in a short time.",
+            "enabled": true,
+            "severity": "medium",
+            "action": "alert",
+            "can_hold": false,
+            "params": {
+              "min_senders": 10,
+              "window_hours": 24
+            },
+            "version": 1,
+            "updated_by": null,
+            "updated_at": "2026-12-14T13:19:27.293783+00:00"
+          },
+          {
+            "code": "R12",
+            "name": "New account sending a lot",
+            "description": "An account a few days old spending a large amount within a day.",
+            "enabled": true,
+            "severity": "low",
+            "action": "alert",
+            "can_hold": false,
+            "params": {
+              "min_out": "50000",
+              "max_age_days": 7,
+              "window_hours": 24
+            },
+            "version": 1,
+            "updated_by": null,
+            "updated_at": "2026-12-14T13:19:27.293783+00:00"
+          },
+          {
+            "code": "R14",
+            "name": "Monitoring health",
+            "description": "Missing monitoring data, freeze mismatches, or the engine falling behind.",
+            "enabled": true,
+            "severity": "high",
+            "action": "alert",
+            "can_hold": false,
+            "params": {
+              "cursor_max_age_minutes": 15
+            },
+            "version": 1,
+            "updated_by": null,
+            "updated_at": "2026-12-14T13:19:27.293783+00:00"
+          },
+          {
+            "code": "R15",
+            "name": "Protection turned off, then a large amount sent",
+            "description": "A protection is turned off, or a new device appears, and a large amount is sent within a day.",
+            "enabled": true,
+            "severity": "medium",
+            "action": "alert",
+            "can_hold": false,
+            "params": {
+              "min_amount": "100000",
+              "window_hours": 24
+            },
+            "version": 1,
+            "updated_by": null,
+            "updated_at": "2026-12-14T13:19:27.293783+00:00"
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "4b13f6fcc30f4b92bc180c1772c1774a"
+    }
+  }
+}

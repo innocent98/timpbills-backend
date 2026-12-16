@@ -18,7 +18,7 @@ same pair instead of being treated as a replay attack.
 import json
 from typing import Any, Protocol
 
-from jose import JWTError
+from jwt import PyJWTError
 from redis.asyncio import Redis
 
 from app.core.logger import log
@@ -153,9 +153,44 @@ async def load_grace_pair(
     try:
         pair: dict[str, Any] = json.loads(raw)
         new_jti = decode(pair["refresh_token"])["jti"]
-    except (ValueError, KeyError, TypeError, JWTError):
+    except (ValueError, KeyError, TypeError, PyJWTError):
         log.warning("Corrupt refresh grace entry for user_id=%s; ignoring", user_id)
         return None
     if not await store.is_valid(user_id=user_id, jti=new_jti):
         return None
     return pair
+
+
+async def revoked_since_rotation(
+    db, user, revoked_before, token_store: TokenStore, *, new_jti: str
+) -> bool:
+    """Re-read ``user.tokens_revoked_at`` after a rotation was saved.
+
+    A revoke stamps the user row (commit) before it clears the refresh keyspace.
+    If the stamp moved while this rotation was validating and saving, the new pair
+    may postdate the stamp and sit in the keyspace after ``revoke_all``: retire its
+    jti and return True so the caller refuses to hand the pair out. If the re-read
+    still shows the old stamp, any later stamp committed after the save, so the pair
+    was minted first and the millisecond compare revokes it."""
+    db.refresh(user)  # fresh SELECT, never the identity-map value
+    if user.tokens_revoked_at == revoked_before:
+        return False
+    await token_store.revoke(user_id=str(user.id), jti=new_jti)
+    return True
+
+
+def stamp_tokens_revoked(db, user_id) -> bool:
+    """Stamp ``users.tokens_revoked_at = now`` (no commit) so every access
+    token issued before now is refused at the gate. Refresh replay detection
+    clears the refresh keyspace, but access tokens live on until their expiry
+    unless the user row carries this stamp too. False when the user does not
+    exist (a malformed or stale ``sub``)."""
+    from datetime import UTC, datetime
+
+    from app.db.models.user import User
+
+    user = db.query(User).filter(User.id == user_id).first()
+    if user is None:
+        return False
+    user.tokens_revoked_at = datetime.now(UTC)
+    return True

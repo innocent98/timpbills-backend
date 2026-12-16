@@ -21,7 +21,10 @@ class FakeTermiiClient:
 
     sent: list[SentMessage] = field(default_factory=list)
 
-    async def send_otp(self, *, phone: str, code: str) -> None:
+    def _next_id(self) -> str:
+        return f"fake-termii-{len(self.sent)}"
+
+    async def send_otp(self, *, phone: str, code: str) -> str | None:
         self.sent.append(SentMessage(phone=phone, code_or_message=code))
         log.warning(
             "\n"
@@ -31,7 +34,9 @@ class FakeTermiiClient:
             f"│   code: {code:<36}     │\n"
             "└───────────────────────────────────────────────────┘"
         )
+        return self._next_id()
 
-    async def send_text(self, *, phone: str, message: str) -> None:
+    async def send_text(self, *, phone: str, message: str) -> str | None:
         self.sent.append(SentMessage(phone=phone, code_or_message=message))
         log.info("[FAKE SMS] to=%s message=%s", phone, message)
+        return self._next_id()

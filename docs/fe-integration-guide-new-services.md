@@ -62,6 +62,15 @@ Treat as "hide the tile", not as a retry.
 **Trap: a Showmax transaction has `type: "cable"`, not `showmax`.** Tell Showmax apart by `meta.service_id == "showmax"`. `fee` is `"0.00"`: the user paid exactly the plan price.
 
 
+## Showmax logo (2026-12-14) [app capture (fake provider)]
+`GET /bills/cable/providers` now also returns `streaming`, next to `providers` (`docs/captures/service-logos/03-cable-providers.json`, not staging):
+```json
+"streaming": [
+  {"id": "showmax", "name": "ShowMax", "image": "https://sandbox.vtpass.com/resources/products/200X200/showmax.jpg", "minimum_amount": "100", "maximum_amount": "500000"}
+]
+```
+Use it **only for the Showmax logo**. Do not merge it into the smartcard provider list, and do not read it as "Showmax is on": `GET /bills/services` still decides that. The list is sent whether or not the flag is on, and is empty if VTPass stops listing Showmax. The image URL above is the fake client's; the real one is whatever VTPass sends and may be `null`, so keep a fallback tile.
+
 ## Showmax service fee (2026-11-01) [NOT YET CAPTURED LIVE]
 
 Shapes below come from the API tests, not a live capture; replace them with captures after the staging deploy. This supersedes the Showmax amounts in the captures above, which predate the fee.
@@ -438,6 +447,7 @@ Legend: **A** = captured from the running app with the FAKE provider (local uvic
 | Behaviour | Status |
 |---|---|
 | `GET /bills/services` all off and all on | A [01], [07] |
+| `streaming` (Showmax logo) on `GET /bills/cable/providers` | A (`docs/captures/service-logos/03`); the real VTPass image URL is N |
 | 503 `SERVICE_UNAVAILABLE` on GET and POST routes when off | A [02] to [06] |
 | Showmax plans, purchase, replay, `IDEMPOTENCY_CONFLICT`, `PRICE_CHANGED`, `+234` phone, bad phone 422 | A [08] to [15] |
 | Showmax `GET /transactions/{ref}` with `delivered_items` (voucher), `type: "cable"`, `fee: "0.00"` | A [10]; the voucher value is the fake's, format of a real Showmax voucher is N |

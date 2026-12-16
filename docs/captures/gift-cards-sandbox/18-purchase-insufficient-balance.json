@@ -1,0 +1,33 @@
+{
+  "captured_at": "2026-11-29T23:06:22Z",
+  "env": "staging (Sogo sandbox)",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/bills/gift-cards",
+    "headers": [
+      "Authorization: Bearer <access token placeholder>",
+      "Idempotency-Key: d3531850-8a44-4558-9bf8-ffc91357ed90",
+      "X-Pin-Token: <pin_token placeholder>"
+    ],
+    "body": {
+      "product_id": 5,
+      "country_code": "US",
+      "amount": "10",
+      "quantity": 1,
+      "expected_amount": "15604.50"
+    }
+  },
+  "response": {
+    "status": 402,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "INSUFFICIENT_BALANCE",
+        "message": "Wallet balance is not enough for this purchase",
+        "details": null
+      },
+      "request_id": "2e83ede3dd9a40b49a2a3a787c4bbc72"
+    }
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_identity_lock.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. Tier 1, no date of birth: nothing locked.",
+  "request": {
+    "method": "GET",
+    "path": "/auth/me",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "user_id": "578b3068-1690-4d56-9a46-c514798cc871",
+        "email": "user@example.com",
+        "phone": "+2340000000000",
+        "full_name": "Test User",
+        "email_verified": true,
+        "phone_verified": true,
+        "pin_set": true,
+        "kyc_level": 1,
+        "date_of_birth": null,
+        "gender": null,
+        "address": null,
+        "avatar_url": null,
+        "biometric_available": true,
+        "biometric_enabled": false,
+        "biometric_device_id": null,
+        "biometric_login_available": false,
+        "access_state": "active",
+        "identity": {
+          "verified": false,
+          "source": null,
+          "legal_name": null,
+          "locked_fields": []
+        }
+      },
+      "error": null,
+      "request_id": "305e9205c61640f1870d6491bb819315"
+    }
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/businesses/faae6108-fd03-4e06-b63b-6d59668c7961/claim"
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "BUSINESS_NOT_SUBMITTED",
+        "message": "Only a submitted business can be claimed.",
+        "details": {
+          "current_status": "in_review"
+        }
+      }
+    }
+  }
+}

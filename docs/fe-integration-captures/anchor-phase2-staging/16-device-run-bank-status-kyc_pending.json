@@ -1,0 +1,32 @@
+{
+  "step": "device-run-bank-status-kyc_pending",
+  "captured_at": "2026-12-03T00:24:44Z",
+  "elapsed_s": 0.99,
+  "request": {
+    "method": "GET",
+    "url": "https://staging-api.timpbills.com/api/v1/account/bank",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER_ACCESS_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "enabled": true,
+        "status": "number_pending",
+        "account_number": null,
+        "account_name": null,
+        "bank_name": null,
+        "bvn_phone_masked": null,
+        "needs_phone_input": false,
+        "message": null,
+        "bvn_step_available": false
+      },
+      "error": null,
+      "request_id": "5622f7bab136441689c1aecf625e7140"
+    }
+  }
+}

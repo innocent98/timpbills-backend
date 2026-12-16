@@ -1,0 +1,35 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Sogo client) by scripts/capture_gift_cards.py. Not a Sogo sandbox or live capture. Tokens, PINs, signatures, gift card codes and seeded identity data are replaced by placeholders. Server started with GIFT_CARD_MAX_PER_TX_NGN=1000.",
+  "request": {
+    "method": "POST",
+    "path": "/bills/gift-cards",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN",
+      "X-Pin-Token": "PLACEHOLDER-PIN-TOKEN",
+      "Idempotency-Key": "capture-gc-limit-pertx",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "product_id": 18270,
+      "country_code": "US",
+      "amount": "10",
+      "quantity": 1,
+      "expected_amount": "16340.00"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "GIFT_CARD_LIMIT",
+        "message": "This purchase is above your gift card limit.",
+        "details": {
+          "reason": "per_tx"
+        }
+      },
+      "request_id": "1e0667e728384c828a30944953fd004b"
+    }
+  }
+}

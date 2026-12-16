@@ -1,0 +1,20 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/businesses?status=bogus"
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "INVALID_FILTER",
+        "message": "Unknown status.",
+        "details": {
+          "field": "status"
+        }
+      }
+    }
+  }
+}

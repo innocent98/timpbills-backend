@@ -1,0 +1,35 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_scan_to_pay.py. Not a staging capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/transfers/scan/request-code",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": {
+      "amount": "1200",
+      "business": true
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "PLACEHOLDER-ID-13",
+        "kind": "request",
+        "code": "AYOYCOlswbUrj5r7UenZB121fx-fuLhee_8O1q9uu-yehQ",
+        "qr_text": "https://timpbills.com/pay/AYOYCOlswbUrj5r7UenZB121fx-fuLhee_8O1q9uu-yehQ",
+        "name": "Ada Obi",
+        "business_name": "Mama Ada Kitchen",
+        "amount": "1200.00",
+        "status": "pending",
+        "expires_at": "2026-12-10T09:25:12Z",
+        "paid_at": null,
+        "payer_name": null
+      },
+      "error": null,
+      "request_id": "PLACEHOLDER-TRACE-ID"
+    }
+  }
+}

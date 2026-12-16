@@ -1,0 +1,27 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_recents_favourites.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. A ref taken while Ada could receive, used after she cannot: neutral not-found.",
+  "request": {
+    "method": "POST",
+    "path": "/favourites",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": {
+      "kind": "timpbills",
+      "recipient_ref": "PLACEHOLDER-RECIPIENT-REF"
+    }
+  },
+  "response": {
+    "status": 404,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "RECIPIENT_NOT_FOUND",
+        "message": "We could not find a Timpbills account that can receive money with these details.",
+        "details": null
+      },
+      "request_id": "ab2bf440238e4ee48cb79eee5b2375f7"
+    }
+  }
+}

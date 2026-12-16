@@ -27,23 +27,23 @@ def _seed_user(db, kyc=KycLevel.tier_0) -> User:
     return u
 
 
-def test_tier1_cap_is_300k(db_session):
+def test_tier1_cap_is_200k(db_session):
     u = _seed_user(db_session, kyc=KycLevel.tier_1)
     svc = WalletService(db=db_session)
     svc.get_or_create(user_id=u.id)
 
-    new_balance = svc.credit(user_id=u.id, amount=Decimal("300000.00"))
-    assert new_balance == Decimal("300000.00")
+    new_balance = svc.credit(user_id=u.id, amount=Decimal("200000.00"))
+    assert new_balance == Decimal("200000.00")
 
     with pytest.raises(KycCapExceeded):
         svc.credit(user_id=u.id, amount=Decimal("0.01"))
 
 
-def test_get_or_create_sets_tier1_cap_to_300k(db_session):
+def test_get_or_create_sets_tier1_cap_to_200k(db_session):
     u = _seed_user(db_session, kyc=KycLevel.tier_1)
     svc = WalletService(db=db_session)
     w = svc.get_or_create(user_id=u.id)
-    assert w.balance_cap == Decimal("300000.00")
+    assert w.balance_cap == Decimal("200000.00")
 
 
 def test_tier3_unlimited(db_session):

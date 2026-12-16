@@ -1,0 +1,28 @@
+{
+  "step": "phone-confirm-outside-reverify",
+  "captured_at": "2026-12-02T20:01:16Z",
+  "elapsed_s": 0.02,
+  "request": {
+    "method": "POST",
+    "url": "http://127.0.0.1:8021/api/v1/account/bank/phone/confirm",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER_ACCESS_TOKEN"
+    },
+    "body": {
+      "code": "000000"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "NOT_IN_PHONE_REVERIFY",
+        "message": "Your account does not need a phone check right now.",
+        "details": null
+      },
+      "request_id": "608fb2f07db84e90a7aedbf57ccf4357"
+    }
+  }
+}

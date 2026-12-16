@@ -1,0 +1,217 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_spend_summary.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. Whole month including 120 small sends: far more than one page of the list.",
+  "request": {
+    "method": "GET",
+    "path": "/transactions/summary?from=2026-12-01&to=2026-12-31",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "from": "2026-12-01",
+        "to": "2026-12-31",
+        "currency": "NGN",
+        "money_in": "124000.00",
+        "money_out": "62660.00",
+        "days": [
+          {
+            "date": "2026-12-01",
+            "in": "0.00",
+            "out": "2400.00"
+          },
+          {
+            "date": "2026-12-02",
+            "in": "0.00",
+            "out": "2400.00"
+          },
+          {
+            "date": "2026-12-03",
+            "in": "0.00",
+            "out": "2400.00"
+          },
+          {
+            "date": "2026-12-04",
+            "in": "0.00",
+            "out": "2400.00"
+          },
+          {
+            "date": "2026-12-05",
+            "in": "0.00",
+            "out": "2400.00"
+          },
+          {
+            "date": "2026-12-06",
+            "in": "0.00",
+            "out": "0.00"
+          },
+          {
+            "date": "2026-12-07",
+            "in": "120000.00",
+            "out": "3500.00"
+          },
+          {
+            "date": "2026-12-08",
+            "in": "0.00",
+            "out": "31560.00"
+          },
+          {
+            "date": "2026-12-09",
+            "in": "4000.00",
+            "out": "15600.00"
+          },
+          {
+            "date": "2026-12-10",
+            "in": "0.00",
+            "out": "0.00"
+          },
+          {
+            "date": "2026-12-11",
+            "in": "0.00",
+            "out": "0.00"
+          },
+          {
+            "date": "2026-12-12",
+            "in": "0.00",
+            "out": "0.00"
+          },
+          {
+            "date": "2026-12-13",
+            "in": "0.00",
+            "out": "0.00"
+          },
+          {
+            "date": "2026-12-14",
+            "in": "0.00",
+            "out": "0.00"
+          },
+          {
+            "date": "2026-12-15",
+            "in": "0.00",
+            "out": "0.00"
+          },
+          {
+            "date": "2026-12-16",
+            "in": "0.00",
+            "out": "0.00"
+          },
+          {
+            "date": "2026-12-17",
+            "in": "0.00",
+            "out": "0.00"
+          },
+          {
+            "date": "2026-12-18",
+            "in": "0.00",
+            "out": "0.00"
+          },
+          {
+            "date": "2026-12-19",
+            "in": "0.00",
+            "out": "0.00"
+          },
+          {
+            "date": "2026-12-20",
+            "in": "0.00",
+            "out": "0.00"
+          },
+          {
+            "date": "2026-12-21",
+            "in": "0.00",
+            "out": "0.00"
+          },
+          {
+            "date": "2026-12-22",
+            "in": "0.00",
+            "out": "0.00"
+          },
+          {
+            "date": "2026-12-23",
+            "in": "0.00",
+            "out": "0.00"
+          },
+          {
+            "date": "2026-12-24",
+            "in": "0.00",
+            "out": "0.00"
+          },
+          {
+            "date": "2026-12-25",
+            "in": "0.00",
+            "out": "0.00"
+          },
+          {
+            "date": "2026-12-26",
+            "in": "0.00",
+            "out": "0.00"
+          },
+          {
+            "date": "2026-12-27",
+            "in": "0.00",
+            "out": "0.00"
+          },
+          {
+            "date": "2026-12-28",
+            "in": "0.00",
+            "out": "0.00"
+          },
+          {
+            "date": "2026-12-29",
+            "in": "0.00",
+            "out": "0.00"
+          },
+          {
+            "date": "2026-12-30",
+            "in": "0.00",
+            "out": "0.00"
+          },
+          {
+            "date": "2026-12-31",
+            "in": "0.00",
+            "out": "0.00"
+          }
+        ],
+        "by_category": [
+          {
+            "category": "rent",
+            "out": "30000.00"
+          },
+          {
+            "category": "food",
+            "out": "16000.00"
+          },
+          {
+            "category": "bills",
+            "out": "9000.00"
+          },
+          {
+            "category": "shopping",
+            "out": "5000.00"
+          },
+          {
+            "category": "transport",
+            "out": "1000.00"
+          },
+          {
+            "category": "family",
+            "out": "900.00"
+          },
+          {
+            "category": "other",
+            "out": "700.00"
+          },
+          {
+            "category": "fees",
+            "out": "60.00"
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "693f2e2d2caf41bab1680f967a0eb76b"
+    }
+  }
+}

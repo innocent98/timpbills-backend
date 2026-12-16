@@ -1,0 +1,37 @@
+{
+  "captured_at": "2026-11-29T22:57:14Z",
+  "env": "staging (Sogo sandbox)",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/bills/gift-cards/products?country_code=US&search=amazon",
+    "headers": [
+      "Authorization: Bearer <access token placeholder>"
+    ],
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "products": [
+          {
+            "id": 5,
+            "name": "Amazon US",
+            "brand": "Amazon",
+            "country_code": "US",
+            "currency": "USD",
+            "logo_url": "https://sogo.africa/api/gift-cards/image/fbef9b57-e0b0-4ead-aee3-fdc2bc80e2db.png",
+            "denomination_type": "range",
+            "fixed_amounts": [],
+            "min_amount": "5.00",
+            "max_amount": "100.00",
+            "redeem_instructions": "Visit www.amazon.com/redeem and enter the Claim Code when prompted."
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "b451a7602f01452986082b904f13180b"
+    }
+  }
+}

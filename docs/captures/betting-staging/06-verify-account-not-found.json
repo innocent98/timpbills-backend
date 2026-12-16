@@ -1,0 +1,27 @@
+{
+  "_note": "Captured from the staging deployment against the Sogo SANDBOX by scripts/capture_betting_staging.py. Tokens, PINs, identity data and the betting account id are replaced by placeholders. Sandbox: an id ending 0000 is rejected.",
+  "request": {
+    "method": "POST",
+    "path": "/bills/betting/verify",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": {
+      "provider": "bet9ja",
+      "account_id": "12340000"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "BETTING_ACCOUNT_INVALID",
+        "message": "We could not find that account. Check the ID and the site.",
+        "details": null
+      },
+      "request_id": "a3bfde49412946578fb1620990aebfe5"
+    }
+  }
+}

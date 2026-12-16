@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/admins",
+    "body": {
+      "email": "support@rbac.example.com",
+      "full_name": "Dup Person",
+      "role": "support",
+      "password": "<generated per run>"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "ADMIN_EMAIL_IN_USE",
+        "message": "An admin with that email already exists.",
+        "details": null
+      },
+      "request_id": "b65f98fd7a4a45a784fb26105dcff295"
+    }
+  }
+}

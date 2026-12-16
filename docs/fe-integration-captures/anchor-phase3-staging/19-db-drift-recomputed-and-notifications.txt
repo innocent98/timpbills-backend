@@ -1,0 +1,8 @@
+# Staging DB, read-only, captured 2026-12-03T15:40:41Z. Test user 1's drift rows after the replay credit (compare 14-db-drift-open.txt: anchor 60000, mirror 0, diff 60000).
+# Columns: id | status | anchor_available_kobo | mirror_kobo | diff_kobo | passes | first_seen_at | last_seen_at
+ecf375be-b42e-489c-88e9-c27b4a0ca958|open|60000|10000|50000|10|2026-12-03 14:50:01.794821+00|2026-12-03 15:40:07.725072+00
+# The same row was updated in place (passes 9 to 10, no second row). The remaining 50000 kobo is the ₦500 book transfer from the probe account, which phase 4 handles.
+
+# notification_logs for test user 1 since the deploy: channel | event | status | provider | created_at
+email|anchor_money_received|sent|resend|2026-12-03 15:36:05.681823+00
+push|anchor_money_received|sent|fcm|2026-12-03 15:36:06.009793+00

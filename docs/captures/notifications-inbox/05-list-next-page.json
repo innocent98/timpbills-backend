@@ -1,0 +1,45 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_notifications_inbox.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. cursor = next_cursor from the previous page (opaque; do not parse).",
+  "request": {
+    "method": "GET",
+    "path": "/notifications?limit=2&cursor=MjAyNi0xMi0wOVQyMToxMTo1NS42NjI2MDMrMDA6MDB8YTIzN2Q5NzAtOGM2Ny00Mzg2LWFlMGQtNDBlMWI2MTUxMGQz",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "notifications": [
+          {
+            "id": "3c3f7ee1-a848-43d5-afc9-310a9fcfe24d",
+            "type": "bill_success",
+            "title": "Airtime delivered",
+            "body": "\u20a6500 of airtime is on its way to 08000000000.",
+            "reference": "TMPNI000000002",
+            "read": false,
+            "read_at": null,
+            "created_at": "2026-12-09T21:11:55.411073Z"
+          },
+          {
+            "id": "e519da2b-271d-44ec-b5f1-4022f27eb378",
+            "type": "wallet_funded",
+            "title": "Wallet funded",
+            "body": "\u20a65000.00 in. New balance: \u20a65000.00.",
+            "reference": "TMPNI000000001",
+            "read": false,
+            "read_at": null,
+            "created_at": "2026-12-09T21:11:55.171112Z"
+          }
+        ],
+        "unread_count": 4,
+        "next_cursor": null
+      },
+      "error": null,
+      "request_id": "4e32371dd98147b7ba522b23c74cb31d"
+    }
+  }
+}

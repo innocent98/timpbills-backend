@@ -1,12 +1,24 @@
 import enum
 import uuid
 
-from sqlalchemy import Boolean, Column, Date, DateTime, Enum, ForeignKey, String, Text
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Column,
+    Date,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 
 from app.db.base import Base
 from app.db.mixins import TimestampMixin
+from app.db.models._enums import UserAccessState
 from app.services.referral_code import generate_referral_code
 
 
@@ -47,6 +59,11 @@ class KycLevel(str, enum.Enum):
 
 class User(TimestampMixin, Base):
     __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint(
+            "aml_risk_rating IN ('low', 'medium', 'high')", name="ck_users_aml_risk_rating"
+        ),
+    )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     email = Column(String, unique=True, index=True, nullable=False)
@@ -106,6 +123,51 @@ class User(TimestampMixin, Base):
     # carries no personal data and only the retained ledger remains.
     # Migration 202607251200 added the column.
     anonymized_at = Column(DateTime(timezone=True), nullable=True)
+
+    # Anchor BaaS identity: BVN/NIN are stored only as AES-GCM ciphertext
+    # (app.core.pii_crypto.encrypt_pii) with an HMAC blind index for
+    # uniqueness lookups. `pii_purge_after` schedules removal of retained PII.
+    bvn_ciphertext = Column(Text, nullable=True)
+    bvn_bidx = Column(String(64), nullable=True, unique=True, index=True)
+    nin_ciphertext = Column(Text, nullable=True)
+    nin_bidx = Column(String(64), nullable=True, unique=True, index=True)
+    pii_purge_after = Column(DateTime(timezone=True), nullable=True)
+
+    # Finding (h): the app build this user last called us with, written at most
+    # once an hour by ``app_build_tracker``. A NULL build with a fresh
+    # ``last_seen_at`` means an active pre-R1 build (no X-App-Version header).
+    # Totals and notice targeting only; never shown to the user.
+    # Migration 202612110001 added the columns.
+    last_seen_app_build = Column(Integer, nullable=True)
+    last_seen_app_platform = Column(String(16), nullable=True)
+    last_seen_at = Column(DateTime(timezone=True), nullable=True, index=True)
+
+    # AML plan 4.1 (Task 5a): the admin-set access state. Enforced at sign-in,
+    # by ``get_current_user`` and on every money-out path
+    # (``WalletService.raise_if_spend_locked``). The reason code is internal and
+    # never shown to the customer. History lives in ``user_access_events``.
+    # Migration 202612200001 added the columns.
+    access_state = Column(
+        Enum(UserAccessState, name="user_access_state_enum"),
+        nullable=False,
+        default=UserAccessState.active,
+        server_default=UserAccessState.active.value,
+    )
+    access_reason_code = Column(String(32), nullable=True)
+    access_changed_at = Column(DateTime(timezone=True), nullable=True)
+    access_changed_by = Column(
+        UUID(as_uuid=True), ForeignKey("admin_users.id", ondelete="SET NULL"), nullable=True
+    )
+    # AML plan 4.3 (Task 8): customer risk rating, ``low | medium | high``.
+    # Internal, never shown to the customer. History in
+    # ``user_risk_rating_events``; lowering ``high`` needs a second admin.
+    aml_risk_rating = Column(String(8), nullable=False, default="low", server_default="low")
+
+    anchor_account = relationship(
+        "AnchorAccount",
+        back_populates="user",
+        uselist=False,
+    )
 
     # 1:1 back-reference to NotificationPreference. `cascade="all,
     # delete-orphan"` mirrors the FK's ON DELETE CASCADE — deleting the

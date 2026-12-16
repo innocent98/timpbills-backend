@@ -1,0 +1,44 @@
+{
+  "user": "u2",
+  "note": "",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/transactions/202612082206TMPB27d241XFY2FG099T",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "elapsed_ms": 528,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "202612082206TMPB27d241XFY2FG099T",
+        "type": "bank_transfer",
+        "status": "success",
+        "amount": "100.00",
+        "fee": "0.00",
+        "currency": "NGN",
+        "created_at": "2026-12-08T21:06:23.198304Z",
+        "meta": {
+          "fee": "10.00",
+          "bank_code": "000013",
+          "bank_name": "GTBANK PLC",
+          "paid_from": "anchor",
+          "stamp_duty": "0.00",
+          "account_name": "PLACEHOLDER_NAME",
+          "fee_reference": "202612082206TMPF27d241FPKKXNDPPD",
+          "account_number": "PLACEHOLDER_NUBAN_OTHER",
+          "idempotency_key": "PLACEHOLDER_UUID_V4_G",
+          "notified_successful": true
+        }
+      },
+      "error": null,
+      "request_id": "5cc2fc2de4454f9b990e5856a25f045b"
+    }
+  }
+}

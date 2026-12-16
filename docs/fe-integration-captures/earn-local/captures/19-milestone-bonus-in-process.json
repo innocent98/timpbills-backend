@@ -1,0 +1,7 @@
+{
+  "note": "Three referral rows in status credited were seeded for the customer, then the milestone step of the hourly Earn sweep ran twice in process: one bonus, then nothing (idempotent).",
+  "data": {
+    "first_run_accrued": 1,
+    "second_run_accrued": 0
+  }
+}

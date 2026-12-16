@@ -1,0 +1,63 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/users/67951319-0f89-4b5f-a7e5-4cf4a8eae699/access",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "user_id": "67951319-0f89-4b5f-a7e5-4cf4a8eae699",
+        "access_state": "suspended",
+        "access_changed_at": "2026-12-09T20:44:52.577043+00:00",
+        "access_reason_code": "mule_activity",
+        "access_changed_by": "108e4fc4-d437-4455-bb68-ee0702305c72",
+        "lift_needs_approval": true,
+        "reason_codes": [
+          "fraud_suspected",
+          "aml_alert",
+          "mule_activity",
+          "account_takeover",
+          "sanctions_match",
+          "law_enforcement_request",
+          "anchor_request",
+          "kyc_failure",
+          "customer_request",
+          "other"
+        ],
+        "events": [
+          {
+            "id": "3e05c7b9-68d5-413f-89d2-5cf576aea8d4",
+            "from_state": "restricted",
+            "to_state": "suspended",
+            "reason_code": "mule_activity",
+            "note": "Linked to two reported accounts",
+            "notify": true,
+            "notify_off_reason": null,
+            "actor_admin_id": "108e4fc4-d437-4455-bb68-ee0702305c72",
+            "approval_id": null,
+            "case_id": null,
+            "created_at": "2026-12-09T20:44:52.577043+00:00"
+          },
+          {
+            "id": "f0deba12-d248-41de-b9b1-f21dd6c17f72",
+            "from_state": "active",
+            "to_state": "restricted",
+            "reason_code": "aml_alert",
+            "note": "Many small inbound transfers from new senders",
+            "notify": true,
+            "notify_off_reason": null,
+            "actor_admin_id": "108e4fc4-d437-4455-bb68-ee0702305c72",
+            "approval_id": null,
+            "case_id": null,
+            "created_at": "2026-12-09T20:44:52.284302+00:00"
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "4d1a7ba45bd142e5819bf0187ce0eb63"
+    }
+  }
+}

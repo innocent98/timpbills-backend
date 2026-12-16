@@ -1,0 +1,30 @@
+{
+  "captured_at": "2026-11-29T22:57:17Z",
+  "env": "staging (Sogo sandbox)",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/bills/gift-cards/quote",
+    "headers": [
+      "Authorization: Bearer <access token placeholder>"
+    ],
+    "body": {
+      "product_id": 21,
+      "country_code": "US",
+      "amount": "21",
+      "quantity": 1
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "INVALID_GIFT_CARD_AMOUNT",
+        "message": "This amount is not available for this gift card.",
+        "details": null
+      },
+      "request_id": "5fa28726168c48cdbcb97d2c97e36674"
+    }
+  }
+}

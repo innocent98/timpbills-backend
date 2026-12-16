@@ -1,0 +1,18 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/businesses/3d74b546-6e6b-4f5a-b767-2caa38a675fa/account"
+  },
+  "response": {
+    "status": 404,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "BUSINESS_NOT_FOUND",
+        "message": "We could not find that business.",
+        "details": null
+      }
+    }
+  }
+}

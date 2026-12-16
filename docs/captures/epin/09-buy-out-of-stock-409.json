@@ -1,0 +1,33 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Sogo client) by scripts/capture_epin.py. Not a Sogo sandbox or live capture. Tokens, PINs, signatures, pack images and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/bills/epin",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN",
+      "X-Pin-Token": "PLACEHOLDER-PIN-TOKEN",
+      "Idempotency-Key": "capture-ep-0004",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "tab": "airtime",
+      "network": "9mobile",
+      "value": 1000,
+      "quantity": 1,
+      "expected_amount": "10000"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "EPIN_OUT_OF_STOCK",
+        "message": "That card value is out of stock. Try a smaller pack or another value.",
+        "details": null
+      },
+      "request_id": "8ba33c39283b4ff78f56fbb7c094606f"
+    }
+  }
+}

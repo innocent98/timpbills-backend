@@ -1,0 +1,36 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor card client) by scripts/capture_cards.py. Not an Anchor sandbox or live capture. Tokens, PINs, signatures, seeded identity data, user ids and card ids are placeholders. Fake hook: Anchor creates the card PENDING.",
+  "request": {
+    "method": "POST",
+    "path": "/cards",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN",
+      "X-Pin-Token": "PLACEHOLDER-PIN-TOKEN",
+      "Idempotency-Key": "a8f2e557-9539-422a-9dce-b26a94766d31"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 202,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "00000000-0000-0000-0000-c00000000003",
+        "status": "creating",
+        "frozen_by_user": false,
+        "last4": "6301",
+        "masked_pan": "506099******6301",
+        "currency": "NGN",
+        "balance": "0.00",
+        "spent_this_month": "0.00",
+        "monthly_limit": "200000.00",
+        "monthly_funding_left": "200000.00",
+        "created_at": "2026-12-10T09:38:43.838575+00:00",
+        "activated_at": null,
+        "message": null
+      },
+      "error": null,
+      "request_id": "d67e2e93070a41ceb279325224fb9a8d"
+    }
+  }
+}

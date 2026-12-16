@@ -1,0 +1,76 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/transfer-reports/5a0cdd00-171d-461e-b460-9795510b012f",
+    "headers": null,
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "5a0cdd00-171d-461e-b460-9795510b012f",
+        "status": "open",
+        "reason": "wrong_person",
+        "note": "I picked the wrong contact",
+        "reporter_user_id": "5128e5a5-6225-4b59-91b3-8873d366a5f2",
+        "counterparty_user_id": "08e94ed3-a363-4b23-ad68-cdb97ef299d4",
+        "transaction_reference": "202612141620TMPT5128e54CEY05E33F",
+        "money_request_id": null,
+        "created_at": "2026-12-14T15:20:07.256544+00:00",
+        "resolved_at": null,
+        "resolved_by": null,
+        "resolution_note": null,
+        "assigned_to": null,
+        "sla_due_at": "2026-12-15T11:20:07.256277+00:00",
+        "sla_overdue": false,
+        "first_response_at": null,
+        "resolution_code": null,
+        "hold_id": null,
+        "case_id": null,
+        "disputed_amount": null,
+        "transfer": {
+          "reference": "202612141620TMPT5128e54CEY05E33F",
+          "amount": "4000.00",
+          "created_at": "2026-12-14T15:20:07.193569+00:00",
+          "status": "success",
+          "type": "p2p_sent"
+        },
+        "sender": {
+          "id": "5128e5a5-6225-4b59-91b3-8873d366a5f2",
+          "name": "Ada Demo",
+          "email": "ada@recall.example.com",
+          "phone": "+2348000000501"
+        },
+        "recipient": {
+          "id": "08e94ed3-a363-4b23-ad68-cdb97ef299d4",
+          "name": "Bola Demo",
+          "email": "bola@recall.example.com",
+          "phone": "+2348000000502"
+        },
+        "recall": {
+          "reversible": false,
+          "blocked_reason": "funds_spent",
+          "message": "The recipient no longer has enough money.",
+          "recipient_can_cover": false,
+          "recoverable_amount": "300.00",
+          "hold_blocks_voluntary_return": false,
+          "sent_back_amount": "0.00",
+          "sent_back_payments": []
+        },
+        "hold": null,
+        "reversal": {
+          "state": "none",
+          "reference": null,
+          "amount": null,
+          "failure_code": null,
+          "approval_id": null
+        },
+        "earlier_reports": []
+      },
+      "error": null,
+      "request_id": "dfd1f98d28de4aeb862961dac606504b"
+    }
+  }
+}

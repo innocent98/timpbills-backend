@@ -1,0 +1,31 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/account/bank",
+    "headers": {
+      "Content-Type": "application/json",
+      "Authorization": "PLACEHOLDER_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "enabled": true,
+        "status": "active",
+        "account_number": "PLACEHOLDER_10_DIGITS",
+        "account_name": "PLACEHOLDER_NAME",
+        "bank_name": "PROVIDUS BANK",
+        "bvn_phone_masked": null,
+        "needs_phone_input": false,
+        "message": null,
+        "bvn_step_available": false,
+        "receiving_enabled": true
+      },
+      "error": null,
+      "request_id": "81514fbffa1b4928be7e8cc735646b36"
+    }
+  }
+}

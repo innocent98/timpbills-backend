@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/users/67951319-0f89-4b5f-a7e5-4cf4a8eae699/restrict",
+    "body": {
+      "reason_code": "other"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "18cde456664245acb43a200775126076",
+      "error": {
+        "code": "ACCESS_NOTE_REQUIRED",
+        "message": "A note of at least 3 characters is required.",
+        "details": null
+      }
+    }
+  }
+}

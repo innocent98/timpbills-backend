@@ -1,0 +1,35 @@
+{
+  "step": "kyc-start-bvn-missing-everything",
+  "captured_at": "2026-12-02T20:12:22Z",
+  "elapsed_s": 1.16,
+  "request": {
+    "method": "POST",
+    "url": "https://staging-api.timpbills.com/api/v1/kyc/verify/start",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER_ACCESS_TOKEN"
+    },
+    "body": {
+      "verification_type": "bvn"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "PROFILE_INCOMPLETE",
+        "message": "Some details are missing before we can verify your BVN",
+        "details": {
+          "fields": [
+            "id_number",
+            "date_of_birth",
+            "gender",
+            "address"
+          ]
+        }
+      },
+      "request_id": "4b4f4b7946fd46df8a31c54ec6f831f3"
+    }
+  }
+}

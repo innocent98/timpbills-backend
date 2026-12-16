@@ -14,6 +14,7 @@ class OtpPurpose(str, enum.Enum):
     password_reset = "password_reset"
     email_verification = "email_verification"
     phone_verification = "phone_verification"
+    bvn_phone = "bvn_phone"
 
 
 class OtpCode(TimestampMixin, Base):

@@ -224,6 +224,27 @@ async def test_pin_login_revoked_refresh_returns_401_and_nukes_sessions(
     assert await store.is_valid(user_id=str(user.id), jti=other_jti) is False
 
 
+@pytest.mark.asyncio
+async def test_pin_login_replay_also_revokes_outstanding_access_tokens(client, db_session):
+    """The replay branch stamps tokens_revoked_at so access tokens die with
+    the refresh tokens, not 20 minutes later."""
+    user, refresh_token, jti = _seed_user_with_active_refresh(db_session)
+    store = RedisTokenStore(redis=client._fake_redis)  # type: ignore[attr-defined]
+    await store.save(user_id=str(user.id), jti=jti, ttl_seconds=30 * 86400)
+    await store.revoke(user_id=str(user.id), jti=jti)  # rotated out earlier
+    assert user.tokens_revoked_at is None
+
+    r = await client.post(
+        "/api/v1/auth/pin-login",
+        json={"refresh_token": refresh_token, "pin": "1234"},
+    )
+    assert r.status_code == 401, r.text
+
+    db_session.expire_all()
+    db_session.refresh(user)
+    assert user.tokens_revoked_at is not None
+
+
 # ---------------------------------------------------------------------------
 # 6. User without pin_hash → 400 PIN_NOT_SET
 # ---------------------------------------------------------------------------
@@ -305,3 +326,22 @@ async def test_pin_login_inactive_account_returns_403(client, db_session):
     )
     assert r.status_code == 403, r.text
     assert r.json()["error"]["code"] == "ACCOUNT_DISABLED"
+
+
+@pytest.mark.asyncio
+async def test_pin_login_suspended_user_returns_403_account_suspended(client, db_session):
+    """AML Task 5a: a suspended user cannot mint tokens by PIN login either."""
+    from app.db.models._enums import UserAccessState
+
+    user, refresh_token, jti = _seed_user_with_active_refresh(db_session)
+    store = RedisTokenStore(redis=client._fake_redis)  # type: ignore[attr-defined]
+    await store.save(user_id=str(user.id), jti=jti, ttl_seconds=30 * 86400)
+    user.access_state = UserAccessState.suspended
+    db_session.commit()
+
+    r = await client.post(
+        "/api/v1/auth/pin-login", json={"refresh_token": refresh_token, "pin": "1234"}
+    )
+    assert r.status_code == 403, r.text
+    assert r.json()["error"]["code"] == "ACCOUNT_SUSPENDED"
+    assert "access_token" not in r.text

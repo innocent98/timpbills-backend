@@ -1,0 +1,32 @@
+{
+  "step": "bank-status-poll-4s",
+  "captured_at": "2026-12-02T20:01:33Z",
+  "elapsed_s": 0.02,
+  "request": {
+    "method": "GET",
+    "url": "http://127.0.0.1:8021/api/v1/account/bank",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER_ACCESS_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "enabled": true,
+        "status": "kyc_error",
+        "account_number": null,
+        "account_name": null,
+        "bank_name": null,
+        "bvn_phone_masked": null,
+        "needs_phone_input": false,
+        "message": "Still working on it. We will notify you when your account is ready.",
+        "bvn_step_available": false
+      },
+      "error": null,
+      "request_id": "1f6b2b0b63244b8b81187733ef5f9043"
+    }
+  }
+}

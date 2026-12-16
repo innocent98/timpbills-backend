@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/refunds/APR-DEMO-BIG/trigger",
+    "body": {
+      "reason": "Provider failed, charged"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "transaction_reference": "APR-DEMO-BIG",
+        "transaction_status": "refunded",
+        "refund_reference": "202612091933TMPR73e9f2ENYMGQZYB0",
+        "refund_amount": "75000.00",
+        "was_created": false
+      },
+      "error": null,
+      "request_id": "899d3e0a762841139519e70c8c355e06"
+    }
+  }
+}

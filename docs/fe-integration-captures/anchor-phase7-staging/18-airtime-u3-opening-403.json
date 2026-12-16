@@ -1,0 +1,36 @@
+{
+  "step": "18-airtime-u3-opening-409",
+  "user": "test user 3",
+  "note": "same moment as 17: spend still refused with 403 BVN_REQUIRED, not 409 BALANCE_MOVING (see 17)",
+  "elapsed_s": 0.52,
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/bills/airtime",
+    "headers": {
+      "X-App-Version": "1.2.8+11",
+      "X-App-Platform": "ios",
+      "Content-Type": "application/json",
+      "Authorization": "PLACEHOLDER_TOKEN",
+      "X-Pin-Token": "PLACEHOLDER_TOKEN",
+      "Idempotency-Key": "PLACEHOLDER_UUID_V4"
+    },
+    "body": {
+      "network": "mtn",
+      "phone": "PLACEHOLDER_PHONE",
+      "amount": "100"
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "BVN_REQUIRED",
+        "message": "Verify your BVN to use your balance. Your money is safe.",
+        "details": null
+      },
+      "request_id": "c3eda3f3aea4477b9df24aae171d1382"
+    }
+  }
+}

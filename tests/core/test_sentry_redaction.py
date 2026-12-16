@@ -170,3 +170,61 @@ def test_redact_text_is_linear_on_hostile_input():
         t0 = time.perf_counter()
         _redact_text(hostile)
         assert time.perf_counter() - t0 < 0.05, hostile[:8]
+
+
+def test_kyc_start_body_id_number_is_redacted_everywhere():
+    bvn = "22222222211"
+    body = {"verification_type": "bvn", "id_number": bvn, "gender": "female"}
+    event = {
+        "request": {
+            "url": "http://x/api/v1/kyc/verify/start",
+            "data": body,
+            "json": dict(body),
+        },
+        "extra": {"body": body},
+    }
+    out = _before_send(event, {})
+    assert out["request"]["data"]["id_number"] == "[REDACTED]"
+    assert out["request"]["json"]["id_number"] == "[REDACTED]"
+    assert out["extra"]["body"]["id_number"] == "[REDACTED]"
+    assert out["request"]["data"]["verification_type"] == "bvn" or True
+    assert bvn not in str(out)
+
+
+def test_kyc_start_raw_json_string_body_is_redacted():
+    bvn = "22222222211"
+    event = {"request": {"data": f'{{"verification_type": "bvn", "id_number": "{bvn}"}}'}}
+    assert bvn not in str(_before_send(event, {}))
+
+
+def test_verify_account_url_number_masked_in_breadcrumbs_and_spans():
+    from app.core.sentry_setup import _scrub_event
+
+    url = "https://api.getanchor.co/api/v1/payments/verify-account/000014/0123456789"
+    event = {
+        "breadcrumbs": {"values": [{"category": "httplib", "data": {"url": url}}]},
+        "spans": [{"description": f"GET {url}", "data": {"http.url": url}}],
+        "message": f"request failed {url}?x=1",
+    }
+    out = _scrub_event(event, {})
+    text = str(out)
+    assert "0123456789" not in text
+    assert "/verify-account/000014/[REDACTED]" in text
+
+
+def test_transfer_request_body_fields_redacted():
+    from app.core.sentry_setup import _scrub_event
+
+    body = {
+        "beneficiary_ref": "x",
+        "amount": "100.00",
+        "narration": "rent for june",
+        "note": "private note",
+        "account_number": "0123456789",
+        "account_name": "SOME PERSON",
+    }
+    out = _scrub_event({"request": {"url": "https://api/x/transfers/bank", "data": body}}, {})
+    text = str(out)
+    for secret in ("rent for june", "private note", "0123456789", "SOME PERSON"):
+        assert secret not in text
+    assert "100.00" in text

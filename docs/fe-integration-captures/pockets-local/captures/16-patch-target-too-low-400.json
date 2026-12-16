@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/api/v1/pockets/8331f66d-99da-430a-82d2-dc76f7dad560",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.3.0+20",
+      "X-App-Platform": "ios"
+    },
+    "body": {
+      "target_amount": "10"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "POCKET_TARGET_TOO_LOW",
+        "message": "Your target must be at least ₦1,000.",
+        "details": null
+      },
+      "request_id": "c2a77a47f705491a9955a79c2784daf0"
+    }
+  }
+}

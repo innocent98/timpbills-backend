@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/admins",
+    "body": {
+      "email": "y@rbac.example.com",
+      "full_name": "Bad Role",
+      "role": "root",
+      "password": "<generated per run>"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "VALIDATION_ERROR",
+        "message": "Validation failed",
+        "details": [
+          {
+            "type": "enum",
+            "loc": [
+              "body",
+              "role"
+            ],
+            "msg": "Input should be 'superadmin', 'compliance', 'support' or 'finance'",
+            "input": "root",
+            "ctx": {
+              "expected": "'superadmin', 'compliance', 'support' or 'finance'"
+            }
+          }
+        ]
+      },
+      "request_id": "3b9d2c3a25074dc48beb4e300c9516e2"
+    }
+  }
+}

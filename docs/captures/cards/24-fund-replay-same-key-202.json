@@ -1,0 +1,51 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor card client) by scripts/capture_cards.py. Not an Anchor sandbox or live capture. Tokens, PINs, signatures, seeded identity data, user ids and card ids are placeholders. Same Idempotency-Key: the stored answer, nothing moves again.",
+  "request": {
+    "method": "POST",
+    "path": "/cards/00000000-0000-0000-0000-c00000000004/fund",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN",
+      "X-Pin-Token": "PLACEHOLDER-PIN-TOKEN",
+      "Idempotency-Key": "253d4ec0-8a91-452b-a0a9-5679b2565eeb",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "amount": "5000"
+    }
+  },
+  "response": {
+    "status": 202,
+    "body": {
+      "success": true,
+      "data": {
+        "transfer": {
+          "id": "85239e23-497b-402c-9b13-daf9808adee2",
+          "reference": "202612101743TMP94fe8b1TQWWNB1Z4",
+          "direction": "fund",
+          "amount": "5000.00",
+          "status": "completed",
+          "created_at": "2026-12-10T16:43:49.732299+00:00",
+          "completed_at": "2026-12-10T16:43:49.745690+00:00",
+          "message": null
+        },
+        "card": {
+          "id": "00000000-0000-0000-0000-c00000000004",
+          "status": "active",
+          "frozen_by_user": false,
+          "last4": "0601",
+          "masked_pan": "506099******0601",
+          "currency": "NGN",
+          "balance": "5000.00",
+          "spent_this_month": "0.00",
+          "monthly_limit": "200000.00",
+          "monthly_funding_left": "195000.00",
+          "created_at": "2026-12-10T16:43:49.560424+00:00",
+          "activated_at": "2026-12-10T16:43:49.617849+00:00",
+          "message": null
+        }
+      },
+      "error": null,
+      "request_id": "28d6f24ad26744cca5f81635ed75bc1f"
+    }
+  }
+}

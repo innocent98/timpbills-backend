@@ -8,6 +8,11 @@ from fastapi.responses import JSONResponse
 from slowapi.errors import RateLimitExceeded
 
 from app.core.logger import log
+from app.services.user_access_errors import (
+    ACCOUNT_SUSPENDED_CODE,
+    ACCOUNT_SUSPENDED_MESSAGE,
+    AccountSuspended,
+)
 
 
 def _retry_after_seconds(request: Request) -> int | None:
@@ -22,6 +27,30 @@ def _retry_after_seconds(request: Request) -> int | None:
     except Exception:  # noqa: BLE001 - header is best-effort; never mask the 429
         log.warning("Could not compute Retry-After for rate-limited request")
         return None
+
+
+# Fields whose submitted value must never come back in a 422 body.
+_PII_FIELDS = frozenset(
+    {"narration", "note", "value", "recipient_ref", "account_number", "beneficiary_ref", "bvn", "nin", "password", "text_value"}
+)
+
+
+def _scrub_pii_inputs(errors: list[dict]) -> list[dict]:
+    """Drop the echoed `input` from errors on, or carrying, an `id_number`
+    (a BVN/NIN) so a malformed ID never comes back in a 422 body."""
+    scrubbed = []
+    for err in errors:
+        value = err.get("input")
+        raw = isinstance(value, (str, bytes)) and "id_number" in str(value)
+        if raw or tuple(err.get("loc", ())) == ("body",) or "id_number" in err.get("loc", ()) or (
+            _PII_FIELDS.intersection(err.get("loc", ()))
+        ) or (
+            isinstance(value, dict)
+            and ("id_number" in value or _PII_FIELDS.intersection(value))
+        ):
+            err = {k: v for k, v in err.items() if k != "input"}
+        scrubbed.append(err)
+    return scrubbed
 
 
 def install_error_handlers(app: FastAPI) -> None:
@@ -77,14 +106,31 @@ def install_error_handlers(app: FastAPI) -> None:
         # coerces unknown objects to their string form, preserving the
         # human-readable error while keeping the response serializable.
         return JSONResponse(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             content={
                 "success": False,
                 "data": None,
                 "error": {
                     "code": "VALIDATION_ERROR",
                     "message": "Validation failed",
-                    "details": jsonable_encoder(exc.errors()),
+                    "details": jsonable_encoder(_scrub_pii_inputs(exc.errors())),
+                },
+                "request_id": getattr(request.state, "request_id", None),
+            },
+        )
+
+    @app.exception_handler(AccountSuspended)
+    async def account_suspended_handler(request: Request, exc: AccountSuspended):
+        # One mapping for every sign-in path and the token gate (AML Task 5a).
+        return JSONResponse(
+            status_code=status.HTTP_403_FORBIDDEN,
+            content={
+                "success": False,
+                "data": None,
+                "error": {
+                    "code": ACCOUNT_SUSPENDED_CODE,
+                    "message": ACCOUNT_SUSPENDED_MESSAGE,
+                    "details": None,
                 },
                 "request_id": getattr(request.state, "request_id", None),
             },

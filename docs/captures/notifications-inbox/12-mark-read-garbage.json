@@ -1,0 +1,24 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_notifications_inbox.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/notifications/not-a-uuid/read",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 404,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "NOTIFICATION_NOT_FOUND",
+        "message": "Notification not found.",
+        "details": null
+      },
+      "request_id": "47a2b14aa13e4ede85faf2911f08774d"
+    }
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "step": "device-run-bank-status-phone_reverify",
+  "captured_at": "2026-12-03T00:22:47Z",
+  "elapsed_s": 0.98,
+  "request": {
+    "method": "GET",
+    "url": "https://staging-api.timpbills.com/api/v1/account/bank",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER_ACCESS_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "enabled": true,
+        "status": "phone_reverify",
+        "account_number": null,
+        "account_name": null,
+        "bank_name": null,
+        "bvn_phone_masked": "•••••••1111",
+        "needs_phone_input": false,
+        "message": null,
+        "bvn_step_available": false
+      },
+      "error": null,
+      "request_id": "fefe356fc1604e0caac06d73e7070c49"
+    }
+  }
+}

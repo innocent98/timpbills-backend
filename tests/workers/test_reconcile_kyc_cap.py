@@ -82,9 +82,9 @@ def test_reconcile_defers_kyc_cap_and_keeps_batch_going(db_session, monkeypatch)
     rest of the sweep. The `deferred` counter in the summary reflects the
     defer; the overall result is a successful task run, not a crash.
     """
-    # Seed: balance ₦46k, funding ₦5k → would push to ₦51k > ₦50k cap.
+    # Seed: balance ₦196k, funding ₦5k → would push to ₦201k > ₦200k cap.
     payment = _seed_user_wallet_tx(
-        db_session, balance=Decimal("46000.00"), amount=Decimal("5000.00")
+        db_session, balance=Decimal("196000.00"), amount=Decimal("5000.00")
     )
 
     # Make it eligible for the 30s-old sweep.
@@ -118,4 +118,4 @@ def test_reconcile_defers_kyc_cap_and_keeps_batch_going(db_session, monkeypatch)
         Transaction.id == payment.transaction_id
     ).one()
     wallet = db_session.query(Wallet).filter(Wallet.user_id == tx.user_id).one()
-    assert wallet.balance == Decimal("46000.00")
+    assert wallet.balance == Decimal("196000.00")

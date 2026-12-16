@@ -1,0 +1,24 @@
+{
+  "_note": "Captured from the running app (local uvicorn and Celery worker, scratch DB, FAKE push) by scripts/capture_broadcasts.py. Not a staging or live capture. This admin's email has no app account.",
+  "request": {
+    "method": "POST",
+    "path": "/admin/broadcasts/PLACEHOLDER-ID-1/test",
+    "headers": {
+      "X-CSRF-Token": "PLACEHOLDER-CSRF"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "BROADCAST_NO_TEST_ACCOUNT",
+        "message": "No app account with a verified email matches your admin email. Sign up in the app with that email and verify it, then try again.",
+        "details": null
+      },
+      "request_id": "PLACEHOLDER"
+    }
+  }
+}

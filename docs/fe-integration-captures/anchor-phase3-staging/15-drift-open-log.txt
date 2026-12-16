@@ -1,0 +1,4 @@
+# staging worker log around pass 2 (user id masked)
+[2026-12-03 14:50:01,926: INFO/ForkPoolWorker-2] Task app.workers.tasks.anchor_tasks.reconcile_anchor_balances[4ac39f91-1408-4fc5-8969-f775f76dc5f4] succeeded in 1.6582488948479295s: {'failed': 0, 'drift_suspect': 1}
+2026-12-03 14:55:01.408 | ERROR    | app.services.anchor_reconcile_service:_record_drift:194 - anchor_drift_open user_id=<id> diff_kobo=60000
+[2026-12-03 14:55:01,589: INFO/ForkPoolWorker-2] Task app.workers.tasks.anchor_tasks.reconcile_anchor_balances[36ecfd45-d3ab-4041-b359-f07e0ba7e950] succeeded in 1.4677823302336037s: {'failed': 0, 'drift_open': 1}

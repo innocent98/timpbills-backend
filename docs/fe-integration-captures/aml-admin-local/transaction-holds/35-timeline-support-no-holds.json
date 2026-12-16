@@ -1,0 +1,52 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/users/97c274f1-435f-411b-a09e-a32e04b06988/timeline?limit=5",
+    "headers": null,
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "user_id": "97c274f1-435f-411b-a09e-a32e04b06988",
+        "items": [
+          {
+            "at": "2026-12-10T08:48:42.815648+00:00",
+            "kind": "note",
+            "id": "722868da-6d66-4b0d-aef5-44c08c1f3d15",
+            "author_id": "2888b88b-badb-40fa-a411-702105bb345b",
+            "body": "Called the customer"
+          },
+          {
+            "at": "2026-12-10T08:48:42.408477+00:00",
+            "kind": "transaction",
+            "reference": "202612100948TMP97c274C0W5Q49FCQ",
+            "type": "airtime",
+            "status": "failed",
+            "amount": "13000.00"
+          },
+          {
+            "at": "2026-12-10T08:48:41.899153+00:00",
+            "kind": "transaction",
+            "reference": "202612100948TMP97c274Q3TGGKX67A",
+            "type": "airtime",
+            "status": "success",
+            "amount": "2000.00"
+          },
+          {
+            "at": "2026-12-10T08:48:41.229592+00:00",
+            "kind": "transaction",
+            "reference": "202612100948TMP97c274V8FBTE881J",
+            "type": "airtime",
+            "status": "success",
+            "amount": "500.00"
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "1730afa92a1a4074b11b96b445aeb68d"
+    }
+  }
+}

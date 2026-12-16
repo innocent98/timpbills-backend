@@ -1,0 +1,35 @@
+{
+  "step": "78-bank-u3-no-header-after-restore",
+  "user": "test user 3",
+  "note": "min_app_build rows deleted 09:03:17Z, call after the 60 s cache: no headers passes again",
+  "elapsed_s": 0.53,
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/account/bank",
+    "headers": {
+      "Authorization": "PLACEHOLDER_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "enabled": true,
+        "status": "active",
+        "account_number": "PLACEHOLDER_10_DIGITS",
+        "account_name": "PLACEHOLDER_NAME",
+        "bank_name": "PROVIDUS BANK",
+        "bvn_phone_masked": null,
+        "needs_phone_input": false,
+        "message": null,
+        "bvn_step_available": false,
+        "activation_available": false,
+        "receiving_enabled": true
+      },
+      "error": null,
+      "request_id": "42e0d8fffc3b40f3af2deb47ae8f90b2"
+    }
+  }
+}

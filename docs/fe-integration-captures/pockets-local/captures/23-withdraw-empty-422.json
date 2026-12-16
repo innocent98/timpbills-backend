@@ -1,0 +1,26 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/pockets/8331f66d-99da-430a-82d2-dc76f7dad560/withdrawals",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.3.0+20",
+      "X-App-Platform": "ios",
+      "Idempotency-Key": "<new uuid>"
+    },
+    "body": {}
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "POCKET_EMPTY",
+        "message": "There is no money in this pocket.",
+        "details": null
+      },
+      "request_id": "9cf0b48c5cda4e2e8dbb1ef65001cf6d"
+    }
+  }
+}

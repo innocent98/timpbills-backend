@@ -252,7 +252,7 @@ async def test_charge_success_over_kyc_cap_does_not_commit_partial_state(
 
     _tokens, headers = await _seed_logged_in_user(client)
 
-    # Seed wallet near tier-0 cap (₦50,000). A ₦5,000 funding will overshoot.
+    # Seed wallet near tier-0 cap (₦200,000). A ₦5,000 funding will overshoot.
     user_row = db_session.query(User).filter(User.email == "e@e.co").one()
     existing_wallet = (
         db_session.query(Wallet).filter(Wallet.user_id == user_row.id).first()
@@ -260,12 +260,12 @@ async def test_charge_success_over_kyc_cap_does_not_commit_partial_state(
     if existing_wallet is None:
         existing_wallet = Wallet(
             user_id=user_row.id,
-            balance=Decimal("46000.00"),
-            balance_cap=Decimal("50000.00"),
+            balance=Decimal("196000.00"),
+            balance_cap=Decimal("200000.00"),
         )
         db_session.add(existing_wallet)
     else:
-        existing_wallet.balance = Decimal("46000.00")
+        existing_wallet.balance = Decimal("196000.00")
     db_session.commit()
 
     # Seed the tx + payment directly, bypassing the pre-flight gate.
@@ -301,7 +301,7 @@ async def test_charge_success_over_kyc_cap_does_not_commit_partial_state(
     # Wallet balance unchanged — no partial credit committed.
     db_session.expire_all()
     w = db_session.query(Wallet).filter(Wallet.user_id == user_row.id).one()
-    assert w.balance == Decimal("46000.00")
+    assert w.balance == Decimal("196000.00")
 
     # No refund tx was created.
     list_r = await client.get("/api/v1/transactions", headers=headers)
@@ -371,14 +371,12 @@ async def test_charge_failed_on_outbound_tx_issues_refund(db_session, client):
 
 
 @pytest.mark.asyncio
-async def test_charge_failed_refund_over_kyc_cap_returns_422(db_session, client):
-    """S3C-P4a regression — if the user's tier was LOWERED between the
-    original wallet debit and the charge.failed refund attempt, the
-    refund credit would overshoot the new cap. The webhook must catch
-    KycCapExceeded, roll back, and return 422 so Paystack keeps retrying
-    on its cadence. If we let the exception bubble as 500, Paystack's
-    WebhookEvent dedupe swallows the retry and the refund row stays
-    orphaned — user silently without their money.
+async def test_charge_failed_refund_over_kyc_cap_credits_in_full_and_locks(db_session, client):
+    """S3C-P4a, superseded: a refund that overshoots the KYC cap (tier lowered
+    after the debit) used to raise, so the webhook answered 422 and the user
+    waited for ops to raise the tier. Refunded money is the user's own: it is
+    credited in full, the tx is finalised, and outbound spend is locked until a
+    KYC upgrade covers the balance.
     """
     from decimal import Decimal
     from uuid import uuid4 as _uuid
@@ -399,13 +397,13 @@ async def test_charge_failed_refund_over_kyc_cap_returns_422(db_session, client)
     if wallet is None:
         wallet = Wallet(
             user_id=user_id,
-            balance=Decimal("48000.00"),
-            balance_cap=Decimal("50000.00"),
+            balance=Decimal("198000.00"),
+            balance_cap=Decimal("200000.00"),
         )
         db_session.add(wallet)
     else:
-        wallet.balance = Decimal("48000.00")
-        wallet.balance_cap = Decimal("50000.00")
+        wallet.balance = Decimal("198000.00")
+        wallet.balance_cap = Decimal("200000.00")
     db_session.commit()
 
     # Original outbound tx: ₦5000 airtime that was debited from the wallet
@@ -432,15 +430,102 @@ async def test_charge_failed_refund_over_kyc_cap_returns_422(db_session, client)
         content=json.dumps(body).encode(),
         headers={"x-paystack-signature": "FAKE_SIG"},
     )
-    assert r.status_code == 422
-    assert r.json()["error"]["code"] == "KYC_LIMIT_EXCEEDED"
+    assert r.status_code == 200, r.text
 
-    # Balance unchanged (no partial credit), no refund row committed.
     db_session.expire_all()
     w = db_session.query(Wallet).filter(Wallet.user_id == user_id).one()
-    assert w.balance == Decimal("48000.00")
+    assert w.balance == Decimal("203000.00")
+    assert w.spend_locked is True
 
     list_r = await client.get("/api/v1/transactions", headers=headers)
     items = list_r.json()["data"]["items"]
     refunds = [i for i in items if i["type"] == "refund"]
-    assert refunds == []
+    assert len(refunds) == 1
+
+
+@pytest.mark.asyncio
+async def test_paystack_refund_branch_on_anchor_wallet_never_bare_credit(
+    db_session, client, monkeypatch
+):
+    """charge.failed on an outbound tx whose owner now has an Anchor wallet: the
+    refund is a processing row + a staged Master -> user book transfer, and the
+    mirror is NOT credited by the webhook."""
+    from decimal import Decimal
+    from uuid import uuid4 as _uuid
+
+    from app.core.config import settings
+    from app.db.models._enums import (
+        BookPurpose,
+        BookStatus,
+        TransactionStatus,
+        TransactionType,
+        WalletProvider,
+    )
+    from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
+    from app.db.models.anchor_book_transfer import AnchorBookTransfer
+    from app.db.models.payment import Payment, PaymentStatus
+    from app.db.models.transaction import Transaction
+    from app.db.models.user import User
+    from app.db.models.wallet import Wallet
+    from app.workers.tasks import anchor_tasks
+
+    enq: list[str] = []
+    monkeypatch.setattr(anchor_tasks.send_anchor_book_transfer, "delay", enq.append)
+    monkeypatch.setattr(settings, "ANCHOR_ENABLED", True)
+
+    _tokens, headers = await _seed_logged_in_user(client)
+    user_row = db_session.query(User).filter(User.email == "e@e.co").one()
+    wallet = db_session.query(Wallet).filter_by(user_id=user_row.id).first()
+    if wallet is None:
+        wallet = Wallet(
+            user_id=user_row.id, balance=Decimal("0.00"), balance_cap=Decimal("300000.00")
+        )
+        db_session.add(wallet)
+    wallet.provider = WalletProvider.anchor
+    db_session.add(
+        AnchorAccount(
+            user_id=user_row.id,
+            status=AnchorAccountStatus.active,
+            deposit_account_id="dep-wh-0001",
+            account_number="5500000011",
+        )
+    )
+    before = wallet.balance
+    ref = f"TMP-airtime-{_uuid().hex[:8]}"
+    tx = Transaction(
+        user_id=user_row.id, reference=ref,
+        type=TransactionType.airtime, status=TransactionStatus.pending,
+        amount=Decimal("1000.00"), fee=Decimal("0.00"), currency="NGN",
+        meta={"network": "MTN", "phone": "08012345678"},
+    )
+    db_session.add(tx)
+    db_session.flush()
+    db_session.add(
+        Payment(
+            transaction_id=tx.id, provider="paystack",
+            provider_reference=ref, status=PaymentStatus.pending,
+        )
+    )
+    db_session.commit()
+
+    body = {"event": "charge.failed", "data": {"id": "evt_anchor_fail", "reference": ref}}
+    for _ in range(2):  # a Paystack redelivery stages nothing more
+        r = await client.post(
+            "/api/v1/webhooks/paystack",
+            content=json.dumps(body).encode(),
+            headers={"x-paystack-signature": "FAKE_SIG"},
+        )
+        assert r.status_code == 200
+
+    db_session.expire_all()
+    (refund,) = (
+        db_session.query(Transaction)
+        .filter_by(user_id=user_row.id, type=TransactionType.refund)
+        .all()
+    )
+    assert refund.status is TransactionStatus.processing
+    (row,) = db_session.query(AnchorBookTransfer).all()
+    assert row.transaction_id == refund.id and row.purpose is BookPurpose.refund
+    assert row.status is BookStatus.queued and row.amount_kobo == 100_000
+    assert db_session.query(Wallet).filter_by(user_id=user_row.id).one().balance == before
+    assert enq == [str(row.id)]

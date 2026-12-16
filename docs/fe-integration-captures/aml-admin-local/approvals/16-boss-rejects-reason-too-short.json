@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/approvals/f68f34bb-4465-4d7d-8798-645cd0186261/reject",
+    "body": {
+      "reason": "no"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "652ec7806c054097bfa6507963edc5ea",
+      "error": {
+        "code": "VALIDATION_ERROR",
+        "message": "Validation failed",
+        "details": [
+          {
+            "type": "string_too_short",
+            "loc": [
+              "body",
+              "reason"
+            ],
+            "msg": "String should have at least 3 characters",
+            "input": "no",
+            "ctx": {
+              "min_length": 3
+            }
+          }
+        ]
+      }
+    }
+  }
+}

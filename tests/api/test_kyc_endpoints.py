@@ -112,6 +112,7 @@ async def test_get_config_returns_widget_fields(client):
     data = r.json()["data"]
     assert set(data.keys()) == {
         "app_id", "public_key", "bvn_widget_id", "nin_widget_id", "environment",
+        "anchor_enabled",
     }
     assert data["environment"] == "sandbox"
 

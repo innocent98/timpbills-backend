@@ -1,0 +1,23 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/approvals/0efd20de-64fc-4f21-8c58-b67e0d14951a/approve",
+    "body": {
+      "reason": "Closing it myself, customer is waiting",
+      "break_glass": true
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "6bcb7c4c0c2a4d2f82d5a0e4521ab536",
+      "error": {
+        "code": "BREAK_GLASS_NOT_ALLOWED",
+        "message": "This request always needs a different admin to approve it.",
+        "details": null
+      }
+    }
+  }
+}

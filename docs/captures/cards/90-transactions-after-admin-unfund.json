@@ -1,0 +1,69 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor card client) by scripts/capture_cards.py. Not an Anchor sandbox or live capture. Tokens, PINs, signatures, seeded identity data, user ids and card ids are placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/transactions",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "reference": "202612101850TMP635aa4K9YBJK5ZAV",
+            "type": "card_unfunding",
+            "status": "success",
+            "amount": "3000.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-10T17:50:55.616393Z",
+            "category": null,
+            "meta": {
+              "last4": "9301",
+              "title": "Moved from virtual card",
+              "card_id": "00000000-0000-0000-0000-c00000000015"
+            }
+          },
+          {
+            "reference": "202612101850TMP635aa453XDCVJHRG",
+            "type": "card_funding",
+            "status": "success",
+            "amount": "3000.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-10T17:50:54.715084Z",
+            "category": null,
+            "meta": {
+              "last4": "9301",
+              "title": "Added to virtual card",
+              "card_id": "00000000-0000-0000-0000-c00000000015"
+            }
+          },
+          {
+            "reference": "202612101850TMP635aa4MTM5JS7KS6",
+            "type": "card_fee",
+            "status": "success",
+            "amount": "1000.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-10T17:50:54.582700Z",
+            "category": null,
+            "meta": {
+              "title": "Virtual card fee",
+              "card_id": "00000000-0000-0000-0000-c00000000015",
+              "paid_from": "anchor"
+            }
+          }
+        ],
+        "total": 3
+      },
+      "error": null,
+      "request_id": "ede4f3cb3840475cb1a527933b6afb35"
+    }
+  }
+}

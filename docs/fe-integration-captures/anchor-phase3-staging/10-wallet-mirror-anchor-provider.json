@@ -1,0 +1,24 @@
+{
+  "captured_at_utc": "2026-12-03T14:12:33Z",
+  "env": "staging",
+  "note": null,
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/wallet",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "balance": "0.00",
+        "balance_cap": "300000.00",
+        "currency": "NGN"
+      },
+      "error": null,
+      "request_id": "62fb82d1d55a45bd9378433a1993d255"
+    }
+  },
+  "elapsed_s": 0.53
+}

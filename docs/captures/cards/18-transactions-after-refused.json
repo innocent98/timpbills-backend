@@ -1,0 +1,53 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor card client) by scripts/capture_cards.py. Not an Anchor sandbox or live capture. Tokens, PINs, signatures, seeded identity data, user ids and card ids are placeholders. Fee failed and a refund row. The refund settles through the book transfer outbox (a Celery task that is not running here).",
+  "request": {
+    "method": "GET",
+    "path": "/transactions?limit=3",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "reference": "202612101038TMPRf4177fDRZ4J2JRR3",
+            "type": "refund",
+            "status": "processing",
+            "amount": "1000.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-10T09:38:40.744548Z",
+            "category": null,
+            "meta": {
+              "original_type": "card_fee",
+              "original_reference": "202612101038TMPf4177f8XG59VVEN1"
+            }
+          },
+          {
+            "reference": "202612101038TMPf4177f8XG59VVEN1",
+            "type": "card_fee",
+            "status": "failed",
+            "amount": "1000.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-10T09:38:40.671452Z",
+            "category": null,
+            "meta": {
+              "title": "Virtual card fee",
+              "card_id": "00000000-0000-0000-0000-c00000000002",
+              "paid_from": "anchor"
+            }
+          }
+        ],
+        "total": 2
+      },
+      "error": null,
+      "request_id": "fedd30812d0a453e87deeb6d0d24cd95"
+    }
+  }
+}

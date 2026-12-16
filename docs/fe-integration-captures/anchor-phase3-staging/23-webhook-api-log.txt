@@ -1,0 +1,2 @@
+2026-12-03 15:40:52.546 | INFO     | app.api.v1.endpoints.webhooks:anchor_webhook:991 - anchor webhook: signature form=b64_of_hex type='transaction.created'
+2026-12-03 15:40:54.273 | INFO     | app.main:dispatch:25 - POST /api/v1/webhooks/anchor completed in 1.7647s with status 200

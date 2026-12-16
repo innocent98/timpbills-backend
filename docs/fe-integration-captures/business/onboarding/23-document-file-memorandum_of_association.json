@@ -1,0 +1,34 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/businesses/0a7a899a-3e2f-46dc-badf-8655caffb0a7/documents",
+    "form": {
+      "doc_type": "MEMORANDUM_OF_ASSOCIATION"
+    },
+    "files": {
+      "file": {
+        "filename": "memorandum_of_association.pdf",
+        "bytes": 46,
+        "content_type": "application/pdf"
+      }
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "success": true,
+      "data": {
+        "document": {
+          "id": "bb2818f7-26ee-48bc-8bd5-f06e7b949f79",
+          "doc_type": "MEMORANDUM_OF_ASSOCIATION",
+          "status": "uploaded",
+          "text_value": null,
+          "mime": "application/pdf",
+          "size_bytes": 46,
+          "uploaded_at": "2026-12-10T12:48:32.715674+00:00"
+        }
+      },
+      "error": null
+    }
+  }
+}

@@ -1,0 +1,7 @@
+Verify your BVN
+
+Your balance of ₦{{ amount }} is safe. Verify your BVN in the app to use it.
+
+Need help? Reply to this email.
+
+Timpbills.

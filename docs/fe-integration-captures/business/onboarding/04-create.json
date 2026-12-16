@@ -1,0 +1,143 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/businesses",
+    "json": {
+      "legal_name": "Placeholder Traders Ltd",
+      "registration_type": "Private_Incorporated",
+      "registration_number": "RC1234567",
+      "date_of_registration": "2020-01-15",
+      "industry": "commerce_physical_goods",
+      "description": "Sells household goods in Ikeja",
+      "email_general": "hello@placeholder.example",
+      "email_support": "help@placeholder.example",
+      "email_dispute": "disputes@placeholder.example",
+      "phone": "08000000000",
+      "registered_address": {
+        "address_line1": "1 Placeholder Road",
+        "city": "Ikeja",
+        "state": "Lagos"
+      },
+      "operating_address": {
+        "address_line1": "1 Placeholder Road",
+        "city": "Ikeja",
+        "state": "Lagos"
+      },
+      "expected_monthly_volume": "1m_to_10m"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "success": true,
+      "data": {
+        "business": {
+          "id": "0a7a899a-3e2f-46dc-badf-8655caffb0a7",
+          "status": "draft",
+          "legal_name": "Placeholder Traders Ltd",
+          "trading_name": null,
+          "registration_type": "Private_Incorporated",
+          "registration_number": "RC1234567",
+          "date_of_registration": "2020-01-15",
+          "industry": "commerce_physical_goods",
+          "description": "Sells household goods in Ikeja",
+          "website": null,
+          "email_general": "hello@placeholder.example",
+          "email_support": "help@placeholder.example",
+          "email_dispute": "disputes@placeholder.example",
+          "phone": "08000000000",
+          "registered_address": {
+            "city": "Ikeja",
+            "state": "Lagos",
+            "country": "NG",
+            "postal_code": null,
+            "address_line1": "1 Placeholder Road",
+            "address_line2": null
+          },
+          "operating_address": {
+            "city": "Ikeja",
+            "state": "Lagos",
+            "country": "NG",
+            "postal_code": null,
+            "address_line1": "1 Placeholder Road",
+            "address_line2": null
+          },
+          "expected_monthly_volume": "1m_to_10m",
+          "officers": [],
+          "documents": [],
+          "required_documents": [
+            "CERTIFICATE_OF_INCORPORATION",
+            "FORM_CAC_2",
+            "FORM_CAC_3",
+            "FORM_CAC_7",
+            "MEMORANDUM_OF_ASSOCIATION",
+            "RC_NUMBER",
+            "TIN",
+            "PROOF_OF_ADDRESS"
+          ],
+          "missing": [
+            {
+              "code": "DIRECTOR_REQUIRED",
+              "message": "Add at least one director."
+            },
+            {
+              "code": "OWNER_NOT_LISTED",
+              "message": "Add yourself as a director or an owner."
+            },
+            {
+              "code": "OWNERSHIP_INCOMPLETE",
+              "message": "List everyone who owns 5% or more of the business.",
+              "threshold": 5,
+              "unlisted_percent": "100.00"
+            },
+            {
+              "code": "DOCUMENT_MISSING",
+              "message": "Upload this document.",
+              "doc_type": "CERTIFICATE_OF_INCORPORATION"
+            },
+            {
+              "code": "DOCUMENT_MISSING",
+              "message": "Upload this document.",
+              "doc_type": "FORM_CAC_2"
+            },
+            {
+              "code": "DOCUMENT_MISSING",
+              "message": "Upload this document.",
+              "doc_type": "FORM_CAC_3"
+            },
+            {
+              "code": "DOCUMENT_MISSING",
+              "message": "Upload this document.",
+              "doc_type": "FORM_CAC_7"
+            },
+            {
+              "code": "DOCUMENT_MISSING",
+              "message": "Upload this document.",
+              "doc_type": "MEMORANDUM_OF_ASSOCIATION"
+            },
+            {
+              "code": "DOCUMENT_MISSING",
+              "message": "Upload this document.",
+              "doc_type": "RC_NUMBER"
+            },
+            {
+              "code": "DOCUMENT_MISSING",
+              "message": "Upload this document.",
+              "doc_type": "TIN"
+            },
+            {
+              "code": "DOCUMENT_MISSING",
+              "message": "Upload this document.",
+              "doc_type": "PROOF_OF_ADDRESS"
+            }
+          ],
+          "can_edit": true,
+          "can_submit": false,
+          "created_at": "2026-12-10T12:48:32.365025+00:00",
+          "updated_at": "2026-12-10T12:48:32.365028+00:00"
+        }
+      },
+      "error": null
+    }
+  }
+}

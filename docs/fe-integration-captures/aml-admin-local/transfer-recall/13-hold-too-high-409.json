@@ -1,0 +1,29 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/transfer-reports/edcff61c-cf52-4e2e-8265-aa20afe64246/hold",
+    "headers": {
+      "X-CSRF-Token": "<csrf-token>"
+    },
+    "body": {
+      "note": "Wrong person, money still there",
+      "confirmed_unintended_recipient": true,
+      "amount": "9999.00"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "RECALL_AMOUNT_TOO_HIGH",
+        "message": "The amount is more than can still be recovered.",
+        "details": {
+          "recoverable": "5000.00"
+        }
+      },
+      "request_id": "7099d576da6647fd965f0a8ddfbc4f6f"
+    }
+  }
+}

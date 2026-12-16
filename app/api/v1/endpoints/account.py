@@ -11,8 +11,9 @@ from app.schemas.account import (
     AccountDeletionResponse,
     CancelDeletionResponse,
 )
-from app.services.account_deletion_service import AccountDeletionService
+from app.services.account_deletion_service import CARD_DELETION_ERRORS, AccountDeletionService
 from app.services.token_store import TokenStore
+from app.services.user_access_errors import ACCOUNT_RESTRICTED_MESSAGE
 from app.utils.responses import success
 
 router = APIRouter(prefix="/account", tags=["account"])
@@ -27,6 +28,10 @@ _ERROR_MAP: dict[str, tuple[int, str]] = {
         409,
         "This account has already been permanently deleted.",
     ),
+    "ACCOUNT_RESTRICTED": (423, ACCOUNT_RESTRICTED_MESSAGE),
+    # The message comes from the service (it names the pocket); this is the status.
+    "POCKET_LOCKED_NOT_EMPTY": (409, "A locked pocket still holds money."),
+    **{code: (409, msg) for code, msg in CARD_DELETION_ERRORS.items()},
     "NOT_PENDING_DELETION": (
         409,
         "There is no pending deletion to cancel for this account.",
@@ -34,8 +39,11 @@ _ERROR_MAP: dict[str, tuple[int, str]] = {
 }
 
 
-def _raise(code: str) -> None:
+def _raise(code: str, message: str | None = None) -> None:
     http_code, msg = _ERROR_MAP.get(code, (500, code))
+    if message is not None:
+        # A refusal that carries its own words (it names a locked pocket).
+        msg = message
     raise HTTPException(status_code=http_code, detail={"code": code, "message": msg})
 
 
@@ -58,7 +66,7 @@ async def request_deletion(
         )
         scheduled = await svc.request_deletion(user=user)
     except ValueError as e:
-        _raise(str(e))
+        _raise(str(e), getattr(e, "message", None))
     out = AccountDeletionResponse(scheduled_deletion_at=scheduled)
     return success(out.model_dump(mode="json"),
                    request_id=getattr(request.state, "request_id", None))

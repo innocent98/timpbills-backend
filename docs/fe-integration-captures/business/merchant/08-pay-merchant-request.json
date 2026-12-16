@@ -1,0 +1,30 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transfers/p2p",
+    "headers": {
+      "Authorization": "<placeholder>",
+      "X-Pin-Token": "<placeholder>",
+      "Idempotency-Key": "8714262f-a49a-4588-9e08-364d14b43fbe"
+    },
+    "json": {
+      "recipient_ref": "PLACEHOLDER_RECIPIENT_REF",
+      "amount": "700.00"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "202612111343TMPT2634a9C55ZSDXXYW",
+        "status": "success",
+        "amount": "700.00",
+        "recipient_name": "Placeholder Traders Ltd",
+        "narration": null,
+        "created_at": "2026-12-11T12:43:39.546335Z"
+      },
+      "error": null
+    }
+  }
+}

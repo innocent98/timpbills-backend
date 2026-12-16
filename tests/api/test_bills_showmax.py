@@ -276,6 +276,18 @@ async def test_cable_providers_still_excludes_showmax(client):
     assert "showmax" not in [p["id"] for p in r.json()["data"]["providers"]]
 
 
+@pytest.mark.asyncio
+async def test_cable_providers_send_the_showmax_logo_apart(client):
+    """ShowMax stays out of `providers` (installed apps treat every entry
+    there as a smartcard provider), but the app needs its logo."""
+    _, headers = await _seed_logged_in_user(client)
+    r = await client.get("/api/v1/bills/cable/providers", headers=headers)
+    assert r.status_code == 200, r.text
+    streaming = r.json()["data"]["streaming"]
+    assert [p["id"] for p in streaming] == ["showmax"]
+    assert streaming[0]["image"].startswith("https://")
+
+
 # ── Voucher email ───────────────────────────────────────────────────────
 
 

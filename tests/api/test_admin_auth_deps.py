@@ -64,30 +64,61 @@ async def test_require_admin_disabled_403(db_session):
     await redis.aclose()
 
 
-def test_csrf_mismatch_403():
+async def _csrf(headers, cookie, *, session_csrf="tok", with_session=True):
+    redis = FakeRedis(decode_responses=True)
+    store = AdminSessionStore(redis=redis, ttl_seconds=100)
+    sid = await store.create(admin_id="a1", role="support", csrf=session_csrf)
+    try:
+        return await require_admin_csrf(
+            request=_Req(headers), admin_csrf=cookie,
+            admin_session=sid if with_session else None, store=store,
+        )
+    finally:
+        await redis.aclose()
+
+
+@pytest.mark.asyncio
+async def test_csrf_mismatch_403():
     with pytest.raises(HTTPException) as ei:
-        require_admin_csrf(request=_Req({"X-CSRF-Token": "a"}), admin_csrf="b")
+        await _csrf({"X-CSRF-Token": "a"}, "b")
     assert ei.value.status_code == 403
     assert ei.value.detail["code"] == "CSRF_FAILED"
 
 
-def test_csrf_header_without_cookie_403():
+@pytest.mark.asyncio
+async def test_csrf_header_without_cookie_403():
     with pytest.raises(HTTPException) as ei:
-        require_admin_csrf(request=_Req({"X-CSRF-Token": "tok"}), admin_csrf=None)
+        await _csrf({"X-CSRF-Token": "tok"}, None)
     assert ei.value.status_code == 403
     assert ei.value.detail["code"] == "CSRF_FAILED"
 
 
-def test_csrf_cookie_without_header_403():
+@pytest.mark.asyncio
+async def test_csrf_cookie_without_header_403():
     with pytest.raises(HTTPException) as ei:
-        require_admin_csrf(request=_Req({}), admin_csrf="tok")
+        await _csrf({}, "tok")
     assert ei.value.status_code == 403
     assert ei.value.detail["code"] == "CSRF_FAILED"
 
 
-def test_csrf_match_ok():
+@pytest.mark.asyncio
+async def test_csrf_matching_cookie_and_header_but_not_the_session_403():
+    with pytest.raises(HTTPException) as ei:
+        await _csrf({"X-CSRF-Token": "tok"}, "tok", session_csrf="the-session-secret")
+    assert ei.value.detail["code"] == "CSRF_FAILED"
+
+
+@pytest.mark.asyncio
+async def test_csrf_without_a_session_403():
+    with pytest.raises(HTTPException) as ei:
+        await _csrf({"X-CSRF-Token": "tok"}, "tok", with_session=False)
+    assert ei.value.detail["code"] == "CSRF_FAILED"
+
+
+@pytest.mark.asyncio
+async def test_csrf_match_ok():
     # returns None, raises nothing
-    assert require_admin_csrf(request=_Req({"X-CSRF-Token": "tok"}), admin_csrf="tok") is None
+    assert await _csrf({"X-CSRF-Token": "tok"}, "tok") is None
 
 
 @pytest.mark.asyncio

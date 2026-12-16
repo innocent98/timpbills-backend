@@ -1,0 +1,32 @@
+{
+  "step": "kyc-confirm-bvn-c-phone-differs",
+  "captured_at": "2026-12-02T20:04:01Z",
+  "elapsed_s": 0.04,
+  "request": {
+    "method": "POST",
+    "url": "http://127.0.0.1:8021/api/v1/kyc/verify/confirm",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER_ACCESS_TOKEN"
+    },
+    "body": {
+      "reference_id": "KYC-BVN-655ca957d2a78420"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "status": "success",
+        "tier": 2,
+        "verification_type": "bvn",
+        "reference": "KYC-BVN-655ca957d2a78420",
+        "liveness_passed": true,
+        "face_match": true,
+        "failure_reason": null
+      },
+      "error": null,
+      "request_id": "2ed6d3e3c7d347ddb35b36da5441b543"
+    }
+  }
+}

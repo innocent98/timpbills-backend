@@ -4,7 +4,7 @@ Used by both FastAPI DI (`get_paystack_provider`) and Celery workers
 (`reconcile_tasks`). One fake-singleton lives here so API and worker share
 state in dev.
 """
-from app.core.config import settings
+from app.core.config import FAKE_ELIGIBLE_ENVS, settings
 from app.integrations.paystack.base import PaymentProvider
 from app.integrations.paystack.client import PaystackClient
 from app.integrations.paystack.fake import FakePaystackClient
@@ -16,7 +16,6 @@ _fake_singleton: FakePaystackClient = FakePaystackClient()
 # preview, production, and any typo'd / unrecognised env string all refuse
 # the fake — a safety net against a leaked FORCE_FAKE_PROVIDERS flag minting
 # wallet credit in a live-ish environment.
-_FAKE_ELIGIBLE_ENVS = frozenset({"dev", "development", "test", "testing", "local"})
 
 
 class FakeProviderInEligibleEnvError(RuntimeError):
@@ -37,11 +36,11 @@ def _is_fake_env() -> bool:
     """
     env = getattr(settings, "ENVIRONMENT", "dev").lower()
     force_fake = bool(settings.FORCE_FAKE_PROVIDERS)
-    if env not in _FAKE_ELIGIBLE_ENVS:
+    if env not in FAKE_ELIGIBLE_ENVS:
         if force_fake:
             raise FakeProviderInEligibleEnvError(
                 f"FORCE_FAKE_PROVIDERS=true is not allowed in ENVIRONMENT={env!r}. "
-                f"Fake providers are only usable in {sorted(_FAKE_ELIGIBLE_ENVS)}."
+                f"Fake providers are only usable in {sorted(FAKE_ELIGIBLE_ENVS)}."
             )
         return False
     return force_fake

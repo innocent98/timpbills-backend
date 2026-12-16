@@ -15,6 +15,8 @@ class Transaction(Base, TimestampMixin):
     __table_args__ = (
         Index("ix_tx_user_created", "user_id", "created_at"),
         Index("ix_tx_reference", "reference", unique=True),
+        # The monitoring engine reads what is new across all users (AML Task 7).
+        Index("ix_transactions_created_at", "created_at"),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -37,3 +39,7 @@ class Transaction(Base, TimestampMixin):
     # Arbitrary metadata. For wallet funding: {"paystack_reference": "..."}.
     # JSON().with_variant(JSONB(), 'postgresql') → JSONB on Postgres, TEXT on SQLite.
     meta = Column(JSON().with_variant(JSONB(), 'postgresql'), nullable=False, default=dict)
+
+    # What the sender said the money was for (transfers only; see
+    # app.services.spend_categories). Null for everything else and when unknown.
+    category = Column(String(16), nullable=True)

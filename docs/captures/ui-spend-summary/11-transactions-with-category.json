@@ -1,0 +1,112 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_spend_summary.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. category: the sender's pick on a transfer, bills by type, null otherwise.",
+  "request": {
+    "method": "GET",
+    "path": "/transactions?limit=8&type=p2p_sent&type=airtime&type=gift_card&type=wallet_funding",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "reference": "TMP2323339D9C3F42",
+            "type": "p2p_sent",
+            "status": "pending",
+            "amount": "900.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-09T14:00:00Z",
+            "category": "family",
+            "meta": {}
+          },
+          {
+            "reference": "TMPE7D28B4D8FF048",
+            "type": "gift_card",
+            "status": "success",
+            "amount": "5000.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-09T13:00:00Z",
+            "category": "shopping",
+            "meta": {}
+          },
+          {
+            "reference": "TMPBE6CE35B998741",
+            "type": "p2p_sent",
+            "status": "success",
+            "amount": "700.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-09T12:00:00Z",
+            "category": null,
+            "meta": {}
+          },
+          {
+            "reference": "TMP3B06BCFA8EF341",
+            "type": "airtime",
+            "status": "success",
+            "amount": "1000.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-09T07:00:00Z",
+            "category": "bills",
+            "meta": {}
+          },
+          {
+            "reference": "TMPA2E41B56A7F548",
+            "type": "p2p_sent",
+            "status": "success",
+            "amount": "1500.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-07T23:30:00Z",
+            "category": "food",
+            "meta": {}
+          },
+          {
+            "reference": "TMP9B9CF5AD09D041",
+            "type": "p2p_sent",
+            "status": "success",
+            "amount": "1000.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-07T22:30:00Z",
+            "category": "transport",
+            "meta": {}
+          },
+          {
+            "reference": "TMPF4A832AA38934D",
+            "type": "p2p_sent",
+            "status": "success",
+            "amount": "2500.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-07T09:00:00Z",
+            "category": "food",
+            "meta": {}
+          },
+          {
+            "reference": "TMP6ECE45C1FF8540",
+            "type": "wallet_funding",
+            "status": "success",
+            "amount": "120000.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-07T08:00:00Z",
+            "category": null,
+            "meta": {}
+          }
+        ],
+        "total": 128
+      },
+      "error": null,
+      "request_id": "aec019275f0f4216ae2fb534e1b205ab"
+    }
+  }
+}

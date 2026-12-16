@@ -1,0 +1,34 @@
+{
+  "user": "u2",
+  "note": "",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transfers/bank",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN",
+      "Idempotency-Key": "PLACEHOLDER_UUID_V4_B"
+    },
+    "body": {
+      "beneficiary_ref": "PLACEHOLDER_BENEFICIARY_REF_A",
+      "amount": "100.00",
+      "expected_fee": "0.00",
+      "narration": "rent share"
+    }
+  },
+  "response": {
+    "status": 401,
+    "elapsed_ms": 613,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "PIN_TOKEN_REQUIRED",
+        "message": "Missing X-Pin-Token",
+        "details": null
+      },
+      "request_id": "3763dc2172b549e896fec62d71bcd196"
+    }
+  }
+}

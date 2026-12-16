@@ -1,0 +1,85 @@
+{
+  "step": "get-B-end",
+  "elapsed_s": 0.32,
+  "request": {
+    "method": "GET",
+    "url": "https://api.sandbox.getanchor.co/api/v1/accounts/17961631169632-anc_acc",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "data": {
+        "id": "17961631169632-anc_acc",
+        "type": "DepositAccount",
+        "attributes": {
+          "availableBalanceString": "624.00",
+          "pendingBalance": 0,
+          "accountName": "REDACTED",
+          "ledgerBalanceString": "624.00",
+          "holdBalanceString": "0.00",
+          "frozen": false,
+          "holdBalance": 0,
+          "accountNumber": "******7311",
+          "type": "SAVINGS",
+          "pendingBalanceString": "0.00",
+          "availableBalance": 62400,
+          "createdAt": "2026-12-01T22:11:57",
+          "ledgerBalance": 62400,
+          "currencyObject": {
+            "currency": "NGN",
+            "decimalPlaces": 2
+          },
+          "frozenBy": "CUSTOMER",
+          "currency": "NGN",
+          "status": "ACTIVE"
+        },
+        "relationships": {
+          "accountNumbers": {
+            "data": [
+              {
+                "id": "17961631170592-anc_acc_num",
+                "type": "AccountNumber"
+              }
+            ]
+          },
+          "subAccounts": {
+            "data": []
+          },
+          "product": {
+            "data": {
+              "id": "16783695872270-anc_prdt",
+              "type": "Product"
+            }
+          },
+          "virtualNubans": {
+            "data": [
+              {
+                "id": "17961631170592-anc_acc_num",
+                "type": "VirtualNuban"
+              }
+            ]
+          },
+          "organization": {
+            "data": {
+              "id": "179559144076011-anc_og",
+              "type": "Organization"
+            }
+          },
+          "program": {
+            "data": {
+              "id": "Default",
+              "type": "Program"
+            }
+          },
+          "customer": {
+            "data": {
+              "id": "17961630973991-anc_ind_cst",
+              "type": "IndividualCustomer"
+            }
+          }
+        }
+      }
+    }
+  }
+}

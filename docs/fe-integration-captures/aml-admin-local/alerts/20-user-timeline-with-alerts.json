@@ -1,0 +1,70 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/users/c5ca523a-8eb6-4733-bc6c-9091d73b2b10/timeline?limit=6",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "user_id": "c5ca523a-8eb6-4733-bc6c-9091d73b2b10",
+        "items": [
+          {
+            "at": "2026-12-14T13:19:47.398659+00:00",
+            "kind": "aml_alert",
+            "id": "3218beff-4095-469b-ac82-903f9e51a605",
+            "rule_code": "R12",
+            "severity": "low",
+            "status": "closed_false_positive",
+            "shadow": true
+          },
+          {
+            "at": "2026-12-14T13:19:47.398659+00:00",
+            "kind": "aml_alert",
+            "id": "49e1ac6d-4859-49cc-b5c7-bc7032079629",
+            "rule_code": "R04",
+            "severity": "high",
+            "status": "in_review",
+            "shadow": true
+          },
+          {
+            "at": "2026-12-14T12:09:47.325237+00:00",
+            "kind": "transaction",
+            "reference": "TPCAP8a52bbc243c1",
+            "type": "bank_transfer",
+            "status": "success",
+            "amount": "550000.00"
+          },
+          {
+            "at": "2026-12-14T11:49:47.323251+00:00",
+            "kind": "transaction",
+            "reference": "TPCAP90c11a9909b7",
+            "type": "wallet_funding",
+            "status": "success",
+            "amount": "600000.00"
+          },
+          {
+            "at": "2026-12-12T12:09:47.320867+00:00",
+            "kind": "transaction",
+            "reference": "TPCAP4ab892729a17",
+            "type": "bank_transfer",
+            "status": "success",
+            "amount": "550000.00"
+          },
+          {
+            "at": "2026-12-12T11:49:47.317946+00:00",
+            "kind": "transaction",
+            "reference": "TPCAP60d9911ff935",
+            "type": "wallet_funding",
+            "status": "success",
+            "amount": "600000.00"
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "637602c7fe0b4f858e6b36c52f4b256b"
+    }
+  }
+}

@@ -1,0 +1,88 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/users/ad72808b-c862-4855-bcad-c1e34d2f5177/pockets?entries=2",
+    "headers": null,
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "user_id": "ad72808b-c862-4855-bcad-c1e34d2f5177",
+        "balance": "30000.00",
+        "pockets_total": "6500.00",
+        "open_pockets_total": "6500.00",
+        "total_matches_pockets": true,
+        "within_balance": true,
+        "pockets": [
+          {
+            "id": "fd242889-1454-4b3a-9ab9-44ff7200c6b1",
+            "name": "Rent",
+            "colour": "green",
+            "status": "open",
+            "balance": "6500.00",
+            "target_amount": "50000.00",
+            "entries_total": "6500.00",
+            "matches_entries": true,
+            "goal_reached_at": null,
+            "created_at": "2026-12-10T09:47:39.836231+00:00",
+            "closed_at": null,
+            "entries": [
+              {
+                "id": "f26bce16-bf52-4664-b17b-c34581bab8dd",
+                "kind": "withdrawal",
+                "amount": "1500.00",
+                "pocket_balance_after": "6500.00",
+                "reference": "202612101047TMPKad72802WKT3VW8P3",
+                "created_at": "2026-12-10T09:47:39.945853+00:00"
+              },
+              {
+                "id": "9d2fb545-df74-456f-af5e-e93e15a0e14b",
+                "kind": "deposit",
+                "amount": "8000.00",
+                "pocket_balance_after": "8000.00",
+                "reference": "202612101047TMPKad7280JH8A52EVA4",
+                "created_at": "2026-12-10T09:47:39.918416+00:00"
+              }
+            ]
+          },
+          {
+            "id": "f18c010b-6994-461d-b0fd-73af32c24815",
+            "name": "Trip",
+            "colour": "violet",
+            "status": "closed",
+            "balance": "0.00",
+            "target_amount": "20000.00",
+            "entries_total": "0.00",
+            "matches_entries": true,
+            "goal_reached_at": null,
+            "created_at": "2026-12-10T09:47:39.856629+00:00",
+            "closed_at": "2026-12-10T09:47:40.003942+00:00",
+            "entries": [
+              {
+                "id": "360771f6-661f-403f-8ae2-ed233ab88d74",
+                "kind": "close",
+                "amount": "2000.00",
+                "pocket_balance_after": "0.00",
+                "reference": "202612101047TMPKad7280Y9AF3A2QHZ",
+                "created_at": "2026-12-10T09:47:40.003220+00:00"
+              },
+              {
+                "id": "5f6aada5-0f6d-4424-9603-f9d6a3aad25c",
+                "kind": "deposit",
+                "amount": "2000.00",
+                "pocket_balance_after": "2000.00",
+                "reference": "202612101047TMPKad7280AKSSF929JY",
+                "created_at": "2026-12-10T09:47:39.975804+00:00"
+              }
+            ]
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "b6947c5e42d44fa9a1b0ad3b7e768ab1"
+    }
+  }
+}

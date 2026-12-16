@@ -1,0 +1,34 @@
+{
+  "user": "u2",
+  "note": "",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transfers/bank",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN",
+      "X-Pin-Token": "PLACEHOLDER_TOKEN"
+    },
+    "body": {
+      "beneficiary_ref": "PLACEHOLDER_BENEFICIARY_REF_A",
+      "amount": "100.00",
+      "expected_fee": "0.00",
+      "narration": "rent share"
+    }
+  },
+  "response": {
+    "status": 400,
+    "elapsed_ms": 609,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "IDEMPOTENCY_KEY_REQUIRED",
+        "message": "Idempotency-Key header required for this endpoint",
+        "details": null
+      },
+      "request_id": "d7bd7c12c637495996fbde402b285822"
+    }
+  }
+}

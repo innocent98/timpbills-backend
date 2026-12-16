@@ -1,0 +1,28 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Sogo client) by scripts/capture_betting.py. Not a Sogo sandbox or live capture. Tokens, PINs, signatures, gift card codes and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/bills/betting/verify",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "provider": "bet9ja",
+      "account_id": "12 34"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "BETTING_ACCOUNT_INVALID",
+        "message": "Enter a valid betting account ID.",
+        "details": null
+      },
+      "request_id": "2250d95ff24d468fb04ff9c7292af671"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "step": "phone-start-c-bvn-phone",
+  "captured_at": "2026-12-02T20:04:05Z",
+  "elapsed_s": 0.07,
+  "request": {
+    "method": "POST",
+    "url": "http://127.0.0.1:8021/api/v1/account/bank/phone/start",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER_ACCESS_TOKEN"
+    },
+    "body": {
+      "phone": "PLACEHOLDER_11_DIGITS"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "sent": true
+      },
+      "error": null,
+      "request_id": "ef08c0fd872748b19f9a4bf08ae68774"
+    }
+  }
+}

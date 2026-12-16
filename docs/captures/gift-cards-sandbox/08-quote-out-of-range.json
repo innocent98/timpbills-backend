@@ -1,0 +1,30 @@
+{
+  "captured_at": "2026-11-29T22:57:18Z",
+  "env": "staging (Sogo sandbox)",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/bills/gift-cards/quote",
+    "headers": [
+      "Authorization: Bearer <access token placeholder>"
+    ],
+    "body": {
+      "product_id": 5,
+      "country_code": "US",
+      "amount": "500",
+      "quantity": 1
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "INVALID_GIFT_CARD_AMOUNT",
+        "message": "This amount is outside the range for this gift card.",
+        "details": null
+      },
+      "request_id": "690b2c361be34c07986baae4a7adadf2"
+    }
+  }
+}

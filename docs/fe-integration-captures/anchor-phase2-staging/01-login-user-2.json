@@ -1,0 +1,35 @@
+{
+  "step": "login-user-2",
+  "captured_at": "2026-12-02T20:12:16Z",
+  "elapsed_s": 1.98,
+  "request": {
+    "method": "POST",
+    "url": "https://staging-api.timpbills.com/api/v1/auth/login",
+    "headers": {},
+    "body": {
+      "phone": "PLACEHOLDER_PHONE_2",
+      "password": "PLACEHOLDER_PW2"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "next_action": "tokens_issued",
+        "pin_set": true,
+        "email": "PLACEHOLDER_EMAIL_2",
+        "tokens": {
+          "access_token": "PLACEHOLDER_JWT",
+          "refresh_token": "PLACEHOLDER_JWT",
+          "expires_in": 3600
+        },
+        "pin_setup_token": null,
+        "phone_otp_sent": null,
+        "email_otp_sent": null
+      },
+      "error": null,
+      "request_id": "b5150083a2324a0bbf49bbb1247d6a64"
+    }
+  }
+}

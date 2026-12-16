@@ -1,0 +1,39 @@
+{
+  "captured_on": "staging",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/me",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "admin": {
+          "id": "035befe1-77b6-49a3-8346-6b37221da262",
+          "email": "aml.capture.finance@example.com",
+          "full_name": "AML Capture Finance",
+          "role": "finance"
+        },
+        "permissions": [
+          "anchor.retry",
+          "anchor.view",
+          "approvals.view",
+          "audit.view_own",
+          "refund.large.approve",
+          "refund.large.request",
+          "refund.trigger",
+          "settings.limits.request",
+          "settings.view",
+          "tx.export",
+          "tx.requery",
+          "tx.view"
+        ],
+        "mfa_enrolled": true
+      },
+      "error": null,
+      "request_id": "760a9755dfa042e393ea64ccc8b0fd46"
+    }
+  }
+}

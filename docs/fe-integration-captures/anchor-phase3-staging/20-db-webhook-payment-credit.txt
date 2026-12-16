@@ -1,0 +1,19 @@
+# Staging DB, read-only, captured 2026-12-03T15:41:18Z. The live path for the simulated ₦100 Payment 179631245089122-anc_py (see 18).
+# 1. Stored webhook row: provider_event_id | event_type | processed | attempts | last_error | created_at | updated_at
+anchor:17963124521533446-anc_et_ts|transaction.created|t|0||2026-12-03 15:40:52.737959+00|2026-12-03 15:40:53.832458+00
+# Its stored body (raw), verbatim:
+{"data": {"id": "17963124521533446-anc_et_ts", "type": "transaction.created", "attributes": {"createdAt": "2026-12-03T15:40:52.153977292"}, "relationships": {"account": {"data": {"id": "17962574837997-anc_acc", "type": "DepositAccount"}}, "transaction": {"data": {"id": "1796312451043340-anc_txn", "type": "NIPTransaction"}}}}, "included": []}
+
+# 2. Credit keys and payment row
+anchor_py:179631245089122-anc_py|2026-12-03 15:40:53.740305+00
+anchor_py:179631245089122-anc_py|anchor|bank_transfer|success|2026-12-03 15:40:53.695263+00
+
+# 3. Transaction row: type | status | amount | meta
+wallet_funding|success|100.00|{"narration": "Test transaction", "session_id": null, "sender_bank": "STANBIC IBTC BANK", "sender_name": "PLACEHOLDER SENDER", "credit_source": "webhook", "funding_channel": "anchor_nip", "anchor_payment_id": "179631245089122-anc_py", "payment_reference": "7c988aef-a4a1-4d98-898e-7293681db0ae", "sender_account_masked": "****0000"}
+
+# 4. Wallet: provider | balance
+anchor|200.00
+
+# 5. notification_logs since the simulation: channel | event | status | provider | created_at
+email|anchor_money_received|sent|resend|2026-12-03 15:40:54.323375+00
+push|anchor_money_received|sent|fcm|2026-12-03 15:40:54.550511+00

@@ -1,0 +1,44 @@
+{
+  "user": "u2",
+  "note": "",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transfers/bank/preview",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN"
+    },
+    "body": {
+      "beneficiary_ref": "PLACEHOLDER_BENEFICIARY_REF_A",
+      "amount": 100.5
+    }
+  },
+  "response": {
+    "status": 422,
+    "elapsed_ms": 494,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "VALIDATION_ERROR",
+        "message": "Validation failed",
+        "details": [
+          {
+            "type": "value_error",
+            "loc": [
+              "body",
+              "amount"
+            ],
+            "msg": "Value error, amount must be a string",
+            "input": 100.5,
+            "ctx": {
+              "error": {}
+            }
+          }
+        ]
+      },
+      "request_id": "64c13ae5b0eb4e27967d072f2877159f"
+    }
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "step": "08-fund-u3-no-version-header",
+  "user": "test user 3",
+  "note": "min build 0: the 410 wins, no 426",
+  "elapsed_s": 0.5,
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/wallet/fund",
+    "headers": {
+      "Content-Type": "application/json",
+      "Authorization": "PLACEHOLDER_TOKEN",
+      "X-Pin-Token": "PLACEHOLDER_TOKEN",
+      "Idempotency-Key": "PLACEHOLDER_UUID_V4"
+    },
+    "body": {
+      "amount": "1000"
+    }
+  },
+  "response": {
+    "status": 410,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "CARD_FUNDING_RETIRED",
+        "message": "Card top up is no longer available. Add money by bank transfer.",
+        "details": null
+      },
+      "request_id": "9357432dc4174652ae158dd49919e1f7"
+    }
+  }
+}

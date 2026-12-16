@@ -1,0 +1,40 @@
+{
+  "label": "SIMULATED (local test client), not staging-live. No staging admin account exists, and creating one needs the owner's explicit OK. Backend develop bae8f45 run in-process (httpx ASGITransport) against a throwaway in-memory test database, with a fixture admin session. The seeded drift row mirrors staging test user 1's live row [S-19]/[S-24]: open, Anchor 70000 kobo, mirror 20000, diff 50000, passes 11. The user and admin are fixtures with placeholder details.",
+  "note": null,
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/anchor/drifts/{drift_id}/acknowledge",
+    "headers": {
+      "X-CSRF-Token": "PLACEHOLDER_CSRF"
+    },
+    "body": {
+      "note": "ab"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "VALIDATION_ERROR",
+        "message": "Validation failed",
+        "details": [
+          {
+            "type": "string_too_short",
+            "loc": [
+              "body",
+              "note"
+            ],
+            "msg": "String should have at least 3 characters",
+            "input": "ab",
+            "ctx": {
+              "min_length": 3
+            }
+          }
+        ]
+      },
+      "request_id": "6708256fc99e4f26b7bdffcd65fccbc7"
+    }
+  }
+}

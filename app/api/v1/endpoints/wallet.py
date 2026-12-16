@@ -2,8 +2,10 @@ import logging
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy.orm import Session
 
 from app.api.deps import (
+    get_db,
     get_idempotency_service,
     get_paystack_provider,
     get_transaction_service,
@@ -12,10 +14,11 @@ from app.api.deps import (
     require_full_auth_gates,
     require_idempotency_key,
     require_pin_token,
+    require_supported_app,
 )
 from app.core.config import settings
 from app.core.limiter import limiter, per_user_or_ip
-from app.db.models._enums import TransactionStatus, TransactionType
+from app.db.models._enums import TransactionStatus, TransactionType, WalletProvider
 from app.db.models.payment import Payment, PaymentStatus
 from app.db.models.user import User
 from app.integrations.paystack.base import PaymentProvider
@@ -26,15 +29,37 @@ from app.schemas.virtual_account import (
     VirtualAccountResponse,
 )
 from app.schemas.wallet import FundWalletRequest, FundWalletResponse, WalletResponse
+from app.services.anchor_money_errors import (
+    CARD_FUNDING_RETIRED_MESSAGE,
+    PaymentsUnavailable,
+)
+from app.services.anchor_rollout import balance_moving, public_switch_on
+from app.services.bank_out_gate import guard_bank_out
 from app.services.idempotency_service import IdempotencyConflict, IdempotencyService
 from app.services.transaction_service import TransactionService
-from app.services.virtual_account_service import KycRequired, VirtualAccountService
-from app.services.wallet_service import WalletService
+from app.services.virtual_account_service import (
+    KycRequired,
+    VirtualAccountService,
+    WalletOnAnchor,
+)
+from app.services.wallet_service import WalletService, live_cap_value
 from app.utils.responses import success
 
 log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/wallet", tags=["wallet"])
+
+
+def _bank_transfers_enabled(db: Session, user: User, provider: WalletProvider) -> bool:
+    """L2: the app shows "To bank" only when this is true. An Anchor wallet and
+    every bank-out switch on; absent settings read as off."""
+    if provider is not WalletProvider.anchor:
+        return False
+    try:
+        guard_bank_out(db, user)
+    except PaymentsUnavailable:
+        return False
+    return True
 
 
 @router.get("", response_model=None)
@@ -43,16 +68,44 @@ async def get_wallet(
     request: Request,
     user: User = Depends(require_full_auth_gates),
     svc: WalletService = Depends(get_wallet_service),
+    db: Session = Depends(get_db),
 ):
     w = svc.get_or_create(user_id=user.id)
-    body = WalletResponse(balance=w.balance, balance_cap=w.balance_cap)
+    on_hold = svc.notified_held_total(user_id=user.id)
+    provider = w.provider.value
+    public = public_switch_on(db)
+    body = WalletResponse(
+        balance=w.balance,
+        # The tier's cap now, not the stored column (it lags until a credit).
+        balance_cap=live_cap_value(user.kyc_level),
+        provider=provider,
+        card_funding_enabled=w.provider is not WalletProvider.anchor and not public,
+        frozen_until_bvn=(
+            public
+            and w.provider is WalletProvider.paystack
+            and not balance_moving(db, user.id)
+        ),
+        bank_transfers_enabled=_bank_transfers_enabled(db, user, w.provider),
+        spend_locked=bool(w.spend_locked),
+        spend_locked_reason=(
+            w.spend_locked_reason.value if w.spend_locked and w.spend_locked_reason else None
+        ),
+        # Only holds the customer was told about are shown, in both fields: a
+        # silent hold (notify off) must not be inferable from balance minus
+        # available (N5). Spending into it still gets the plain 402. Money in
+        # savings pockets is not spendable either.
+        available_balance=svc.available_balance(user_id=user.id, shown=True),
+        amount_on_hold=on_hold,
+        pockets_total=w.pockets_total or Decimal("0.00"),
+        pockets_enabled=bool(settings.POCKETS_ENABLED and w.provider is WalletProvider.anchor),
+    )
     return success(
         body.model_dump(mode="json"),
         request_id=getattr(request.state, "request_id", None),
     )
 
 
-@router.post("/fund", response_model=None, status_code=200)
+@router.post("/fund", response_model=None, status_code=200, dependencies=[Depends(require_supported_app)])
 @limiter.limit("30/minute", key_func=per_user_or_ip)
 async def fund_wallet(
     request: Request,
@@ -64,6 +117,7 @@ async def fund_wallet(
     wallet_svc: WalletService = Depends(get_wallet_service),
     idem: IdempotencyService = Depends(get_idempotency_service),
     paystack: PaymentProvider = Depends(get_paystack_provider),
+    db: Session = Depends(get_db),
 ):
     """Initialize a Paystack card checkout to top up the wallet.
 
@@ -74,6 +128,18 @@ async def fund_wallet(
     reporting without charging the user. See docs/sop/2026-09-15-absorb-
     paystack-card-funding-fee.md.
     """
+    # L13: the public switch retires the card rail for everyone. Refused before
+    # the idempotency slot, any Paystack call or any tx row exists. The Paystack
+    # charge.success card branch is untouched (a checkout opened earlier closes).
+    if public_switch_on(db):
+        raise HTTPException(
+            status_code=410,
+            detail={
+                "code": "CARD_FUNDING_RETIRED",
+                "message": CARD_FUNDING_RETIRED_MESSAGE,
+            },
+        )
+
     # Minimum-amount gate. A pure validation failure must not consume an
     # idempotency slot, so this runs BEFORE lookup_or_acquire.
     if body.amount < settings.WALLET_MIN_FUND_NAIRA:
@@ -82,6 +148,20 @@ async def fund_wallet(
             detail={
                 "code": "AMOUNT_TOO_LOW",
                 "message": f"Minimum funding amount is ₦{settings.WALLET_MIN_FUND_NAIRA:,}.",
+            },
+        )
+
+    # L2: no card top up for an Anchor wallet. Refused before the idempotency
+    # slot, any Paystack call or any tx row exists.
+    if wallet_svc.get_or_create(user_id=user.id).provider is WalletProvider.anchor:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "CARD_FUNDING_UNAVAILABLE",
+                "message": (
+                    "Card top up is not available on your account. Add money by "
+                    "bank transfer to your Timpbills account number."
+                ),
             },
         )
 
@@ -121,9 +201,14 @@ async def fund_wallet(
         # client a clear error + a `remaining_headroom` to drive an "Upgrade
         # KYC" CTA.
         wallet_row = wallet_svc.get_or_create(user_id=user.id)
+        # The live tier cap, the same one the charge.success credit re-reads. The
+        # stored column lags until a credit lands (2026-12: a tier 1 wallet can
+        # still say 300k when the cap is 200k), and passing here on a stale cap
+        # would leave the user's money at Paystack behind a refused credit.
+        cap = live_cap_value(user.kyc_level)
         projected = wallet_row.balance + body.amount
-        if projected > wallet_row.balance_cap:
-            remaining = max(wallet_row.balance_cap - wallet_row.balance, Decimal("0"))
+        if projected > cap:
+            remaining = max(cap - wallet_row.balance, Decimal("0"))
             raise HTTPException(
                 status_code=422,
                 detail={
@@ -134,7 +219,7 @@ async def fund_wallet(
                     ),
                     "details": {
                         "remaining_headroom": str(remaining),
-                        "balance_cap":        str(wallet_row.balance_cap),
+                        "balance_cap":        str(cap),
                     },
                 },
             )
@@ -213,6 +298,14 @@ async def provision_virtual_account(
             detail={
                 "code": "KYC_REQUIRED",
                 "message": "Complete KYC tier 1 before setting up an account number.",
+            },
+        )
+    except WalletOnAnchor:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "WALLET_ON_ANCHOR",
+                "message": "Use your Timpbills account number to receive money.",
             },
         )
     except PaystackError as exc:

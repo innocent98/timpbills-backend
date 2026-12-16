@@ -1,0 +1,30 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/bills/airtime",
+    "headers": {
+      "Content-Type": "application/json",
+      "Authorization": "PLACEHOLDER_TOKEN",
+      "Idempotency-Key": "PLACEHOLDER_UUID_V4",
+      "X-Pin-Token": "PLACEHOLDER_TOKEN"
+    },
+    "body": {
+      "network": "mtn",
+      "phone": "08011111111",
+      "amount": "50000"
+    }
+  },
+  "response": {
+    "status": 402,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "INSUFFICIENT_BALANCE",
+        "message": "Wallet balance is not enough for this purchase",
+        "details": null
+      },
+      "request_id": "5e6e0340c3324be98e7b88509033ee2a"
+    }
+  }
+}

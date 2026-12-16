@@ -1,0 +1,21 @@
+{
+  "captured_on": "staging",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/audit-log/verify",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "ok": true,
+        "first_break_id": null,
+        "checked": 7
+      },
+      "error": null,
+      "request_id": "f124d9affb41498abc43bd60492ef037"
+    }
+  }
+}

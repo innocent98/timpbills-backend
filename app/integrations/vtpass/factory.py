@@ -3,7 +3,7 @@
 Shared by FastAPI DI (`get_vtpass_provider`) and the Celery reconcile
 worker so API and worker agree on which client is active.
 """
-from app.core.config import settings
+from app.core.config import FAKE_ELIGIBLE_ENVS, settings
 from app.integrations.vtpass.base import BillProvider
 from app.integrations.vtpass.client import VTPassClient
 from app.integrations.vtpass.fake import FakeVTPassClient
@@ -14,7 +14,6 @@ _fake_singleton: FakeVTPassClient = FakeVTPassClient()
 # Environments where FORCE_FAKE_PROVIDERS=true is honored. Any other env
 # (staging / preview / prod / typo) refuses the fake loudly — the operator
 # meant to fake but is in the wrong place. Same rule as Paystack's S2C-6.
-_FAKE_ELIGIBLE_ENVS = frozenset({"dev", "development", "test", "testing", "local"})
 
 
 class FakeVTPassInEligibleEnvError(RuntimeError):
@@ -24,11 +23,11 @@ class FakeVTPassInEligibleEnvError(RuntimeError):
 def _is_fake_env() -> bool:
     env = getattr(settings, "ENVIRONMENT", "dev").lower()
     force_fake = bool(settings.FORCE_FAKE_PROVIDERS)
-    if env not in _FAKE_ELIGIBLE_ENVS:
+    if env not in FAKE_ELIGIBLE_ENVS:
         if force_fake:
             raise FakeVTPassInEligibleEnvError(
                 f"FORCE_FAKE_PROVIDERS=true is not allowed in ENVIRONMENT={env!r}. "
-                f"VTPass fake is only usable in {sorted(_FAKE_ELIGIBLE_ENVS)}."
+                f"VTPass fake is only usable in {sorted(FAKE_ELIGIBLE_ENVS)}."
             )
         return False
     # In an eligible env, FORCE_FAKE_PROVIDERS is authoritative. If real

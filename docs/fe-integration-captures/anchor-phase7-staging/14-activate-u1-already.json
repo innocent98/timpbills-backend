@@ -1,0 +1,32 @@
+{
+  "step": "14-activate-u1-already",
+  "user": "test user 1",
+  "note": "user already has a stored BVN",
+  "elapsed_s": 0.57,
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/account/bank/activate",
+    "headers": {
+      "X-App-Version": "1.2.8+11",
+      "X-App-Platform": "ios",
+      "Content-Type": "application/json",
+      "Authorization": "PLACEHOLDER_TOKEN"
+    },
+    "body": {
+      "bvn": "PLACEHOLDER_BVN"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "ALREADY_ACTIVATED",
+        "message": "Your account is already active.",
+        "details": null
+      },
+      "request_id": "949f4e592405431ea9634ed905b71d6d"
+    }
+  }
+}

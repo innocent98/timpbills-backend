@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/users/ca32c9d0-9f08-4c75-b558-4950d52bab61/reactivate",
+    "body": {
+      "note": "Customer asked to resume"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "user_id": "ca32c9d0-9f08-4c75-b558-4950d52bab61",
+        "access_state": "active",
+        "access_changed_at": "2026-12-09T20:44:52.801890+00:00",
+        "access_reason_code": null,
+        "access_changed_by": "108e4fc4-d437-4455-bb68-ee0702305c72"
+      },
+      "error": null,
+      "request_id": "31e4bab709b447588d877ace16195284"
+    }
+  }
+}

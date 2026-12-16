@@ -1,0 +1,34 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/businesses/0a7a899a-3e2f-46dc-badf-8655caffb0a7/documents",
+    "form": {
+      "doc_type": "CERTIFICATE_OF_INCORPORATION"
+    },
+    "files": {
+      "file": {
+        "filename": "certificate_of_incorporation.pdf",
+        "bytes": 46,
+        "content_type": "application/pdf"
+      }
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "success": true,
+      "data": {
+        "document": {
+          "id": "963948e1-13d4-4acd-aa1d-3e85fd6d9420",
+          "doc_type": "CERTIFICATE_OF_INCORPORATION",
+          "status": "uploaded",
+          "text_value": null,
+          "mime": "application/pdf",
+          "size_bytes": 46,
+          "uploaded_at": "2026-12-10T12:48:32.661037+00:00"
+        }
+      },
+      "error": null
+    }
+  }
+}

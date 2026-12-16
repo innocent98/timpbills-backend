@@ -1,0 +1,30 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_bank_logo_url.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/transfers/bank/resolve",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": {
+      "bank_code": "090365",
+      "account_number": "0123456789"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "route": "bank",
+        "beneficiary_ref": "PLACEHOLDER-BENEFICIARY-REF",
+        "account_name": "TEST ACCOUNT NAME",
+        "bank_name": "CORESTEP MICROFINANCE BANK",
+        "logo_url": null,
+        "expires_in": 600
+      },
+      "error": null,
+      "request_id": "f8a590a97d004842ab11dca89ebfd410"
+    }
+  }
+}

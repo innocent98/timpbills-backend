@@ -1,0 +1,60 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/audit-log",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "id": 182,
+            "occurred_at": "2026-12-09T17:04:46.326975+00:00",
+            "actor": null,
+            "action": "admin.login_failed",
+            "target_type": "admin",
+            "target_id": "37002c27-e112-462f-8249-d2ba3dbc2dd2",
+            "before": null,
+            "after": {
+              "email": "c***@e***.com~bc2c99"
+            },
+            "reason": "invalid_credentials",
+            "approval_id": null,
+            "ip_address": "127.0.0.1",
+            "user_agent": "python-httpx/0.27.2",
+            "request_id": "2c143e910cc74eb2b6d1aa0effdf21aa",
+            "prev_hash": "80b48acd895e7ec2f38e9a7d36efd14ae14112f0f881bd9c35e53393b3f9d33a",
+            "row_hash": "fc2fde010cd8cedc801b32f020b47645d31e30c85ba35937fd696f44fdbd95e7"
+          },
+          {
+            "id": 181,
+            "occurred_at": "2026-12-09T17:04:46.195631+00:00",
+            "actor": null,
+            "action": "admin.login_failed",
+            "target_type": "admin",
+            "target_id": null,
+            "before": null,
+            "after": {
+              "email": "n***@e***.com~3d8fe4"
+            },
+            "reason": "invalid_credentials",
+            "approval_id": null,
+            "ip_address": "127.0.0.1",
+            "user_agent": "python-httpx/0.27.2",
+            "request_id": "9b36efbaf7024bf69599d58e9baf7906",
+            "prev_hash": "95c232c8139eb6e4da56e2591b9896083b1ee2a279542476a83ea3f99279bc5e",
+            "row_hash": "80b48acd895e7ec2f38e9a7d36efd14ae14112f0f881bd9c35e53393b3f9d33a"
+          }
+        ],
+        "total": 8,
+        "limit": 2,
+        "offset": 0
+      },
+      "error": null,
+      "request_id": "330a70fa6cb64056b3f43f07c9d9ef0e"
+    }
+  }
+}

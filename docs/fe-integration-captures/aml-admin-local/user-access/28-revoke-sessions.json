@@ -1,0 +1,21 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/users/ca32c9d0-9f08-4c75-b558-4950d52bab61/revoke-sessions",
+    "body": {
+      "reason": "Customer reported a lost phone"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "user_id": "ca32c9d0-9f08-4c75-b558-4950d52bab61",
+        "sessions_revoked": true
+      },
+      "error": null,
+      "request_id": "f4505d3493c545798d92a30dcae8f61e"
+    }
+  }
+}

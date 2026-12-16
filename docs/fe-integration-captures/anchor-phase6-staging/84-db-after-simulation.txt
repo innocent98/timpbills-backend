@@ -1,0 +1,38 @@
+-- staging DB, read-only, 2026-12-08 ~21:10Z
+BEGIN
+                              ?column?                              
+--------------------------------------------------------------------
+ -- notification_logs for the sender, after the simulated reversals
+(1 row)
+
+         event          | channel | status | provider | has_error |          created_at           
+------------------------+---------+--------+----------+-----------+-------------------------------
+ bank_transfer_reversed | email   | sent   | resend   | f         | 2026-12-08 21:08:56.753826+00
+ bank_transfer_reversed | email   | sent   | resend   | f         | 2026-12-08 21:09:25.647199+00
+(2 rows)
+
+                 ?column?                 
+------------------------------------------
+ -- anchor_nip_transfers after simulation
+(1 row)
+
+   id8    |   status   | amount_kobo | fee_kobo | levy_kobo |          settled_at           
+----------+------------+-------------+----------+-----------+-------------------------------
+ 08c20cb4 | reversed   |       10000 |        0 |         0 | 2026-12-08 21:08:55.733539+00
+ 45ff9491 | successful |       10000 |        0 |         0 | 2026-12-08 21:06:14.573462+00
+ c464c3e4 | successful |       10000 |        0 |         0 | 2026-12-08 21:06:18.844014+00
+ f130fb87 | reversed   |       10000 |     1000 |         0 | 2026-12-08 21:09:23.81942+00
+ d1559254 | successful |     1000000 |     1000 |      5000 | 2026-12-08 21:06:37.428588+00
+(5 rows)
+
+                       ?column?                       
+------------------------------------------------------
+ -- device tokens on file for the sender (count only)
+(1 row)
+
+ count 
+-------
+     0
+(1 row)
+
+ROLLBACK

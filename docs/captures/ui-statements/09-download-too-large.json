@@ -1,0 +1,27 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_statements.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/statements/download?from=2026-01-01&to=2026-04-30&format=csv",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "STATEMENT_TOO_LARGE",
+        "message": "That period has more than 5000 transactions. Choose a shorter period.",
+        "details": null
+      },
+      "request_id": "6c200a8e5a4c48358066d17675f815e2"
+    }
+  }
+}

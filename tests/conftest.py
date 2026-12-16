@@ -2,6 +2,9 @@ import os
 
 # Must run before app.core.config is imported (Settings loads at import).
 os.environ.setdefault("RATELIMIT_STORAGE_URI", "memory://")
+# Admin sign-in skips the second factor in the unit suite only (dev/test ENVIRONMENT);
+# the 2FA tests switch it back on with monkeypatch.
+os.environ.setdefault("ADMIN_MFA_REQUIRED", "false")
 
 import pytest
 import pytest_asyncio
@@ -47,6 +50,14 @@ def _force_fake_providers():
     settings.FORCE_FAKE_PROVIDERS = True
     yield
     settings.FORCE_FAKE_PROVIDERS = original
+
+
+@pytest.fixture(autouse=True)
+def _anchor_rollout_public_by_default(monkeypatch):
+    """Production fails closed to ``staff`` when the anchor_rollout row is
+    absent. Legacy Anchor tests predate the gate and mean "Anchor on for the
+    user", so tests default to ``public``; rollout tests set it back."""
+    monkeypatch.setattr("app.services.anchor_rollout._DEFAULT_MODE", "public")
 
 
 # Celery runs synchronously in tests so `.delay()` calls (e.g. the

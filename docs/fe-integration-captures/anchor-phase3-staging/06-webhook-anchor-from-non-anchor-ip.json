@@ -1,0 +1,24 @@
+{
+  "captured_at_utc": "2026-12-03T14:03:22Z",
+  "env": "staging",
+  "note": "Sent from a developer machine (not Anchor's 18.133.55.102), unsigned. The allow-list must refuse it before the signature check and store nothing.",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/webhooks/anchor",
+    "body": "{\"data\":{\"id\":\"PLACEHOLDER-EVENT-ID\",\"type\":\"nip.inbound.completed\"}}"
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "FORBIDDEN_SOURCE",
+        "message": "Source address not allowed",
+        "details": null
+      },
+      "request_id": "2065c074bfef488c8b481d9ae53ac9d4"
+    }
+  },
+  "elapsed_s": 0.57
+}

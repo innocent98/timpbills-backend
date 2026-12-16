@@ -1,0 +1,32 @@
+{
+  "step": "bank-status-e-12s",
+  "captured_at": "2026-12-02T20:03:37Z",
+  "elapsed_s": 0.02,
+  "request": {
+    "method": "GET",
+    "url": "http://127.0.0.1:8021/api/v1/account/bank",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER_ACCESS_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "enabled": true,
+        "status": "active",
+        "account_number": "PLACEHOLDER_10_DIGITS",
+        "account_name": "PLACEHOLDER_SURNAME PLACEHOLDER_FIRST_NAME_E",
+        "bank_name": "PROVIDUS BANK",
+        "bvn_phone_masked": null,
+        "needs_phone_input": false,
+        "message": null,
+        "bvn_step_available": false
+      },
+      "error": null,
+      "request_id": "e17ea26e141e47ca937ed73985827195"
+    }
+  }
+}

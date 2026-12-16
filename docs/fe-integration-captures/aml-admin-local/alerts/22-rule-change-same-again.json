@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/api/v1/admin/aml/rules/R01",
+    "body": {
+      "params": {
+        "per_hour": 8
+      },
+      "reason": "Catch bursts earlier"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "afa7370b438642388e3d8e35cb400177",
+      "error": {
+        "code": "APPROVAL_ALREADY_PENDING",
+        "message": "The same request is already waiting for approval.",
+        "details": null
+      }
+    }
+  }
+}

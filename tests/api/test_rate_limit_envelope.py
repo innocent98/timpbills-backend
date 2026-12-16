@@ -122,10 +122,10 @@ async def test_pin_login_undecodable_token_falls_back_to_ip(make_client):
 
 @pytest.mark.asyncio
 async def test_forged_token_with_victim_sub_does_not_consume_victim_bucket(make_client):
-    from jose import jwt as jose_jwt
+    import jwt
 
     victim = str(uuid4())
-    forged = jose_jwt.encode(
+    forged = jwt.encode(
         {"sub": victim, "typ": "refresh", "jti": "x"}, "attacker-key", algorithm="HS256"
     )
     unsigned_parts = forged.rsplit(".", 1)[0] + "."

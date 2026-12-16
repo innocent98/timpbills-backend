@@ -1,0 +1,52 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/transactions/202612100912TMPa89d49SSJYTY5S7A",
+    "headers": null,
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "202612100912TMPa89d49SSJYTY5S7A",
+        "type": "wallet_funding",
+        "status": "pending",
+        "amount": "40000.00",
+        "fee": "0.00",
+        "meta": {
+          "sender_name": "DAYO DEMO",
+          "funding_channel": "anchor_nip",
+          "sender_account_masked": "****3210"
+        },
+        "facts": {
+          "direction": "in",
+          "counterparty_key": "bank:aea5937cb0a57da01b8dff18b7c04eeb",
+          "counterparty_name": "DAYO DEMO",
+          "counterparty_mask": "******3210",
+          "device_id": null,
+          "ip_address": null,
+          "app_build": null,
+          "app_platform": null,
+          "source": "live"
+        },
+        "created_at": "2026-12-10T08:12:00.990696+00:00",
+        "user": {
+          "id": "a89d493d-7019-4877-8cb1-8c9481cec252",
+          "full_name": "Ada Demo",
+          "email": "ada@facts.example.com",
+          "phone": "+2348000000301",
+          "kyc_tier": 1,
+          "wallet_balance": "0.00",
+          "created_at": "2026-12-10T08:12:00.889365+00:00"
+        },
+        "payment": null,
+        "refund": null,
+        "events": []
+      },
+      "error": null,
+      "request_id": "1eec3c42b71e464ebaf15ae964010797"
+    }
+  }
+}

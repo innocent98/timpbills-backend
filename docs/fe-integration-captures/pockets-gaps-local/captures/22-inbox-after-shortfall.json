@@ -1,0 +1,71 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/notifications",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.3.0+20",
+      "X-App-Platform": "ios"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "notifications": [
+          {
+            "id": "359daf9d-cd94-4053-adab-ae361b64d2ba",
+            "type": "pocket_shortfall_lock_lifted",
+            "title": "Money moved from your pockets",
+            "body": "We moved ₦25,000 from your pockets back to your balance to cover a balance correction. This included locked money in Rent, so the lock is lifted for the amount we moved.",
+            "reference": null,
+            "destination": null,
+            "read": false,
+            "read_at": null,
+            "created_at": "2026-12-15T11:44:49.992132Z"
+          },
+          {
+            "id": "d17a8700-7841-4c7d-bb72-056e7e414f5a",
+            "type": "pocket_shortfall",
+            "title": "Money moved from your pockets",
+            "body": "We moved ₦9,000 from your pockets back to your balance to cover a balance correction.",
+            "reference": null,
+            "destination": null,
+            "read": false,
+            "read_at": null,
+            "created_at": "2026-12-15T11:44:49.954593Z"
+          },
+          {
+            "id": "97fb0de7-0f36-44f1-82ac-e3c0486f69e0",
+            "type": "pocket_lock_ready",
+            "title": "Your lock has ended",
+            "body": "The lock on your Rent pocket has ended. You can move the money back to your balance now.",
+            "reference": null,
+            "destination": null,
+            "read": false,
+            "read_at": null,
+            "created_at": "2026-12-15T11:44:49.841598Z"
+          },
+          {
+            "id": "0543f7b5-c2da-4e79-89a6-d4be751fa69b",
+            "type": "pocket_lock_ready",
+            "title": "Your pocket is ready",
+            "body": "The lock break on your Trip pocket is done. You can move the money back to your balance now.",
+            "reference": null,
+            "destination": null,
+            "read": false,
+            "read_at": null,
+            "created_at": "2026-12-15T11:44:49.774774Z"
+          }
+        ],
+        "unread_count": 4,
+        "next_cursor": null
+      },
+      "error": null,
+      "request_id": "d4af58958e16403c8f1c6b7036629d59"
+    }
+  },
+  "note": "Simulated: a forced debit (money Anchor already moved), run as a call to WalletService.debit(forced=anchor_mirror); the app cannot trigger one."
+}

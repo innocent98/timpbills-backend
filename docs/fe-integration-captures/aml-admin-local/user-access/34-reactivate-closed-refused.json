@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/users/ca32c9d0-9f08-4c75-b558-4950d52bab61/reactivate",
+    "body": {
+      "note": "Closed is final"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "f54687f28a4649b1b3f68355e86697a7",
+      "error": {
+        "code": "ACCESS_TRANSITION_NOT_ALLOWED",
+        "message": "Cannot reactivate a user who is closed.",
+        "details": {
+          "access_state": "closed"
+        }
+      }
+    }
+  }
+}

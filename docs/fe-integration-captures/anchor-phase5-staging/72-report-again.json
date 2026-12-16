@@ -1,0 +1,29 @@
+{
+  "user": "u2",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transactions/202612081537TMPI27d241YR13VN8JQS/report",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN"
+    },
+    "body": {
+      "reason": "other"
+    }
+  },
+  "response": {
+    "status": 409,
+    "elapsed_ms": 2495,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "REPORT_ALREADY_OPEN",
+        "message": "You have already reported this. We are looking into it.",
+        "details": null
+      },
+      "request_id": "23b379a72a404c2982abf685c5d24465"
+    }
+  }
+}

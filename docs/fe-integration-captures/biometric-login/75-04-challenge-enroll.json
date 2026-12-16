@@ -1,0 +1,27 @@
+{
+  "_note": "Captured live by scripts/capture_biometric_login.py. Tokens trimmed to 12 chars, phone/email/name/user id and PIN replaced by placeholders; key ids, device ids, nonces, signatures and public keys are PLACEHOLDER values that will not verify.",
+  "request": {
+    "method": "POST",
+    "path": "/auth/biometric/challenge",
+    "headers": {
+      "Content-Type": "application/json",
+      "Authorization": "Bearer eyJhbGciOiJI..."
+    },
+    "body": {
+      "purpose": "enroll",
+      "device_id": "PLACEHOLDER_device_id_2"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "nonce": "PLACEHOLDER_nonce_21",
+        "expires_in": 60
+      },
+      "error": null,
+      "request_id": "57f44d6ca7894240b36fed39874f7960"
+    }
+  }
+}

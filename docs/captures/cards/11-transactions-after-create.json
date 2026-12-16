@@ -1,0 +1,39 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor card client) by scripts/capture_cards.py. Not an Anchor sandbox or live capture. Tokens, PINs, signatures, seeded identity data, user ids and card ids are placeholders. The fee as it appears in the history.",
+  "request": {
+    "method": "GET",
+    "path": "/transactions?limit=2",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "reference": "202612101038TMP3476caJ63Q9JH1CN",
+            "type": "card_fee",
+            "status": "success",
+            "amount": "1000.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-10T09:38:36.180837Z",
+            "category": null,
+            "meta": {
+              "title": "Virtual card fee",
+              "card_id": "00000000-0000-0000-0000-c00000000001",
+              "paid_from": "anchor"
+            }
+          }
+        ],
+        "total": 1
+      },
+      "error": null,
+      "request_id": "bb0643c86a9e4b05b6c1dae2284c9f9c"
+    }
+  }
+}

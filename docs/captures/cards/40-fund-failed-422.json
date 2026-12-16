@@ -1,0 +1,29 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor card client) by scripts/capture_cards.py. Not an Anchor sandbox or live capture. Tokens, PINs, signatures, seeded identity data, user ids and card ids are placeholders. Fake hook: Anchor answers FAILED. Nothing left the balance.",
+  "request": {
+    "method": "POST",
+    "path": "/cards/00000000-0000-0000-0000-c00000000007/fund",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN",
+      "X-Pin-Token": "PLACEHOLDER-PIN-TOKEN",
+      "Idempotency-Key": "85b5cb0c-b301-4cb6-9454-cd906e413f8d",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "amount": "1000"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "CARD_FUNDING_FAILED",
+        "message": "We could not add money to your card. Nothing left your balance.",
+        "details": null
+      },
+      "request_id": "f5816d64a0ae4896b511b606c3bc9653"
+    }
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/pockets/b6ccefc7-5eed-48af-ac22-2a47acebb8dd/withdrawals",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.3.0+20",
+      "X-App-Platform": "ios",
+      "Idempotency-Key": "<new uuid>"
+    },
+    "body": {
+      "amount": "500"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "success": true,
+      "data": {
+        "pocket": {
+          "id": "b6ccefc7-5eed-48af-ac22-2a47acebb8dd",
+          "name": "New phone",
+          "colour": "pink",
+          "colour_hex": "#C11574",
+          "balance": "3000.00",
+          "target_amount": "3000.00",
+          "progress_percent": 100,
+          "left_to_save": "0.00",
+          "goal_reached": true,
+          "goal_reached_at": "2026-12-15T08:51:13.605926+00:00",
+          "status": "open",
+          "target_date": null,
+          "lock": {
+            "state": "none",
+            "until": null,
+            "break_requested_at": null,
+            "break_ready_at": null
+          },
+          "created_at": "2026-12-15T08:51:13.587807+00:00"
+        },
+        "moved": "500.00",
+        "available_balance": "500.00",
+        "transaction": {
+          "reference": "202612150951TMPK0161dbB510QFV78T",
+          "type": "pocket_withdrawal",
+          "status": "success",
+          "amount": "500.00",
+          "created_at": "2026-12-15T08:51:13.796489+00:00"
+        }
+      },
+      "error": null,
+      "request_id": "4c5b87356429497b8aaab3548b1e4e2c"
+    }
+  }
+}

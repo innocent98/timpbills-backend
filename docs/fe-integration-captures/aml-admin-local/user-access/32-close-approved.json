@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/approvals/0efd20de-64fc-4f21-8c58-b67e0d14951a/approve",
+    "body": {
+      "reason": "Balance is zero, confirmed"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "0efd20de-64fc-4f21-8c58-b67e0d14951a",
+        "action_type": "user.close",
+        "summary": {
+          "user_id": "ca32c9d0-9f08-4c75-b558-4950d52bab61",
+          "from_state": "active",
+          "to_state": "closed",
+          "reason_code": null,
+          "close_reason": "customer_request"
+        },
+        "redacted": false,
+        "status": "executed",
+        "reason": "Customer asked to close the account",
+        "requested_by": {
+          "id": "c1bf37f2-36b1-44ba-83c1-0cb361f1d22b",
+          "email": "boss@access.example.com",
+          "full_name": "Boss Capture"
+        },
+        "requested_at": "2026-12-09T20:44:52.842874+00:00",
+        "expires_at": "2026-12-10T20:44:52.842874+00:00",
+        "decided_by": {
+          "id": "1ebdd4b9-e7c2-401f-a0ed-9ac5649adcf3",
+          "email": "second@access.example.com",
+          "full_name": "Second Capture"
+        },
+        "decided_at": "2026-12-09T20:44:52.861863+00:00",
+        "decision_reason": "Balance is zero, confirmed",
+        "self_approved": false,
+        "executed_at": "2026-12-09T20:44:52.861863+00:00",
+        "you_can_approve": false,
+        "you_can_reject": false
+      },
+      "error": null,
+      "request_id": "b4de607905e34545afe56f4d64bffd88"
+    }
+  }
+}

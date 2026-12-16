@@ -1,0 +1,19 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/businesses/me"
+  },
+  "status": 403,
+  "response": {
+    "success": false,
+    "data": null,
+    "error": {
+      "code": "BUSINESS_NOT_ELIGIBLE",
+      "message": "Complete your identity verification to open a business profile.",
+      "details": {
+        "reason": "verification"
+      }
+    },
+    "request_id": "9c045341b2ac40debea7234509c6128b"
+  }
+}

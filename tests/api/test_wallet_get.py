@@ -73,7 +73,7 @@ async def test_get_wallet_returns_zero_balance_for_new_user(client):
     assert r.status_code == 200
     data = r.json()["data"]
     assert data["balance"] == "0.00"
-    assert data["balance_cap"] == "50000.00"
+    assert data["balance_cap"] == "200000.00"
 
 
 @pytest.mark.asyncio

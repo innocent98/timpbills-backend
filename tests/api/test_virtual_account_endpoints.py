@@ -164,3 +164,34 @@ async def test_list_banks(db_session, client):
     assert r.status_code == 200
     slugs = [b["slug"] for b in r.json()["data"]["banks"]]
     assert "test-bank" in slugs
+
+
+@pytest.mark.asyncio
+async def test_provision_409_when_wallet_on_anchor(db_session, client):
+    from decimal import Decimal
+
+    from app.db.models._enums import WalletProvider
+    from app.db.models.wallet import Wallet
+
+    _tokens, headers = await _seed_logged_in_user(client)
+    u = await _promote(db_session)
+    w = db_session.query(Wallet).filter(Wallet.user_id == u.id).first()
+    if w is None:
+        db_session.add(
+            Wallet(
+                user_id=u.id, balance=Decimal("0.00"), balance_cap=Decimal("300000.00"),
+                provider=WalletProvider.anchor,
+            )
+        )
+    else:
+        w.provider = WalletProvider.anchor
+    db_session.commit()
+    r = await client.post(
+        "/api/v1/wallet/virtual-account",
+        json={"bvn": "22222222222", "account_number": "0123456789", "bank_code": "035"},
+        headers=headers,
+    )
+    assert r.status_code == 409
+    err = r.json()["error"]
+    assert err["code"] == "WALLET_ON_ANCHOR"
+    assert "\u2014" not in err["message"] and "\u2013" not in err["message"]

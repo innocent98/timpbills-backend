@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/transfer-reports/c56dd7a9-9eb1-4f59-9cb2-e7f5623749ac/decision",
+    "headers": {
+      "X-CSRF-Token": "<csrf-token>"
+    },
+    "body": {
+      "resolution_code": "forced_reversal",
+      "note": "Recipient agreed on a call"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "RECALL_NOT_POSSIBLE",
+        "message": "This went to another bank. Raise it with the bank or our provider.",
+        "details": {
+          "reason": "external_bank"
+        }
+      },
+      "request_id": "490a71c20fda436191bbad519afa89f1"
+    }
+  }
+}

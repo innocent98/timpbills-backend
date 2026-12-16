@@ -8,10 +8,15 @@
    For OUTBOUND tx types (airtime/data/etc.) a refund is also issued;
    for wallet_funding we must NOT refund — the user was never debited.
 """
+import inspect
+import ipaddress
 import json
+from collections.abc import Awaitable, Callable
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi.responses import JSONResponse
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -21,34 +26,66 @@ from app.api.deps import (
     get_paystack_provider,
     get_wallet_service,
 )
+from app.core.config import settings
 from app.core.limiter import limiter
 from app.core.logger import log
 from app.db.models._enums import (
     TransactionStatus,
     TransactionType,
     VirtualAccountStatus,
+    WalletProvider,
 )
 from app.db.models.payment import Payment, PaymentStatus
 from app.db.models.transaction import Transaction
 from app.db.models.virtual_account import VirtualAccount
+from app.db.models.wallet import Wallet
 from app.db.models.webhook_event import WebhookEvent
+from app.integrations.anchor.signature import verify_anchor_signature
 from app.integrations.paystack.base import PaymentProvider
+from app.integrations.sogo.signature import verify_sogo_signature
+from app.integrations.termii.signature import verify_termii_signature
 from app.integrations.vtpass.client import translate_response as vtpass_translate
 from app.integrations.vtpass.schemas import BillDeliveryStatus
 from app.integrations.vtpass.signature import (
     WebhookSecretNotConfigured,
     verify_vtpass_secret,
 )
+from app.services.anchor_events import EVENT_HANDLERS as ANCHOR_KYC_HANDLERS
+from app.services.anchor_inbound_service import (
+    IGNORED_OUTCOMES,
+    InboundNotReady,
+    InboundOutcome,
+    InboundResult,
+    dispatch_money_received,
+)
+from app.services.anchor_money_service import AnchorMoneyService
 from app.services.bill_service import REFUNDABLE_ON_FAILURE, BillService
+from app.services.card_funding_guard import (
+    flag_card_funding_on_anchor,
+    is_card_funding_on_anchor,
+)
 from app.services.delivered_items import DELIVERABLE_SERVICES, extract_delivered_items
+from app.services.gift_card_service import (
+    SOGO_TX_TYPES,
+    GiftCardFinaliser,
+    find_sogo_tx,
+)
 from app.services.notification_service import (
     NotificationEvent,
     build_dva_context,
     build_wallet_funded_context,
 )
+from app.services.ops_alerts import OpsAlertKind, flag_tx_for_ops
+from app.services.refund_router import credit_refund_ex
+from app.services.sogo_bill_finaliser import SogoBillFinaliser
 from app.services.transaction_service import InvalidStateTransition, TransactionService
-from app.services.wallet_service import KycCapExceeded, OverCapPolicy, WalletService
-from app.utils.masking import scrub_vtpass_payload
+from app.services.wallet_service import (
+    KycCapExceeded,
+    OverCapPolicy,
+    WalletProviderChanged,
+    WalletService,
+)
+from app.utils.masking import scrub_anchor_payload, scrub_sogo_payload, scrub_vtpass_payload
 from app.utils.responses import success
 from app.workers.tasks.notification_tasks import dispatch_delay
 
@@ -188,6 +225,23 @@ async def paystack_webhook(
             va.dedicated_account_id = str(acct.get("id") or "") or None
             va.status = VirtualAccountStatus.active
             va.failure_reason = None
+            # A DVA activating for a wallet already held at Anchor will feed
+            # the mirror with money Anchor lacks. Landed money is still
+            # credited (never dropped); alarm so ops can deactivate it at
+            # Paystack (no deactivate client method exists yet).
+            anchor_wallet = (
+                db.query(Wallet.id)
+                .filter(
+                    Wallet.user_id == va.user_id,
+                    Wallet.provider == WalletProvider.anchor,
+                )
+                .first()
+            )
+            if anchor_wallet is not None:
+                log.error(
+                    "dva_on_anchor_wallet event=%s user_id=%s dedicated_account_id=%s",
+                    event_id, va.user_id, va.dedicated_account_id,
+                )
             notify_event = NotificationEvent.dva_ready
             notify_ctx = build_dva_context(
                 status="active",
@@ -258,6 +312,15 @@ async def paystack_webhook(
                 "paystack_fee": data.get("fees"),
             },
         )
+        # Phase 7 L11: a wallet already on Anchor gets the money by a Master to
+        # user book transfer; the mirror is credited only when Anchor confirms.
+        # The provider is read under the wallet row lock, which stays held (no
+        # commit in between) for the Paystack credit below.
+        if AnchorMoneyService(db, None, None).forward_dva_credit(tx):
+            we.processed = True
+            db.commit()
+            return success({"ok": True})
+
         # LOCK policy: landed money is never rejected. Over-cap credits in full
         # and locks outbound spend until the next KYC upgrade covers it.
         # idempotency_key=tx.reference records a uniquely-constrained marker in
@@ -335,9 +398,22 @@ async def paystack_webhook(
             payment.last4     = v.authorization.last4
             payment.bank_name = v.authorization.bank
         # Race guard: reconcile worker may have claimed this payment already.
-        if _claim_payment(db, payment.id, PaymentStatus.success):
+        if is_card_funding_on_anchor(db, tx):
+            # L2: card top up is off for Anchor wallets. Never credit the
+            # mirror; ops refund the card at Paystack.
+            if _claim_payment(db, payment.id, PaymentStatus.success):
+                flag_card_funding_on_anchor(db, tx, tx_svc, source="webhook")
+        elif _claim_payment(db, payment.id, PaymentStatus.success):
             try:
-                wallet_svc.credit(user_id=tx.user_id, amount=tx.amount)
+                wallet_svc.credit(
+                    user_id=tx.user_id,
+                    amount=tx.amount,
+                    expected_provider=WalletProvider.paystack,
+                )
+            except WalletProviderChanged:
+                # The wallet moved to Anchor between the check above and the
+                # row lock: same L2 path, never credit the mirror.
+                flag_card_funding_on_anchor(db, tx, tx_svc, source="webhook")
             except KycCapExceeded as exc:
                 # Don't leak partial state: roll back the claim and the
                 # WebhookEvent insert so Paystack can retry (or so an
@@ -351,38 +427,38 @@ async def paystack_webhook(
                     "code": "KYC_LIMIT_EXCEEDED",
                     "message": "Credit would exceed the user's KYC balance cap",
                 })
-            # Record Paystack's real fee for this funding (kobo) so finance
-            # can report Timpbills' absorbed card cost. The user is not
-            # charged this fee (card-fee absorption 2026-09-15); we credit
-            # tx.amount in full. Mirrors the DVA path's context.
-            tx_svc.transition(
-                tx,
-                to_status=TransactionStatus.success,
-                reason="paystack.webhook.charge.success",
-                context={"paystack_event_id": event_id, "paystack_fee": data.get("fees")},
-            )
-            # Notify: only wallet-funding lands a balance change the
-            # user cares about here. Outbound-tx charges don't come
-            # through this endpoint with a success status.
-            if tx.type == TransactionType.wallet_funding:
-                # Re-fetch wallet balance so the email shows the right
-                # number; commit above made the credit visible.
-                from app.db.models.user import User
-                from app.db.models.wallet import Wallet
-                wallet = db.query(Wallet).filter(Wallet.user_id == tx.user_id).first()
-                user = db.query(User).filter(User.id == tx.user_id).first()
-                if user is not None:
-                    dispatch_delay(
-                        user_id=str(tx.user_id),
-                        user_email=user.email,
-                        event=NotificationEvent.wallet_funded,
-                        context=build_wallet_funded_context(
-                            amount=tx.amount,
-                            balance=wallet.balance if wallet else tx.amount,
-                            reference=tx.reference,
-                            channel=(v.authorization.channel if v.authorization else None),
-                        ),
-                    )
+            else:
+                # Record Paystack's real fee for this funding (kobo) so finance
+                # can report Timpbills' absorbed card cost. The user is not
+                # charged this fee (card-fee absorption 2026-09-15); we credit
+                # tx.amount in full. Mirrors the DVA path's context.
+                tx_svc.transition(
+                    tx,
+                    to_status=TransactionStatus.success,
+                    reason="paystack.webhook.charge.success",
+                    context={"paystack_event_id": event_id, "paystack_fee": data.get("fees")},
+                )
+                # Notify: only wallet-funding lands a balance change the
+                # user cares about here. Outbound-tx charges don't come
+                # through this endpoint with a success status.
+                if tx.type == TransactionType.wallet_funding:
+                    # Re-fetch wallet balance so the email shows the right
+                    # number; commit above made the credit visible.
+                    from app.db.models.user import User
+                    wallet = db.query(Wallet).filter(Wallet.user_id == tx.user_id).first()
+                    user = db.query(User).filter(User.id == tx.user_id).first()
+                    if user is not None:
+                        dispatch_delay(
+                            user_id=str(tx.user_id),
+                            user_email=user.email,
+                            event=NotificationEvent.wallet_funded,
+                            context=build_wallet_funded_context(
+                                amount=tx.amount,
+                                balance=wallet.balance if wallet else tx.amount,
+                                reference=tx.reference,
+                                channel=(v.authorization.channel if v.authorization else None),
+                            ),
+                        )
     elif event_type in ("charge.failed", "transfer.failed"):
         if _claim_payment(db, payment.id, PaymentStatus.failed):
             tx_svc.transition(
@@ -395,44 +471,45 @@ async def paystack_webhook(
             # user (outbound services). A declined wallet-funding charge
             # never collected money, so there is nothing to refund.
             if tx.type in _REFUNDABLE_ON_FAILURE:
-                refund, was_created = tx_svc.create_refund(
-                    original_tx=tx,
-                    amount=tx.amount,
-                    reason=f"paystack.webhook.{event_type}",
-                )
-                # Idempotency guard — if reconcile already refunded this
-                # tx, was_created is False and we must NOT credit again.
-                # See S3C-P1.
-                if was_created:
-                    try:
-                        wallet_svc.credit(
-                            user_id=tx.user_id, amount=refund.amount,
-                        )
-                    except KycCapExceeded as exc:
-                        # The user's tier may have been lowered between
-                        # the original debit and this refund attempt. If
-                        # we let the exception bubble as 500, Paystack
-                        # retries, the WebhookEvent dedupe swallows the
-                        # retry, and the refund row stays orphaned
-                        # (rolled back together with the credit) — user
-                        # silently left without their money.
-                        # Instead: roll back, return 422 so Paystack
-                        # keeps retrying on its cadence until ops
-                        # raises the user's cap. See S3C-P4a.
-                        db.rollback()
-                        log.warning(
-                            "paystack webhook: refund credit would exceed "
-                            "KYC cap — user=%s ref=%s event=%s err=%s",
-                            tx.user_id, reference, event_id, exc,
-                        )
-                        raise HTTPException(status_code=422, detail={
-                            "code": "KYC_LIMIT_EXCEEDED",
-                            "message": (
-                                "Refund would exceed the user's KYC balance "
-                                "cap. Ops must raise the tier before the "
-                                "refund can land; Paystack will retry."
-                            ),
-                        })
+                # Routed by wallet provider (refund_router): an Anchor wallet
+                # gets a processing refund + staged book transfer, never a bare
+                # mirror credit. Idempotency guard — if reconcile already
+                # refunded this tx the refund row exists and nothing is
+                # credited again. See S3C-P1.
+                try:
+                    credit_refund_ex(
+                        db,
+                        original_tx=tx,
+                        amount=tx.amount,
+                        reason=f"paystack.webhook.{event_type}",
+                        tx_svc=tx_svc,
+                        wallet_svc=wallet_svc,
+                    )
+                except KycCapExceeded as exc:
+                    # The user's tier may have been lowered between
+                    # the original debit and this refund attempt. If
+                    # we let the exception bubble as 500, Paystack
+                    # retries, the WebhookEvent dedupe swallows the
+                    # retry, and the refund row stays orphaned
+                    # (rolled back together with the credit) — user
+                    # silently left without their money.
+                    # Instead: roll back, return 422 so Paystack
+                    # keeps retrying on its cadence until ops
+                    # raises the user's cap. See S3C-P4a.
+                    db.rollback()
+                    log.warning(
+                        "paystack webhook: refund credit would exceed "
+                        "KYC cap — user=%s ref=%s event=%s err=%s",
+                        tx.user_id, reference, event_id, exc,
+                    )
+                    raise HTTPException(status_code=422, detail={
+                        "code": "KYC_LIMIT_EXCEEDED",
+                        "message": (
+                            "Refund would exceed the user's KYC balance "
+                            "cap. Ops must raise the tier before the "
+                            "refund can land; Paystack will retry."
+                        ),
+                    })
 
     we.processed = True
     db.commit()
@@ -545,6 +622,17 @@ async def vtpass_webhook(
         db.commit()
         return success({"ok": True, "note": "unknown_reference"})
 
+    gift_probe = db.get(Transaction, payment.transaction_id)
+    if gift_probe is not None and gift_probe.type in SOGO_TX_TYPES:
+        # Sogo txs (gift card, betting, ePIN) share the wallet Payment row but belong to Sogo.
+        log.warning(
+            "vtpass webhook: ignoring sogo reference %s event=%s",
+            reference, vtpass_event_id,
+        )
+        we.processed = True
+        db.commit()
+        return success({"ok": True, "note": "unknown_reference"})
+
     # 5. Lock the tx row. This is the race guard — both the reconcile
     #    worker and the webhook can arrive concurrently; the second
     #    caller waits here, sees a terminal status, and skips.
@@ -552,6 +640,9 @@ async def vtpass_webhook(
         db.query(Transaction)
         .filter(Transaction.id == payment.transaction_id)
         .with_for_update()
+        # The gift-card probe above loaded this row unlocked: re-read it under
+        # the lock so a finalizer that committed while we waited is seen.
+        .execution_options(populate_existing=True)
         .one()
     )
     if tx.status in _TX_FINAL_STATES:
@@ -566,6 +657,10 @@ async def vtpass_webhook(
             log.error(
                 "vtpass webhook: delivered after tx finalized status=%s ref=%s event=%s",
                 tx.status.value, reference, vtpass_event_id,
+            )
+            flag_tx_for_ops(
+                db, tx, OpsAlertKind.delivered_after_finalized,
+                f"vtpass delivered while tx was {tx.status.value}",
             )
         we.processed = True
         db.commit()
@@ -641,4 +736,381 @@ async def vtpass_webhook(
 
     we.processed = True
     db.commit()
+    return success({"ok": True})
+
+
+# ─── Sogo webhook ────────────────────────────────────────────────────────
+
+@router.post("/termii", response_model=None)
+@limiter.limit("120/minute")
+async def termii_delivery_report(
+    request: Request,
+    x_termii_signature: str | None = Header(default=None, alias="X-Termii-Signature"),
+    db: Session = Depends(get_db),
+):
+    """Termii SMS delivery report: marks the matching notification_logs row.
+
+    Always 200 for an authentic report, matched or not (an unknown message id
+    is another product's traffic or a purged row; retries would not help).
+    """
+    secret = settings.TERMII_WEBHOOK_SECRET
+    if not secret:
+        log.error("termii webhook: server misconfigured: secret not set")
+        return JSONResponse(status_code=500, content={"error": "not_configured"})
+    raw_body = await request.body()
+    if not verify_termii_signature(raw_body, x_termii_signature, secret):
+        raise HTTPException(status_code=401, detail={
+            "code": "INVALID_SIGNATURE", "message": "Bad or missing X-Termii-Signature header",
+        })
+    try:
+        payload = json.loads(raw_body or b"{}")
+    except ValueError:
+        payload = None
+    message_id = payload.get("message_id") if isinstance(payload, dict) else None
+    status = payload.get("status") if isinstance(payload, dict) else None
+    if not message_id or not isinstance(status, str) or not status.strip():
+        return success({"ok": True, "matched": False})
+    from app.services.notification_log_service import NotificationLogService
+
+    matched = NotificationLogService(db=db).record_delivery_report(
+        message_id=str(message_id), raw_status=status,
+    )
+    return success({"ok": True, "matched": matched})
+
+
+_SOGO_EVENT_STATUS = {
+    "transaction.completed": "completed",
+    "transaction.failed": "failed",
+    "transaction.refunded": "refunded",
+    "transaction.cancelled": "cancelled",
+}
+
+
+@router.post("/sogo", response_model=None)
+@limiter.limit("60/minute")
+async def sogo_webhook(
+    request: Request,
+    x_sogo_signature_256: str | None = Header(default=None, alias="X-Sogo-Signature-256"),
+    db: Session = Depends(get_db),
+    bill_svc: BillService = Depends(get_bill_service),
+):
+    secret = settings.SOGO_WEBHOOK_SECRET
+    if not secret:
+        log.error("sogo webhook: server misconfigured: secret not set")
+        return JSONResponse(status_code=500, content={"error": "not_configured"})
+
+    # Signature is over the RAW bytes, before any JSON parsing.
+    raw_body = await request.body()
+    if not verify_sogo_signature(raw_body, x_sogo_signature_256, secret):
+        raise HTTPException(status_code=401, detail={
+            "code": "INVALID_SIGNATURE", "message": "Bad or missing X-Sogo-Signature-256 header",
+        })
+    try:
+        payload = json.loads(raw_body or b"{}")
+    except ValueError:
+        payload = None
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail={
+            "code": "MALFORMED_WEBHOOK", "message": "Body is not valid JSON",
+        })
+
+    event_type = str(payload.get("event") or "")
+    if event_type == "ping":
+        return success({"ok": True, "ping": True})
+    event_id = payload.get("id")
+    if not event_id:
+        raise HTTPException(status_code=400, detail={
+            "code": "MALFORMED_WEBHOOK", "message": "Missing event id",
+        })
+    data = payload.get("data")
+    data = data if isinstance(data, dict) else {}
+    # Bills events may nest the transaction one level down (OpenAPI shows both).
+    if isinstance(data.get("transaction"), dict) and not data.get("reference"):
+        data = data["transaction"]
+
+    # Namespaced: provider_event_id is globally unique across providers.
+    dedupe_id = f"sogo:{event_id}"
+    we = WebhookEvent(
+        provider="sogo",
+        provider_event_id=dedupe_id,
+        event_type=event_type,
+        raw=scrub_sogo_payload(payload),
+        processed=False,
+    )
+    db.add(we)
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        existing = db.execute(
+            select(WebhookEvent).where(
+                WebhookEvent.provider == "sogo",
+                WebhookEvent.provider_event_id == dedupe_id,
+            )
+        ).scalar_one_or_none()
+        if existing is None or existing.processed:
+            return success({"ok": True, "deduped": True})
+        # An earlier delivery committed the event (a transition commits) but
+        # never finished, e.g. a 422 on the refund credit. Reprocess it.
+        we = existing
+
+    found = find_sogo_tx(
+        db,
+        idempotency_key=data.get("idempotency_key"),
+        sogo_reference=data.get("reference"),
+    )
+    status = _SOGO_EVENT_STATUS.get(event_type)
+    if found is None or status is None:
+        note = "unknown_reference" if found is None else "ignored_event"
+        log.warning("sogo webhook: %s event=%s", note, event_id)
+        we.processed = True
+        db.commit()
+        return success({"ok": True, "note": note})
+
+    tx = db.execute(
+        select(Transaction)
+        .where(Transaction.id == found.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).scalar_one()
+    finaliser_cls = GiftCardFinaliser if tx.type is TransactionType.gift_card else SogoBillFinaliser
+    finaliser = finaliser_cls(
+        db=db, tx_service=bill_svc._tx, wallet=bill_svc._wallet, bill_service=bill_svc
+    )
+    try:
+        outcome = finaliser.apply_sogo_status(
+            tx, status, sogo_reference=data.get("reference"), source="webhook"
+        )
+    except InvalidStateTransition as exc:
+        # Drop anything staged (a refund + credit without its transition must
+        # never be committed alongside `processed`), then re-load the event.
+        db.rollback()
+        log.info("sogo webhook: race lost to concurrent finalizer event=%s: %s", event_id, exc)
+        outcome = "already_processed"
+        we = db.execute(
+            select(WebhookEvent).where(
+                WebhookEvent.provider == "sogo",
+                WebhookEvent.provider_event_id == dedupe_id,
+            )
+        ).scalar_one_or_none() or WebhookEvent(
+            provider="sogo",
+            provider_event_id=dedupe_id,
+            event_type=event_type,
+            raw=scrub_sogo_payload(payload),
+            processed=False,
+        )
+        db.add(we)
+    except KycCapExceeded as exc:
+        db.rollback()
+        log.warning(
+            "sogo webhook: refund credit would exceed KYC cap user=%s event=%s err=%s",
+            tx.user_id, event_id, exc,
+        )
+        raise HTTPException(status_code=422, detail={
+            "code": "KYC_LIMIT_EXCEEDED",
+            "message": (
+                "Refund would exceed the user's KYC balance cap. "
+                "Ops must raise the tier before the refund can land; Sogo will retry."
+            ),
+        })
+
+    we.processed = True
+    db.commit()
+    return success({"ok": True, "outcome": outcome})
+
+
+def _reject_json_constant(name: str):
+    raise ValueError(f"non-finite JSON constant {name}")
+
+
+def _malformed(message: str) -> HTTPException:
+    return HTTPException(status_code=400, detail={
+        "code": "MALFORMED_WEBHOOK", "message": message,
+    })
+
+
+def _safe_log_value(value: str) -> str:
+    """Attacker-influenced strings (event type) are logged escaped and bounded."""
+    return repr(value[:64])[:70]
+
+
+# Handlers keyed by Anchor event type. Each takes (db, payload) and may be sync
+# or async. A money handler stages its rows without committing and returns an
+# InboundResult; the dispatcher commits once (staged rows + ``processed``).
+AnchorHandler = Callable[[Session, dict], None | Awaitable[InboundResult | None]]
+ANCHOR_EVENT_HANDLERS: dict[str, AnchorHandler] = dict(ANCHOR_KYC_HANDLERS)
+
+# The attempt that reaches this count logs the exhausted ERROR; the replay
+# sweep stops selecting the row (attempts < this).
+ANCHOR_MAX_ATTEMPTS = 10
+
+
+def _record_anchor_failure(db: Session, event_row_id, event_type: str, reason: str) -> None:
+    """Bookkeeping after a failed attempt, on a clean session. Never raises."""
+    try:
+        db.rollback()
+        # Atomic increment in SQL with RETURNING: concurrent failures cannot
+        # lose an update, and each run sees its own post-increment value, so
+        # exactly the run that reaches the cap logs the ERROR.
+        new_attempts = db.execute(
+            update(WebhookEvent)
+            .where(WebhookEvent.id == event_row_id)
+            .values(attempts=WebhookEvent.attempts + 1, last_error=reason[:120])
+            .returning(WebhookEvent.attempts)
+        ).scalar_one_or_none()
+        db.commit()
+        if new_attempts == ANCHOR_MAX_ATTEMPTS:
+            log.error(
+                "anchor_event_replay_exhausted event_id=%s type=%s",
+                event_row_id, _safe_log_value(event_type),
+            )
+    except Exception:
+        db.rollback()
+        log.exception("anchor webhook: failure bookkeeping failed type=%s", _safe_log_value(event_type))
+
+
+async def _anchor_dispatch(db: Session, we: WebhookEvent, event_type: str, payload: dict) -> None:
+    """Run the registered handler (if any) after the event row is committed.
+
+    ``processed`` becomes True only when a handler ran successfully, in the
+    same commit as the rows the handler staged. Types with no handler stay
+    ``processed=False``. On failure: rollback, ``attempts += 1``, ``last_error``
+    set to the outcome or exception class name (never a body), still 200.
+
+    A failed or not-ready money event stays ``processed=False`` so that a
+    redelivery is reprocessed (never answered "deduped") and the replay sweep
+    (``replay_anchor_events``) retries it. The business layer is idempotent on
+    its own (Payment.provider_reference and the wallet credit key), never
+    relying on webhook dedupe alone.
+    """
+    handler = ANCHOR_EVENT_HANDLERS.get(event_type)
+    if handler is None:
+        return
+    event_row_id = we.id
+    try:
+        result = handler(db, payload)
+        if inspect.isawaitable(result):
+            result = await result
+        we.processed = True
+        if isinstance(result, InboundResult) and result.outcome in IGNORED_OUTCOMES:
+            we.last_error = f"ignored:{result.outcome.value}"
+        db.commit()
+    except Exception as exc:
+        # Never turn a handler failure into a non-200 once the row is
+        # committed. Log the type only, never the body.
+        log.warning(
+            "anchor webhook: handler failed type=%s err=%s",
+            _safe_log_value(event_type), type(exc).__name__,
+        )
+        reason = exc.outcome.value if isinstance(exc, InboundNotReady) else type(exc).__name__
+        _record_anchor_failure(db, event_row_id, event_type, reason)
+        return
+    if isinstance(result, InboundResult) and result.outcome is InboundOutcome.credited:
+        dispatch_money_received(result)
+
+
+def _client_ip(request: Request) -> str | None:
+    host = request.client.host if request.client else None
+    if not host:
+        return None
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return None
+    # ::ffff:18.133.55.102 is the same peer as 18.133.55.102.
+    if isinstance(ip, ipaddress.IPv6Address):
+        ip = ip.ipv4_mapped or ip
+    return str(ip)
+
+
+@router.post("/anchor", response_model=None)
+# 600/minute, not 60: the source is already IP-allow-listed and signed, and a
+# throttled money webhook just delays credits until the replay sweep.
+@limiter.limit("600/minute")
+async def anchor_webhook(
+    request: Request,
+    x_anchor_signature: str | None = Header(default=None, alias="x-anchor-signature"),
+    db: Session = Depends(get_db),
+):
+    # Source allow-list first: before the body is read or anything is written.
+    # request.client.host is gunicorn/uvicorn's trusted-proxy resolution
+    # (app/core/gunicorn_worker.py), so a forged X-Forwarded-For does not count.
+    client_ip = _client_ip(request)
+    if client_ip is None or client_ip not in settings.anchor_webhook_allowed_ips():
+        log.warning("anchor webhook: source not allowed ip=%s", client_ip)
+        raise HTTPException(status_code=403, detail={
+            "code": "FORBIDDEN_SOURCE", "message": "Source address not allowed",
+        })
+
+    secret = settings.ANCHOR_WEBHOOK_SECRET
+    if not secret:
+        log.error("anchor webhook: server misconfigured: secret not set")
+        return JSONResponse(status_code=500, content={"error": "not_configured"})
+
+    # Signature is over the RAW bytes, before any JSON parsing or DB access.
+    raw_body = await request.body()
+    form = verify_anchor_signature(raw_body, x_anchor_signature, secret)
+    if form is None:
+        raise HTTPException(status_code=401, detail={
+            "code": "INVALID_SIGNATURE", "message": "Bad or missing x-anchor-signature header",
+        })
+    try:
+        payload = json.loads(raw_body, parse_constant=_reject_json_constant)
+    except (ValueError, RecursionError):
+        payload = None
+    if not isinstance(payload, dict):
+        raise _malformed("Body is not a JSON object")
+
+    # Anchor sends both bare ({"id","type",...}) and wrapped ({"data":{...}}).
+    data = payload.get("data")
+    data = data if isinstance(data, dict) else {}
+    event_id = payload.get("id") or data.get("id")
+    raw_type = payload.get("type") or data.get("type")
+    event_type = raw_type if isinstance(raw_type, str) else ""
+    valid_id = isinstance(event_id, int) and not isinstance(event_id, bool) or (
+        isinstance(event_id, str) and event_id.strip() != ""
+    )
+    if not valid_id:
+        raise _malformed("Missing or invalid event id")
+
+    try:
+        scrubbed = scrub_anchor_payload(payload)
+    except RecursionError:
+        raise _malformed("Body is too deeply nested") from None
+
+    log.info(
+        "anchor webhook: signature form=%s type=%s", form, _safe_log_value(event_type)
+    )
+
+    we = WebhookEvent(
+        provider="anchor",
+        provider_event_id=f"anchor:{event_id}",
+        event_type=event_type,
+        raw=scrubbed,
+        processed=False,
+    )
+    db.add(we)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing = db.execute(
+            select(WebhookEvent).where(
+                WebhookEvent.provider == "anchor",
+                WebhookEvent.provider_event_id == f"anchor:{event_id}",
+            )
+        ).scalar_one_or_none()
+        if existing is None:
+            # Insert collided but no row is visible: never answer "deduped"
+            # without a row. 500 makes Anchor retry the delivery.
+            log.error("anchor webhook: duplicate event without a stored row id=%s", event_id)
+            return JSONResponse(status_code=500, content={"error": "event_not_stored"})
+        if existing.processed:
+            return success({"ok": True, "deduped": True})
+        # Stored but never processed (handler failed or Anchor was behind):
+        # reprocess, as the Sogo route does. "deduped" only once it succeeded.
+        await _anchor_dispatch(db, existing, event_type, payload)
+        return success({"ok": True})
+
+    await _anchor_dispatch(db, we, event_type, payload)
     return success({"ok": True})

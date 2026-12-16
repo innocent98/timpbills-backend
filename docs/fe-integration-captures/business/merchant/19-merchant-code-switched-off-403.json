@@ -1,0 +1,21 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/transfers/scan/merchant-code",
+    "headers": {
+      "Authorization": "<placeholder>"
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "QR_BUSINESS_UNAVAILABLE",
+        "message": "Business QR is not available yet.",
+        "details": null
+      }
+    }
+  }
+}

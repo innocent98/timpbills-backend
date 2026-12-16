@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/approvals/mine",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "id": "27726288-6bdf-46f1-806a-63b4186eeb4d",
+            "action_type": "setting.change",
+            "summary": {
+              "setting": "refund_approval_threshold",
+              "new_value": "60000.00"
+            },
+            "status": "pending",
+            "reason": "Volume grew, raise the review line",
+            "requested_by": {
+              "id": "52d1f421-a534-44ab-83a6-dc1c6bb4bd8b",
+              "email": "finance@approvals.example.com",
+              "full_name": "Finance Capture"
+            },
+            "requested_at": "2026-12-09T18:33:26.445269+00:00",
+            "expires_at": "2026-12-10T18:33:26.445269+00:00",
+            "decided_by": null,
+            "decided_at": null,
+            "decision_reason": null,
+            "self_approved": false,
+            "executed_at": null,
+            "you_can_approve": false,
+            "you_can_reject": true
+          }
+        ],
+        "total": 1,
+        "limit": 50,
+        "offset": 0
+      },
+      "error": null,
+      "request_id": "0cda90d4cd774dbd81e2fe54172d8de8"
+    }
+  }
+}

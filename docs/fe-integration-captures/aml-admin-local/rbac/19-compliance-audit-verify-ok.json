@@ -1,0 +1,20 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/audit-log/verify",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "ok": true,
+        "first_break_id": null,
+        "checked": 227
+      },
+      "error": null,
+      "request_id": "424c28a64ef74be8b67467204e790f16"
+    }
+  }
+}

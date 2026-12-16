@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/holds/HLD0564ACB9EF26A738/release",
+    "headers": {
+      "X-CSRF-Token": "<csrf-token>"
+    },
+    "body": {
+      "reason": "late"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "HOLD_NOT_PENDING",
+        "message": "This hold has already been decided.",
+        "details": {
+          "status": "blocked"
+        }
+      },
+      "request_id": "57209543d5bf4e2fa7bf935c91c3a07b"
+    }
+  }
+}

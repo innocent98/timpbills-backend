@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/holds",
+    "headers": {
+      "X-CSRF-Token": "<csrf-token>"
+    },
+    "body": {
+      "user_id": "97c274f1-435f-411b-a09e-a32e04b06988",
+      "reason_code": "fraud_suspected"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "REVIEW_ALREADY_ACTIVE",
+        "message": "This user's payments are already held for review. End that first.",
+        "details": {
+          "review_id": "07b3078f-8880-4d55-a693-48db10d5f798"
+        }
+      },
+      "request_id": "e86f308c48304ddeb9a3e83375694721"
+    }
+  }
+}

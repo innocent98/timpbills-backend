@@ -1,0 +1,34 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/transactions?counterparty=0123456789",
+    "headers": null,
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "reference": "202612100912TMPBa89d49PBET61TKSA",
+            "type": "bank_transfer",
+            "status": "pending",
+            "amount": "25000.00",
+            "customer_name": "Ada Demo",
+            "created_at": "2026-12-10T08:12:00.963707+00:00",
+            "direction": "out",
+            "counterparty_name": "CHI DEMO",
+            "counterparty_mask": "******6789"
+          }
+        ],
+        "total": 1,
+        "limit": 20,
+        "offset": 0
+      },
+      "error": null,
+      "request_id": "7355ad4d1bb9457fb00a16cf7f47219c"
+    }
+  }
+}

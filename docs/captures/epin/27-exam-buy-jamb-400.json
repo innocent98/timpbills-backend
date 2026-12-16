@@ -1,0 +1,32 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Sogo client) by scripts/capture_epin.py. Not a Sogo sandbox or live capture. Tokens, PINs, signatures, pack images and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "POST",
+    "path": "/bills/epin",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN",
+      "X-Pin-Token": "PLACEHOLDER-PIN-TOKEN",
+      "Idempotency-Key": "capture-ep-0009",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "tab": "exam",
+      "item_id": "jamb:utme-mock",
+      "quantity": 1,
+      "expected_amount": "7700"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "UNKNOWN_EDUCATION_PRODUCT",
+        "message": "Unknown exam product",
+        "details": null
+      },
+      "request_id": "a38c685f913143c0a12484b986c1f456"
+    }
+  }
+}

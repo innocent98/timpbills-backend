@@ -1,0 +1,26 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_identity_lock.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "PATCH",
+    "path": "/auth/me",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": {
+      "date_of_birth": "1991-02-03"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "DATE_OF_BIRTH_LOCKED",
+        "message": "Your date of birth cannot be changed after verification. Contact support.",
+        "details": null
+      },
+      "request_id": "58d72ac2822e43c4814cd84526a847de"
+    }
+  }
+}

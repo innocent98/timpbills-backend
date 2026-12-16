@@ -1,0 +1,20 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE providers) by scripts/capture_service_logos.py. Not a staging or live capture. No auth needed.",
+  "request": {
+    "method": "GET",
+    "path": "/static/betting-logos/sportybet.png?v=fb501ffa4c",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "image/png",
+      "content-length": "1408",
+      "cache-control": "public, max-age=86400",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+    },
+    "body": "<binary, 1408 bytes>"
+  }
+}

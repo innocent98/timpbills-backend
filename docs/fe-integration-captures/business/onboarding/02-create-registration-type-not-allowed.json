@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/businesses",
+    "json": {
+      "legal_name": "Placeholder Traders Ltd",
+      "registration_type": "Gov",
+      "registration_number": "RC1234567",
+      "date_of_registration": "2020-01-15",
+      "industry": "commerce_physical_goods",
+      "description": "Sells household goods in Ikeja",
+      "email_general": "hello@placeholder.example",
+      "email_support": "help@placeholder.example",
+      "email_dispute": "disputes@placeholder.example",
+      "phone": "08000000000",
+      "registered_address": {
+        "address_line1": "1 Placeholder Road",
+        "city": "Ikeja",
+        "state": "Lagos"
+      },
+      "operating_address": {
+        "address_line1": "1 Placeholder Road",
+        "city": "Ikeja",
+        "state": "Lagos"
+      },
+      "expected_monthly_volume": "1m_to_10m"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "REGISTRATION_TYPE_NOT_ALLOWED",
+        "message": "We cannot open a profile for this kind of business yet.",
+        "details": {
+          "allowed": [
+            "Business_Name",
+            "Private_Incorporated"
+          ]
+        }
+      }
+    }
+  }
+}

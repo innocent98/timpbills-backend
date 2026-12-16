@@ -1,0 +1,35 @@
+{
+  "step": "kyc-start-bvn-missing-gender-address",
+  "captured_at": "2026-12-02T20:12:23Z",
+  "elapsed_s": 1.2,
+  "request": {
+    "method": "POST",
+    "url": "https://staging-api.timpbills.com/api/v1/kyc/verify/start",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER_ACCESS_TOKEN"
+    },
+    "body": {
+      "verification_type": "bvn",
+      "id_number": "PLACEHOLDER_11_DIGITS",
+      "date_of_birth": "1990-01-15"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "PROFILE_INCOMPLETE",
+        "message": "Some details are missing before we can verify your BVN",
+        "details": {
+          "fields": [
+            "gender",
+            "address"
+          ]
+        }
+      },
+      "request_id": "17b9c5ac846945039e90280f207d0dd0"
+    }
+  }
+}

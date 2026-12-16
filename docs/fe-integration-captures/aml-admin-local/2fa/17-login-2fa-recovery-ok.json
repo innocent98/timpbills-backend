@@ -1,0 +1,29 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/login/2fa",
+    "body": {
+      "challenge_token": "<challenge-token>",
+      "recovery_code": "<recovery-code>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "status": "ok",
+        "admin": {
+          "id": "a3282409-2979-4aef-b955-3b99e33c1d46",
+          "email": "boss@twofa.example.com",
+          "full_name": "Capture Admin",
+          "role": "superadmin"
+        },
+        "csrf_token": "<csrf-token>",
+        "recovery_codes_remaining": 9
+      },
+      "error": null,
+      "request_id": "48b5112b987c42c9a5674bfc4e599ed9"
+    }
+  }
+}

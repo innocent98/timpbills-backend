@@ -1,0 +1,12 @@
+Money sent
+
+You sent ₦{{ amount }} to {{ recipient_name }}.
+Your new balance is ₦{{ balance }}.
+{% if narration %}
+Note: {{ narration }}
+{% endif %}
+Reference: {{ reference }}
+
+Need help? Reply to this email.
+
+Timpbills

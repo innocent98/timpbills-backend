@@ -1,0 +1,29 @@
+{
+  "note": "Retried again within the 60 s resend cooldown: 201, no new code (email_otp_sent=false).",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/auth/register",
+    "body": {
+      "phone": "08000000777",
+      "email": "sendfail.user@example.com",
+      "full_name": "Placeholder Alpha",
+      "password": "<redacted placeholder password>"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "success": true,
+      "data": {
+        "user_id": "851fb0c5-f2b0-4b36-8f2d-cc16f2f61ece",
+        "email": "sendfail.user@example.com",
+        "phone": "+2348000000777",
+        "referred_by": false,
+        "next_action": "verify_email_and_phone",
+        "email_otp_sent": false
+      },
+      "error": null,
+      "request_id": "2b2fa6c05bd441c2b3e9fb1b1383b40f"
+    }
+  }
+}

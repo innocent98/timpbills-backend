@@ -1,0 +1,33 @@
+{
+  "step": "06-p2p-lookup-u3-403",
+  "user": "test user 3",
+  "note": "sender on a frozen Paystack wallet",
+  "elapsed_s": 0.54,
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transfers/p2p/lookup",
+    "headers": {
+      "X-App-Version": "1.2.8+11",
+      "X-App-Platform": "ios",
+      "Content-Type": "application/json",
+      "Authorization": "PLACEHOLDER_TOKEN"
+    },
+    "body": {
+      "type": "phone",
+      "value": "PLACEHOLDER_PHONE_U2"
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "BVN_REQUIRED",
+        "message": "Verify your BVN to use your balance. Your money is safe.",
+        "details": null
+      },
+      "request_id": "fd7801f0cd4a42b3bbd9499ef978efb1"
+    }
+  }
+}

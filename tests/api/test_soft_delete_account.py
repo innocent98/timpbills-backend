@@ -325,6 +325,44 @@ async def test_delete_me_blocked_when_wallet_not_empty(client, db_session):
     assert user.deleted_at is None
 
 
+@pytest.mark.asyncio
+async def test_delete_me_with_a_locked_pocket_names_it(client, db_session, monkeypatch):
+    """Pocket gaps (2026-12-15): money in a locked pocket is refused with the
+    pocket's name and what to do, not just "withdraw your balance"."""
+    import uuid
+    from datetime import UTC, datetime, timedelta
+    from decimal import Decimal
+
+    from app.core.config import settings
+    from app.db.models.savings_pocket import SavingsPocket
+    from app.db.models.wallet import Wallet
+
+    monkeypatch.setattr(settings, "POCKETS_ENABLED", True)
+    headers, _, user_id = await _seed_user(
+        client, email="sd10@test.co", phone="+2348077777710"
+    )
+    db_session.add(
+        Wallet(id=uuid.uuid4(), user_id=uuid.UUID(user_id), balance=Decimal("500.00"))
+    )
+    db_session.add(
+        SavingsPocket(
+            user_id=uuid.UUID(user_id),
+            name="Rent",
+            target_amount=Decimal("10000"),
+            colour="green",
+            balance=Decimal("500.00"),
+            lock_until=(datetime.now(UTC) + timedelta(days=30)).date(),
+        )
+    )
+    db_session.commit()
+
+    r = await client.delete("/api/v1/users/me", headers=headers)
+    assert r.status_code == 409, r.text
+    err = r.json()["error"]
+    assert err["code"] == "POCKET_LOCKED_NOT_EMPTY"
+    assert err["message"].startswith("Your Rent pocket is locked until ")
+
+
 # ---------------------------------------------------------------------------
 # Auth required
 # ---------------------------------------------------------------------------

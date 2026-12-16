@@ -308,3 +308,258 @@ async def test_admin_refund_rejects_short_reason(admin_ctx, login_admin):
         headers={"X-CSRF-Token": csrf},
     )
     assert r.status_code == 422
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [TransactionStatus.pending, TransactionStatus.processing])
+async def test_admin_refund_rejects_in_flight_gift_card(admin_ctx, login_admin, status):
+    """I1: Sogo may still deliver; refund only after it reports failed."""
+    client, db, _redis = admin_ctx
+    csrf = await login_admin()
+    target = _seed_target_user(db, email="gc-target@e.co")
+    tx = _seed_failed_bill_tx(db, target.id)
+    tx.type = TransactionType.gift_card
+    tx.status = status
+    db.commit()
+
+    r = await client.post(
+        f"/api/v1/admin/refunds/{tx.reference}/trigger",
+        json={"reason": "Customer reported never received card"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert r.status_code == 409, r.text
+    assert r.json()["error"]["code"] == "GIFT_CARD_IN_FLIGHT"
+    assert db.query(Transaction).filter_by(type=TransactionType.refund).count() == 0
+    wallet = db.query(Wallet).filter(Wallet.user_id == target.id).one()
+    assert wallet.balance == Decimal("0.00")
+
+
+# ── 6. Anchor wallets ───────────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_admin_manual_refund_anchor_wallet_stages(admin_ctx, login_admin, monkeypatch):
+    """An Anchor wallet is never credited by the endpoint: a processing refund
+    and a staged Master -> user transfer commit together; the original waits in
+    ``refund_pending`` and walks to ``refunded`` when Anchor confirms."""
+    from fakeredis.aioredis import FakeRedis
+
+    from app.core.config import settings
+    from app.db.models._enums import BookPurpose, BookStatus, WalletProvider
+    from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
+    from app.db.models.anchor_book_transfer import AnchorBookTransfer
+    from app.integrations.anchor.fake import FakeAnchorClient
+    from app.services.anchor_money_service import AnchorMoneyService, SettleOutcome
+    from app.workers.tasks import anchor_tasks
+
+    enq: list[str] = []
+    seen_at_enqueue: list[str] = []
+    client, db, _redis = admin_ctx
+
+    def _delay(rid: str) -> None:
+        # Runs in the after_commit hook: a worker could settle right now. The
+        # original must already be refund_pending in THAT commit.
+        from sqlalchemy.orm import sessionmaker
+
+        enq.append(rid)
+        with sessionmaker(bind=db.get_bind())() as other:  # what a worker would see
+            status = (
+                other.query(Transaction.status)
+                .filter(Transaction.type == TransactionType.airtime)
+                .scalar()
+            )
+            seen_at_enqueue.append(status.value)
+
+    monkeypatch.setattr(anchor_tasks.send_anchor_book_transfer, "delay", _delay)
+    monkeypatch.setattr(settings, "ANCHOR_ENABLED", True)
+    csrf = await login_admin()
+    target = _seed_target_user(db)
+    tx = _seed_failed_bill_tx(db, target.id, amount=Decimal("1500.00"))
+    w = db.query(Wallet).filter(Wallet.user_id == target.id).one()
+    w.provider = WalletProvider.anchor
+    db.add(
+        AnchorAccount(
+            user_id=target.id,
+            status=AnchorAccountStatus.active,
+            deposit_account_id="dep-adm-0001",
+            account_number="5500000010",
+        )
+    )
+    db.commit()
+
+    r = await client.post(
+        f"/api/v1/admin/refunds/{tx.reference}/trigger",
+        json={"reason": "Customer reported never received airtime"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()["data"]
+    assert body["was_created"] is True
+    assert body["transaction_status"] == "refund_pending"
+    assert body["refund_amount"] == "1500.00"
+
+    db.expire_all()
+    assert db.query(Wallet).filter(Wallet.user_id == target.id).one().balance == Decimal("0.00")
+    refund = db.query(Transaction).filter_by(user_id=target.id, type=TransactionType.refund).one()
+    assert refund.status is TransactionStatus.processing
+    row = db.query(AnchorBookTransfer).one()
+    assert row.transaction_id == refund.id
+    assert row.purpose is BookPurpose.refund and row.status is BookStatus.queued
+    assert row.amount_kobo == 150_000
+    assert enq == [str(row.id)]
+    assert seen_at_enqueue == ["refund_pending"]  # one commit: refund + outbox + walk
+
+    # re-trigger: no second refund, no second outbox row
+    r2 = await client.post(
+        f"/api/v1/admin/refunds/{tx.reference}/trigger",
+        json={"reason": "Customer reported never received airtime"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert r2.status_code == 200 and r2.json()["data"]["was_created"] is False
+    assert db.query(AnchorBookTransfer).count() == 1
+
+    fake = FakeAnchorClient()
+    fake.add_org_account("master-adm", "MASTER")
+    fake.set_balance("master-adm", 10_000_000)
+    money = AnchorMoneyService(db, fake, FakeRedis(decode_responses=True))
+    assert await money.settle(row.id) is SettleOutcome.completed
+    db.expire_all()
+    assert db.query(Wallet).filter(Wallet.user_id == target.id).one().balance == Decimal(
+        "1500.00"
+    )
+    assert db.get(Transaction, refund.id).status is TransactionStatus.success
+    assert db.get(Transaction, tx.id).status is TransactionStatus.refunded
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "tx_type", [TransactionType.bank_transfer, TransactionType.transfer_fee, TransactionType.levy]
+)
+async def test_admin_refund_refuses_bank_transfer_types(admin_ctx, login_admin, tx_type):
+    """Bank transfers, their fees and stamp duty are refunded only from
+    Anchor's outcome (settle_nip, sweeps); a manual refund would stack."""
+    client, db, _redis = admin_ctx
+    csrf = await login_admin()
+    target = _seed_target_user(db)
+    tx = Transaction(
+        user_id=target.id,
+        reference=new_transaction_reference(user_id=str(target.id), prefix="TMPB"),
+        type=tx_type,
+        status=TransactionStatus.processing,
+        amount=Decimal("100.00"),
+        fee=Decimal("0.00"),
+        meta={},
+    )
+    db.add(tx)
+    db.commit()
+    r = await client.post(
+        f"/api/v1/admin/refunds/{tx.reference}/trigger",
+        json={"reason": "ops tried a manual refund"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert r.status_code == 409
+    assert r.json()["error"]["code"] == "SETTLED_BY_ANCHOR"
+    db.expire_all()
+    assert db.query(Transaction).filter_by(type=TransactionType.refund).count() == 0
+
+
+# ── 7. AML plan Task 0: P2P and non-failed guards ───────────────────────
+
+
+async def _post_refund(client, csrf, reference, **body):
+    body.setdefault("reason", "Customer says it never arrived, checked")
+    return await client.post(
+        f"/api/v1/admin/refunds/{reference}/trigger",
+        json=body,
+        headers={"X-CSRF-Token": csrf},
+    )
+
+
+def _seed_tx_of(db, target, *, tx_type, status):
+    tx = _seed_failed_bill_tx(db, target.id)
+    tx.type = tx_type
+    tx.status = status
+    db.commit()
+    return tx
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tx_type", [TransactionType.p2p_sent, TransactionType.p2p_received])
+@pytest.mark.parametrize("status", [TransactionStatus.failed, TransactionStatus.success])
+async def test_refund_p2p_rejected(admin_ctx, login_admin, tx_type, status):
+    """P2P moves money between two wallets; a manual refund would mint
+    money. Rejected for every status, even with the override flag."""
+    client, db, _redis = admin_ctx
+    csrf = await login_admin()
+    target = _seed_target_user(db)
+    tx = _seed_tx_of(db, target, tx_type=tx_type, status=status)
+
+    r = await _post_refund(
+        client, csrf, tx.reference,
+        allow_non_failed=True, reason="Operator override attempt on a transfer",
+    )
+    assert r.status_code == 409, r.text
+    assert r.json()["error"]["code"] == "USE_RECALL_FLOW"
+    db.expire_all()
+    assert db.query(Transaction).filter_by(type=TransactionType.refund).count() == 0
+    assert db.query(Wallet).filter(Wallet.user_id == target.id).one().balance == Decimal("0.00")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "status", [TransactionStatus.success, TransactionStatus.pending, TransactionStatus.processing]
+)
+async def test_refund_success_tx_requires_flag(admin_ctx, login_admin, status):
+    client, db, _redis = admin_ctx
+    csrf = await login_admin()
+    target = _seed_target_user(db)
+    tx = _seed_tx_of(db, target, tx_type=TransactionType.airtime, status=status)
+
+    r = await _post_refund(client, csrf, tx.reference)
+    assert r.status_code == 409, r.text
+    assert r.json()["error"]["code"] == "TRANSACTION_NOT_FAILED"
+    db.expire_all()
+    assert db.query(Transaction).filter_by(type=TransactionType.refund).count() == 0
+    assert db.query(Wallet).filter(Wallet.user_id == target.id).one().balance == Decimal("0.00")
+
+
+@pytest.mark.asyncio
+async def test_refund_non_failed_flag_needs_long_reason(admin_ctx, login_admin):
+    client, db, _redis = admin_ctx
+    csrf = await login_admin()
+    target = _seed_target_user(db)
+    tx = _seed_tx_of(db, target, tx_type=TransactionType.airtime, status=TransactionStatus.success)
+
+    r = await _post_refund(client, csrf, tx.reference, allow_non_failed=True, reason="too short")
+    assert r.status_code == 422, r.text
+    assert r.json()["error"]["code"] == "REASON_TOO_SHORT"
+    db.expire_all()
+    assert db.query(Transaction).filter_by(type=TransactionType.refund).count() == 0
+
+
+@pytest.mark.asyncio
+async def test_refund_non_failed_with_flag_and_long_reason_works(admin_ctx, login_admin):
+    client, db, _redis = admin_ctx
+    csrf = await login_admin()
+    target = _seed_target_user(db)
+    tx = _seed_tx_of(db, target, tx_type=TransactionType.airtime, status=TransactionStatus.success)
+
+    r = await _post_refund(
+        client, csrf, tx.reference,
+        allow_non_failed=True,
+        reason="Provider confirmed token was never delivered, ticket 4411",
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["data"]["was_created"] is True
+
+
+@pytest.mark.asyncio
+async def test_refund_failed_tx_still_works(admin_ctx, login_admin):
+    client, db, _redis = admin_ctx
+    csrf = await login_admin()
+    target = _seed_target_user(db)
+    tx = _seed_failed_bill_tx(db, target.id)
+
+    r = await _post_refund(client, csrf, tx.reference)
+    assert r.status_code == 200, r.text
+    assert r.json()["data"]["transaction_status"] == "refunded"

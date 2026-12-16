@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/api/v1/admin/settings/EARN_TASK_FIRST_TRANSFER_ENABLED",
+    "body": {
+      "value": false,
+      "reason": "capture"
+    }
+  },
+  "response": {
+    "status": 202,
+    "body": {
+      "success": true,
+      "data": {
+        "approval_required": true,
+        "approval": {
+          "id": "a4b82746-898f-4860-8536-ddfa4e28b044",
+          "action_type": "setting.change",
+          "summary": {
+            "setting": "EARN_TASK_FIRST_TRANSFER_ENABLED",
+            "new_value": "false"
+          },
+          "redacted": false,
+          "status": "pending",
+          "reason": "capture",
+          "requested_by": {
+            "id": "f4cbff7a-2aa4-4224-aea5-d8bf9be5030e",
+            "email": "maker@rewards.example.com",
+            "full_name": "Rewards Capture"
+          },
+          "requested_at": "2026-12-14T16:05:12.726679+00:00",
+          "expires_at": "2026-12-15T16:05:12.726679+00:00",
+          "decided_by": null,
+          "decided_at": null,
+          "decision_reason": null,
+          "self_approved": false,
+          "executed_at": null,
+          "you_can_approve": false,
+          "you_can_reject": true
+        }
+      },
+      "error": null,
+      "request_id": "994ec6ffa48f4e059639ae7bb3b4d169"
+    }
+  }
+}

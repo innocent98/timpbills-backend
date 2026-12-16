@@ -1,0 +1,53 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_recents_favourites.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/favourites",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "favourites": [
+          {
+            "id": "7ffdfebe-b4d8-45c8-b7de-57a079fa4ebf",
+            "kind": "bank",
+            "name": "TEST ACCOUNT NAME",
+            "account_number": "0123456789",
+            "bank_code": "000014",
+            "bank_name": "ACCESS BANK",
+            "recipient_ref": null,
+            "logo_url": "http://127.0.0.1:8016/static/bank-logos/000014.png?v=8dfb27c112"
+          },
+          {
+            "id": "f7d1ec4b-1c7a-4757-9a90-d6bacf76ea58",
+            "kind": "bank",
+            "name": "KEMI BAKARE STORES",
+            "account_number": "3003386977",
+            "bank_code": "000013",
+            "bank_name": "GTBANK PLC",
+            "recipient_ref": null,
+            "logo_url": "http://127.0.0.1:8016/static/bank-logos/000013.png?v=60fc091911"
+          },
+          {
+            "id": "17b439eb-e983-4d45-8ccf-3500ca592c3e",
+            "kind": "timpbills",
+            "name": "Ada Chinwe Obi",
+            "account_number": "******0011",
+            "bank_code": null,
+            "bank_name": null,
+            "recipient_ref": "PLACEHOLDER-RECIPIENT-REF",
+            "logo_url": null
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "8e01b44f5c2d40918e1dd9e1d05c347b"
+    }
+  }
+}

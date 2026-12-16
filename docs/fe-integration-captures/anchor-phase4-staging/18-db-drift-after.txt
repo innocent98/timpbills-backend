@@ -1,0 +1,6 @@
+-- staging DB, read-only, 2026-12-03T21:51:27Z. User 1 drift row after the three book transfers.
+ status | anchor_available_kobo | mirror_kobo | diff_kobo | passes |         last_seen_at          |   id8    
+--------+-----------------------+-------------+-----------+--------+-------------------------------+----------
+ open   |                 80000 |       30000 |     50000 |     82 | 2026-12-03 21:50:05.162901+00 | ecf375be
+(1 row)
+

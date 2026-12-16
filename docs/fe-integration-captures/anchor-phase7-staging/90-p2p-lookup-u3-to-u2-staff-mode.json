@@ -1,0 +1,33 @@
+{
+  "step": "90-p2p-lookup-u3-to-u2-staff-mode",
+  "user": "test user 3",
+  "note": "anchor_rollout=staff, anchor_staff_user_ids = test user 2 only; non-staff sender with an active Anchor account looks up the staff user",
+  "elapsed_s": 0.51,
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transfers/p2p/lookup",
+    "headers": {
+      "X-App-Version": "1.2.8+11",
+      "X-App-Platform": "ios",
+      "Content-Type": "application/json",
+      "Authorization": "PLACEHOLDER_TOKEN"
+    },
+    "body": {
+      "type": "phone",
+      "value": "PLACEHOLDER_PHONE_U2"
+    }
+  },
+  "response": {
+    "status": 503,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "PAYMENTS_UNAVAILABLE",
+        "message": "Payments are paused for a moment. No money left your account. Please try again shortly.",
+        "details": null
+      },
+      "request_id": "4099878cdc8049ef8f98832d52ed39d4"
+    }
+  }
+}

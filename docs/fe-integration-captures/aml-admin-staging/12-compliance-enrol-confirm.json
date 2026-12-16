@@ -1,0 +1,41 @@
+{
+  "captured_on": "staging",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/2fa/enrol/confirm",
+    "body": {
+      "enrol_token": "<enrol-token>",
+      "code": "<6-digit-code>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "status": "ok",
+        "admin": {
+          "id": "85f07e04-28ef-4fa4-9b92-befb74a1da64",
+          "email": "aml.capture.compliance@example.com",
+          "full_name": "AML Capture Compliance",
+          "role": "compliance"
+        },
+        "csrf_token": "<csrf-token>",
+        "recovery_codes": [
+          "<recovery-code>",
+          "<recovery-code>",
+          "<recovery-code>",
+          "<recovery-code>",
+          "<recovery-code>",
+          "<recovery-code>",
+          "<recovery-code>",
+          "<recovery-code>",
+          "<recovery-code>",
+          "<recovery-code>"
+        ]
+      },
+      "error": null,
+      "request_id": "f69afc74268e4264bd5d6f3f6dc24bbc"
+    }
+  }
+}

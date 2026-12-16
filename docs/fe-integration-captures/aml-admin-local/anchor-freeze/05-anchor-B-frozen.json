@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "anchor-sandbox:/api/v1/accounts/17961631169632-anc_acc",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "data": {
+        "id": "17961631169632-anc_acc",
+        "attributes": {
+          "frozen": true,
+          "freezeReason": "FRAUD",
+          "freezeDescription": "aml_mule_activity",
+          "frozenBy": "CUSTOMER",
+          "status": "ACTIVE"
+        }
+      }
+    }
+  }
+}

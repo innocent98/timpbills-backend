@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/transactions/MASK-DEMO-1",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "MASK-DEMO-1",
+        "type": "airtime",
+        "status": "success",
+        "amount": "100.00",
+        "fee": "0.00",
+        "meta": {},
+        "created_at": "2026-12-09T21:02:35.380790+00:00",
+        "user": {
+          "id": "384bec62-04d0-41be-9b6e-c484ce5d7e6a",
+          "full_name": "Demo Customer",
+          "email": null,
+          "phone": null,
+          "kyc_tier": 0,
+          "wallet_balance": "0.00",
+          "created_at": "2026-12-09T21:02:35.368713+00:00"
+        },
+        "payment": null,
+        "refund": null,
+        "events": []
+      },
+      "error": null,
+      "request_id": "f257c74be83342138119d9c0198f9258"
+    }
+  }
+}

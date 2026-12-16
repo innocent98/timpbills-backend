@@ -1,0 +1,76 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_scan_to_pay.py. Not a staging capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. meta.source tells a QR payment from a typed one (newest first).",
+  "request": {
+    "method": "GET",
+    "path": "/transactions?type=p2p_sent&limit=3",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "reference": "202612101010TMPT67af08W154JFKKJP",
+            "type": "p2p_sent",
+            "status": "success",
+            "amount": "2000.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-10T09:10:12.771326Z",
+            "category": null,
+            "meta": {
+              "source": "qr_business",
+              "paid_from": "anchor",
+              "recipient_name": "Ada Obi",
+              "idempotency_key": "PLACEHOLDER-IDEMPOTENCY-KEY",
+              "counterparty_reference": "202612101010TMPId938761BWXA9AYSC"
+            }
+          },
+          {
+            "reference": "202612101010TMPT67af08PRF98NY0RH",
+            "type": "p2p_sent",
+            "status": "success",
+            "amount": "5000.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-10T09:10:12.420405Z",
+            "category": null,
+            "meta": {
+              "source": "qr_request",
+              "paid_from": "anchor",
+              "qr_request_id": "PLACEHOLDER-ID-10",
+              "recipient_name": "Ada Obi",
+              "idempotency_key": "PLACEHOLDER-IDEMPOTENCY-KEY",
+              "counterparty_reference": "202612101010TMPId938763EKCEQMNHY"
+            }
+          },
+          {
+            "reference": "202612101010TMPT67af08BBR2GMWA7B",
+            "type": "p2p_sent",
+            "status": "success",
+            "amount": "1500.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-10T09:10:12.143923Z",
+            "category": null,
+            "meta": {
+              "source": "qr",
+              "paid_from": "anchor",
+              "recipient_name": "Ada Obi",
+              "idempotency_key": "PLACEHOLDER-IDEMPOTENCY-KEY",
+              "counterparty_reference": "202612101010TMPId93876AT4CV6CPYK"
+            }
+          }
+        ],
+        "total": 3
+      },
+      "error": null,
+      "request_id": "PLACEHOLDER-TRACE-ID"
+    }
+  }
+}

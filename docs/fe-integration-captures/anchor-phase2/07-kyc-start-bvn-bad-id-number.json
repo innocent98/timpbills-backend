@@ -1,0 +1,41 @@
+{
+  "step": "kyc-start-bvn-bad-id-number",
+  "captured_at": "2026-12-02T20:01:16Z",
+  "elapsed_s": 0.02,
+  "request": {
+    "method": "POST",
+    "url": "http://127.0.0.1:8021/api/v1/kyc/verify/start",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER_ACCESS_TOKEN"
+    },
+    "body": {
+      "verification_type": "bvn",
+      "id_number": "12345"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "VALIDATION_ERROR",
+        "message": "Validation failed",
+        "details": [
+          {
+            "type": "string_pattern_mismatch",
+            "loc": [
+              "body",
+              "id_number"
+            ],
+            "msg": "String should match pattern '^\\d{11}$'",
+            "ctx": {
+              "pattern": "^\\d{11}$"
+            }
+          }
+        ]
+      },
+      "request_id": "9ac696792e5c44359d7346943798c04e"
+    }
+  }
+}

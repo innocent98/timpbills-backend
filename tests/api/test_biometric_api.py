@@ -152,7 +152,7 @@ async def test_enroll_happy_path_and_me(client, db_session):
     user, h, _ = await _seed(db_session, client)
     r = await _enroll(client, user, h, FakeDeviceKey())
     assert r.status_code == 200, r.text
-    assert r.json()["data"] == {"enabled": True}
+    assert r.json()["data"]["enabled"] is True
     me = (await client.get("/api/v1/auth/me", headers=h)).json()["data"]
     assert me["biometric_enabled"] is True
     assert me["biometric_device_id"] == DEV
@@ -329,7 +329,7 @@ async def test_delete_revokes(client, db_session):
     assert (await _enroll(client, user, h, FakeDeviceKey())).status_code == 200
     r = await client.delete(B, headers=h)
     assert r.status_code == 200, r.text
-    assert r.json()["data"] == {"enabled": False}
+    assert r.json()["data"] == {"enabled": False, "key_id": None}
     me = (await client.get("/api/v1/auth/me", headers=h)).json()["data"]
     assert me["biometric_enabled"] is False
     assert me["biometric_device_id"] is None
@@ -393,3 +393,68 @@ async def test_enroll_succeeds_when_alert_queue_fails(client, db_session, monkey
     r = await _enroll(client, user, h, FakeDeviceKey())
     assert r.status_code == 200
     assert len(calls) == 1
+
+
+import re  # noqa: E402
+
+_UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+
+@pytest.mark.asyncio
+async def test_enroll_response_has_key_id(client, db_session):
+    user, h, _ = await _seed(db_session, client)
+    r = await _enroll(client, user, h, FakeDeviceKey())
+    assert r.status_code == 200, r.text
+    data = r.json()["data"]
+    assert data["enabled"] is True
+    assert _UUID_RE.match(data["key_id"])
+
+
+@pytest.mark.asyncio
+async def test_unlock_response_has_key_id(client, db_session):
+    user, h, refresh = await _seed(db_session, client)
+    key = FakeDeviceKey()
+    enrolled = (await _enroll(client, user, h, key)).json()["data"]["key_id"]
+    r = await client.post(f"{B}/unlock", json=await _unlock_body(client, user, refresh, key))
+    assert r.status_code == 200, r.text
+    assert r.json()["data"]["key_id"] == enrolled
+
+
+@pytest.mark.asyncio
+async def test_status_returns_key_id_for_this_device(client, db_session):
+    user, h, _ = await _seed(db_session, client)
+    enrolled = (await _enroll(client, user, h, FakeDeviceKey())).json()["data"]["key_id"]
+    r = await client.get(f"{B}?device_id={DEV}", headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["data"] == {"enabled": True, "key_id": enrolled}
+
+
+@pytest.mark.asyncio
+async def test_status_hides_key_id_for_other_device(client, db_session):
+    user, h, _ = await _seed(db_session, client)
+    assert (await _enroll(client, user, h, FakeDeviceKey())).status_code == 200
+    r = await client.get(f"{B}?device_id=dev_bbbbbbbbbbbbbbbb", headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["data"] == {"enabled": True, "key_id": None}
+
+
+@pytest.mark.asyncio
+async def test_status_not_enrolled(client, db_session):
+    _, h, _ = await _seed(db_session, client)
+    r = await client.get(f"{B}?device_id={DEV}", headers=h)
+    assert r.json()["data"] == {"enabled": False, "key_id": None}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("bio", "login", "expected"),
+    [(True, True, True), (True, False, False), (False, True, False), (False, False, False)],
+)
+async def test_me_biometric_login_available_needs_both_flags(
+    client, db_session, monkeypatch, bio, login, expected
+):
+    _, h, _ = await _seed(db_session, client)
+    monkeypatch.setattr(settings, "AUTH_BIOMETRIC_ENABLED", bio)
+    monkeypatch.setattr(settings, "AUTH_BIOMETRIC_LOGIN_ENABLED", login, raising=False)
+    me = (await client.get("/api/v1/auth/me", headers=h)).json()["data"]
+    assert me["biometric_login_available"] is expected

@@ -1,0 +1,68 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/users/24a46ef4-0a23-4daf-bb80-b9d786aacca1/access",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "user_id": "24a46ef4-0a23-4daf-bb80-b9d786aacca1",
+        "access_state": "active",
+        "access_changed_at": "2026-12-09T21:49:25.990196+00:00",
+        "access_reason_code": null,
+        "access_changed_by": "1ea1c769-eac6-42e2-803b-ab468a9f3a8e",
+        "lift_needs_approval": null,
+        "reason_codes": [
+          "fraud_suspected",
+          "aml_alert",
+          "mule_activity",
+          "account_takeover",
+          "sanctions_match",
+          "law_enforcement_request",
+          "anchor_request",
+          "kyc_failure",
+          "customer_request",
+          "other"
+        ],
+        "anchor_freeze": {
+          "frozen_by_us_at": null,
+          "last_error": null,
+          "closed_by_deletion": false
+        },
+        "events": [
+          {
+            "id": "1a68d7e1-f554-4b4b-b66c-e9e30ffd7c5b",
+            "from_state": "suspended",
+            "to_state": "active",
+            "reason_code": "mule_activity",
+            "note": "Reviewed with the bank, activity explained",
+            "notify": true,
+            "notify_off_reason": null,
+            "actor_admin_id": "1ea1c769-eac6-42e2-803b-ab468a9f3a8e",
+            "approval_id": "b3cd03e1-291a-46c4-bdb9-e55c35e58be5",
+            "case_id": null,
+            "created_at": "2026-12-09T21:49:25.990196+00:00"
+          },
+          {
+            "id": "6e084b30-47bc-4684-b072-3ff11100f419",
+            "from_state": "active",
+            "to_state": "suspended",
+            "reason_code": "mule_activity",
+            "note": "Linked to two reported accounts",
+            "notify": true,
+            "notify_off_reason": null,
+            "actor_admin_id": "00aa96c3-36a4-4a66-a639-6770c797953f",
+            "approval_id": null,
+            "case_id": null,
+            "created_at": "2026-12-09T21:49:23.908852+00:00"
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "cf86f0606c6440c9a5d20dcc4fb02fff"
+    }
+  }
+}

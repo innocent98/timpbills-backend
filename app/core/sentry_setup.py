@@ -14,6 +14,7 @@ Call `setup_sentry()` once at process start (web + worker).
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 from urllib.parse import parse_qsl, urlencode
 
@@ -27,14 +28,24 @@ _REDACT_SUBSTRINGS = (
     "pin",            # matches `pin`, `pin_token`, `new_pin`
     "bvn",
     "nin",
+    "id_number",      # the BVN/NIN the app sends at /kyc/verify/start
     "card",           # matches `card_number`, `card_cvv`, `card_pan`
     "cvv",
     "secret",
+    "recovery",       # admin 2FA recovery codes
     "token",          # matches auth bearer, refresh, etc.
     "authorization",
     "otp",
     "delivered_items",  # PINs / vouchers; a bare `value` key is too common to match
     "voucher",
+    "anchor_key",
+    "x-anchor",
+    "anchor_api",
+    "narration",      # transfer notes (phase 5 and 6 request bodies)
+    "note",
+    "account_number",
+    "account_name",
+    "pii_",
     "purchased_code",
     "extras",
 )
@@ -131,6 +142,12 @@ def _key_before(text: str, end: int, copied: int) -> str:
     return text[j:end]
 
 
+# Anchor name enquiry carries the account number in the URL path
+# (/payments/verify-account/<bank>/<number>): httpx breadcrumbs and spans record
+# that URL, so the last segment is masked wherever free text is scrubbed.
+_VERIFY_ACCOUNT_PATH = re.compile(r"(/verify-account/[^/\s?#\"']+/)[^/\s?#\"'&]+")
+
+
 def _redact_text(text: str) -> str:
     """Redact the value after every ``=`` / ``:`` whose key is sensitive,
     with any whitespace allowed either side of the separator. A quoted value
@@ -142,6 +159,7 @@ def _redact_text(text: str) -> str:
     jumped, never rescanned, whitespace is walked back only as far as the
     previous separator and keys by at most ``_MAX_KEY``, so nothing
     backtracks."""
+    text = _VERIFY_ACCOUNT_PATH.sub(r"\1[REDACTED]", text)
     truncated = len(text) > _MAX_TEXT
     text = text[:_MAX_TEXT]
     n = len(text)

@@ -1,0 +1,35 @@
+{
+  "user": "u2",
+  "note": "Same key A as 13. The body's beneficiary_ref is a newer one than 13's, so a 409 here would mean the hash differs.",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transfers/bank",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN",
+      "X-Pin-Token": "PLACEHOLDER_TOKEN",
+      "Idempotency-Key": "PLACEHOLDER_UUID_V4_A"
+    },
+    "body": {
+      "beneficiary_ref": "PLACEHOLDER_BENEFICIARY_REF_A",
+      "amount": "100.00",
+      "expected_fee": "0.00",
+      "narration": "rent share"
+    }
+  },
+  "response": {
+    "status": 409,
+    "elapsed_ms": 562,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "IDEMPOTENCY_CONFLICT",
+        "message": "Idempotency key reused with different request",
+        "details": null
+      },
+      "request_id": "b4ebf1d3559141abaf00c566cc63957d"
+    }
+  }
+}

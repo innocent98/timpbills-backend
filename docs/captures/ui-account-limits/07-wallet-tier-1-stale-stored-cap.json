@@ -1,0 +1,30 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_account_limits.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. Tier 1; the wallet row's stored balance_cap was set to the old 300000.00 in the scratch DB.",
+  "request": {
+    "method": "GET",
+    "path": "/wallet",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "balance": "50000.00",
+        "balance_cap": "200000.00",
+        "currency": "NGN",
+        "provider": "anchor",
+        "card_funding_enabled": false,
+        "frozen_until_bvn": false,
+        "bank_transfers_enabled": false,
+        "spend_locked": false,
+        "spend_locked_reason": null
+      },
+      "error": null,
+      "request_id": "741b5f3957444e4b892c8b22112a9b91"
+    }
+  }
+}

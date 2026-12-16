@@ -1,0 +1,105 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Sogo client) by scripts/capture_epin.py. Not a Sogo sandbox or live capture. Tokens, PINs, signatures, pack images and seeded identity data are replaced by placeholders. The fake Sogo client returns a 1x1 placeholder WebP and sells packs from a fixed stock table (9mobile 1000 is out of stock).",
+  "request": {
+    "method": "GET",
+    "path": "/bills/epin/catalog",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "tabs": [
+          {
+            "id": "airtime",
+            "label": "Airtime PIN",
+            "delivery": "image",
+            "networks": [
+              {
+                "slug": "mtn",
+                "name": "MTN",
+                "init": "MT",
+                "values": [
+                  100,
+                  200,
+                  500,
+                  1000
+                ]
+              },
+              {
+                "slug": "glo",
+                "name": "Glo",
+                "init": "GL",
+                "values": [
+                  100,
+                  200,
+                  500,
+                  1000
+                ]
+              },
+              {
+                "slug": "airtel",
+                "name": "Airtel",
+                "init": "AI",
+                "values": [
+                  100,
+                  200,
+                  500,
+                  1000
+                ]
+              },
+              {
+                "slug": "9mobile",
+                "name": "9mobile",
+                "init": "9M",
+                "values": [
+                  100,
+                  200,
+                  500
+                ]
+              }
+            ],
+            "values": [
+              100,
+              200,
+              500,
+              1000
+            ],
+            "min_qty": 1,
+            "max_qty": 5,
+            "unit": "pack",
+            "cards_per_pack": 10
+          },
+          {
+            "id": "exam",
+            "label": "Exam PIN",
+            "delivery": "text",
+            "items": [
+              {
+                "id": "waec:waecdirect",
+                "name": "WAEC Result Checker PIN",
+                "price": "900.00",
+                "max_qty": 5
+              },
+              {
+                "id": "waec-registration:waec-registraion",
+                "name": "WAEC GCE Registration PIN",
+                "price": "14450.00",
+                "max_qty": 1
+              }
+            ],
+            "min_qty": 1,
+            "max_qty": 5
+          }
+        ],
+        "unavailable": []
+      },
+      "error": null,
+      "request_id": "4f02bfaaa1814ac3b4c8dfbbcd05a105"
+    }
+  }
+}

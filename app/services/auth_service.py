@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 
 from app.core.config import settings
 from app.core.logger import log
+from app.core.redis_keys import bsid_from_claims
 from app.core.security import (
     create_access_token,
     create_refresh_token,
@@ -21,6 +22,7 @@ from app.core.security import (
     hash_password_async,
     hash_pin_async,
     password_needs_rehash,
+    token_issued_at_or_before,
     verify_password_async,
     verify_pin_async,
 )
@@ -44,12 +46,38 @@ from app.services.app_setting_service import AppSettingService
 from app.services.biometric_revocation import delete_biometric_key
 from app.services.referral_code import generate_referral_code
 from app.services.token_revocation_service import TokenRevocationService
-from app.services.token_store import TokenStore, commit_rotation, load_grace_pair
+from app.services.token_store import (
+    TokenStore,
+    commit_rotation,
+    load_grace_pair,
+    revoked_since_rotation,
+    stamp_tokens_revoked,
+)
+from app.services.user_access_errors import ensure_can_sign_in
 from app.utils.email import normalize_email
 
 _ACCESS_EXPIRE = timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
 _REFRESH_EXPIRE = timedelta(days=30)
 REFRESH_TOKEN_TTL_SECONDS = int(_REFRESH_EXPIRE.total_seconds())
+
+
+# Lazily built argon2 hash of a random throwaway secret. Register's
+# USER_ALREADY_EXISTS paths verify against it so every 409 costs one
+# password verify, the same as the resumable branch: timing must not show
+# which collisions belong to a pending signup.
+_dummy_password_hash: str | None = None
+
+
+async def _get_dummy_password_hash() -> str:
+    global _dummy_password_hash
+    if _dummy_password_hash is None:
+        _dummy_password_hash = await hash_password_async(secrets.token_urlsafe(32))
+    return _dummy_password_hash
+
+
+async def _equalize_password_timing(password: str) -> None:
+    """Spend one password verify on a hash that never matches."""
+    await verify_password_async(password, await _get_dummy_password_hash())
 
 
 class OtpCooldownActive(Exception):
@@ -137,11 +165,19 @@ def _short_display_name(full_name: str) -> str:
     return f"{first} {last_initial}."
 
 
-def _issue_token_pair(user_id: str) -> tuple[AuthTokens, str]:
-    """Return (AuthTokens, jti) so callers can persist the jti."""
+def _issue_token_pair(user_id: str, bsid: str | None = None) -> tuple[AuthTokens, str]:
+    """Return (AuthTokens, jti) so callers can persist the jti.
+
+    ``bsid`` (biometric sign-in session id) is stamped on both tokens."""
     jti = uuid4().hex
-    access = create_access_token(subject=user_id, expires_in=_ACCESS_EXPIRE)
-    refresh = create_refresh_token(subject=user_id, jti=jti, expires_in=_REFRESH_EXPIRE)
+    access = create_access_token(
+        subject=user_id,
+        expires_in=_ACCESS_EXPIRE,
+        extra={"bsid": bsid} if bsid else None,
+    )
+    refresh = create_refresh_token(
+        subject=user_id, jti=jti, expires_in=_REFRESH_EXPIRE, bsid=bsid
+    )
     tokens = AuthTokens(
         access_token=access,
         refresh_token=refresh,
@@ -191,8 +227,8 @@ class AuthService:
         can never break OTP delivery. The actual ``send_otp`` call is NOT
         caught here — callers depend on its existing raise/return behaviour
         (e.g. nothing currently catches it, and we must not change that).
-        The Termii ``send_otp`` returns None (no provider reference), so the
-        sent row carries no provider_reference.
+        Termii's ``message_id`` is stored as ``provider_reference`` so the
+        delivery-report webhook can later mark the row delivered or failed.
         """
         from app.db.models.notification_log import NotificationChannel
         from app.services.notification_log_service import NotificationLogService
@@ -207,7 +243,7 @@ class AuthService:
             log.warning("auth: otp log record_pending failed err=%s", exc)
 
         try:
-            await self._sms.send_otp(phone=phone, code=code)
+            message_id = await self._sms.send_otp(phone=phone, code=code)
         except Exception as exc:
             if log_row is not None:
                 try:
@@ -220,7 +256,9 @@ class AuthService:
 
         if log_row is not None:
             try:
-                NotificationLogService(db=self._db).mark_sent(log_row)
+                NotificationLogService(db=self._db).mark_sent(
+                    log_row, provider_reference=message_id,
+                )
             except Exception as exc:  # noqa: BLE001
                 log.warning("auth: otp log mark_sent failed err=%s", exc)
 
@@ -314,6 +352,12 @@ class AuthService:
                 and _ensure_aware_utc(existing_phone.deleted_at) > thirty_days_ago
             ):
                 raise ValueError("PHONE_RECENTLY_DELETED")
+            if await self._can_resume_signup(
+                existing_phone, email=email, password=req.password,
+            ):
+                return await self._resume_signup(
+                    existing_phone, raw_referral_code=req.referral_code,
+                )
             raise ValueError("USER_ALREADY_EXISTS")
 
         existing_email = (
@@ -325,6 +369,7 @@ class AuthService:
                 and _ensure_aware_utc(existing_email.deleted_at) > thirty_days_ago
             ):
                 raise ValueError("EMAIL_RECENTLY_DELETED")
+            await _equalize_password_timing(req.password)
             raise ValueError("USER_ALREADY_EXISTS")
 
         # Eager referral-code generation (spec §5.1 + B1 decision #3):
@@ -361,17 +406,13 @@ class AuthService:
         # helper exists for resend paths, not the initial register
         # emission). The phone OTP is deferred to verify_email_otp, where
         # the phone gate becomes active.
-        email_code = f"{secrets.randbelow(1_000_000):06d}"
-        self._db.add(OtpCode(
-            user_id=user.id,
-            email=user.email,
-            code_hash=await hash_pin_async(email_code),
-            purpose=OtpPurpose.email_verification,
-            expires_at=datetime.now(UTC) + timedelta(minutes=settings.OTP_EXPIRE_MINUTES),
-        ))
-        self._db.commit()
-
-        await self._email.send_otp(to=user.email, code=email_code)
+        #
+        # The user row is committed together with the OTP row BEFORE the
+        # send. If the send fails, the helper drops the unsent OTP row and
+        # raises OTP_SEND_FAILED (503); the user row stays, and a retry of
+        # register with the same email, phone and password resumes it via
+        # ``_resume_signup`` instead of answering USER_ALREADY_EXISTS.
+        await self._mint_and_send_signup_email_otp(user)
 
         return RegisterResponse(
             user_id=str(user.id),
@@ -379,7 +420,114 @@ class AuthService:
             phone=user.phone,
             referred_by=referred_by,
             next_action="verify_email_and_phone",
+            email_otp_sent=True,
         )
+
+    async def _can_resume_signup(
+        self, user: User, *, email: str, password: str,
+    ) -> bool:
+        """True when a register retry may resume ``user``'s signup.
+
+        Only an account that never got past the first gate qualifies: live,
+        email unverified, phone unverified, no PIN. The retry must carry the
+        same email (the phone already matched) AND the same password, so a
+        third party who knows someone's email and phone cannot take over a
+        pending signup or learn anything new: every other case still answers
+        USER_ALREADY_EXISTS exactly as before.
+
+        Every branch runs exactly one password verify (a dummy one when the
+        account is not resumable), so response timing does not reveal which
+        email is linked to a pending signup's phone.
+        """
+        if (
+            user.deleted_at is not None
+            or not user.is_active
+            or user.email_verified
+            or user.is_phone_verified
+            or user.pin_hash is not None
+            or user.email != email
+        ):
+            await _equalize_password_timing(password)
+            return False
+        return await verify_password_async(password, user.password_hash)
+
+    async def _resume_signup(
+        self, user: User, *, raw_referral_code: str | None,
+    ) -> RegisterResponse:
+        """Answer a register retry for a half registered account.
+
+        Sends a fresh email OTP, subject to the same cooldown / daily cap as
+        every resend path. A cooldown block means a code went out moments
+        ago and is still valid, so we answer normally with
+        ``email_otp_sent=False`` (mobile shows the countdown). A send failure
+        raises OTP_SEND_FAILED like the first attempt. The original name and
+        password are kept; a referral code is attributed only if none was.
+        """
+        self._maybe_attribute_referral(referee=user, raw_code=raw_referral_code)
+        self._db.commit()
+        referred_by = user.referred_by_user_id is not None
+
+        try:
+            _check_otp_cooldown(
+                self._db, user_id=user.id, purpose=OtpPurpose.email_verification,
+            )
+        except (OtpCooldownActive, OtpDailyCapExceeded):
+            email_otp_sent = False
+        else:
+            await self._mint_and_send_signup_email_otp(user)
+            email_otp_sent = True
+
+        log.info("auth: register resumed half registered user=%s", user.id)
+        return RegisterResponse(
+            user_id=str(user.id),
+            email=user.email,
+            phone=user.phone,
+            referred_by=referred_by,
+            next_action="verify_email_and_phone",
+            email_otp_sent=email_otp_sent,
+        )
+
+    async def _mint_and_send_signup_email_otp(self, user: User) -> None:
+        """Mint an email_verification OTP and email it, failing cleanly.
+
+        Used by register (fresh and resumed) and the public email resend.
+        The OTP row is committed before the send so a code is never emailed
+        without a row to check it against. On a send failure the row is
+        dropped (a code that never left must not hold the resend cooldown)
+        and ``ValueError("OTP_SEND_FAILED")`` is raised, which the route maps
+        to a retryable 503 instead of a 500.
+        """
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        otp = OtpCode(
+            user_id=user.id,
+            email=user.email,
+            code_hash=await hash_pin_async(code),
+            purpose=OtpPurpose.email_verification,
+            expires_at=datetime.now(UTC) + timedelta(minutes=settings.OTP_EXPIRE_MINUTES),
+        )
+        self._db.add(otp)
+        self._db.commit()
+        try:
+            await self._email.send_otp(to=user.email, code=code)
+        except Exception as exc:
+            log.warning(
+                "auth: signup email OTP send failed user=%s err=%s", user.id, exc,
+            )
+            self._drop_unsent_otp(otp)
+            raise ValueError("OTP_SEND_FAILED") from exc
+
+    def _drop_unsent_otp(self, otp: OtpCode) -> None:
+        """Delete an OTP row whose code never reached the user.
+
+        Best effort: a failure here is logged, never raised, so it cannot
+        mask the send failure the caller is already handling.
+        """
+        try:
+            self._db.delete(otp)
+            self._db.commit()
+        except Exception as exc:  # noqa: BLE001
+            self._db.rollback()
+            log.warning("auth: dropping unsent OTP row failed err=%s", exc)
 
     # ── Referral attribution (Sprint 5b/B3) ──────────────────────────────
 
@@ -491,18 +639,7 @@ class AuthService:
         if user.email_verified:
             raise ValueError("EMAIL_ALREADY_VERIFIED")
 
-        code = f"{secrets.randbelow(1_000_000):06d}"
-        otp = OtpCode(
-            user_id=user.id,
-            email=user.email,
-            code_hash=await hash_pin_async(code),
-            purpose=OtpPurpose.email_verification,
-            expires_at=datetime.now(UTC) + timedelta(minutes=settings.OTP_EXPIRE_MINUTES),
-        )
-        self._db.add(otp)
-        self._db.commit()
-
-        await self._email.send_otp(to=user.email, code=code)
+        await self._mint_and_send_signup_email_otp(user)
 
     async def verify_email_otp(self, req: VerifyEmailOtpRequest) -> EmailVerifiedResponse:
         email = normalize_email(req.email)
@@ -565,6 +702,7 @@ class AuthService:
 
         if user.pin_hash is None:
             from app.core.security import create_pin_setup_token
+            ensure_can_sign_in(user)  # AML Task 5a: no setup token for a held user
             token = create_pin_setup_token(user_id=str(user.id))
             return EmailVerifiedResponse(
                 email_verified=True,
@@ -574,6 +712,7 @@ class AuthService:
                 pin_setup_token=token,
             )
 
+        ensure_can_sign_in(user)  # AML Task 5a: no token for a suspended user
         tokens, jti = _issue_token_pair(str(user.id))
         await self._tokens.save(
             user_id=str(user.id), jti=jti, ttl_seconds=REFRESH_TOKEN_TTL_SECONDS,
@@ -650,6 +789,7 @@ class AuthService:
                 next_action="email_verification_required",
             )
         if user.pin_hash is None:
+            ensure_can_sign_in(user)  # AML Task 5a: no setup token for a held user
             return PhoneVerifiedResponse(
                 email_verified=True,
                 phone_verified=True,
@@ -657,6 +797,7 @@ class AuthService:
                 next_action="pin_setup_required",
                 pin_setup_token=create_pin_setup_token(user_id=str(user.id)),
             )
+        ensure_can_sign_in(user)  # AML Task 5a: no token for a suspended user
         tokens, jti = _issue_token_pair(str(user.id))
         await self._tokens.save(
             user_id=str(user.id), jti=jti, ttl_seconds=REFRESH_TOKEN_TTL_SECONDS,
@@ -694,10 +835,17 @@ class AuthService:
         if user.is_phone_verified:
             raise ValueError("PHONE_ALREADY_VERIFIED")
 
-        phone_otp_sent = await self._mint_and_send_phone_otp(user)
+        # Explicit resend: a provider failure is reported as a retryable
+        # 503 OTP_SEND_FAILED rather than ``phone_otp_sent=False`` (which
+        # mobile reads as "cooldown, a code is already on its way").
+        phone_otp_sent = await self._mint_and_send_phone_otp(
+            user, raise_on_send_failure=True,
+        )
         return {"phone_otp_sent": phone_otp_sent}
 
-    async def _mint_and_send_phone_otp(self, user: User) -> bool:
+    async def _mint_and_send_phone_otp(
+        self, user: User, *, raise_on_send_failure: bool = False,
+    ) -> bool:
         """Mint a phone_verification OTP for ``user`` and SMS it.
 
         Shared by the lazy inline sends in ``verify_email_otp`` / ``login``
@@ -716,17 +864,32 @@ class AuthService:
                 purpose=OtpPurpose.phone_verification,
             )
             code = f"{secrets.randbelow(1_000_000):06d}"
-            self._db.add(OtpCode(
+            otp = OtpCode(
                 user_id=user.id, phone=user.phone,
                 code_hash=await hash_pin_async(code),
                 purpose=OtpPurpose.phone_verification,
                 expires_at=datetime.now(UTC) + timedelta(minutes=settings.OTP_EXPIRE_MINUTES),
-            ))
-            self._db.commit()
-            await self._send_otp_sms(
-                phone=user.phone, code=code, user_id=user.id,
             )
-            phone_otp_sent = True
+            self._db.add(otp)
+            self._db.commit()
+            try:
+                await self._send_otp_sms(
+                    phone=user.phone, code=code, user_id=user.id,
+                )
+            except Exception as exc:
+                # Drop the unsent row so a retry is not held by the cooldown.
+                # The inline callers (verify_email_otp, login) have already
+                # committed state, so a provider error must not become a
+                # 500 there: they get phone_otp_sent=False and mobile offers
+                # resend. The explicit resend asks for a retryable error.
+                log.warning(
+                    "auth: phone OTP SMS send failed user=%s err=%s", user.id, exc,
+                )
+                self._drop_unsent_otp(otp)
+                if raise_on_send_failure:
+                    raise ValueError("OTP_SEND_FAILED") from exc
+            else:
+                phone_otp_sent = True
         except (OtpCooldownActive, OtpDailyCapExceeded):
             pass
         return phone_otp_sent
@@ -755,17 +918,13 @@ class AuthService:
                 user_id=user.id,
                 purpose=OtpPurpose.email_verification,
             )
-            code = f"{secrets.randbelow(1_000_000):06d}"
-            self._db.add(OtpCode(
-                user_id=user.id, email=user.email,
-                code_hash=await hash_pin_async(code),
-                purpose=OtpPurpose.email_verification,
-                expires_at=datetime.now(UTC) + timedelta(minutes=settings.OTP_EXPIRE_MINUTES),
-            ))
-            self._db.commit()
-            await self._email.send_otp(to=user.email, code=code)
-            email_otp_sent = True
         except (OtpCooldownActive, OtpDailyCapExceeded):
+            return False
+        try:
+            await self._mint_and_send_signup_email_otp(user)
+            email_otp_sent = True
+        except ValueError:
+            # Already logged, and the unsent row dropped, by the helper.
             pass
         except Exception as exc:  # noqa: BLE001
             log.warning("auth: inline login email OTP send failed err=%s", exc)
@@ -828,6 +987,7 @@ class AuthService:
         user.is_phone_verified = True
         self._db.commit()
 
+        ensure_can_sign_in(user)  # AML Task 5a: no token for a suspended user
         tokens, jti = _issue_token_pair(str(user.id))
         await self._tokens.save(user_id=str(user.id), jti=jti, ttl_seconds=REFRESH_TOKEN_TTL_SECONDS)
         return VerifyOtpResponse(tokens=tokens, pin_set=user.pin_hash is not None)
@@ -871,6 +1031,7 @@ class AuthService:
         user.is_phone_verified = True
         self._db.commit()
 
+        ensure_can_sign_in(user)  # AML Task 5a: no token for a suspended user
         tokens, jti = _issue_token_pair(str(user.id))
         await self._tokens.save(user_id=str(user.id), jti=jti, ttl_seconds=REFRESH_TOKEN_TTL_SECONDS)
         return VerifyOtpResponse(tokens=tokens, pin_set=user.pin_hash is not None)
@@ -896,7 +1057,6 @@ class AuthService:
         blocks the send, ``phone_otp_sent=False`` is returned and mobile
         shows the existing-OTP countdown UI instead.
         """
-        from app.core.security import create_pin_setup_token
         from app.utils.phone import InvalidPhoneFormat, normalize_to_e164
 
         try:
@@ -909,12 +1069,25 @@ class AuthService:
             raise ValueError("INVALID_CREDENTIALS")
         if not user.is_active:
             raise ValueError("ACCOUNT_DISABLED")
+        ensure_can_sign_in(user)
 
         # Transparent rehash: legacy bcrypt hash → argon2id on next successful
         # login. New users go straight to argon2id at register.
         if password_needs_rehash(user.password_hash):
             user.password_hash = await hash_password_async(req.password)
             self._db.commit()
+
+        response, _jti = await self.login_gates(user)
+        return response
+
+    async def login_gates(
+        self, user: User, bsid: str | None = None
+    ) -> tuple[LoginResponse, str | None]:
+        """Email -> phone -> pin gates, then token issue. Shared by password
+        login and biometric login. Returns the refresh ``jti`` when tokens
+        were issued and saved, else ``None`` (a gate routed elsewhere).
+        ``bsid`` is set only by biometric login and stamped on the pair."""
+        from app.core.security import create_pin_setup_token
 
         # Gate evaluation: email → phone → pin.
         if not user.email_verified:
@@ -928,11 +1101,14 @@ class AuthService:
             # shows the existing-OTP countdown instead of a "we just sent it"
             # toast); login never 500s on the send path.
             email_otp_sent = await self._mint_and_send_email_otp(user)
-            return LoginResponse(
-                next_action="email_verification_required",
-                pin_set=user.pin_hash is not None,
-                email=user.email,
-                email_otp_sent=email_otp_sent,
+            return (
+                LoginResponse(
+                    next_action="email_verification_required",
+                    pin_set=user.pin_hash is not None,
+                    email=user.email,
+                    email_otp_sent=email_otp_sent,
+                ),
+                None,
             )
 
         if not user.is_phone_verified:
@@ -944,32 +1120,42 @@ class AuthService:
             # ``phone_otp_sent=False`` — mobile then shows the existing-OTP
             # countdown instead of a "we just sent it" toast.
             phone_otp_sent = await self._mint_and_send_phone_otp(user)
-            return LoginResponse(
-                next_action="phone_verification_required",
-                pin_set=user.pin_hash is not None,
-                email=user.email,
-                phone_otp_sent=phone_otp_sent,
+            return (
+                LoginResponse(
+                    next_action="phone_verification_required",
+                    pin_set=user.pin_hash is not None,
+                    email=user.email,
+                    phone_otp_sent=phone_otp_sent,
+                ),
+                None,
             )
 
         if user.pin_hash is None:
-            return LoginResponse(
-                next_action="pin_setup_required",
-                pin_set=False,
-                email=user.email,
-                pin_setup_token=create_pin_setup_token(user_id=str(user.id)),
+            return (
+                LoginResponse(
+                    next_action="pin_setup_required",
+                    pin_set=False,
+                    email=user.email,
+                    pin_setup_token=create_pin_setup_token(user_id=str(user.id)),
+                ),
+                None,
             )
 
-        tokens, jti = _issue_token_pair(str(user.id))
+        ensure_can_sign_in(user)  # AML Task 5a: no token for a suspended user
+        tokens, jti = _issue_token_pair(str(user.id), bsid)
         await self._tokens.save(
             user_id=str(user.id),
             jti=jti,
             ttl_seconds=REFRESH_TOKEN_TTL_SECONDS,
         )
-        return LoginResponse(
-            next_action="tokens_issued",
-            pin_set=True,
-            email=user.email,
-            tokens=tokens,
+        return (
+            LoginResponse(
+                next_action="tokens_issued",
+                pin_set=True,
+                email=user.email,
+                tokens=tokens,
+            ),
+            jti,
         )
 
     async def refresh(self, refresh_token: str) -> AuthTokens:
@@ -1025,14 +1211,31 @@ class AuthService:
                 user_id,
                 old_jti,
             )
-            await self._tokens.revoke_all(user_id=user_id)
-            delete_biometric_key(self._db, user_uuid)
-            self._db.commit()
+            # A token minted before the user's last log-out-everywhere (password
+            # reset, PIN change) is just dead, not evidence of theft: refuse it
+            # without stamping again, or the session opened after the reset
+            # would be killed by this stale one.
+            owner = self._db.query(User).filter(User.id == user_uuid).first()
+            if owner is not None and token_issued_at_or_before(
+                payload, owner.tokens_revoked_at
+            ):
+                raise ValueError("INVALID_TOKEN")
+            try:
+                # Stamp first: the access tokens of every session die with the
+                # refresh tokens, not at their own expiry.
+                stamp_tokens_revoked(self._db, user_uuid)
+                delete_biometric_key(self._db, user_uuid)
+                self._db.commit()
+            finally:
+                # Clear the refresh keyspace even if the DB step failed.
+                await self._tokens.revoke_all(user_id=user_id)
             raise ValueError("INVALID_TOKEN")
 
         user = self._load_user_or_raise(user_uuid, payload)
+        revoked_before = user.tokens_revoked_at
 
-        new_tokens, new_jti = _issue_token_pair(str(user.id))
+        ensure_can_sign_in(user)  # AML Task 5a: no token for a suspended user
+        new_tokens, new_jti = _issue_token_pair(str(user.id), bsid_from_claims(payload))
         # Save the new pair BEFORE revoking the old jti (see commit_rotation):
         # a failure here must not burn the caller's only valid token.
         pair = await commit_rotation(
@@ -1044,6 +1247,11 @@ class AuthService:
             refresh_ttl_seconds=REFRESH_TOKEN_TTL_SECONDS,
             grace_seconds=settings.REFRESH_REUSE_GRACE_SECONDS,
         )
+        # A revoke that committed while we were validating and saving must win.
+        if await revoked_since_rotation(
+            self._db, user, revoked_before, self._tokens, new_jti=new_jti
+        ):
+            raise ValueError("INVALID_TOKEN")
         return AuthTokens(**pair)
 
     def _load_user_or_raise(self, user_uuid: UUID, payload: dict) -> User:
@@ -1055,19 +1263,9 @@ class AuthService:
         # ``get_current_user`` checks this for access tokens; we mirror
         # it here so an old refresh issued before a password change
         # can't be exchanged for a fresh access pair.
-        # Note: uses ``<=`` rather than ``<`` so a same-second issue +
-        # change pair (which integer-truncates to the same epoch
-        # second) still revokes correctly. See the matching helper in
-        # ``app/api/deps.py``.
-        if user.tokens_revoked_at is not None:
-            iat = payload.get("iat")
-            if iat is not None:
-                # iat is unix seconds (int) when decoded by jose
-                revoked = user.tokens_revoked_at
-                if revoked.tzinfo is None:
-                    revoked = revoked.replace(tzinfo=UTC)
-                if int(iat) <= int(revoked.timestamp()):
-                    raise ValueError("INVALID_TOKEN")
+        # Shared millisecond-precision compare; see ``token_issued_at_or_before``.
+        if token_issued_at_or_before(payload, user.tokens_revoked_at):
+            raise ValueError("INVALID_TOKEN")
         return user
 
     async def set_pin(self, user_id: UUID, pin: str) -> None:
@@ -1124,6 +1322,7 @@ class AuthService:
             raise ValueError("GATES_NOT_MET")
         if user.pin_hash is not None:
             raise ValueError("PIN_ALREADY_SET")
+        ensure_can_sign_in(user)  # AML Task 5a: refuse before writing anything
 
         user.pin_hash = await hash_pin_async(pin)
         delete_biometric_key(self._db, user.id)
@@ -1133,6 +1332,7 @@ class AuthService:
         exp = int(claims.get("exp", 0))
         await revocation_svc.revoke(jti=jti, exp_unix_seconds=exp)
 
+        ensure_can_sign_in(user)  # AML Task 5a: no token for a suspended user
         tokens, refresh_jti = _issue_token_pair(str(user.id))
         await self._tokens.save(
             user_id=str(user.id),
@@ -1311,8 +1511,10 @@ class AuthService:
             .filter((User.email == email) | (User.phone == phone))
             .first()
         )
-        if not user:
-            # Silent — do not reveal whether account exists
+        if not user or user.deleted_at is not None:
+            # Silent — do not reveal whether account exists. An account in the
+            # deletion grace window is treated as gone: a reset code would be
+            # a way back into a profile the owner asked us to delete.
             return
 
         # Channels (spec 2026-10-13-password-reset-email-delivery-design.md):
@@ -1322,8 +1524,14 @@ class AuthService:
         # never receives a reset code (a typo'd address would be a takeover),
         # so that case falls back to SMS.
         email_ok = bool(user.email_verified)
+        # A phone number nobody proved they own (anyone can type one at
+        # sign-up) never receives a reset code: it would hand the account to
+        # whoever holds that number.
+        phone_ok = bool(user.is_phone_verified)
         send_email = email_ok
-        send_sms = "@" not in identifier or not email_ok
+        send_sms = phone_ok and ("@" not in identifier or not email_ok)
+        if not (send_email or send_sms):
+            return  # no verified route: silent, like the not-found arm
 
         try:
             _check_otp_cooldown(
@@ -1357,7 +1565,7 @@ class AuthService:
             except Exception as exc:  # noqa: BLE001
                 log.warning("auth: password reset email failed user=%s err=%s", user.id, exc)
                 last_exc = exc
-                send_sms = True  # email was the only route: fall back to SMS
+                send_sms = phone_ok  # email was the only route: fall back to SMS
         if send_sms:
             try:
                 await self._send_otp_sms(phone=user.phone, code=code, user_id=user.id)
@@ -1384,7 +1592,7 @@ class AuthService:
             .filter((User.email == email) | (User.phone == phone))
             .first()
         )
-        if not user:
+        if not user or user.deleted_at is not None:
             raise ValueError("USER_NOT_FOUND")
 
         otp = (

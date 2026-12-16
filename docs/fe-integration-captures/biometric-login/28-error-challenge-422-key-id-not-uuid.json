@@ -1,0 +1,40 @@
+{
+  "_note": "Captured live by scripts/capture_biometric_login.py. Tokens trimmed to 12 chars, phone/email/name/user id and PIN replaced by placeholders; key ids, device ids, nonces, signatures and public keys are PLACEHOLDER values that will not verify.",
+  "request": {
+    "method": "POST",
+    "path": "/auth/biometric/login/challenge",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "key_id": "not-a-uuid",
+      "device_id": "PLACEHOLDER_device_id_1"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "VALIDATION_ERROR",
+        "message": "Validation failed",
+        "details": [
+          {
+            "type": "uuid_parsing",
+            "loc": [
+              "body",
+              "key_id"
+            ],
+            "msg": "Input should be a valid UUID, invalid character: found `n` at 0",
+            "input": "not-a-uuid",
+            "ctx": {
+              "error": "invalid character: found `n` at 0"
+            }
+          }
+        ]
+      },
+      "request_id": "fc017efdf8534962af9e16c638f926cf"
+    }
+  }
+}

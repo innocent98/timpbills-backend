@@ -1,0 +1,29 @@
+{
+  "label": "DASHBOARD TEST EVENT (Developers > Webhooks > Test), NOT a real transfer. All ids are Anchor's placeholder values.",
+  "captured": "2026-12-02T09:07:04Z",
+  "environment": "staging API (https://staging-api.timpbills.com), Anchor sandbox subscription",
+  "source_ip_observed": "18.133.55.102",
+  "signature_form_matched": "b64_of_hex",
+  "our_response": "200",
+  "stored_as": "webhook_events provider=anchor, provider_event_id=anchor:012345678901254-anc_et, processed=false (no handler registered in phase 1)",
+  "notes": [
+    "Envelope is wrapped: {\"data\": {...}, \"included\": []} (supportIncluded on), unlike the bare nip.inbound.* samples in Anchor's docs.",
+    "attributes.createdAt arrived as an ARRAY [year, month, day, hour, minute, second, nanos], not an ISO string as in the docs. Parsers must not assume a string.",
+    "Relationships carried a BusinessCustomer and an anchorFee (OrganizationFee); real events for our individual customers may differ. Re-capture real events in phase 3."
+  ],
+  "body": {
+    "data": {
+      "id": "012345678901254-anc_et",
+      "type": "nip.transfer.initiated",
+      "attributes": {"createdAt": [2026, 12, 2, 9, 7, 4, 698881438]},
+      "relationships": {
+        "account": {"data": {"id": "00000460455970-anc_acc", "type": "DepositAccount"}},
+        "customer": {"data": {"id": "00000054692740-anc_bus_cst", "type": "BusinessCustomer"}},
+        "transfer": {"data": {"id": "00000683491373-anc_trsf", "type": "NIP_TRANSFER"}},
+        "anchorFee": {"data": {"id": "00000683490074-anc_ogf", "type": "OrganizationFee"}},
+        "counterParty": {"data": {"id": "00000077815047-anc_cp", "type": "CounterParty"}}
+      }
+    },
+    "included": []
+  }
+}

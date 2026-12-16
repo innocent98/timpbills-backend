@@ -1,0 +1,65 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_notifications_inbox.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. Rows written by NotificationService.dispatch for four events: wallet_funded, bill_success, bank_transfer_successful, p2p_received (oldest first).",
+  "request": {
+    "method": "GET",
+    "path": "/notifications",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "notifications": [
+          {
+            "id": "940324cb-2c25-4727-99d4-9c40c19494bd",
+            "type": "p2p_received",
+            "title": "Money received",
+            "body": "\u20a62,500.00 from Test Sender. New balance \u20a66,000.00.",
+            "reference": "TMPNI000000004",
+            "read": false,
+            "read_at": null,
+            "created_at": "2026-12-09T21:11:55.908018Z"
+          },
+          {
+            "id": "a237d970-8c67-4386-ae0d-40e1b61510d3",
+            "type": "bank_transfer_successful",
+            "title": "Transfer successful",
+            "body": "\u20a61,000.00 sent to TEST ACCOUNT NAME, ACCESS BANK.",
+            "reference": "TMPNI000000003",
+            "read": false,
+            "read_at": null,
+            "created_at": "2026-12-09T21:11:55.662603Z"
+          },
+          {
+            "id": "3c3f7ee1-a848-43d5-afc9-310a9fcfe24d",
+            "type": "bill_success",
+            "title": "Airtime delivered",
+            "body": "\u20a6500 of airtime is on its way to 08000000000.",
+            "reference": "TMPNI000000002",
+            "read": false,
+            "read_at": null,
+            "created_at": "2026-12-09T21:11:55.411073Z"
+          },
+          {
+            "id": "e519da2b-271d-44ec-b5f1-4022f27eb378",
+            "type": "wallet_funded",
+            "title": "Wallet funded",
+            "body": "\u20a65000.00 in. New balance: \u20a65000.00.",
+            "reference": "TMPNI000000001",
+            "read": false,
+            "read_at": null,
+            "created_at": "2026-12-09T21:11:55.171112Z"
+          }
+        ],
+        "unread_count": 4,
+        "next_cursor": null
+      },
+      "error": null,
+      "request_id": "5b2be529e7f34fef9f3be79fec4322e4"
+    }
+  }
+}

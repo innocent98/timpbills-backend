@@ -73,3 +73,18 @@ def test_garbage_key_rejected(pk):
 def test_build_message_rejects_delimiter_in_any_field(field):
     with pytest.raises(ValueError):
         _msg(**{field: "a|b"})
+
+
+def test_build_message_v2_format():
+    from app.services.biometric_crypto import build_message_v2
+
+    assert build_message_v2(nonce="n", key_id="k", device_id="d") == b"timpbills-bio-v2|login|n|k|d"
+
+
+@pytest.mark.parametrize("field", ["nonce", "key_id", "device_id"])
+def test_build_message_v2_rejects_pipe(field):
+    from app.services.biometric_crypto import build_message_v2
+
+    kw = {"nonce": "n", "key_id": "k", "device_id": "d", field: "a|b"}
+    with pytest.raises(ValueError):
+        build_message_v2(**kw)

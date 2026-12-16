@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/admins",
+    "body": {
+      "email": "z@rbac.example.com",
+      "full_name": "Zed Admin",
+      "role": "superadmin",
+      "password": "<generated per run>"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "SUPERADMIN_NEEDS_APPROVAL",
+        "message": "Making someone a super admin needs a second person's approval.",
+        "details": null
+      },
+      "request_id": "b9990a012d5d487eaea1d4a6702e8904"
+    }
+  }
+}

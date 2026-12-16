@@ -1,0 +1,36 @@
+{
+  "step": "72-airtime-u3-build10-426",
+  "user": "test user 3",
+  "note": "min build 11, X-App-Version 1.2.7+10",
+  "elapsed_s": 0.44,
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/bills/airtime",
+    "headers": {
+      "Content-Type": "application/json",
+      "Authorization": "PLACEHOLDER_TOKEN",
+      "X-App-Version": "1.2.7+10",
+      "X-App-Platform": "ios",
+      "X-Pin-Token": "PLACEHOLDER_TOKEN",
+      "Idempotency-Key": "PLACEHOLDER_UUID_V4"
+    },
+    "body": {
+      "network": "mtn",
+      "phone": "PLACEHOLDER_PHONE",
+      "amount": "100"
+    }
+  },
+  "response": {
+    "status": 426,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "APP_UPDATE_REQUIRED",
+        "message": "Please update Timpbills to continue.",
+        "details": null
+      },
+      "request_id": "5962216e2e974f94bf05dc3f785ff6f4"
+    }
+  }
+}

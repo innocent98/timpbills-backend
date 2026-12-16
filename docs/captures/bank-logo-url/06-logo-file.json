@@ -1,0 +1,20 @@
+{
+  "_note": "Captured from the running app (local uvicorn) by scripts/capture_bank_logo_url.py. The shipped 000023.png; no auth needed.",
+  "request": {
+    "method": "GET",
+    "path": "/static/bank-logos/000023.png?v=3c54c43208",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "image/png",
+      "content-length": "10337",
+      "cache-control": "public, max-age=86400",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+    },
+    "body": "<binary, 10337 bytes>"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/businesses/me"
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "FEATURE_DISABLED",
+        "message": "This feature is not available yet.",
+        "details": null
+      }
+    }
+  }
+}

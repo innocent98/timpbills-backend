@@ -13,6 +13,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
 MESSAGE_VERSION = "timpbills-bio-v1"
+MESSAGE_VERSION_V2 = "timpbills-bio-v2"
 
 
 class InvalidPublicKey(Exception):
@@ -27,6 +28,14 @@ def build_message(*, purpose: str, nonce: str, user_id: str, device_id: str) -> 
     if any("|" in field for field in (purpose, nonce, user_id, device_id)):
         raise ValueError("message fields must not contain '|'")
     return f"{MESSAGE_VERSION}|{purpose}|{nonce}|{user_id}|{device_id}".encode()
+
+
+def build_message_v2(*, nonce: str, key_id: str, device_id: str) -> bytes:
+    """Login message, bound to the key (not the user). Purpose is fixed to
+    ``login`` and exists only in v2, so v1 signatures can never satisfy it."""
+    if any("|" in field for field in (nonce, key_id, device_id)):
+        raise ValueError("message fields must not contain '|'")
+    return f"{MESSAGE_VERSION_V2}|login|{nonce}|{key_id}|{device_id}".encode()
 
 
 def _b64decode(value: str) -> bytes:

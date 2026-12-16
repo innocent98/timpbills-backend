@@ -1,0 +1,23 @@
+{
+  "label": "SIMULATED (local test client), not staging-live. No staging admin account exists, and creating one needs the owner's explicit OK. Backend develop bae8f45 run in-process (httpx ASGITransport) against a throwaway in-memory test database, with a fixture admin session. The seeded drift row mirrors staging test user 1's live row [S-19]/[S-24]: open, Anchor 70000 kobo, mirror 20000, diff 50000, passes 11. The user and admin are fixtures with placeholder details.",
+  "note": "No admin session cookie.",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/anchor/drifts",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 401,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "ADMIN_AUTH_REQUIRED",
+        "message": "Admin auth required",
+        "details": null
+      },
+      "request_id": "6f924aa84a6d49018e9fdb868a14ce0f"
+    }
+  }
+}

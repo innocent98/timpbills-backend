@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/bills/airtime",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.2.8+11",
+      "X-App-Platform": "ios",
+      "X-Pin-Token": "<pin-token>",
+      "Idempotency-Key": "<new uuid>"
+    },
+    "body": {
+      "network": "mtn",
+      "phone": "08000000401",
+      "amount": "2000"
+    }
+  },
+  "response": {
+    "status": 423,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "TRANSFER_UNDER_REVIEW",
+        "message": "This transfer is paused for a moment. Nothing has left your wallet. We will tell you when you can try again.",
+        "details": {
+          "reference": "HLDBD8E934E46BA5354",
+          "status": "under_review",
+          "amount": "2000.00",
+          "created_at": "2026-12-10T08:48:40.952329+00:00"
+        }
+      },
+      "request_id": "78fe531f0c6240efbbd3d3c468b5104d"
+    }
+  }
+}

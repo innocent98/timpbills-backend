@@ -1,0 +1,30 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_account_limits.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. Any outbound money move answers the same while locked (bills, P2P, bank transfer).",
+  "request": {
+    "method": "POST",
+    "path": "/bills/airtime",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN",
+      "X-Pin-Token": "PLACEHOLDER-PIN-TOKEN",
+      "Idempotency-Key": "PLACEHOLDER-IDEMPOTENCY-KEY"
+    },
+    "body": {
+      "network": "mtn",
+      "phone": "08030000000",
+      "amount": "100"
+    }
+  },
+  "response": {
+    "status": 423,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "WALLET_SPEND_LOCKED",
+        "message": "Your wallet is on hold because your balance is above your KYC limit. Upgrade your KYC to spend from your wallet.",
+        "details": null
+      },
+      "request_id": "78f4c29169714c1a8a2f7af1e822e2ed"
+    }
+  }
+}

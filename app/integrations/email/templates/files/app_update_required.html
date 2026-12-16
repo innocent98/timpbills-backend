@@ -1,0 +1,13 @@
+{% extends "_layout.html" %}
+{% block body %}
+  <h2 style="color: #0F172A; font-size: 24px; font-weight: 700; margin: 0 0 12px;">{% if reminder %}Reminder: update Timpbills by {{ date }}{% else %}Update Timpbills before {{ date }}{% endif %}</h2>
+  <p style="color: #475569; font-size: 15px; line-height: 1.6; margin: 0 0 16px;">
+    {% if reminder %}A required update is coming on {{ date }}. Update Timpbills from the store now so your money actions do not pause. Your money is safe.{% else %}A required update is coming on {{ date }}. Update Timpbills from the store now. After that day, money actions will pause until you update. Your money is safe.{% endif %}
+  </p>
+  <p style="color: #475569; font-size: 15px; line-height: 1.6; margin: 0 0 24px;">
+    Open the App Store or Google Play, search for Timpbills and tap Update.
+  </p>
+  <p style="color: #64748B; font-size: 13px; line-height: 1.6; margin: 0;">
+    Need help? Reply to this email.
+  </p>
+{% endblock %}

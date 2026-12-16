@@ -1,0 +1,34 @@
+{
+  "step": "phone-confirm-c-right-code",
+  "captured_at": "2026-12-02T20:04:14Z",
+  "elapsed_s": 1.33,
+  "request": {
+    "method": "POST",
+    "url": "http://127.0.0.1:8021/api/v1/account/bank/phone/confirm",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER_ACCESS_TOKEN"
+    },
+    "body": {
+      "code": "PLACEHOLDER_OTPC"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "enabled": true,
+        "status": "kyc_pending",
+        "account_number": null,
+        "account_name": null,
+        "bank_name": null,
+        "bvn_phone_masked": null,
+        "needs_phone_input": false,
+        "message": null,
+        "bvn_step_available": false
+      },
+      "error": null,
+      "request_id": "99817e3c8f1547b3a940601da8254a09"
+    }
+  }
+}

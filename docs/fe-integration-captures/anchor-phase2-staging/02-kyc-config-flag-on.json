@@ -1,0 +1,29 @@
+{
+  "step": "kyc-config-flag-on",
+  "captured_at": "2026-12-02T20:12:17Z",
+  "elapsed_s": 1.04,
+  "request": {
+    "method": "GET",
+    "url": "https://staging-api.timpbills.com/api/v1/kyc/config",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER_ACCESS_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "app_id": "PLACEHOLDER_DOJAH_APP_ID",
+        "public_key": "PLACEHOLDER_DOJAH_PUBLIC_KEY_test_pk",
+        "bvn_widget_id": "PLACEHOLDER_DOJAH_BVN_WIDGET_ID",
+        "nin_widget_id": "PLACEHOLDER_DOJAH_NIN_WIDGET_ID",
+        "environment": "sandbox",
+        "anchor_enabled": true
+      },
+      "error": null,
+      "request_id": "35a63dcea9124c7e800a755da6bbf7a0"
+    }
+  }
+}

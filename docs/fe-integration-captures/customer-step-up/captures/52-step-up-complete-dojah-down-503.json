@@ -1,0 +1,26 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/step-up/<down step-up-id>/complete",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.2.8+11"
+    },
+    "body": {
+      "reference_id": "STEPUP-d9df1764fb31ebfe1efcdb09"
+    }
+  },
+  "response": {
+    "status": 503,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "STEP_UP_UNAVAILABLE",
+        "message": "We cannot run this check right now. No money moved. Please try again later.",
+        "details": null
+      },
+      "request_id": "66f96fae42664d28be4ba90a6763522b"
+    }
+  }
+}

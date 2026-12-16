@@ -1,0 +1,43 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Sogo client) by scripts/capture_gift_cards.py. Not a Sogo sandbox or live capture. Tokens, PINs, signatures, gift card codes and seeded identity data are replaced by placeholders. GIFT_CARD_MAX_QUANTITY is 5.",
+  "request": {
+    "method": "POST",
+    "path": "/bills/gift-cards/quote",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "product_id": 18270,
+      "country_code": "US",
+      "amount": "25",
+      "quantity": 6
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "VALIDATION_ERROR",
+        "message": "Validation failed",
+        "details": [
+          {
+            "type": "value_error",
+            "loc": [
+              "body",
+              "quantity"
+            ],
+            "msg": "Value error, quantity must be at most 5",
+            "input": 6,
+            "ctx": {
+              "error": {}
+            }
+          }
+        ]
+      },
+      "request_id": "223f838e55c74e04896ee378140ece48"
+    }
+  }
+}

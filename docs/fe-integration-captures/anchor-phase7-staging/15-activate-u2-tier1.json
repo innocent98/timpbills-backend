@@ -1,0 +1,32 @@
+{
+  "step": "15-activate-u2-tier1",
+  "user": "test user 2",
+  "note": "tier 1 user: the normal BVN step applies",
+  "elapsed_s": 0.48,
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/account/bank/activate",
+    "headers": {
+      "X-App-Version": "1.2.8+11",
+      "X-App-Platform": "ios",
+      "Content-Type": "application/json",
+      "Authorization": "PLACEHOLDER_TOKEN"
+    },
+    "body": {
+      "bvn": "PLACEHOLDER_BVN"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "BVN_STEP_REQUIRED",
+        "message": "Verify your BVN first to open your account.",
+        "details": null
+      },
+      "request_id": "e4e2cc7098eb4374a56eefb19fbda8fa"
+    }
+  }
+}

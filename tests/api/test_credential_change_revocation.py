@@ -135,8 +135,6 @@ async def test_password_reset_revokes_all_sessions(client):
 async def test_password_reset_clears_refresh_grace_entries(client, db_session):
     """A rotated-out refresh token must not be answerable from the grace cache
     after a reset (revoke_all drops refresh_grace:* keys)."""
-    import asyncio
-
     tokens = await _seed(client, email="revoke2@test.co", phone="+2348077700002")
     rotated = await _refresh(client, tokens)
     assert rotated.status_code == 200, rotated.text
@@ -156,8 +154,6 @@ async def test_password_reset_clears_refresh_grace_entries(client, db_session):
     # Replaying the OLD refresh inside the grace window would normally get the
     # cached pair back; after a reset it must be refused.
     assert (await _refresh(client, tokens)).status_code == 401
-    # Let the reset second pass so a fresh login is not caught by `<=`.
-    await asyncio.sleep(1.1)
     fresh = await _login(client, "+2348077700002", "Newpass2!")
     assert await _me(client, fresh) == 200
 

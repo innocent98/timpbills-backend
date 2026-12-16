@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/api/v1/pockets/e80eeca0-9942-40fe-91a3-ef535b15776f",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.3.0+20",
+      "X-App-Platform": "ios"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "POCKET_LOCK_BREAKING",
+        "message": "You are breaking this lock. The money will be ready on 17 December 2026 at 9:50 am. You can cancel the break until then.",
+        "details": null
+      },
+      "request_id": "c5b64ebd09bd4c69b12afd69d87fc21b"
+    }
+  }
+}

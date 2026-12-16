@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/businesses/faae6108-fd03-4e06-b63b-6d59668c7961/officers/928b8a98-5e8f-4a24-adc7-c49a5b833aaf/screening",
+    "json": {
+      "decision": "false_positive",
+      "note": "different date of birth"
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "STEP_UP_REQUIRED",
+        "message": "Confirm with your authenticator code to continue",
+        "details": {
+          "max_age_seconds": 300
+        }
+      }
+    }
+  }
+}

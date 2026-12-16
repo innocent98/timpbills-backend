@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/notifications",
+    "headers": {
+      "Authorization": "Bearer <access-token>",
+      "X-App-Version": "1.3.0+20",
+      "X-App-Platform": "ios"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "notifications": [
+          {
+            "id": "97fb0de7-0f36-44f1-82ac-e3c0486f69e0",
+            "type": "pocket_lock_ready",
+            "title": "Your lock has ended",
+            "body": "The lock on your Rent pocket has ended. You can move the money back to your balance now.",
+            "reference": null,
+            "destination": null,
+            "read": false,
+            "read_at": null,
+            "created_at": "2026-12-15T11:44:49.841598Z"
+          },
+          {
+            "id": "0543f7b5-c2da-4e79-89a6-d4be751fa69b",
+            "type": "pocket_lock_ready",
+            "title": "Your pocket is ready",
+            "body": "The lock break on your Trip pocket is done. You can move the money back to your balance now.",
+            "reference": null,
+            "destination": null,
+            "read": false,
+            "read_at": null,
+            "created_at": "2026-12-15T11:44:49.774774Z"
+          }
+        ],
+        "unread_count": 2,
+        "next_cursor": null
+      },
+      "error": null,
+      "request_id": "a6462d81795e4caab8cdaaa680050148"
+    }
+  },
+  "note": "The clock was moved by editing the stored times of this pocket (see the script header). The sweep returned {'enabled': True, 'sent': 1, 'quiet': 0, 'skipped': 0}."
+}

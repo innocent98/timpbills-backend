@@ -1,0 +1,76 @@
+{
+  "user": "u2",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/transactions?limit=3",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "elapsed_ms": 793,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "reference": "202612081537TMPI27d241YR13VN8JQS",
+            "type": "p2p_received",
+            "status": "success",
+            "amount": "100.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-08T14:37:20.389073Z",
+            "meta": {
+              "notified": true,
+              "narration": "lunch money",
+              "sender_name": "PLACEHOLDER_NAME",
+              "counterparty_reference": "202612081537TMPT3c2eecPKTFD4GKEZ"
+            }
+          },
+          {
+            "reference": "202612081525TMP27d241EK4VVTJ8H8",
+            "type": "wallet_funding",
+            "status": "success",
+            "amount": "10834.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-08T14:25:31.221136Z",
+            "meta": {
+              "note": "staging only: mirror set to the Anchor balance at link time",
+              "credit_source": "staging_link_backfill",
+              "anchor_deposit_account": "..._acc"
+            }
+          },
+          {
+            "reference": "202612081525TMP27d2415HHKSK1JME",
+            "type": "wallet_funding",
+            "status": "success",
+            "amount": "100.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-08T14:25:25.987130Z",
+            "meta": {
+              "narration": "Test transaction",
+              "session_id": null,
+              "sender_bank": "STANBIC IBTC BANK",
+              "sender_name": "PLACEHOLDER_NAME_USER_2",
+              "credit_source": "reconcile",
+              "funding_channel": "anchor_nip",
+              "anchor_payment_id": "179630882137417-anc_py",
+              "payment_reference": "4d3b4dad-ee8a-454f-9951-da0fcd6d7b6e",
+              "sender_account_masked": "****6891"
+            }
+          }
+        ],
+        "total": 5
+      },
+      "error": null,
+      "request_id": "13da5d3a9a814edc994e12623db4d711"
+    }
+  }
+}

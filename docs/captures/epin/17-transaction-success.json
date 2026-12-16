@@ -1,0 +1,44 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Sogo client) by scripts/capture_epin.py. Not a Sogo sandbox or live capture. Tokens, PINs, signatures, pack images and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/transactions/202612091851TMPa0fed5EX35WJ2Y6V",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "202612091851TMPa0fed5EX35WJ2Y6V",
+        "type": "epin",
+        "status": "success",
+        "amount": "10000.00",
+        "fee": "0.00",
+        "currency": "NGN",
+        "created_at": "2026-12-09T17:51:15.731800Z",
+        "meta": {
+          "title": "MTN airtime PIN x2",
+          "network": "mtn",
+          "provider": "sogo",
+          "quantity": 2,
+          "pack_count": 2,
+          "service_id": "epin",
+          "sogo_status": "completed",
+          "denomination": 500,
+          "network_name": "MTN",
+          "packs_status": "delivered",
+          "sogo_reference": "BILLIU282QJMTM",
+          "pieces_per_pack": 10,
+          "sogo_acknowledged": true,
+          "sogo_idempotency_key": "ec18a492-4f26-524e-bc58-bb9182d24f5c"
+        }
+      },
+      "error": null,
+      "request_id": "18ea180811e24adc9d8ebfd1a440b358"
+    }
+  }
+}

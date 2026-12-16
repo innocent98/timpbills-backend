@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/api/v1/admin/wallet-holds/a6f548ab-5307-493c-bf9e-eca7c076142a",
+    "headers": {
+      "X-CSRF-Token": "<csrf-token>"
+    },
+    "body": {
+      "reason": "Recall settled"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "a6f548ab-5307-493c-bf9e-eca7c076142a",
+        "kind": "wallet",
+        "user_id": "97c274f1-435f-411b-a09e-a32e04b06988",
+        "amount": "5000.00",
+        "reason_code": "transfer_recall",
+        "note": "Disputed incoming transfer",
+        "case_id": null,
+        "notify": true,
+        "status": "released",
+        "placed_by": "2888b88b-badb-40fa-a411-702105bb345b",
+        "created_at": "2026-12-10T08:48:42.311574+00:00",
+        "expires_at": null,
+        "released_at": "2026-12-10T08:48:42.513884+00:00",
+        "released_by": "2888b88b-badb-40fa-a411-702105bb345b",
+        "release_reason": "Recall settled"
+      },
+      "error": null,
+      "request_id": "1417f72ff0c947f1baddd80cabe3f75d"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/login/2fa",
+    "body": {
+      "challenge_token": "<challenge-token>",
+      "code": "<6-digit-code>"
+    }
+  },
+  "response": {
+    "status": 401,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "b9217ddc367949c580bce016991c3f59",
+      "error": {
+        "code": "ADMIN_2FA_CHALLENGE_EXPIRED",
+        "message": "Sign in again to get a new code prompt.",
+        "details": null
+      }
+    }
+  }
+}

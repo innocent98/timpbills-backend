@@ -1,0 +1,31 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_scan_to_pay.py. Not a staging capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. Prefill and lock the amount field with data.amount.",
+  "request": {
+    "method": "POST",
+    "path": "/transfers/scan/resolve",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": {
+      "code": "Ad1nd5AJIAo0U37OpBN74Vhk8AKsf8XqywlkEYZvqUN0sA"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "recipient_ref": "PLACEHOLDER-RECIPIENT-REF",
+        "name": "Ada Obi",
+        "business_name": null,
+        "kind": "request",
+        "amount": "5000.00",
+        "code_expires_at": "2026-12-10T09:25:12Z",
+        "request_id": "PLACEHOLDER-ID-10",
+        "expires_in": 600
+      },
+      "error": null,
+      "request_id": "PLACEHOLDER-TRACE-ID"
+    }
+  }
+}

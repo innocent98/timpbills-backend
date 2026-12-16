@@ -1,0 +1,21 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/users/7cf0858b-339c-44c7-ab4d-16dd49447770/pockets",
+    "headers": null,
+    "body": null
+  },
+  "response": {
+    "status": 404,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "USER_NOT_FOUND",
+        "message": "User not found",
+        "details": null
+      },
+      "request_id": "925a1b71b84248af99c0f77fc56650b0"
+    }
+  }
+}

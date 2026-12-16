@@ -1,0 +1,21 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/transactions?device_id=0f8fad5b-d9cb-469f-a165-70867728950e",
+    "headers": null,
+    "body": null
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "FILTER_NOT_ALLOWED",
+        "message": "Your role cannot search by device or ip address.",
+        "details": null
+      },
+      "request_id": "5e86fea8698f468fa4aaf857a3490b71"
+    }
+  }
+}

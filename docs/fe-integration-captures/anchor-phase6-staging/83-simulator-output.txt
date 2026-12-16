@@ -1,0 +1,23 @@
+-- staging api container: scripts/simulate_nip_outcome.py, 2026-12-08 ~21:09Z
+-- run as: docker exec -i -e PYTHONPATH=/app timpbills-staging_api python scripts/simulate_nip_outcome.py <ref> <outcome> [--apply]
+-- 1) reversed on transfer 1 (ref ...JDR55P), 2) failed on transfer 4 (...FG099T): refused as a state conflict, then 3) reversed on transfer 4 (output not kept; it printed the same 4 lines as 1)
+
+environment: staging
+row: ...6ca1
+status: successful
+amount_kobo: 10000
+simulate: reversed (REVERSED)
+would: settle as reversed: refund the amount, the stamp duty and the fee
+settle_nip: reversed
+applied: settled and stamped simulated
+exit=0
+environment: staging
+row: ...9ffd
+status: successful
+amount_kobo: 10000
+simulate: failed (FAILED)
+would: settle as failed: refund the amount, the stamp duty and the fee
+settle_nip: conflict
+NOT SETTLED: conflict
+2026-12-08 21:09:02.664 | ERROR    | app.services.anchor_bank_transfer_service:_conflict:749 - anchor_nip_state_conflict row=f130fb87-b477-4f89-ba3b-d615cbfa9ffd state=successful anchor=FAILED
+exit=3

@@ -1,0 +1,20 @@
+{% extends "_layout.html" %}
+{% block body %}
+  <h2 style="color: #0F172A; font-size: 24px; font-weight: 700; margin: 0 0 12px;">Money sent</h2>
+  <p style="color: #475569; font-size: 15px; line-height: 1.6; margin: 0 0 24px;">
+    You sent <strong>₦{{ amount }}</strong> to {{ recipient_name }}. Your new balance is <strong>₦{{ balance }}</strong>.
+  </p>
+  <table role="presentation" cellpadding="0" cellspacing="0" style="width: 100%; background: #F0F1FB; border-radius: 12px; padding: 20px; margin-bottom: 24px;">
+    {% if narration %}<tr>
+      <td style="color: #64748B; font-size: 13px; padding: 4px 0;">Note</td>
+      <td style="color: #0F172A; font-size: 13px; text-align: right; padding: 4px 0;">{{ narration }}</td>
+    </tr>{% endif %}
+    <tr>
+      <td style="color: #64748B; font-size: 13px; padding: 4px 0;">Reference</td>
+      <td style="color: #0F172A; font-size: 13px; text-align: right; padding: 4px 0; font-family: ui-monospace, SFMono-Regular, monospace;">{{ reference }}</td>
+    </tr>
+  </table>
+  <p style="color: #64748B; font-size: 13px; line-height: 1.6; margin: 0;">
+    Need help? Reply to this email.
+  </p>
+{% endblock %}

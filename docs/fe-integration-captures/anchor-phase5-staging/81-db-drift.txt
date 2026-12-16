@@ -1,0 +1,6 @@
+-- staging DB, read-only, 2026-12-08T14:39:24Z
+ status | anchor_available_kobo | mirror_kobo | diff_kobo 
+--------+-----------------------+-------------+-----------
+ open   |                 70000 |       20000 |     50000
+(1 row)
+

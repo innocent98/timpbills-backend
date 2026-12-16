@@ -1,0 +1,26 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/businesses/f43b0975-0caf-4b13-9c13-e174916f9b6c/account",
+    "headers": {
+      "Authorization": "<placeholder>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "account": {
+          "id": "f7a31a47-4389-4419-9801-1592c3aa6c1c",
+          "account_number_masked": "******8880",
+          "currency": "NGN",
+          "balance": "1500.00",
+          "status": "active",
+          "opened_at": "2026-12-11T12:43:39.089285+00:00"
+        }
+      },
+      "error": null
+    }
+  }
+}

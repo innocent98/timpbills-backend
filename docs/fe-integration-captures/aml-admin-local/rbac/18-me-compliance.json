@@ -1,0 +1,45 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/me",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "admin": {
+          "id": "2097c21a-d1f2-4b82-b249-b7549913d4e1",
+          "email": "compliance@rbac.example.com",
+          "full_name": "Compliance Person",
+          "role": "compliance"
+        },
+        "permissions": [
+          "aml.export",
+          "aml.rules.request",
+          "aml.work",
+          "anchor.view",
+          "approvals.view",
+          "audit.view",
+          "audit.view_own",
+          "funds.hold",
+          "payments.hold",
+          "recall.decide",
+          "reports.resolve",
+          "reports.view",
+          "settings.limits.request",
+          "settings.view",
+          "tx.view",
+          "users.reactivate.approve",
+          "users.reactivate.request",
+          "users.restrict",
+          "users.view"
+        ],
+        "mfa_enrolled": false
+      },
+      "error": null,
+      "request_id": "4e4cd6cfa4bb4388aef51debd17f8217"
+    }
+  }
+}

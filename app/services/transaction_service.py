@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.db.models._enums import TransactionStatus, TransactionType
 from app.db.models.transaction import Transaction
 from app.db.models.transaction_event import TransactionEvent
+from app.services import transaction_facts_service as facts
 from app.utils.references import new_transaction_reference
 
 
@@ -54,10 +55,18 @@ class TransactionService:
         amount: Decimal,
         fee: Decimal = Decimal("0.00"),
         meta: dict | None = None,
+        commit: bool = True,
+        reference_prefix: str = "TMP",
+        counterparty: facts.Counterparty | None = None,
     ) -> Transaction:
+        """Stage a pending transaction and its AML facts row (Task 6a), which
+        commit or roll back together. ``counterparty`` is for callers that know
+        the other side better than ``meta`` does (P2P, inbound credits)."""
         tx = Transaction(
             user_id=user_id if isinstance(user_id, UUID) else UUID(user_id),
-            reference=new_transaction_reference(user_id=str(user_id)),
+            reference=new_transaction_reference(
+                user_id=str(user_id), prefix=reference_prefix
+            ),
             type=type,
             status=TransactionStatus.pending,
             amount=amount,
@@ -65,8 +74,49 @@ class TransactionService:
             meta=meta or {},
         )
         self._db.add(tx)
-        self._db.commit()
-        self._db.refresh(tx)
+        self._db.flush()
+        facts.write_fact(self._db, tx, counterparty=counterparty)
+        if commit:
+            self._db.commit()
+            self._db.refresh(tx)
+        else:
+            self._db.flush()
+        return tx
+
+    def create_p2p_received(
+        self,
+        *,
+        user_id: UUID,
+        amount: Decimal,
+        meta: dict,
+        counterparty: facts.Counterparty | None = None,
+        reference_prefix: str = "TMPI",
+    ) -> Transaction:
+        """The recipient's row of a user to user transfer: created only once
+        Anchor says COMPLETED, directly ``success`` (a recipient never sees a
+        half-done row). Flush only; the caller commits it with the mirror moves."""
+        tx = Transaction(
+            user_id=user_id,
+            reference=new_transaction_reference(user_id=str(user_id), prefix=reference_prefix),
+            type=TransactionType.p2p_received,
+            status=TransactionStatus.success,
+            amount=amount,
+            fee=Decimal("0.00"),
+            meta=meta,
+        )
+        self._db.add(tx)
+        self._db.flush()
+        facts.write_fact(self._db, tx, counterparty=counterparty)
+        self._db.add(
+            TransactionEvent(
+                transaction_id=tx.id,
+                from_status=None,
+                to_status=TransactionStatus.success,
+                reason="p2p_received",
+                context={},
+            )
+        )
+        self._db.flush()
         return tx
 
     def transition(
@@ -76,6 +126,7 @@ class TransactionService:
         to_status: TransactionStatus,
         reason: str | None = None,
         context: dict | None = None,
+        commit: bool = True,
     ) -> None:
         if tx.status == to_status:
             return  # idempotent no-op
@@ -92,7 +143,10 @@ class TransactionService:
         )
         tx.status = to_status
         self._db.add(event)
-        self._db.commit()
+        if commit:
+            self._db.commit()
+        else:
+            self._db.flush()
 
     def events_for(self, tx_or_id: Transaction | UUID) -> list[TransactionEvent]:
         tx_id = tx_or_id.id if isinstance(tx_or_id, Transaction) else tx_or_id
@@ -109,6 +163,7 @@ class TransactionService:
         original_tx: Transaction,
         amount: Decimal,
         reason: str,
+        status: TransactionStatus = TransactionStatus.success,
     ) -> tuple[Transaction, bool]:
         """Create a refund Transaction linked to an original failed tx.
 
@@ -148,7 +203,7 @@ class TransactionService:
             user_id=original_tx.user_id,
             reference=refund_ref,
             type=TransactionType.refund,
-            status=TransactionStatus.success,
+            status=status,
             amount=amount,
             fee=Decimal('0'),
             currency=original_tx.currency,
@@ -159,11 +214,12 @@ class TransactionService:
         )
         self._db.add(refund)
         self._db.flush()
+        facts.write_fact(self._db, refund)
 
         event = TransactionEvent(
             transaction_id=refund.id,
             from_status=None,
-            to_status=TransactionStatus.success,
+            to_status=status,
             reason=reason,
             context={'original_reference': original_tx.reference},
         )

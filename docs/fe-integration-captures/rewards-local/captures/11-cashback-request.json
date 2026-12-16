@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/api/v1/admin/rewards/cashback/airtime",
+    "body": {
+      "rate": "1.5",
+      "daily_cap": "150",
+      "reason": "capture"
+    }
+  },
+  "response": {
+    "status": 202,
+    "body": {
+      "success": true,
+      "data": {
+        "approval_required": true,
+        "approval": {
+          "id": "d0115b6b-135c-4768-8313-f0adfde03910",
+          "action_type": "cashback.rule.update",
+          "summary": {
+            "cashback_line": "airtime",
+            "mode": "percent",
+            "rate": "1.50",
+            "daily_cap": "150.00"
+          },
+          "redacted": false,
+          "status": "pending",
+          "reason": "capture",
+          "requested_by": {
+            "id": "f4cbff7a-2aa4-4224-aea5-d8bf9be5030e",
+            "email": "maker@rewards.example.com",
+            "full_name": "Rewards Capture"
+          },
+          "requested_at": "2026-12-14T16:05:12.613325+00:00",
+          "expires_at": "2026-12-15T16:05:12.613325+00:00",
+          "decided_by": null,
+          "decided_at": null,
+          "decision_reason": null,
+          "self_approved": false,
+          "executed_at": null,
+          "you_can_approve": false,
+          "you_can_reject": true
+        }
+      },
+      "error": null,
+      "request_id": "39169a207b8c4aedbe3d85cead3a3479"
+    }
+  }
+}

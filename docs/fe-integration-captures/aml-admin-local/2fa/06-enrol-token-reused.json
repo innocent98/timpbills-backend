@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/2fa/enrol/start",
+    "body": {
+      "enrol_token": "<enrol-token>"
+    }
+  },
+  "response": {
+    "status": 401,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "addf3b31c518491db43b7f0f5da82b45",
+      "error": {
+        "code": "ADMIN_2FA_ENROL_EXPIRED",
+        "message": "Sign in again to set up two-factor.",
+        "details": null
+      }
+    }
+  }
+}

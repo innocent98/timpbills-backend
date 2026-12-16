@@ -1,0 +1,170 @@
+{
+  "user": "u2",
+  "note": "",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/transactions?limit=8",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "elapsed_ms": 549,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "reference": "202612082206TMPF27d241FPKKXNDPPD",
+            "type": "transfer_fee",
+            "status": "success",
+            "amount": "10.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-08T21:06:23.222355Z",
+            "meta": {
+              "paid_from": "anchor",
+              "parent_reference": "202612082206TMPB27d241XFY2FG099T"
+            }
+          },
+          {
+            "reference": "202612082206TMPB27d241XFY2FG099T",
+            "type": "bank_transfer",
+            "status": "success",
+            "amount": "100.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-08T21:06:23.198304Z",
+            "meta": {
+              "fee": "10.00",
+              "bank_code": "000013",
+              "bank_name": "GTBANK PLC",
+              "paid_from": "anchor",
+              "stamp_duty": "0.00",
+              "account_name": "PLACEHOLDER_NAME",
+              "fee_reference": "202612082206TMPF27d241FPKKXNDPPD",
+              "account_number": "PLACEHOLDER_NUBAN_OTHER",
+              "idempotency_key": "PLACEHOLDER_UUID_V4_G",
+              "notified_successful": true
+            }
+          },
+          {
+            "reference": "202612082206TMPB27d241ZPXZ6ZM1QR",
+            "type": "bank_transfer",
+            "status": "success",
+            "amount": "100.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-08T21:06:17.548315Z",
+            "meta": {
+              "fee": "0.00",
+              "bank_code": "000013",
+              "bank_name": "GTBANK PLC",
+              "paid_from": "anchor",
+              "stamp_duty": "0.00",
+              "account_name": "PLACEHOLDER_NAME",
+              "account_number": "PLACEHOLDER_NUBAN_OTHER",
+              "idempotency_key": "PLACEHOLDER_UUID_V4_E",
+              "notified_successful": true
+            }
+          },
+          {
+            "reference": "202612082206TMPB27d241VM10DY5VC7",
+            "type": "bank_transfer",
+            "status": "success",
+            "amount": "100.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-08T21:06:13.033544Z",
+            "meta": {
+              "fee": "0.00",
+              "bank_code": "000013",
+              "bank_name": "GTBANK PLC",
+              "paid_from": "anchor",
+              "stamp_duty": "0.00",
+              "account_name": "PLACEHOLDER_NAME",
+              "account_number": "PLACEHOLDER_NUBAN_OTHER",
+              "idempotency_key": "PLACEHOLDER_UUID_V4_D",
+              "notified_successful": true
+            }
+          },
+          {
+            "reference": "202612082205TMPB27d241ZP93JDR55P",
+            "type": "bank_transfer",
+            "status": "success",
+            "amount": "100.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-08T21:05:25.028007Z",
+            "meta": {
+              "fee": "0.00",
+              "bank_code": "000013",
+              "bank_name": "GTBANK PLC",
+              "narration": "rent share",
+              "paid_from": "anchor",
+              "stamp_duty": "0.00",
+              "account_name": "PLACEHOLDER_NAME_OTHER",
+              "account_number": "PLACEHOLDER_NUBAN_OTHER",
+              "idempotency_key": "PLACEHOLDER_UUID_V4_A",
+              "notified_successful": true
+            }
+          },
+          {
+            "reference": "202612081933TMPI27d2412436D6M9VW",
+            "type": "p2p_received",
+            "status": "success",
+            "amount": "100.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-08T18:33:08.656927Z",
+            "meta": {
+              "notified": true,
+              "narration": "Sim pass by account",
+              "sender_name": "PLACEHOLDER_NAME_U1",
+              "counterparty_reference": "202612081933TMPT3c2eec7ZPN9PMVH0"
+            }
+          },
+          {
+            "reference": "202612081931TMPI27d241CEFMC3N398",
+            "type": "p2p_received",
+            "status": "success",
+            "amount": "100.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-08T18:31:11.084916Z",
+            "meta": {
+              "notified": true,
+              "narration": "Sim pass lunch",
+              "sender_name": "PLACEHOLDER_NAME_U1",
+              "counterparty_reference": "202612081931TMPT3c2eecV8K1QGTN08"
+            }
+          },
+          {
+            "reference": "202612081538TMPT27d241NX8J74DX8E",
+            "type": "p2p_sent",
+            "status": "success",
+            "amount": "200.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-08T14:38:29.770963Z",
+            "meta": {
+              "narration": "request 1",
+              "paid_from": "anchor",
+              "request_id": "2b95889f-898e-459d-a56a-48875d401c1e",
+              "recipient_name": "PLACEHOLDER_NAME_U1",
+              "idempotency_key": "3e7d0f08-abc2-4bf2-ba58-22ce2fe31010",
+              "counterparty_reference": "202612081538TMPI3c2eec4XXYNV02XD"
+            }
+          }
+        ],
+        "total": 14
+      },
+      "error": null,
+      "request_id": "18f51bd44d814750805a0e6628ae5c66"
+    }
+  }
+}

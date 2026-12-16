@@ -1,0 +1,37 @@
+{
+  "step": "09-bank-u1-active",
+  "user": "test user 1",
+  "note": "test user 1, tier 2, BVN stored, account active since phase 2",
+  "elapsed_s": 0.47,
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/account/bank",
+    "headers": {
+      "X-App-Version": "1.2.8+11",
+      "X-App-Platform": "ios",
+      "Authorization": "PLACEHOLDER_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "enabled": true,
+        "status": "active",
+        "account_number": "PLACEHOLDER_10_DIGITS",
+        "account_name": "PLACEHOLDER_NAME",
+        "bank_name": "PROVIDUS BANK",
+        "bvn_phone_masked": null,
+        "needs_phone_input": false,
+        "message": null,
+        "bvn_step_available": false,
+        "activation_available": false,
+        "receiving_enabled": true
+      },
+      "error": null,
+      "request_id": "15666b155e6640978bd4c957d6c0dc8a"
+    }
+  }
+}

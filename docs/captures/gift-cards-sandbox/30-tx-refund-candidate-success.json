@@ -1,0 +1,49 @@
+{
+  "captured_at": "2026-11-29T23:21:51Z",
+  "env": "staging (Sogo sandbox)",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/transactions/202611300018TMPfc201eJSX7J7S03W",
+    "headers": [
+      "Authorization: Bearer <access token placeholder>"
+    ],
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "202611300018TMPfc201eJSX7J7S03W",
+        "type": "gift_card",
+        "status": "success",
+        "amount": "30900.00",
+        "fee": "0.00",
+        "currency": "NGN",
+        "created_at": "2026-11-29T23:18:09.996183Z",
+        "meta": {
+          "brand": "American Express",
+          "currency": "USD",
+          "logo_url": "https://sogo.africa/api/gift-cards/image/8ef7d7d4-871b-4c51-9eec-90ebadb8661d.png",
+          "provider": "sogo",
+          "quantity": 1,
+          "product_id": 20563,
+          "service_id": "gift_card",
+          "face_amount": "20.00",
+          "sogo_status": "completed",
+          "codes_status": "pending",
+          "country_code": "US",
+          "country_name": "United States",
+          "product_name": "American Express® Virtual Reward Card (12 Month Expiration) US US",
+          "sogo_reference": "SBXNJYM5UR8IJSV",
+          "unit_price_ngn": "30900.00",
+          "sogo_acknowledged": true,
+          "redeem_instructions": "To redeem, use virtually anywhere American Express Cards are accepted  (for mobile payment and/or digital wallet services) In the United States, U.S. Virgin Islands and Puerto Rico.",
+          "sogo_idempotency_key": "e18456b3-d38e-5c5b-a361-c9dc076835ee"
+        }
+      },
+      "error": null,
+      "request_id": "d0b505cc74864df6a46fedce80d79448"
+    }
+  }
+}

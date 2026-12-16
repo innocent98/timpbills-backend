@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/businesses?status=submitted",
+    "as": "compliance"
+  },
+  "status": 200,
+  "response": {
+    "success": true,
+    "data": {
+      "items": [
+        {
+          "id": "6962443e-8d85-477e-b627-83f0c266453e",
+          "legal_name": "Placeholder Staging Traders",
+          "registration_type": "Business_Name",
+          "registration_number": "BN1234567",
+          "status": "submitted",
+          "risk_rating": "medium",
+          "owner_user_id": "f38e28a8-ccbe-4b7d-be4e-bdfc4808143c",
+          "submitted_at": "2026-12-14T23:06:15.185564+00:00",
+          "review_started_at": "2026-12-14T23:06:15.185564+00:00",
+          "review_due_at": "2026-12-17T23:06:15.185564+00:00",
+          "overdue": false,
+          "periodic_review_due": false,
+          "next_review_at": null,
+          "claimed_by": null,
+          "has_pep_officer": false
+        }
+      ],
+      "total": 1,
+      "limit": 20,
+      "offset": 0
+    },
+    "error": null,
+    "request_id": "252d2b9505364b13b3f0228826984883"
+  }
+}

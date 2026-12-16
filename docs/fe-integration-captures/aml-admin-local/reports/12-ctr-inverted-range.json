@@ -1,0 +1,20 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/aml/reports/ctr?from=2026-12-02&to=2026-12-01",
+    "body": null
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "8dd0dbbf0f4d4278a38c818dc898b444",
+      "error": {
+        "code": "INVALID_RANGE",
+        "message": "The end date is before the start date.",
+        "details": null
+      }
+    }
+  }
+}

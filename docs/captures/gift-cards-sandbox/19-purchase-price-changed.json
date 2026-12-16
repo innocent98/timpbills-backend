@@ -1,0 +1,35 @@
+{
+  "captured_at": "2026-11-29T23:06:33Z",
+  "env": "staging (Sogo sandbox)",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/bills/gift-cards",
+    "headers": [
+      "Authorization: Bearer <access token placeholder>",
+      "Idempotency-Key: dc535c81-eea6-40cd-b21b-66e4a2fc3e62",
+      "X-Pin-Token: <pin_token placeholder>"
+    ],
+    "body": {
+      "product_id": 5,
+      "country_code": "US",
+      "amount": "5",
+      "quantity": 1,
+      "expected_amount": "100.00"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "PRICE_CHANGED",
+        "message": "The price has changed. Please review the new price.",
+        "details": {
+          "current_amount": "7802.25"
+        }
+      },
+      "request_id": "66fe016171a84e06aabce887516e9aa4"
+    }
+  }
+}

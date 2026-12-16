@@ -1,0 +1,43 @@
+{
+  "step": "74-transactions-u3-no-header",
+  "user": "test user 3",
+  "note": "min build 11, no headers: history is not gated (N10)",
+  "elapsed_s": 0.72,
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/transactions?limit=1",
+    "headers": {
+      "Authorization": "PLACEHOLDER_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "items": [
+          {
+            "reference": "202612090835TMPf38e28RX5YFDHBA7",
+            "type": "airtime",
+            "status": "success",
+            "amount": "100.00",
+            "fee": "0.00",
+            "currency": "NGN",
+            "created_at": "2026-12-09T07:35:20.519892Z",
+            "meta": {
+              "phone": "PLACEHOLDER_PHONE",
+              "network": "MTN",
+              "paid_from": "anchor",
+              "service_id": "mtn",
+              "vtpass_transaction_id": "17968017216962761287954561"
+            }
+          }
+        ],
+        "total": 3
+      },
+      "error": null,
+      "request_id": "7abfe0d9d34b4ca29f46f9a76ee69c28"
+    }
+  }
+}

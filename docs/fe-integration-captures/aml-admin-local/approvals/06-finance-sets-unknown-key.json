@@ -1,0 +1,23 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/api/v1/admin/settings/not_a_setting",
+    "body": {
+      "value": "1",
+      "reason": "unknown key check"
+    }
+  },
+  "response": {
+    "status": 404,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "414ccd359208491581dd5011fcbf12dd",
+      "error": {
+        "code": "SETTING_UNKNOWN",
+        "message": "That setting does not exist.",
+        "details": null
+      }
+    }
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transfers/p2p",
+    "headers": {
+      "Authorization": "<placeholder>",
+      "X-Pin-Token": "<placeholder>",
+      "Idempotency-Key": "e52edd17-6f55-46a7-b078-47976f1b6d2b"
+    },
+    "json": {
+      "recipient_ref": "PLACEHOLDER_RECIPIENT_REF",
+      "amount": "500.00"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "RECIPIENT_CANNOT_RECEIVE",
+        "message": "This business cannot receive this amount right now. Try a smaller amount or try again later.",
+        "details": null
+      }
+    }
+  }
+}

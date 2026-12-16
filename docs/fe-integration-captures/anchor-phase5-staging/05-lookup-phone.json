@@ -1,0 +1,30 @@
+{
+  "user": "u1",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transfers/p2p/lookup",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN"
+    },
+    "body": {
+      "type": "phone",
+      "value": "PLACEHOLDER_PHONE_USER_2"
+    }
+  },
+  "response": {
+    "status": 200,
+    "elapsed_ms": 960,
+    "body": {
+      "success": true,
+      "data": {
+        "recipient_ref": "PLACEHOLDER_RECIPIENT_REF",
+        "name": "PLACEHOLDER_NAME_USER_2",
+        "expires_in": 600
+      },
+      "error": null,
+      "request_id": "100bc5959bdc4b989c913b8bc90cea9f"
+    }
+  }
+}

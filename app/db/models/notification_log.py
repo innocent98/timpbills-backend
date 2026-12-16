@@ -42,7 +42,13 @@ class NotificationLog(TimestampMixin, Base):
         index=True,
     )
     provider = Column(String, nullable=False)
-    provider_reference = Column(String, nullable=True)
+    # Provider message id (Termii ``message_id``); the delivery report keys on it.
+    provider_reference = Column(String, nullable=True, index=True)
+    # Carrier-level outcome from the provider's delivery report, lower-cased:
+    # NULL (no report yet), "sent", "delivered" or "failed". ``status`` keeps
+    # meaning "the provider accepted it"; this is "the handset got it".
+    delivery_status = Column(String(32), nullable=True)
+    delivered_at = Column(DateTime(timezone=True), nullable=True)
     error = Column(Text, nullable=True)
     sent_at = Column(DateTime(timezone=True), nullable=True)
     # created_at carries an operational index (ix_notification_logs_created_at)

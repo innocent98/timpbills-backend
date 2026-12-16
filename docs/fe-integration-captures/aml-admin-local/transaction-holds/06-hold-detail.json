@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/admin/holds/HLDBD8E934E46BA5354",
+    "headers": null,
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "6765d937-da3d-4900-bfde-34930f1da3c7",
+        "kind": "payment",
+        "reference": "HLDBD8E934E46BA5354",
+        "user_id": "97c274f1-435f-411b-a09e-a32e04b06988",
+        "rail": "airtime",
+        "amount": "2000.00",
+        "counterparty_key": "bill:7f187a5d460486d8b068234b0c6d2999",
+        "counterparty_name": null,
+        "source": "payment_review",
+        "rule_code": null,
+        "payment_review_id": "07b3078f-8880-4d55-a693-48db10d5f798",
+        "status": "pending",
+        "release_state": null,
+        "created_at": "2026-12-10T08:48:40.952329+00:00",
+        "decided_at": null,
+        "decided_by": null,
+        "decision_reason": null,
+        "notify": null,
+        "release_expires_at": null,
+        "release_used_at": null
+      },
+      "error": null,
+      "request_id": "861acbd56e124ea3a47914cacf41e6b3"
+    }
+  }
+}

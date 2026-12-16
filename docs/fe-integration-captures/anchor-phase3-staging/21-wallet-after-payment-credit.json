@@ -1,0 +1,24 @@
+{
+  "captured_at_utc": "2026-12-03T15:41:50Z",
+  "env": "staging",
+  "note": "Test user 1 after the replay credit (\u20a6100) and the simulated \u20a6100 Payment credit.",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/wallet",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "balance": "200.00",
+        "balance_cap": "500000.00",
+        "currency": "NGN"
+      },
+      "error": null,
+      "request_id": "329eb1bPLACEHOLDER_10_DIGITSabbe88690166718"
+    }
+  },
+  "elapsed_s": 0.75
+}

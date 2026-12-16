@@ -1,0 +1,15 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/businesses/me"
+  },
+  "status": 200,
+  "response": {
+    "success": true,
+    "data": {
+      "business": null
+    },
+    "error": null,
+    "request_id": "ba0a4b6b9c3a41cf80143d06738b3ff5"
+  }
+}

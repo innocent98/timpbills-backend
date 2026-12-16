@@ -1,0 +1,31 @@
+{
+  "captured_at_utc": "2026-12-03T14:03:20Z",
+  "env": "staging",
+  "note": null,
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/account/bank",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "enabled": true,
+        "status": "active",
+        "account_number": "PLACEHOLDER_10_DIGITS",
+        "account_name": "PLACEHOLDER_SANDBOX_SURNAME PLACEHOLDER_SANDBOX_FIRST_NAME",
+        "bank_name": "PROVIDUS BANK",
+        "bvn_phone_masked": null,
+        "needs_phone_input": false,
+        "message": null,
+        "bvn_step_available": false,
+        "receiving_enabled": true
+      },
+      "error": null,
+      "request_id": "ab871c37c71543d3a281c45b136eea58"
+    }
+  },
+  "elapsed_s": 0.86
+}

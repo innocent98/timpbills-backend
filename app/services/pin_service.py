@@ -13,23 +13,37 @@ either entry point share the counter and 30-minute freeze.
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
-from jose import JWTError
+from jwt import PyJWTError
 from redis.asyncio import Redis
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.logger import log
+from app.core.redis_keys import (
+    bio_pay_block_unbound_key,
+    bio_pay_ok_key,
+    bsid_from_claims,
+)
 from app.core.security import (
     create_access_token,
     create_refresh_token,
     decode_token,
     hash_pin_async,
     pin_needs_rehash,
+    token_issued_at_or_before,
     verify_pin_async,
 )
+from app.db.models.customer_security import SecurityEvent
 from app.db.models.user import User
 from app.services.biometric_revocation import delete_biometric_key
-from app.services.token_store import TokenStore, commit_rotation, load_grace_pair
+from app.services.token_store import (
+    TokenStore,
+    commit_rotation,
+    load_grace_pair,
+    revoked_since_rotation,
+    stamp_tokens_revoked,
+)
+from app.services.user_access_errors import ensure_can_sign_in
 
 PIN_TOKEN_TTL = timedelta(minutes=5)
 MAX_ATTEMPTS = 5
@@ -88,6 +102,19 @@ class PinService:
             await self._redis.set(
                 self._lock_key(user_id), "1", ex=LOCKOUT_TTL_SECONDS,
             )
+            if attempts == MAX_ATTEMPTS:
+                self._record_lockout(user_id)
+
+    def _record_lockout(self, user_id: UUID) -> None:
+        """A durable row for monitoring (AML rule R08): the Redis counters
+        expire. It never changes what the caller sees. Committed here because
+        the request ends in InvalidPin; every caller has only read by now."""
+        try:
+            self._db.add(SecurityEvent(user_id=user_id, kind="pin_locked"))
+            self._db.commit()
+        except Exception as exc:  # noqa: BLE001 - the lock itself already holds
+            self._db.rollback()
+            log.error("pin_lockout_event_failed err=%s", type(exc).__name__)
 
     def mint_pin_token(self, user_id: UUID) -> str:
         """Mint the short-lived money-ops JWT (X-Pin-Token). Shared by PIN
@@ -108,7 +135,7 @@ class PinService:
         # 1. Decode refresh_token.
         try:
             payload = decode_token(refresh_token)
-        except JWTError:
+        except PyJWTError:
             raise InvalidPinLoginToken()
         if payload.get("typ") != "refresh":
             raise InvalidPinLoginToken()
@@ -129,12 +156,28 @@ class PinService:
                 token_store, user_id=user_id, old_jti=jti, decode=decode_token,
             )
             if grace_pair is None:
-                await token_store.revoke_all(user_id=user_id)
                 try:
-                    delete_biometric_key(self._db, UUID(user_id))
-                    self._db.commit()
+                    user_uuid: UUID | None = UUID(user_id)
                 except (TypeError, ValueError):
-                    pass  # malformed sub: no user row to clear
+                    user_uuid = None  # malformed sub: no user row to clear
+                if user_uuid is not None:
+                    # A token minted before the user's last log-out-everywhere
+                    # is dead, not a theft signal: refuse it without stamping
+                    # again (it would kill the session opened after the reset).
+                    owner = self._db.query(User).filter(User.id == user_uuid).first()
+                    if owner is not None and token_issued_at_or_before(
+                        payload, owner.tokens_revoked_at
+                    ):
+                        raise InvalidPinLoginToken()
+                try:
+                    if user_uuid is not None:
+                        # Access tokens die with the refresh tokens, not at expiry.
+                        stamp_tokens_revoked(self._db, user_uuid)
+                        delete_biometric_key(self._db, user_uuid)
+                        self._db.commit()
+                finally:
+                    # Clear the refresh keyspace even if the DB step failed.
+                    await token_store.revoke_all(user_id=user_id)
                 raise InvalidPinLoginToken()
         return payload, user_id, jti, grace_pair
 
@@ -151,6 +194,7 @@ class PinService:
             raise UserNotFound()
         if user.is_active is False:
             raise AccountDisabled()
+        ensure_can_sign_in(user)  # AML Task 5a: 403 ACCOUNT_SUSPENDED
         return user
 
     @staticmethod
@@ -158,14 +202,8 @@ class PinService:
         # 4. tokens_revoked_at check — same gate get_current_user enforces
         # on the access-token side. A refresh token whose iat predates the
         # "log me out everywhere" stamp must not be honoured.
-        if user.tokens_revoked_at is not None:
-            iat = payload.get("iat")
-            if iat is not None:
-                revoked = user.tokens_revoked_at
-                if revoked.tzinfo is None:
-                    revoked = revoked.replace(tzinfo=UTC)
-                if int(iat) <= int(revoked.timestamp()):
-                    raise InvalidPinLoginToken()
+        if token_issued_at_or_before(payload, user.tokens_revoked_at):
+            raise InvalidPinLoginToken()
 
     async def rotate_after_login(
         self,
@@ -174,7 +212,12 @@ class PinService:
         user_id_str: str,
         old_jti: str,
         grace_pair: dict | None,
+        user: User,
+        revoked_before: datetime | None,
+        bsid: str | None = None,
     ) -> tuple[str, str]:
+        """``revoked_before`` is ``user.tokens_revoked_at`` as read when the old
+        refresh token was checked against it (see ``revoked_since_rotation``)."""
         # 9. Rotate refresh — mint + persist the new pair, THEN retire the
         # consumed jti (a failure mid-way must not burn the token). Same
         # shape as /auth/refresh so mobile can reuse the token-storage path.
@@ -182,11 +225,14 @@ class PinService:
             return grace_pair["access_token"], grace_pair["refresh_token"]
 
         new_jti = uuid4().hex
-        new_access = create_access_token(subject=user_id_str)
+        new_access = create_access_token(
+            subject=user_id_str, extra={"bsid": bsid} if bsid else None
+        )
         new_refresh = create_refresh_token(
             subject=user_id_str,
             jti=new_jti,
             expires_in=timedelta(days=REFRESH_TOKEN_TTL_DAYS),
+            bsid=bsid,
         )
         pair = await commit_rotation(
             token_store,
@@ -197,10 +243,25 @@ class PinService:
             refresh_ttl_seconds=REFRESH_TOKEN_TTL_DAYS * 86400,
             grace_seconds=settings.REFRESH_REUSE_GRACE_SECONDS,
         )
+        if await revoked_since_rotation(
+            self._db, user, revoked_before, token_store, new_jti=new_jti
+        ):
+            raise InvalidPinLoginToken()
         return pair["access_token"], pair["refresh_token"]
 
-    async def verify_async(self, *, user_id: UUID, pin: str) -> str:
+    async def _mark_bio_pay_ok(self, user_id: UUID, bsid: str | None) -> None:
+        """A PIN was typed in this biometric session: lift its first-payment block."""
+        if bsid:
+            await self._redis.set(
+                bio_pay_ok_key(user_id, bsid), "1", ex=REFRESH_TOKEN_TTL_DAYS * 86400
+            )
+
+    async def verify_async(self, *, user_id: UUID, pin: str, bsid: str | None = None) -> str:
         """Verify the PIN and return the pin_token JWT.
+
+        ``bsid`` is the caller's own biometric session id (bearer claim); only
+        that session gets its PIN-entered marker. Any successful PIN also
+        clears the unbound per-user block (gate-routed biometric sign in).
 
         Raises InvalidPin, PinLocked, or PinNotSet.
         """
@@ -216,6 +277,8 @@ class PinService:
             raise InvalidPin()
 
         await self._redis.delete(self._attempts_key(user_id))
+        await self._mark_bio_pay_ok(user_id, bsid)
+        await self._redis.delete(bio_pay_block_unbound_key(user_id))
 
         # Transparent rehash: legacy bcrypt PIN → argon2id on next successful
         # verify. Same pattern as the login password rehash. New users set PINs
@@ -257,6 +320,7 @@ class PinService:
         )
         user = self.load_active_user(user_id)
         self.check_not_revoked(user, payload)
+        revoked_before = user.tokens_revoked_at
 
         # 5. Lockout — checked AFTER the refresh validation so a stolen
         # refresh on a locked account doesn't leak lockout state (the
@@ -277,6 +341,9 @@ class PinService:
             raise InvalidPin()
 
         await self._redis.delete(self._attempts_key(user.id))
+        bsid = bsid_from_claims(payload)
+        await self._mark_bio_pay_ok(user.id, bsid)
+        await self._redis.delete(bio_pay_block_unbound_key(user.id))
 
         # 8. Transparent argon2 rehash on legacy bcrypt PINs.
         if pin_needs_rehash(user.pin_hash):
@@ -288,6 +355,9 @@ class PinService:
             user_id_str=user_id,
             old_jti=jti,
             grace_pair=grace_pair,
+            user=user,
+            revoked_before=revoked_before,
+            bsid=bsid,
         )
 
     async def change_pin(
@@ -332,7 +402,7 @@ class PinService:
             raise InvalidPinLoginToken()
         try:
             payload = decode_token(refresh_token)
-        except JWTError:
+        except PyJWTError:
             raise InvalidPinLoginToken()
         jti = payload.get("jti")
         if (
@@ -342,28 +412,25 @@ class PinService:
             or not await token_store.is_valid(user_id=str(user.id), jti=jti)
         ):
             raise InvalidPinLoginToken()
-        if user.tokens_revoked_at is not None:
-            revoked = user.tokens_revoked_at
-            if revoked.tzinfo is None:
-                revoked = revoked.replace(tzinfo=UTC)
-            iat = payload.get("iat")
-            if iat is None or int(iat) <= int(revoked.timestamp()):
-                raise InvalidPinLoginToken()
+        if token_issued_at_or_before(payload, user.tokens_revoked_at):
+            raise InvalidPinLoginToken()
 
         await self._verify_old_pin(user, old_pin)
         user.pin_hash = await hash_pin_async(new_pin)  # type: ignore[assignment]
-        # The revocation gate compares integer-second ``iat`` with ``<=``.
-        # Stamp at whole-second precision and date the caller's NEW pair one
-        # second after the stamp, so it is newer than the stamp (not born
-        # revoked) while every token issued up to and including the stamp
-        # second is still revoked. No waiting in the request.
-        stamp = datetime.now(UTC).replace(microsecond=0)
+        # Stamp at full precision (the revocation compare is millisecond-exact,
+        # so truncating the stamp would leave tokens minted earlier in the same
+        # second alive) and date the caller's NEW pair one millisecond after it:
+        # newer than the stamp (not born revoked), every earlier token revoked,
+        # no waiting in the request.
+        stamp = datetime.now(UTC)
         user.tokens_revoked_at = stamp  # type: ignore[assignment]
         delete_biometric_key(self._db, user.id)
         self._db.commit()
         await token_store.revoke_all(user_id=str(user.id))
 
-        issued_at = stamp + timedelta(seconds=1)
+        # The new pair deliberately carries no bsid: the PIN was just typed and the
+        # biometric key is deleted above, so this session is an ordinary one.
+        issued_at = stamp + timedelta(milliseconds=1)
         new_jti = uuid4().hex
         access = create_access_token(
             subject=str(user.id), extra={"iat": issued_at}

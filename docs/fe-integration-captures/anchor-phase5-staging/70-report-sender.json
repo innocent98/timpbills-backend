@@ -1,0 +1,29 @@
+{
+  "user": "u1",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transactions/202612081537TMPT3c2eecPKTFD4GKEZ/report",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN"
+    },
+    "body": {
+      "reason": "wrong_amount",
+      "note": "typed the wrong amount"
+    }
+  },
+  "response": {
+    "status": 201,
+    "elapsed_ms": 660,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "710c17df-16ea-4d75-833a-45d701dc700c",
+        "status": "open"
+      },
+      "error": null,
+      "request_id": "183a9360f6444da59f9fd288cc64b091"
+    }
+  }
+}

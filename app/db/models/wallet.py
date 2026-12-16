@@ -13,7 +13,7 @@ from sqlalchemy.orm import relationship
 
 from app.db.base import Base
 from app.db.mixins import TimestampMixin
-from app.db.models._enums import SpendLockReason
+from app.db.models._enums import SpendLockReason, WalletProvider
 
 
 class Wallet(Base, TimestampMixin):
@@ -21,6 +21,7 @@ class Wallet(Base, TimestampMixin):
     __table_args__ = (
         CheckConstraint("balance >= 0", name="wallet_balance_non_negative"),
         CheckConstraint("balance_cap >= 0", name="wallet_cap_non_negative"),
+        CheckConstraint("pockets_total >= 0", name="wallet_pockets_total_non_negative"),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -35,6 +36,17 @@ class Wallet(Base, TimestampMixin):
     balance     = Column(Numeric(14, 2), nullable=False, default=Decimal("0.00"))
     balance_cap = Column(Numeric(14, 2), nullable=False, default=Decimal("50000.00"))
 
+    # Savings pockets (plan 4.1): the part of ``balance`` set aside in open
+    # pockets. ``balance`` stays the whole Anchor account, pockets included;
+    # spendable is ``balance - held - pockets_total``. Kept equal to the sum of
+    # open pocket balances by ``PocketService`` under this row's lock. There is
+    # deliberately no CHECK against ``balance``: a debit we cannot refuse must
+    # still land, and the shortfall rule restores ``pockets_total <= balance``
+    # in the same transaction.
+    pockets_total = Column(
+        Numeric(14, 2), nullable=False, default=Decimal("0.00"), server_default="0"
+    )
+
     # Over-cap lock (DVA transfer path). When landed money would push the
     # wallet past the KYC cap we credit in full and set this, gating all
     # outbound spend until the next KYC tier upgrade clears it.
@@ -43,6 +55,14 @@ class Wallet(Base, TimestampMixin):
     )
     spend_locked_reason = Column(
         Enum(SpendLockReason, name="spend_lock_reason_enum"), nullable=True
+    )
+
+    # Which provider holds the user's money: paystack (legacy DVA) or anchor.
+    provider = Column(
+        Enum(WalletProvider, name="wallet_provider_enum"),
+        nullable=False,
+        default=WalletProvider.paystack,
+        server_default=WalletProvider.paystack.value,
     )
 
     user = relationship("User", backref="wallet", uselist=False)

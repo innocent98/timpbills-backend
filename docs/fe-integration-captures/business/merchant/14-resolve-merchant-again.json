@@ -1,0 +1,30 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transfers/scan/resolve",
+    "headers": {
+      "Authorization": "<placeholder>",
+      "X-Pin-Token": "<placeholder>"
+    },
+    "json": {
+      "code": "AV33tw7QHvs33wt_r1loKdM9i3ERc4FEYMFZoeMf3u1bcWIp"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "recipient_ref": "PLACEHOLDER_RECIPIENT_REF",
+        "business_name": "Placeholder Traders Ltd",
+        "verified_business": true,
+        "kind": "merchant",
+        "amount": null,
+        "code_expires_at": null,
+        "request_id": null,
+        "expires_in": 600
+      },
+      "error": null
+    }
+  }
+}

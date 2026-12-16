@@ -1,0 +1,35 @@
+{
+  "user": "u1",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transfers/p2p",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN",
+      "X-Pin-Token": "PLACEHOLDER_TOKEN",
+      "Idempotency-Key": "PLACEHOLDER_UUID_V4_D"
+    },
+    "body": {
+      "recipient_ref": "PLACEHOLDER_RECIPIENT_REF",
+      "amount": "4999999.00"
+    }
+  },
+  "response": {
+    "status": 422,
+    "elapsed_ms": 801,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "TRANSFER_LIMIT_EXCEEDED",
+        "message": "The most you can send at once is ₦100,000.",
+        "details": {
+          "limit": "per_transaction",
+          "remaining": "100000.00"
+        }
+      },
+      "request_id": "55d63e133d3a430e8c59d776eebf0f30"
+    }
+  }
+}

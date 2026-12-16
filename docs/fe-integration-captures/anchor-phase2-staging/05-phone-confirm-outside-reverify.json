@@ -1,0 +1,28 @@
+{
+  "step": "phone-confirm-outside-reverify",
+  "captured_at": "2026-12-02T20:12:20Z",
+  "elapsed_s": 0.81,
+  "request": {
+    "method": "POST",
+    "url": "https://staging-api.timpbills.com/api/v1/account/bank/phone/confirm",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER_ACCESS_TOKEN"
+    },
+    "body": {
+      "code": "000000"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "success": false,
+      "data": null,
+      "error": {
+        "code": "NOT_IN_PHONE_REVERIFY",
+        "message": "Your account does not need a phone check right now.",
+        "details": null
+      },
+      "request_id": "368090183ca145488a95b40d8a36c346"
+    }
+  }
+}

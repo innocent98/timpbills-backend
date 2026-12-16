@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/businesses/6962443e-8d85-477e-b627-83f0c266453e/documents",
+    "multipart": {
+      "doc_type": "PROOF_OF_ADDRESS"
+    },
+    "file": "proof.pdf"
+  },
+  "status": 201,
+  "response": {
+    "success": true,
+    "data": {
+      "document": {
+        "id": "4f18ff5e-a569-42fc-b0d4-cb98d40b0bf3",
+        "doc_type": "PROOF_OF_ADDRESS",
+        "status": "uploaded",
+        "text_value": null,
+        "mime": "application/pdf",
+        "size_bytes": 45,
+        "uploaded_at": "2026-12-14T23:06:13.546304+00:00"
+      }
+    },
+    "error": null,
+    "request_id": "87a63cc17bd945c183127db577ce6d05"
+  }
+}

@@ -1,0 +1,89 @@
+{
+  "_note": "Captured from the running app (local uvicorn and Celery worker, scratch DB, FAKE push) by scripts/capture_broadcasts.py. Not a staging or live capture.",
+  "request": {
+    "method": "GET",
+    "path": "/admin/broadcasts/meta",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "destinations": [
+          {
+            "code": "home",
+            "label": "Home"
+          },
+          {
+            "code": "add_money",
+            "label": "Add money"
+          },
+          {
+            "code": "send_money",
+            "label": "Send money"
+          },
+          {
+            "code": "airtime",
+            "label": "Airtime"
+          },
+          {
+            "code": "data",
+            "label": "Data"
+          },
+          {
+            "code": "electricity",
+            "label": "Electricity"
+          },
+          {
+            "code": "cable",
+            "label": "Cable TV"
+          },
+          {
+            "code": "gift_cards",
+            "label": "Gift cards"
+          },
+          {
+            "code": "betting",
+            "label": "Betting"
+          },
+          {
+            "code": "epin",
+            "label": "Recharge card pins"
+          },
+          {
+            "code": "cards",
+            "label": "Virtual cards"
+          },
+          {
+            "code": "earn",
+            "label": "Earn"
+          },
+          {
+            "code": "account_limits",
+            "label": "Account limits"
+          },
+          {
+            "code": "verification",
+            "label": "Identity verification"
+          },
+          {
+            "code": "notification_settings",
+            "label": "Notification settings"
+          }
+        ],
+        "title_max": 65,
+        "body_max": 240,
+        "promotion_window": {
+          "start_hour": 8,
+          "end_hour": 20,
+          "timezone": "Africa/Lagos"
+        },
+        "promotions_per_week": 2
+      },
+      "error": null,
+      "request_id": "PLACEHOLDER"
+    }
+  }
+}

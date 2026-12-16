@@ -1,0 +1,44 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/api/v1/admin/aml/alerts/9c9830a0-4154-4b3b-933b-2ae95fdb0ba6",
+    "body": {
+      "status": "closed_no_action",
+      "closing_note": "Covered by the case"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "id": "9c9830a0-4154-4b3b-933b-2ae95fdb0ba6",
+        "rule_code": "R12",
+        "rule_name": "New account sending a lot",
+        "user": {
+          "id": "a81cc430-ca1c-4797-87b9-e9b6794937e7",
+          "full_name": "Capture Passthrough"
+        },
+        "severity": "low",
+        "status": "closed_no_action",
+        "shadow": true,
+        "context": {
+          "money_out": "550000.00",
+          "references": [
+            "TPCAP7e299e6d1cd6"
+          ],
+          "account_age_days": 5
+        },
+        "assigned_to": null,
+        "due_at": "2026-12-21T13:34:41.055142+00:00",
+        "overdue": false,
+        "created_at": "2026-12-14T13:34:41.055142+00:00",
+        "closed_at": "2026-12-14T13:34:41.339489+00:00",
+        "closed_by": "46e506a0-3e7a-497b-95ce-b281b17f42db",
+        "closing_note": "Covered by the case"
+      },
+      "error": null,
+      "request_id": "4c5bd9570c1b4a709b2623f20ab4a446"
+    }
+  }
+}

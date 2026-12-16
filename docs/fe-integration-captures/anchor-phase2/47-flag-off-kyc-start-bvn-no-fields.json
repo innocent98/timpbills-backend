@@ -1,0 +1,27 @@
+{
+  "step": "flag-off-kyc-start-bvn-no-fields",
+  "captured_at": "2026-12-02T20:06:46Z",
+  "elapsed_s": 0.03,
+  "request": {
+    "method": "POST",
+    "url": "http://127.0.0.1:8021/api/v1/kyc/verify/start",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER_ACCESS_TOKEN"
+    },
+    "body": {
+      "verification_type": "bvn",
+      "date_of_birth": "1994-05-05"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "reference_id": "KYC-BVN-e93e59b528e0d9eb"
+      },
+      "error": null,
+      "request_id": "0f90ee6c2ac04f78bf6c75be8958575b"
+    }
+  }
+}

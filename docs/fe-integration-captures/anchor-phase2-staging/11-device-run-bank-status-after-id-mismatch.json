@@ -1,0 +1,32 @@
+{
+  "step": "device-run-bank-status-after-id-mismatch",
+  "captured_at": "2026-12-02T23:38:13Z",
+  "elapsed_s": 1.43,
+  "request": {
+    "method": "GET",
+    "url": "https://staging-api.timpbills.com/api/v1/account/bank",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER_ACCESS_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "enabled": true,
+        "status": "awaiting_bvn",
+        "account_number": null,
+        "account_name": null,
+        "bank_name": null,
+        "bvn_phone_masked": null,
+        "needs_phone_input": false,
+        "message": null,
+        "bvn_step_available": true
+      },
+      "error": null,
+      "request_id": "b2db842702544eb29067e267382bd9af"
+    }
+  }
+}

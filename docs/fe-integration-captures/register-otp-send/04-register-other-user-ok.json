@@ -1,0 +1,29 @@
+{
+  "note": "A second placeholder user signs up normally (email send succeeds).",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/auth/register",
+    "body": {
+      "phone": "08000000778",
+      "email": "resendfail.user@example.com",
+      "full_name": "Placeholder Bravo",
+      "password": "<redacted placeholder password>"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "success": true,
+      "data": {
+        "user_id": "80737f6f-8042-4dea-88a5-ad87be7d7b82",
+        "email": "resendfail.user@example.com",
+        "phone": "+2348000000778",
+        "referred_by": false,
+        "next_action": "verify_email_and_phone",
+        "email_otp_sent": true
+      },
+      "error": null,
+      "request_id": "ada514f0cc694db4ace0345acf58475d"
+    }
+  }
+}

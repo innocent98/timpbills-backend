@@ -1,0 +1,32 @@
+{
+  "step": "kyc-confirm-bvn-pass",
+  "captured_at": "2026-12-02T20:01:28Z",
+  "elapsed_s": 0.1,
+  "request": {
+    "method": "POST",
+    "url": "http://127.0.0.1:8021/api/v1/kyc/verify/confirm",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER_ACCESS_TOKEN"
+    },
+    "body": {
+      "reference_id": "KYC-BVN-3b1ef4f8d36da6df"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "status": "success",
+        "tier": 2,
+        "verification_type": "bvn",
+        "reference": "KYC-BVN-3b1ef4f8d36da6df",
+        "liveness_passed": true,
+        "face_match": true,
+        "failure_reason": null
+      },
+      "error": null,
+      "request_id": "b70dab627a434a5e9bb1da43c5af91ff"
+    }
+  }
+}

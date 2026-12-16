@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/businesses/6962443e-8d85-477e-b627-83f0c266453e/officers",
+    "body": {
+      "is_director": false,
+      "first_name": "<first_name>",
+      "last_name": "<last_name>",
+      "date_of_birth": "<date_of_birth>",
+      "bvn": "<bvn>",
+      "id_type": "PASSPORT",
+      "id_number": "A00000078",
+      "title": "Director"
+    }
+  },
+  "status": 422,
+  "response": {
+    "success": false,
+    "data": null,
+    "error": {
+      "code": "OFFICER_ROLE_REQUIRED",
+      "message": "Choose director, owner or both.",
+      "details": null
+    },
+    "request_id": "406feaa6b3234e8798fe6cf7ee6e07f3"
+  }
+}

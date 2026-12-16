@@ -1,0 +1,35 @@
+{
+  "step": "kyc-start-bvn-c",
+  "captured_at": "2026-12-02T20:04:01Z",
+  "elapsed_s": 0.03,
+  "request": {
+    "method": "POST",
+    "url": "http://127.0.0.1:8021/api/v1/kyc/verify/start",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER_ACCESS_TOKEN"
+    },
+    "body": {
+      "verification_type": "bvn",
+      "id_number": "PLACEHOLDER_BVN_C",
+      "date_of_birth": "1992-07-09",
+      "gender": "male",
+      "address": {
+        "line1": "3 Test Close",
+        "city": "Port Harcourt",
+        "state": "Rivers",
+        "postal_code": "500001"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "reference_id": "KYC-BVN-655ca957d2a78420"
+      },
+      "error": null,
+      "request_id": "1b70dd01f01b47cab7e095851f7df09a"
+    }
+  }
+}

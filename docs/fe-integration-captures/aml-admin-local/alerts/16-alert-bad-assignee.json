@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/api/v1/admin/aml/alerts/49e1ac6d-4859-49cc-b5c7-bc7032079629",
+    "body": {
+      "assigned_to": "448165ae-ed20-4a5c-b2ed-d40e6c2080c2"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "success": false,
+      "data": null,
+      "request_id": "5eae892e5adc44d182f5c99e90f24fc1",
+      "error": {
+        "code": "ASSIGNEE_INVALID",
+        "message": "That person cannot work on alerts.",
+        "details": null
+      }
+    }
+  }
+}

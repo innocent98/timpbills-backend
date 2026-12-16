@@ -1,0 +1,30 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_ui_recents_favourites.py. Not a staging or live capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders.",
+  "request": {
+    "method": "GET",
+    "path": "/transfers/p2p/recents?limit=1",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "recipients": [
+          {
+            "recipient_ref": "PLACEHOLDER-RECIPIENT-REF",
+            "name": "Ada Chinwe Obi",
+            "phone_masked": "800 *** 0011",
+            "account_number": "9000000011",
+            "last_sent_at": "2026-12-08T22:37:01.466497Z"
+          }
+        ]
+      },
+      "error": null,
+      "request_id": "41b5036298664dfc84fb6e0052272b10"
+    }
+  }
+}

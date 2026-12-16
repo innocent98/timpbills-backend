@@ -1,0 +1,26 @@
+{
+  "_note": "Captured from the running app (local uvicorn, scratch DB, FAKE Anchor client) by scripts/capture_scan_to_pay.py. Not a staging capture. Tokens, ids, signed refs and seeded identity data are replaced by placeholders. A new code; the old one stops working.",
+  "request": {
+    "method": "POST",
+    "path": "/transfers/scan/my-code/reset",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-ACCESS-TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "kind": "personal",
+        "code": "AR4C3eJ5SdIG-HYIgDLOvMeLOSdIGMTmQDwBMYuS105ae5Wc",
+        "qr_text": "https://timpbills.com/pay/AR4C3eJ5SdIG-HYIgDLOvMeLOSdIGMTmQDwBMYuS105ae5Wc",
+        "name": "Ada Obi",
+        "business_name": null
+      },
+      "error": null,
+      "request_id": "PLACEHOLDER-TRACE-ID"
+    }
+  }
+}

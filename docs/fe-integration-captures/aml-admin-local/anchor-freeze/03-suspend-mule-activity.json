@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/users/24a46ef4-0a23-4daf-bb80-b9d786aacca1/suspend",
+    "body": {
+      "reason_code": "mule_activity",
+      "note": "Linked to two reported accounts"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "user_id": "24a46ef4-0a23-4daf-bb80-b9d786aacca1",
+        "access_state": "suspended",
+        "access_changed_at": "2026-12-09T21:49:23.908852+00:00",
+        "access_reason_code": "mule_activity",
+        "access_changed_by": "00aa96c3-36a4-4a66-a639-6770c797953f"
+      },
+      "error": null,
+      "request_id": "8dd8f0d38c724b0e8b62502bfb9a1da5"
+    }
+  }
+}

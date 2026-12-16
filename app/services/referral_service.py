@@ -41,16 +41,25 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.logger import log
+from app.db.models._enums import BookPurpose, TransactionStatus, TransactionType, WalletProvider
 from app.db.models.referral import Referral, ReferralStatus
+from app.db.models.transaction import Transaction
 from app.db.models.user import User
+from app.services.anchor_money_service import AnchorMoneyService
 from app.services.app_setting_service import AppSettingService
-from app.services.wallet_service import KycCapExceeded, WalletService
+from app.services.transaction_service import TransactionService
+from app.services.wallet_service import KycCapExceeded, WalletProviderChanged, WalletService
 
 # ── Public types ───────────────────────────────────────────────────────
 
+
+# Rows where the inviter has the money; ``referee_cap_pending`` means only the
+# friend is still waiting.
+_REFERRER_PAID = (ReferralStatus.credited, ReferralStatus.referee_cap_pending)
 
 class ReferralCreditOutcome(str, enum.Enum):
     """Result of an attempt_credit call.
@@ -96,6 +105,79 @@ class VoidReason:
     referrer_wallet_cap_exceeded  = "referrer_wallet_cap_exceeded"
     self_referral_bank_match      = "self_referral_bank_match"
     referee_deleted               = "referee_deleted"
+
+
+# ── Reward routing (Anchor wallets) ────────────────────────────────────
+
+
+def _find_reward_tx(
+    db: Session, *, user_id: UUID, referral_id: UUID, role: str
+) -> Transaction | None:
+    """The reward tx already staged for this referral side, if any (a crash
+    between staging and the referral row's commit must never pay twice)."""
+    rows = (
+        db.query(Transaction)
+        .filter(Transaction.user_id == user_id, Transaction.type == TransactionType.reward)
+        .all()
+    )
+    for t in rows:
+        m = t.meta or {}
+        if m.get("referral_id") == str(referral_id) and m.get("role") == role:
+            return t
+    return None
+
+
+def pay_reward(
+    *,
+    db: Session,
+    wallet_svc: WalletService,
+    user_id: UUID,
+    amount: Decimal,
+    referral_id: UUID,
+    role: str,
+) -> bool:
+    """Pay one referral reward. Returns True when it is DEFERRED (Anchor wallet).
+
+    * ``paystack`` wallet: today's ``WalletService.credit`` (commits; raises
+      ``KycCapExceeded`` over cap). Unchanged.
+    * ``anchor`` wallet (L9, L10): the KYC cap pre-check still voids/defers the
+      reward BEFORE any money moves, but its projection includes credits already
+      queued for this user (``projected_cap_headroom``). Then a ``reward`` tx
+      (``processing``) and a staged Master -> user book transfer, NOT committed:
+      the caller's next commit makes the money owed and durable, and enqueues the
+      send. The mirror is credited and the push sent by ``settle``.
+    """
+    if amount <= 0:  # an admin may set the welcome amount to nothing
+        return False
+    anchor = AnchorMoneyService(db, None, None)  # routing + staging only
+    if not anchor.uses_anchor(user_id):
+        try:
+            wallet_svc.credit(
+                user_id=user_id, amount=amount, expected_provider=WalletProvider.paystack
+            )
+            return False
+        except WalletProviderChanged:
+            # A migration flipped the wallet between the read above and the row
+            # lock. Nothing was written and the lock is held: pay on Anchor.
+            log.info("referral_reward_rerouted_to_anchor referral_id=%s role=%s", referral_id, role)
+    if _find_reward_tx(db, user_id=user_id, referral_id=referral_id, role=role) is not None:
+        return True
+    headroom = wallet_svc.projected_cap_headroom(user_id)
+    if headroom is not None and amount > headroom:
+        raise KycCapExceeded("referral reward would exceed the wallet cap")
+    tx_svc = TransactionService(db=db)
+    tx = tx_svc.create(
+        user_id=user_id,
+        type=TransactionType.reward,
+        amount=amount,
+        meta={"referral_id": str(referral_id), "role": role},
+        commit=False,
+    )
+    tx_svc.transition(
+        tx, to_status=TransactionStatus.processing, reason="referral_reward", commit=False
+    )
+    anchor.stage_credit(user_id=user_id, tx=tx, purpose=BookPurpose.reward, amount=amount)
+    return True
 
 
 # ── Service ────────────────────────────────────────────────────────────
@@ -212,12 +294,21 @@ class ReferralService:
         row.status = ReferralStatus.attributed
         row.attributed_at = now
         row.qualifying_tx_id = qualifying_tx_id
+        # The friend's amount is promised now, even if their wallet limit delays it.
+        row.referee_reward_amount = referee_reward
         self._db.flush()
 
         # 5a. Credit referrer first. If their KYC cap blocks it, void
         # the row with a specific reason and still pay the referee.
         try:
-            self._wallet.credit(user_id=row.referrer_user_id, amount=referrer_reward)
+            referrer_deferred = pay_reward(
+                db=self._db,
+                wallet_svc=self._wallet,
+                user_id=row.referrer_user_id,
+                amount=referrer_reward,
+                referral_id=row.id,
+                role="referrer",
+            )
         except KycCapExceeded:
             self._void(row, VoidReason.referrer_wallet_cap_exceeded)
             self._credit_referee_best_effort(row)
@@ -232,11 +323,20 @@ class ReferralService:
                 referral_id=row.id,
             )
 
+        row.referrer_reward_amount = referrer_reward
+
         # 5b. Credit referee. If their KYC cap blocks it, referrer is
         # already credited — mark referee_cap_pending so the sweeper can
         # retry once their KYC is upgraded.
         try:
-            self._wallet.credit(user_id=row.referee_user_id, amount=referee_reward)
+            referee_deferred = pay_reward(
+                db=self._db,
+                wallet_svc=self._wallet,
+                user_id=row.referee_user_id,
+                amount=referee_reward,
+                referral_id=row.id,
+                role="referee",
+            )
         except KycCapExceeded:
             row.status = ReferralStatus.referee_cap_pending
             self._db.commit()
@@ -251,23 +351,27 @@ class ReferralService:
         self._db.commit()
 
         # Post-commit side effects — pushes fired after the row + wallets
-        # are durable so a notification crash never undoes the credit.
-        self._fire_push(
-            event="referral_credited",
-            user_id=row.referrer_user_id,
-            context={
-                "referral_id": str(row.id),
-                "amount_naira": str(referrer_reward),
-            },
-        )
-        self._fire_push(
-            event="welcome_bonus",
-            user_id=row.referee_user_id,
-            context={
-                "referral_id": str(row.id),
-                "amount_naira": str(referee_reward),
-            },
-        )
+        # are durable so a notification crash never undoes the credit. An
+        # Anchor recipient's push ("Referral reward") is sent by settle once
+        # the money has really landed, never here.
+        if not referrer_deferred:
+            self._fire_push(
+                event="referral_credited",
+                user_id=row.referrer_user_id,
+                context={
+                    "referral_id": str(row.id),
+                    "amount_naira": str(referrer_reward),
+                },
+            )
+        if not referee_deferred and referee_reward > 0:
+            self._fire_push(
+                event="welcome_bonus",
+                user_id=row.referee_user_id,
+                context={
+                    "referral_id": str(row.id),
+                    "amount_naira": str(referee_reward),
+                },
+            )
 
         return ReferralCreditResult(
             ReferralCreditOutcome.credited,
@@ -324,8 +428,18 @@ class ReferralService:
         ops sees it."""
         reward = self._settings.get_decimal("REFERRAL_REWARD_REFEREE_NAIRA")
         try:
-            self._wallet.credit(user_id=row.referee_user_id, amount=reward)
+            pay_reward(
+                db=self._db,
+                wallet_svc=self._wallet,
+                user_id=row.referee_user_id,
+                amount=reward,
+                referral_id=row.id,
+                role="referee",
+            )
+            row.referee_reward_amount = reward
         except KycCapExceeded:
+            # Nothing reached the friend, so the row must not claim an amount.
+            row.referee_reward_amount = None
             log.warning(
                 "referral: referee credit blocked by KYC cap in void path "
                 "referral=%s referee=%s reward=%s",
@@ -345,9 +459,10 @@ class ReferralService:
 
     def _daily_cap_reached(self, *, referrer_id: UUID) -> bool:
         """True iff the referrer has hit ``REFERRAL_DAILY_CAP`` credited
-        referrals in the current UTC day. Counts ``credited`` (not
-        ``attributed`` mid-flight) so a deferred row doesn't burn a slot
-        until it actually pays out."""
+        referrals in the current UTC day. Counts rows where the inviter was
+        paid (``credited``, and ``referee_cap_pending`` where only the friend
+        is still waiting), so a deferred row doesn't burn a slot until it
+        actually pays out."""
         cap = self._settings.get_int("REFERRAL_DAILY_CAP")
         if cap <= 0:
             return True
@@ -358,31 +473,31 @@ class ReferralService:
             self._db.query(Referral)
             .filter(
                 Referral.referrer_user_id == referrer_id,
-                Referral.status == ReferralStatus.credited,
-                Referral.credited_at >= start_of_day,
+                Referral.status.in_(_REFERRER_PAID),
+                func.coalesce(Referral.attributed_at, Referral.credited_at) >= start_of_day,
             )
             .count()
         )
         return credited_today >= cap
 
     def _lifetime_cap_reached(self, *, referrer_id: UUID) -> bool:
-        """True iff the referrer's lifetime ``credited`` referral earnings
+        """True iff the referrer's lifetime referral earnings
         equal or exceed ``REFERRAL_LIFETIME_CAP_NAIRA``. The next credit
         is what we're trying to issue, so "equal" still trips the cap —
         if the cap is ₦50,000 and the referrer is at exactly ₦50,000,
-        another credit would push them over."""
+        another credit would push them over. Past rows count at the amount
+        they were paid, not today's."""
         cap = self._settings.get_decimal("REFERRAL_LIFETIME_CAP_NAIRA")
         reward = self._settings.get_decimal("REFERRAL_REWARD_REFERRER_NAIRA")
-        credited_count = (
-            self._db.query(Referral)
+        earned = (
+            self._db.query(func.sum(func.coalesce(Referral.referrer_reward_amount, reward)))
             .filter(
                 Referral.referrer_user_id == referrer_id,
-                Referral.status == ReferralStatus.credited,
+                Referral.status.in_(_REFERRER_PAID),
             )
-            .count()
+            .scalar()
         )
-        lifetime_earned = Decimal(credited_count) * reward
-        return (lifetime_earned + reward) > cap
+        return (Decimal(str(earned or 0)) + reward) > cap
 
     def _fire_push(
         self, *, event: str, user_id: UUID, context: dict

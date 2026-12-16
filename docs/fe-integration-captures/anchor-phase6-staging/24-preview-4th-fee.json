@@ -1,0 +1,34 @@
+{
+  "user": "u2",
+  "note": "",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/transfers/bank/preview",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN"
+    },
+    "body": {
+      "beneficiary_ref": "PLACEHOLDER_BENEFICIARY_REF_A",
+      "amount": "100.00"
+    }
+  },
+  "response": {
+    "status": 200,
+    "elapsed_ms": 616,
+    "body": {
+      "success": true,
+      "data": {
+        "amount": "100.00",
+        "fee": "10.00",
+        "stamp_duty": "0.00",
+        "total": "110.00",
+        "free_transfers_left_today": 0,
+        "daily_remaining": "199500.00"
+      },
+      "error": null,
+      "request_id": "20c03c60bc6c4fc085dfd309fd662637"
+    }
+  }
+}

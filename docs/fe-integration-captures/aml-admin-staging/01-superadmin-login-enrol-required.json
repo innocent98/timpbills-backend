@@ -1,0 +1,23 @@
+{
+  "captured_on": "staging",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/admin/login",
+    "body": {
+      "email": "aml.capture.superadmin@example.com",
+      "password": "<password>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "status": "mfa_enrol_required",
+        "enrol_token": "<enrol-token>"
+      },
+      "error": null,
+      "request_id": "6181f31c2e4a4a3a94d3a6083254d1a5"
+    }
+  }
+}

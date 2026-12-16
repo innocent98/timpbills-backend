@@ -1,0 +1,34 @@
+{
+  "user": "u1",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/transfers/requests?direction=outgoing&status=declined",
+    "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer PLACEHOLDER_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "elapsed_ms": 859,
+    "body": {
+      "success": true,
+      "data": [
+        {
+          "id": "5f433506-173a-4c9e-9174-9bb99ce4b03f",
+          "status": "declined",
+          "amount": "200.00",
+          "narration": "request 2",
+          "other_party_name": "PLACEHOLDER_NAME_USER_2",
+          "direction": "outgoing",
+          "expires_at": "2026-12-15T14:38:25.238045Z",
+          "created_at": "2026-12-08T14:38:25.243293Z"
+        }
+      ],
+      "error": null,
+      "request_id": "3a5e4ffa7eb2425396c96ac1468b1014"
+    }
+  }
+}

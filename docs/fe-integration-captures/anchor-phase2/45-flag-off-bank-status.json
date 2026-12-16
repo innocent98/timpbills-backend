@@ -1,0 +1,24 @@
+{
+  "step": "flag-off-bank-status",
+  "captured_at": "2026-12-02T20:06:46Z",
+  "elapsed_s": 0.02,
+  "request": {
+    "method": "GET",
+    "url": "http://127.0.0.1:8021/api/v1/account/bank",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER_ACCESS_TOKEN"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "enabled": false
+      },
+      "error": null,
+      "request_id": "af6f658cdaf94674aec55fc9adb95dff"
+    }
+  }
+}

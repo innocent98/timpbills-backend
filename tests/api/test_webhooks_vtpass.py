@@ -500,24 +500,19 @@ async def test_vtpass_webhook_unknown_reference_logs_and_returns_200(client, db_
 
 
 @pytest.mark.asyncio
-async def test_vtpass_webhook_returns_422_on_refund_kyc_cap(client, db_session):
-    """S3C-H1 / S3C-P4a sibling — if the user's tier was lowered
-    between the original bill debit and the VTPass webhook's refund-
-    credit attempt, wallet_svc.credit raises KycCapExceeded. Webhook
-    must catch + rollback + return 422 so VTPass retries on cadence
-    until ops raises the tier, instead of 500 → WebhookEvent dedupe →
-    refund row orphaned."""
+async def test_vtpass_webhook_refund_over_kyc_cap_credits_in_full_and_locks(client, db_session):
+    """S3C-H1 / S3C-P4a, superseded: the refund used to raise KycCapExceeded
+    when it overshot the cap (tier lowered, or wallet funded after the debit),
+    so the webhook 422-ed and the refund waited for ops to raise the tier.
+    Refunded money is the user's own: credit in full, finalise the tx, and lock
+    outbound spend until a KYC upgrade covers the balance."""
     await _seed_logged_in_user(client)
-    # Near-cap balance simulating a post-downgrade scenario. Seed with
-    # ₦48k balance (= ₦5000-debited snapshot of an earlier state) and
-    # new cap of ₦50k. The failure-refund of ₦5k would push to ₦53k.
     user, tx = _seed_bill_tx(
         db_session, amount=Decimal("5000.00"),
-        wallet_start=Decimal("53000.00"),   # balance AFTER debit is ₦48k
+        wallet_start=Decimal("203000.00"),   # balance AFTER debit is ₦198k
     )
-    # Tighten the cap (simulating ops lowering the user's tier).
     wallet = db_session.query(Wallet).filter(Wallet.user_id == user.id).one()
-    wallet.balance_cap = Decimal("50000.00")
+    wallet.balance_cap = Decimal("200000.00")
     db_session.commit()
 
     body = _vtpass_body(reference=tx.reference, code="016")  # failed
@@ -527,22 +522,20 @@ async def test_vtpass_webhook_returns_422_on_refund_kyc_cap(client, db_session):
         content=json.dumps(body).encode(),
         headers={"X-VTPass-Secret": _SECRET},
     )
-    assert r.status_code == 422, r.text
-    assert r.json()["error"]["code"] == "KYC_LIMIT_EXCEEDED"
+    assert r.status_code == 200, r.text
 
-    # No state leaked: tx still in its pre-webhook state, wallet
-    # unchanged, no refund row committed.
     db_session.expire_all()
     tx2 = db_session.query(Transaction).filter(Transaction.id == tx.id).one()
-    assert tx2.status == TransactionStatus.processing
+    assert tx2.status == TransactionStatus.failed
     wallet = db_session.query(Wallet).filter(Wallet.user_id == user.id).one()
-    assert wallet.balance == Decimal("48000.00")
+    assert wallet.balance == Decimal("203000.00")
+    assert wallet.spend_locked is True
     refunds = (
         db_session.query(Transaction)
         .filter(Transaction.user_id == user.id, Transaction.type == TransactionType.refund)
         .count()
     )
-    assert refunds == 0
+    assert refunds == 1
 
 
 # ── Stored payload is scrubbed; translation reads the raw one ───────────
@@ -686,6 +679,30 @@ async def test_vtpass_webhook_delivered_after_refund_alerts_ops(client, db_sessi
 
     assert r.json()["data"].get("already_processed") is True
     assert any("delivered after tx finalized" in m and tx.reference in m for m in errors)
+    assert any("ops_alert" in m and "delivered_after_finalized" in m for m in errors)
     db_session.expire_all()
     tx2 = db_session.query(Transaction).filter(Transaction.id == tx.id).one()
     assert tx2.status == TransactionStatus.failed
+    # Durable: the row carries the alert so the admin review queue lists it.
+    assert tx2.meta["needs_ops_review"] is True
+    assert [a["kind"] for a in tx2.meta["ops_alerts"]] == ["delivered_after_finalized"]
+    from app.services.ops_alerts import list_needs_review
+
+    queue = list_needs_review(db_session, limit=10, offset=0)
+    assert [i["reference"] for i in queue["items"]] == [tx.reference]
+
+
+@pytest.mark.asyncio
+async def test_vtpass_webhook_ignores_gift_card_reference(client, db_session):
+    await _seed_logged_in_user(client, email="e@e.co")
+    user, tx = _seed_bill_tx(db_session, tx_type=TransactionType.gift_card)
+    body = _vtpass_body(reference=tx.reference, code="000", delivered=tx.amount)
+    r = await client.post(
+        "/api/v1/webhooks/vtpass",
+        content=json.dumps(body).encode(),
+        headers={"X-VTPass-Secret": _SECRET},
+    )
+    assert r.status_code == 200
+    assert r.json()["data"]["note"] == "unknown_reference"
+    db_session.expire_all()
+    assert db_session.get(Transaction, tx.id).status is TransactionStatus.processing

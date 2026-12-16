@@ -1,0 +1,32 @@
+{
+  "_note": "Captured against STAGING (https://staging-api.timpbills.com) with staging test users by a harness outside the repo. Tokens, phones, emails, names, ids and account numbers are placeholders. Sandbox money, test user 2 to test user 3.",
+  "request": {
+    "method": "POST",
+    "path": "/transfers/p2p",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER_TOKEN",
+      "X-Pin-Token": "PLACEHOLDER_TOKEN",
+      "Idempotency-Key": "PLACEHOLDER_UUID_V4"
+    },
+    "body": {
+      "recipient_ref": "PLACEHOLDER_RECIPIENT_REF",
+      "amount": "100.00"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": {
+        "reference": "202612101527TMPT27d24151NN6ZNXRV",
+        "status": "success",
+        "amount": "100.00",
+        "recipient_name": "PLACEHOLDER_NAME_USER_3",
+        "narration": null,
+        "created_at": "2026-12-10T14:27:32.416774Z"
+      },
+      "error": null,
+      "request_id": "PLACEHOLDER_TRACE_ID"
+    }
+  }
+}
