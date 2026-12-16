@@ -3,6 +3,9 @@
 ## What shipped
 
 `.env.production.enc`: `ANCHOR_ENABLED`, `BILL_SHOWMAX_ENABLED` and `BILL_JAMB_ENABLED` set to `false`.
+`AML_COUNTERPARTY_HASH_KEY` added (random, 64 hex characters). **Never change it** once transaction facts
+exist: a new key breaks the account history the AML rules compare against.
+
 Nothing reaches production until the next release (`develop` to `main`).
 
 ## Why
@@ -13,7 +16,8 @@ would have appeared for current app users.
 
 ## Verification
 
-Decrypted copy differs from the previous one in those three lines only; decrypt round trip matches.
+Decrypted copy differs from the previous one in those three lines plus the added key; decrypt round trip
+matches.
 
 ## Before releasing
 
