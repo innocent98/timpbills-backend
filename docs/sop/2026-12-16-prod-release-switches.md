@@ -1,0 +1,40 @@
+# Production switches off before the next release (2026-12-16)
+
+## What shipped
+
+`.env.production.enc`: `ANCHOR_ENABLED`, `BILL_SHOWMAX_ENABLED` and `BILL_JAMB_ENABLED` set to `false`.
+`AML_COUNTERPARTY_HASH_KEY` added (random, 64 hex characters). **Never change it** once transaction facts
+exist: a new key breaks the account history the AML rules compare against.
+
+Nothing reaches production until the next release (`develop` to `main`).
+
+## Why
+
+A pre-release check found all three on. Anchor is meant to stay in sandbox, and one database setting
+(`anchor_rollout=public`) would then open it to everyone and retire card funding. Showmax and JAMB
+would have appeared for current app users.
+
+## Verification
+
+Decrypted copy differs from the previous one in those three lines plus the added key; decrypt round trip
+matches.
+
+## Before releasing
+
+- Tier 1 maximum balance drops from ₦300,000 to ₦200,000. On the server, in the production deploy folder:
+
+```bash
+docker compose -f docker-compose.prod.yml exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+SELECT u.kyc_level, count(*) FROM users u JOIN wallets w ON w.user_id = u.id
+WHERE u.kyc_level IN ('tier_0','tier_1') AND w.balance > 200000
+GROUP BY u.kyc_level;
+SQL
+```
+
+- Release the admin console right after the backend (new sign in).
+- Do not set a minimum app build: the 1.2.7 app sends no version and would be blocked.
+- Re-enable the Sogo webhook once its route no longer answers 404.
+
+## Operate / roll back
+
+To turn one on again, edit the flag, `scripts/env.sh encrypt production`, and release.
