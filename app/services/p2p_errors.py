@@ -159,7 +159,7 @@ RECIPIENT_UNAVAILABLE_MESSAGE = (
     "We could not send to this account right now. Please try again later."
 )
 CANNOT_SEND_TO_SELF_MESSAGE = "You cannot send money to yourself."
-AMOUNT_TOO_LOW_MESSAGE = "The least you can send is \u20a650."
+AMOUNT_TOO_LOW_MESSAGE = "The least you can send is \u20a6100."
 NARRATION_TOO_LONG_MESSAGE = "Keep your note to 100 characters or fewer."
 REQUEST_NOT_OPEN_MESSAGE = "This request is no longer open."
 DAILY_LIMIT_REACHED_MESSAGE = "You have reached your daily sending limit."

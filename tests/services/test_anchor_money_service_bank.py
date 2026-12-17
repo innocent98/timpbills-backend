@@ -33,6 +33,7 @@ from app.integrations.anchor.fake import FakeAnchorClient
 from app.services.anchor_bank_transfer_service import (
     CODE_BANK_ACCOUNT_NOT_FOUND,
     CODE_BANK_UNAVAILABLE,
+    AnchorBankTransferService,
     BankOutcome,
     bank_failed_error,
     bank_failure_code,
@@ -60,6 +61,7 @@ ACCT_NAME = "ZZTESTNAME ZZSURNAME"
 BEN = BeneficiaryRef(
     bank_code="000014", account_number=ACCT_NO, account_name=ACCT_NAME, bank_name="ACCESS BANK"
 )
+from app.services.wallet_hold_service import unmirrored_outbound
 
 
 class _Logs:
@@ -211,9 +213,10 @@ async def test_nip_pending_one_commit_mirror_amount_levy_processing(env):
     res = await _send(env, "10000.00", narration="rent")
     assert res.outcome is BankOutcome.processing and res.code is None
     assert res.quote.stamp_duty == Decimal("50.00")
-    # amount and the duty reservation left the mirror; Anchor holds the amount only
+    # amount and duty left both the mirror and the Anchor account
     assert _bal(env) == Decimal("50000.00") - Decimal("10050.00")
-    assert env.fake._balances[DEP_A] == 5_000_000 - 1_000_000
+    assert env.fake._balances[DEP_A] == 5_000_000 - 1_000_000 - 5_000
+    assert env.fake._balances[MASTER] == 100_000_000 + 5_000
     tx = _txs(env, TransactionType.bank_transfer)[0]
     levy = _txs(env, TransactionType.levy)[0]
     row = _nip(env)
@@ -228,15 +231,19 @@ async def test_nip_pending_one_commit_mirror_amount_levy_processing(env):
     assert row.anchor_transfer_id and row.next_check_at is not None
     pays = {p.provider_reference: p for p in env.db.query(Payment).all()}
     assert pays[f"anchor_nip:{row.id}:out"].transaction_id == tx.id
-    assert pays[f"anchor_nip:{row.id}:levy"].transaction_id == levy.id
+    assert f"anchor_nip:{row.id}:levy" not in pays  # never debited twice
+    assert [p.transaction_id for p in pays.values()].count(levy.id) == 1
     assert all(p.provider == "anchor" for p in pays.values())
     keys = {k.key for k in env.db.query(WalletCreditKey).all()}
-    assert {f"anchor_nip:{row.id}:out", f"anchor_nip:{row.id}:levy"} <= keys
+    assert f"anchor_nip:{row.id}:out" in keys
     assert tx.meta["bank_name"] == "ACCESS BANK" and tx.meta["narration"] == "rent"
     assert tx.meta["paid_from"] == "anchor" and tx.meta["fee"] == "0.00"
     assert tx.meta["stamp_duty"] == "50.00" and tx.meta["idempotency_key"] == "k1"
-    # no Anchor book movement for the levy
-    assert [t.kind for t in env.fake._transfers.values()] == ["NIP"]
+    # the duty is its own book debit, sent before the NIP
+    assert [t.kind for t in env.fake._transfers.values()] == ["BOOK", "NIP"]
+    duty_row = env.db.query(AnchorBookTransfer).filter_by(transaction_id=levy.id).one()
+    assert duty_row.purpose == BookPurpose.fee and duty_row.amount_kobo == 5_000
+    assert duty_row.status == BookStatus.completed
 
 
 async def test_nip_completed_at_create_goes_through_the_same_pending_commit(env, monkeypatch):
@@ -302,16 +309,18 @@ async def test_nip_failed_sync_refunds_fee_nothing_else_moved(env):
     assert tx.status == TransactionStatus.failed and fee_tx.status == TransactionStatus.failed
     row = _nip(env)
     assert row.status == NipStatus.failed and row.failure_reason == "INVALID_ACCOUNT"
-    assert _txs(env, TransactionType.levy) == []  # the duty is only reserved at PENDING
+    levy = _txs(env, TransactionType.levy)[0]
+    assert levy.status == TransactionStatus.failed
     assert not any(
         p.provider_reference.startswith("anchor_nip:") for p in env.db.query(Payment).all()
     )
-    # the fee is out until the staged refund lands; nothing else moved
-    assert _bal(env) == Decimal("49990.00")
-    refund = _txs(env, TransactionType.refund)[0]
-    assert refund.meta["original_reference"] == fee_tx.reference
-    credit = env.db.query(AnchorBookTransfer).filter_by(direction=BookDirection.credit).one()
-    assert credit.purpose == BookPurpose.refund and credit.amount_kobo == 1_000
+    # fee and duty are out until the staged refunds land; nothing else moved
+    assert _bal(env) == Decimal("49940.00")
+    refunds = {r.meta["original_reference"] for r in _txs(env, TransactionType.refund)}
+    assert refunds == {fee_tx.reference, levy.reference}
+    credits = env.db.query(AnchorBookTransfer).filter_by(direction=BookDirection.credit).all()
+    assert sorted(c.amount_kobo for c in credits) == [1_000, 5_000]
+    assert all(c.purpose == BookPurpose.refund for c in credits)
     await _land_credits(env)
     assert _bal(env) == Decimal("50000.00")
     assert env.fake._balances[DEP_A] == 5_000_000
@@ -321,12 +330,15 @@ async def test_nip_unknown_leaves_pending_row_sending_no_mirror_change(env):
     env.fake.fail_next_nip_create(503)
     res = await _send(env, "10000.00")
     assert res.outcome is BankOutcome.pending and res.code is None
-    assert _bal(env) == Decimal("50000.00")
+    assert _bal(env) == Decimal("49950.00")  # only the collected duty has moved
     assert _txs(env, TransactionType.bank_transfer)[0].status == TransactionStatus.pending
-    assert _txs(env, TransactionType.levy) == []
+    levy = _txs(env, TransactionType.levy)[0]
     row = _nip(env)
     assert row.status == NipStatus.sending and row.anchor_transfer_id is None
-    assert env.db.query(Payment).count() == 0
+    assert row.levy_transaction_id == levy.id
+    # the collected duty is not promised a second time
+    assert env.svc.in_flight_outbound_total(env.a) == Decimal("10000.00")
+    assert unmirrored_outbound(env.db, env.a) == Decimal("10000.00")
     # the sweep looks it up by reference; the reference is stable and unsent
     assert f"{row.base_reference}-a1" not in env.fake._transfers
 
@@ -452,6 +464,126 @@ async def test_duty_applies_from_10000_exactly(env):
     assert _txs(env, TransactionType.levy)[0].amount == Decimal("50.00")
 
 
+async def test_duty_anchor_deducts_mode_records_only(env):
+    _set(env, "anchor_nip_stamp_duty_mode", "anchor_deducts")
+    res = await _send(env, "10000.00")
+    assert res.quote.stamp_duty == Decimal("50.00")
+    assert _bal(env) == Decimal("39950.00")
+    assert env.fake._balances[DEP_A] == 4_000_000  # Anchor takes its own duty
+    assert [t.kind for t in env.fake._transfers.values()] == ["NIP"]
+    row = _nip(env)
+    keys = {k.key for k in env.db.query(WalletCreditKey).all()}
+    assert f"anchor_nip:{row.id}:levy" in keys
+    failed = env.fake._transfers[f"{row.base_reference}-a1"].model_copy(
+        update={"status": "FAILED"}
+    )
+    env.svc.settle_nip(row.id, failed)
+    assert _bal(env) == Decimal("50000.00")  # mirror only: given back at once
+    assert env.db.query(AnchorBookTransfer).count() == 0
+
+
+async def test_duty_failure_sends_no_nip_and_returns_the_fee(env):
+    _prior_bank_transfers(env, 3)
+    orig = env.fake.create_book_transfer
+    calls = {"n": 0}
+
+    async def second_fails(**k):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            env.fake.freeze(DEP_A)
+        return await orig(**k)
+
+    env.fake.create_book_transfer = second_fails
+    res = await _send(env, "10000.00", fee="10.00")
+    env.fake.create_book_transfer = orig
+    assert res.outcome is BankOutcome.failed
+    assert env.db.query(AnchorNipTransfer).count() == 0
+    assert all(t.kind != "NIP" for t in env.fake._transfers.values())
+    assert _txs(env, TransactionType.bank_transfer)[-1].status == TransactionStatus.failed
+    assert _txs(env, TransactionType.levy)[0].status == TransactionStatus.failed
+    env.fake.unfreeze(DEP_A)
+    await _land_credits(env)
+    assert _bal(env) == Decimal("50000.00")
+    assert env.fake._balances[DEP_A] == 5_000_000
+
+
+async def test_duty_unknown_fails_transfer_and_late_duty_refunded(env):
+    orig_get = env.fake.get_transfer_by_reference
+    orig_create = env.fake.create_book_transfer
+    calls = {"n": 0}
+
+    async def flaky(ref):
+        calls["n"] += 1
+        if calls["n"] >= 2:
+            raise AnchorUnavailable(503, "x")
+        return await orig_get(ref)
+
+    async def lands_then_errors(**k):
+        await orig_create(**k)
+        raise AnchorUnavailable(503, "x")
+
+    env.fake.get_transfer_by_reference = flaky
+    env.fake.create_book_transfer = lands_then_errors
+    res = await _send(env, "10000.00")
+    env.fake.get_transfer_by_reference = orig_get
+    env.fake.create_book_transfer = orig_create
+    assert res.outcome is BankOutcome.failed
+    assert env.db.query(AnchorNipTransfer).count() == 0
+    duty_row = env.db.query(AnchorBookTransfer).filter_by(purpose=BookPurpose.fee).one()
+    duty_row_id = duty_row.id
+    env.clock["now"] += timedelta(minutes=3)
+    assert await env.svc.settle(duty_row_id) is SettleOutcome.late_completed
+    await _land_credits(env)
+    assert _bal(env) == Decimal("50000.00")
+    assert env.fake._balances[DEP_A] == 5_000_000
+
+
+async def test_orphan_returns_fee_and_duty(env, monkeypatch):
+    """A crash after both charges and before the NIP row."""
+    _prior_bank_transfers(env, 3)
+
+    def crash(*a, **k):
+        raise RuntimeError("process died")
+
+    monkeypatch.setattr(AnchorBankTransferService, "_lock_tx", crash)
+    with pytest.raises(RuntimeError):
+        await _send(env, "10000.00", fee="10.00")
+    monkeypatch.undo()
+    monkeypatch.setattr(settings, "ANCHOR_ENABLED", True)
+    env.db.rollback()
+    env.clock["now"] += timedelta(minutes=11)
+    assert await AnchorBankTransferService(env.svc).sweep_orphans() == 1
+    await _land_credits(env)
+    assert _bal(env) == Decimal("50000.00")
+    assert env.fake._balances[DEP_A] == 5_000_000
+    assert _txs(env, TransactionType.bank_transfer)[-1].status == TransactionStatus.failed
+
+
+async def test_orphan_with_a_duty_that_was_never_sent_returns_the_fee(env, monkeypatch):
+    """A crash after the duty's transaction and before its book row: nothing was
+    sent for it, so it must not hold the fee refund back forever."""
+    _prior_bank_transfers(env, 3)
+    orig = AnchorMoneyService._debit_locked
+    calls = {"n": 0}
+
+    async def die_on_second(self, tx, purpose=BookPurpose.purchase):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise RuntimeError("process died")
+        return await orig(self, tx, purpose=purpose)
+
+    monkeypatch.setattr(AnchorMoneyService, "_debit_locked", die_on_second)
+    with pytest.raises(RuntimeError):
+        await _send(env, "10000.00", fee="10.00")
+    env.db.rollback()
+    env.clock["now"] += timedelta(minutes=11)
+    assert await AnchorBankTransferService(env.svc).sweep_orphans() == 1
+    assert _txs(env, TransactionType.levy)[0].status == TransactionStatus.failed
+    await _land_credits(env)
+    assert _bal(env) == Decimal("50000.00")
+    assert env.fake._balances[DEP_A] == 5_000_000
+
+
 async def test_duty_mode_none_no_levy(env):
     _set(env, "anchor_nip_stamp_duty_mode", "none")
     res = await _send(env, "20000.00")
@@ -506,10 +638,10 @@ async def test_per_transfer_limit_tier_2(env):
     assert e.value.kind == "per_transaction"
 
 
-async def test_min_50(env):
+async def test_min_100(env):
     with pytest.raises(AmountTooLow):
-        await _send(env, "49.99")
-    assert (await _send(env, "50.00")).outcome is BankOutcome.processing
+        await _send(env, "99.99")
+    assert (await _send(env, "100.00")).outcome is BankOutcome.processing
 
 
 async def test_amount_must_be_whole_kobo(env):
@@ -683,7 +815,7 @@ async def test_sending_row_blocks_new_sends_and_purchases_pending_row_does_not(e
 async def test_other_users_sending_row_does_not_block(env):
     env.fake.fail_next_nip_create(503)
     await _send(env, "100.00")
-    res = await _send(env, "50.00", user=env.b)
+    res = await _send(env, "100.00", user=env.b)
     assert res.outcome is BankOutcome.processing
 
 

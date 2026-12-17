@@ -90,8 +90,8 @@ async def test_failed_refunds_amount_levy_and_fee_once(env):
     assert _bal(env) == Decimal("39940.00")
     failed = _anchor(env, row, "FAILED", "SYSTEM_UNAVAILABLE")
     assert env.svc.settle_nip(row.id, failed) is NipSettleOutcome.failed
-    # amount + duty are back at once; the fee is a staged Master credit
-    assert _bal(env) == Decimal("49990.00")
+    # the amount is back at once; the fee and duty are staged Master credits
+    assert _bal(env) == Decimal("49940.00")
     await _land_credits(env)
     assert _bal(env) == Decimal("50000.00")
     assert env.fake._balances[DEP_A] == 5_000_000
@@ -99,8 +99,8 @@ async def test_failed_refunds_amount_levy_and_fee_once(env):
     assert tx.status == TransactionStatus.refunded
     assert _txs(env, TransactionType.levy)[0].status == TransactionStatus.refunded
     assert _txs(env, TransactionType.transfer_fee)[0].status == TransactionStatus.failed
-    refund = _txs(env, TransactionType.refund)[0]
-    assert refund.status == TransactionStatus.success
+    refunds = _txs(env, TransactionType.refund)
+    assert len(refunds) == 2 and all(r.status == TransactionStatus.success for r in refunds)
     row = _nip(env)
     assert row.status == NipStatus.failed and row.failure_reason == "SYSTEM_UNAVAILABLE"
     # a replay, and the same thing from the sweep, move nothing
@@ -108,7 +108,7 @@ async def test_failed_refunds_amount_levy_and_fee_once(env):
     await _land_credits(env)
     assert _bal(env) == Decimal("50000.00")
     credits = env.db.query(AnchorBookTransfer).filter_by(direction=BookDirection.credit).all()
-    assert len(credits) == 1 and credits[0].status == BookStatus.completed
+    assert len(credits) == 2 and all(c.status == BookStatus.completed for c in credits)
 
 
 async def test_replay_failed_twice_moves_once(env):
@@ -201,8 +201,12 @@ async def test_refund_lands_even_over_cap(env):
     ) is NipSettleOutcome.failed
     env.db.expire_all()
     w = env.db.query(Wallet).filter_by(user_id=env.a).one()
-    assert w.balance == cap - Decimal("100.00") + Decimal("10050.00")
+    assert w.balance == cap - Decimal("100.00") + Decimal("10000.00")
     assert w.spend_locked is True
+    await _land_credits(env)  # the duty comes back over the cap too
+    env.db.expire_all()
+    w = env.db.query(Wallet).filter_by(user_id=env.a).one()
+    assert w.balance == cap - Decimal("100.00") + Decimal("10050.00")
 
 
 async def test_sending_row_failed_at_anchor_fails_and_refunds_fee(env, _capture_notifications):

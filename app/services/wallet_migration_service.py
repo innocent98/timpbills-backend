@@ -223,9 +223,9 @@ def applied_inbound_kobo(db: Session, user_id: UUID) -> int:
 
 
 def anchor_levy_kobo(db: Session, user_id: UUID) -> int:
-    """Anchor-side deductions phase 6 already models: a ``levy`` row is a mirror
-    debit that mirrors what Anchor itself took (stamp duty), with no Master
-    movement. The reconciler never writes one."""
+    """Stamp duty that left the deposit account: a successful ``levy`` row,
+    whether we collected it into Master or Anchor took it itself. The
+    reconciler never writes one."""
     total = (
         db.query(func.coalesce(func.sum(Transaction.amount), 0))
         .filter(

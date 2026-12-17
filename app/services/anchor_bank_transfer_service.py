@@ -11,11 +11,17 @@ sender's per-user money lock is fixed (L5, L6, L11 to L14):
    purchase core (``_debit_locked(purpose=fee)``). If it does not complete the
    transfer fails and NO NIP is sent.
 4. the Anchor counterparty (create once, cached globally).
+4b. the STAMP DUTY (from 10,000 naira, ``anchor_nip_stamp_duty_mode`` =
+   ``we_collect``): a second book debit, sender to Master, because Anchor takes
+   the duty from OUR account. Same rules as the fee: if it does not complete,
+   the fee is refunded and NO NIP is sent. It is refunded with the fee whenever
+   the transfer fails or comes back.
 5. the NIP outbox row (``sending``), then ``send_nip_transfer_safely``
    (lookup before create, one attempt, never re-created).
 6. outcome. ``PENDING`` (or ``COMPLETED``): ONE commit with the mirror debit of
-   the amount, the stamp duty reservation (a ``levy`` tx, mirror only, Anchor
-   takes the duty itself), tx ``processing``, row ``pending``; then the
+   the amount, tx ``processing``, row ``pending`` (in ``anchor_deducts`` mode
+   also a mirror only ``levy`` tx: Anchor takes the duty from the sender
+   itself); then the
    ``_after_nip_accepted`` hook. ``FAILED``: nothing moved, the fee is
    refunded. Unknown: row ``sending``, no mirror change, the sweep looks it up
    by reference and never re-creates.
@@ -38,6 +44,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.logger import log
 from app.db.models._enums import (
+    BookDirection,
     BookPurpose,
     NipStatus,
     SpendLockReason,
@@ -45,6 +52,7 @@ from app.db.models._enums import (
     TransactionType,
 )
 from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus
+from app.db.models.anchor_book_transfer import AnchorBookTransfer
 from app.db.models.anchor_counterparty import AnchorCounterparty
 from app.db.models.anchor_nip_transfer import AnchorNipTransfer
 from app.db.models.transaction import Transaction
@@ -70,6 +78,7 @@ from app.services.anchor_money_service import (
     CODE_UNAVAILABLE,
     PURCHASE_GRACE,
     DebitOutcome,
+    DebitResult,
     _aware,
     _kobo,
     _LockBusy,
@@ -292,7 +301,10 @@ class AnchorBankTransferService:
             raise AmountTooLow()
         sender = self._db.get(User, user_id)
         OutboundLimitService(self._db, now=m._now).check(sender, amount)
-        quote = BankTransferFeeService(self._db, now=m._now).quote(sender, amount)
+        fees = BankTransferFeeService(self._db, now=m._now)
+        quote = fees.quote(sender, amount)
+        # Read once: the setting must not change between the quote and the debit.
+        collect_duty = quote.stamp_duty > 0 and fees.collects_duty()
         if quote.fee != expected_fee:
             raise FeeChanged(quote.as_preview())
         wallet = self._db.query(Wallet).filter(Wallet.user_id == user_id).first()
@@ -336,21 +348,15 @@ class AnchorBankTransferService:
 
         fee_tx_id: UUID | None = None
         if quote.fee > 0:
-            fee_tx = m._tx.create(
-                user_id=user_id,
-                type=TransactionType.transfer_fee,
-                amount=quote.fee,
-                meta={"parent_reference": tx_ref, "paid_from": "anchor"},
-                commit=False,
-                reference_prefix="TMPF",
-            )
-            fee_tx_id, fee_ref = fee_tx.id, fee_tx.reference
-            tx = self._db.get(Transaction, tx_id)
-            tx.meta = {**(tx.meta or {}), "fee_reference": fee_ref}
-            self._db.commit()
-            fee_tx = self._db.get(Transaction, fee_tx_id)
             try:
-                paid = await m._debit_locked(fee_tx, purpose=BookPurpose.fee)
+                fee_tx_id, paid = await self._pay_charge(
+                    tx_id=tx_id,
+                    user_id=user_id,
+                    type_=TransactionType.transfer_fee,
+                    amount=quote.fee,
+                    prefix="TMPF",
+                    meta_key="fee_reference",
+                )
             except (PurchaseInFlight, WalletSpendLocked):
                 self._fail_tx(tx_id, "anchor_fee_blocked")
                 raise
@@ -374,11 +380,35 @@ class AnchorBankTransferService:
             return BankResult(BankOutcome.failed, tx_ref, cp_code, quote)
         counterparty_row_id, anchor_counterparty_id = counterparty
 
+        duty_tx_id: UUID | None = None
+        if collect_duty:
+            try:
+                duty_tx_id, paid = await self._pay_charge(
+                    tx_id=tx_id,
+                    user_id=user_id,
+                    type_=TransactionType.levy,
+                    amount=quote.stamp_duty,
+                    prefix="TMPL",
+                    meta_key="levy_reference",
+                )
+            except (PurchaseInFlight, WalletSpendLocked):
+                self._fail_before_nip(tx_id, fee_tx_id, "anchor_duty_blocked")
+                raise
+            if paid.outcome is not DebitOutcome.completed:
+                # failed: nothing moved. unknown: the sweep refunds the duty if
+                # it lands late. Either way the fee goes back and no NIP is sent.
+                self._fail_before_nip(tx_id, fee_tx_id, "anchor_duty_not_paid")
+                code = paid.code if paid.outcome is DebitOutcome.failed else CODE_DECLINED
+                return BankResult(BankOutcome.failed, tx_ref, code or CODE_DECLINED, quote)
+
         row = AnchorNipTransfer(
             id=uuid4(),
             user_id=user_id,
             transaction_id=tx_id,
             fee_transaction_id=fee_tx_id,
+            # Set now only when the duty was collected above; ``anchor_deducts``
+            # sets it when the NIP is accepted.
+            levy_transaction_id=duty_tx_id,
             counterparty_id=counterparty_row_id,
             amount_kobo=_kobo(amount),
             fee_kobo=_kobo(quote.fee),
@@ -428,6 +458,36 @@ class AnchorBankTransferService:
         code = bank_failure_code(failure, tx_ref)
         self._fail_nip(row_id, tx_id, failure, "anchor_nip_failed", result)
         return BankResult(BankOutcome.failed, tx_ref, code, quote)
+
+    async def _pay_charge(
+        self,
+        *,
+        tx_id: UUID,
+        user_id: UUID,
+        type_: TransactionType,
+        amount: Decimal,
+        prefix: str,
+        meta_key: str,
+    ) -> tuple[UUID, DebitResult]:
+        """Take a charge (the fee or the stamp duty) from the sender's account
+        into Master: its own transaction and book debit, before any NIP. Its
+        reference is committed on the transfer tx before the debit, so the
+        orphan sweep can find it."""
+        m = self._m
+        parent = self._db.get(Transaction, tx_id)
+        charge = m._tx.create(
+            user_id=user_id,
+            type=type_,
+            amount=amount,
+            meta={"parent_reference": parent.reference, "paid_from": "anchor"},
+            commit=False,
+            reference_prefix=prefix,
+        )
+        charge_id = charge.id
+        parent.meta = {**(parent.meta or {}), meta_key: charge.reference}
+        self._db.commit()
+        charge = self._db.get(Transaction, charge_id)
+        return charge_id, await m._debit_locked(charge, purpose=BookPurpose.fee)
 
     # ── counterparty (L11) ──────────────────────────────────────────────────
 
@@ -499,9 +559,9 @@ class AnchorBankTransferService:
         return BankResult(BankOutcome.processing, tx_ref, None, quote)
 
     def _commit_accepted(self, row_id: UUID, tx_id: UUID, result: TransferResult) -> bool:
-        """Mirror debit of the amount, the stamp duty reservation, tx
-        ``processing``, row ``pending``: one commit under the row lock. False
-        when another writer already moved the row."""
+        """Mirror debit of the amount (and, in ``anchor_deducts`` mode, the
+        stamp duty reservation), tx ``processing``, row ``pending``: one commit
+        under the row lock. False when another writer already moved the row."""
         m = self._m
         row = self._db.execute(
             select(AnchorNipTransfer)
@@ -540,7 +600,8 @@ class AnchorBankTransferService:
         if payment not in self._db:
             raise BookRaceLost(key_out)
         tx_meta = {**(tx.meta or {}), "paid_from": "anchor"}
-        if row.levy_kobo > 0:
+        # Already set: the duty was collected by its own book debit at send time.
+        if row.levy_kobo > 0 and row.levy_transaction_id is None:
             duty = Decimal(row.levy_kobo) / 100
             levy_tx = m._tx.create(
                 user_id=user_id,
@@ -614,8 +675,8 @@ class AnchorBankTransferService:
             self._m._fail_tx(tx, reason)
 
     def refund_fee(self, fee_tx_id: UUID | None, user_id: UUID, reason: str) -> None:
-        """Stage the refund of a fee that was debited for a transfer that did
-        not go through. The fee tx fails, a refund tx is created (idempotent
+        """Stage the refund of a charge (the fee or the collected stamp duty)
+        that was debited for a transfer that did not go through. Its tx fails, a refund tx is created (idempotent
         per fee tx) and a Master-to-user credit is staged on it. Never commits:
         the caller commits it with its own state change (the outbox is sent
         after that commit). Shared with ``settle_nip`` (Task 4)."""
@@ -666,6 +727,22 @@ class AnchorBankTransferService:
             .execution_options(populate_existing=True)
         ).scalar_one_or_none()
 
+    def _duty_collected(self, row: AnchorNipTransfer) -> bool:
+        """True when the duty left the sender's account by our book debit (not
+        only a mirror reservation), so it has to be sent back the same way.
+        Decided by what happened, not by the current setting."""
+        if row.levy_transaction_id is None:
+            return False
+        return (
+            self._db.query(AnchorBookTransfer.id)
+            .filter(
+                AnchorBookTransfer.transaction_id == row.levy_transaction_id,
+                AnchorBookTransfer.direction == BookDirection.debit,
+            )
+            .first()
+            is not None
+        )
+
     def _fail_nip(
         self,
         row_id: UUID,
@@ -690,6 +767,7 @@ class AnchorBankTransferService:
         if result is not None:
             row.anchor_transfer_id = row.anchor_transfer_id or result.id
         fee_tx_id = row.fee_transaction_id
+        duty_tx_id = row.levy_transaction_id  # set while sending only if collected
         user_id = tx.user_id if tx is not None else None
         if tx is not None and tx.status in (
             TransactionStatus.pending,
@@ -700,6 +778,7 @@ class AnchorBankTransferService:
             )
         if user_id is not None:
             self.refund_fee(fee_tx_id, user_id, tx_reason)
+            self.refund_fee(duty_tx_id, user_id, tx_reason)
         self._db.commit()
         return True
 
@@ -782,7 +861,7 @@ class AnchorBankTransferService:
             self._db.rollback()
             return NipSettleOutcome.too_young
         row_id, tx_id, anchor = row.id, tx.id, result.status
-        fee_back = self._fee_amount(row)
+        fee_back = self._charges_back(row)
         if anchor in ("PENDING", "COMPLETED"):
             self._db.rollback()  # _commit_accepted takes its own locks
             try:
@@ -820,13 +899,19 @@ class AnchorBankTransferService:
         """What a fee refund brings back (0 for a free transfer)."""
         return Decimal(row.fee_kobo) / 100 if row.fee_transaction_id else Decimal("0")
 
+    def _charges_back(self, row: AnchorNipTransfer) -> Decimal:
+        """For a row still ``sending``: the fee plus any duty already collected."""
+        duty = Decimal(row.levy_kobo) / 100 if row.levy_transaction_id else Decimal("0")
+        return self._fee_amount(row) + duty
+
     def _reopen_after_absent(
         self, row: AnchorNipTransfer, tx: Transaction, result: TransferResult
     ) -> NipSettleOutcome:
         """S1: a row failed because Anchor never showed the transfer, and now it
         does. Anchor holds the money, so the mirror must follow: reopen the row
-        and tx and book it through the accepted path (never re-send). The fee was
-        refunded at close; it stays refunded (the user keeps that credit)."""
+        and tx and book it through the accepted path (never re-send). The fee and
+        any collected duty were refunded at close; they stay refunded (the user
+        keeps that credit)."""
         m = self._m
         row_id, tx_id = row.id, tx.id
         if tx.status != TransactionStatus.failed:
@@ -934,7 +1019,8 @@ class AnchorBankTransferService:
             commit=False,
         )
         levy_tx = self._db.get(Transaction, row.levy_transaction_id) if row.levy_transaction_id else None
-        if row.levy_kobo > 0:
+        collected = self._duty_collected(row)
+        if row.levy_kobo > 0 and not collected:
             m._wallet.credit(
                 user_id=user_id,
                 amount=Decimal(row.levy_kobo) / 100,
@@ -951,6 +1037,8 @@ class AnchorBankTransferService:
         if levy_tx is not None:
             self._walk_refunded(m, levy_tx, reason)
         self.refund_fee(row.fee_transaction_id, user_id, reason)
+        if collected:
+            self.refund_fee(row.levy_transaction_id, user_id, reason)
         row.status = new
         row.session_id = result.session_id or row.session_id
         row.failure_reason = str(result.failure_reason or result.status).strip()[:60]
@@ -1031,7 +1119,7 @@ class AnchorBankTransferService:
         if row is None or row.status not in (NipStatus.sending, NipStatus.pending):
             return None
         status, anchor_id, tx_id = row.status, row.anchor_transfer_id, row.transaction_id
-        fee_back = self._fee_amount(row)
+        fee_back = self._charges_back(row)
         reference = f"{row.base_reference}-a{row.last_attempt or 1}"
         created = _aware(row.created_at)
         self._db.rollback()  # no DB transaction open across the Anchor call
@@ -1142,10 +1230,21 @@ class AnchorBankTransferService:
         row.next_check_at = nxt
         self._db.commit()
 
+    def _has_debit(self, tx_id: UUID) -> bool:
+        return (
+            self._db.query(AnchorBookTransfer.id)
+            .filter(
+                AnchorBookTransfer.transaction_id == tx_id,
+                AnchorBookTransfer.direction == BookDirection.debit,
+            )
+            .first()
+            is not None
+        )
+
     async def sweep_orphans(self) -> int:
         """R6-p6: a ``bank_transfer`` tx still ``pending`` after 10 minutes with
-        NO NIP row (a crash between the fee commit and the row commit) is
-        failed, and the fee is refunded when it was taken. Frees the free slot
+        NO NIP row (a crash between a charge commit and the row commit) is
+        failed, and the fee and collected duty are refunded when taken. Frees the free slot
         and the daily limit. Returns how many were failed."""
         m = self._m
         cutoff = m._now() - NIP_ORPHAN_AFTER
@@ -1173,28 +1272,36 @@ class AnchorBankTransferService:
             if tx is None or tx.status != TransactionStatus.pending or has_row:
                 self._db.rollback()
                 continue
-            fee_tx = None
-            ref = (tx.meta or {}).get("fee_reference")
-            if ref:
-                fee_tx = (
-                    self._db.query(Transaction)
-                    .filter(Transaction.reference == ref, Transaction.user_id == tx.user_id)
-                    .first()
-                )
-            if fee_tx is not None and fee_tx.status == TransactionStatus.pending:
-                # The fee debit is still unresolved (its book row is open): a
+            charges = []
+            for key in ("fee_reference", "levy_reference"):
+                ref = (tx.meta or {}).get(key)
+                if ref:
+                    charge = self._db.execute(
+                        select(Transaction)
+                        .where(Transaction.reference == ref, Transaction.user_id == tx.user_id)
+                        .with_for_update()
+                        .execution_options(populate_existing=True)
+                    ).scalar_one_or_none()
+                    if charge is not None:
+                        charges.append(charge)
+            unresolved = [c for c in charges if c.status == TransactionStatus.pending]
+            if any(self._has_debit(c.id) for c in unresolved):
+                # A charge's debit is still unresolved (its book row is open): a
                 # late debit would go unrefunded. Wait for it to settle.
                 self._db.rollback()
                 continue
+            for c in unresolved:
+                # No book row, so nothing was ever sent for it.
+                m._tx.transition(
+                    c, to_status=TransactionStatus.failed, reason="anchor_nip_orphan", commit=False
+                )
             tx.meta = {**(tx.meta or {}), "failure_code": "anchor_nip_orphan"}
             m._tx.transition(
                 tx, to_status=TransactionStatus.failed, reason="anchor_nip_orphan", commit=False
             )
-            if fee_tx is not None and fee_tx.status in (
-                TransactionStatus.processing,
-                TransactionStatus.success,
-            ):
-                self.refund_fee(fee_tx.id, tx.user_id, "anchor_nip_orphan")
+            for c in charges:
+                if c.status in (TransactionStatus.processing, TransactionStatus.success):
+                    self.refund_fee(c.id, tx.user_id, "anchor_nip_orphan")
             self._db.commit()
             log.error("anchor_nip_orphan_failed tx=%s", tx.reference)
             failed += 1
