@@ -448,7 +448,7 @@ def test_deposit_create_timeout_then_retry_reuses_existing_account(db_session, d
 
 class _ProductOff(FakeAnchorClient):
     async def create_deposit_account(self, customer_id):
-        raise AnchorError(412, "SAVINGS product is not enabled in this organization. ref 12345678901")
+        raise AnchorError(412, "SAVINGS product is not enabled in this organization. ref 12345678901 ada@example.com")
 
 
 def test_refusal_reason_is_kept_and_logged_once(db_session, dispatched, log_lines):
@@ -462,8 +462,24 @@ def test_refusal_reason_is_kept_and_logged_once(db_session, dispatched, log_line
     assert "status=412" in row.last_error
     assert "SAVINGS product is not enabled" in row.last_error
     assert "12345678901" not in row.last_error  # digit runs are masked
+    assert "ada@example.com" not in row.last_error
     refused = [line for line in log_lines if "anchor_account_refused" in str(line)]
     assert len(refused) == 1 and "SAVINGS product is not enabled" in str(refused[0])
+
+
+class _VerifyRefused(FakeAnchorClient):
+    async def verify_customer_tier2(self, customer_id, **kwargs):
+        raise AnchorError(400, "date of birth 1990-01-01 does not match ADA OBI")
+
+
+def test_verify_refusal_keeps_the_status_only(db_session, dispatched, log_lines):
+    user = _user(db_session)
+    svc = AnchorAccountService(db_session, _VerifyRefused())
+    svc.ensure_row(user, address=ADDR, gender=None)
+    _adv(svc, user)
+    row = _row(db_session, user)
+    assert row.last_error == "verify_failed status=400"
+    assert not any("ADA OBI" in str(line) for line in log_lines)
 
 
 def _spy(fake):

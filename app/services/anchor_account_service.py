@@ -65,6 +65,7 @@ from app.utils.phone import InvalidPhoneFormat, normalize_to_e164
 # Minutes to wait after the 1st..4th consecutive kyc_error. A further failure
 # leaves the row in kyc_error with no next attempt (needs ops) and logs
 # anchor_account_stuck at ERROR.
+_EMAIL = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
 BACKOFF_MINUTES = (2, 5, 15, 60)
 _MAX_STEPS = 8
 LEASE_SECONDS = 90
@@ -508,10 +509,13 @@ class AnchorAccountService:
 
     @staticmethod
     def _refused(step: str, exc: AnchorError, seen: str | None) -> str:
-        """``last_error`` for a refusal, with Anchor's own reason (digits
-        masked): without it a 412 cannot be told from any other. Logged only
-        when it changes, because the sweep retries every two minutes."""
-        text = f"{step}_failed status={exc.status} {redact_digits(exc.detail or '')[:200]}".strip()
+        """``last_error`` for a refusal, with Anchor's own reason: without it a
+        412 cannot be told from any other. Only for steps whose request holds no
+        personal data (ids and a product name); long digit runs and email
+        addresses are masked anyway. Logged only when it changes, because the
+        sweep retries every two minutes."""
+        reason = _EMAIL.sub("[redacted]", redact_digits(exc.detail or ""))[:200]
+        text = f"{step}_failed status={exc.status} {reason}".strip()
         if text != seen:
             log.error("anchor_account_refused %s", text)
         return text
@@ -636,7 +640,9 @@ class AnchorAccountService:
         except AnchorUnavailable as exc:
             outcome = f"verify_unavailable status={exc.status}"
         except AnchorError as exc:
-            outcome = self._refused("verify", exc, acct.last_error)
+            # Status only: this request carries the BVN, date of birth and
+            # gender, so Anchor's reply may repeat them.
+            outcome = f"verify_failed status={exc.status}"
         finally:
             del bvn
 
