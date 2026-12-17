@@ -13,8 +13,8 @@ GitHub task lists so progress is visible at a glance. Complements the SOPs
 
 - [x] Stamp duty moved sender to Master before the transfer, returned on failure or return (backend #221; SOP `docs/sop/2026-12-17-stamp-duty-collection-and-min-transfer.md`)
 - [x] Minimum transfer and money request ₦100 (backend #221, app #25 merged)
-- [ ] Anchor's refusal reason kept and logged (backend #222)
-- [ ] Merge #221 and #222 after release #220, then release to production (owner's word)
+- [x] Anchor's refusal reason kept and logged (backend #222)
+- [x] Released to production 2026-12-17 (release #223, merge 154de60b, deploy green, health 200)
 - [ ] Anchor to enable the SAVINGS product on the live organisation (message sent 2026-12-17; blocks every account)
 - [ ] Anchor to explain `customer.identification.approved` while the customer record says Tier 0 unverified
 - [ ] Live proof: ₦10,000 bank transfer, check the sender's Anchor account lost the duty once only
