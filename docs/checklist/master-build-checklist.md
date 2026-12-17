@@ -920,3 +920,10 @@ SOP: `docs/sop/2026-12-14-service-logos.md`.
   - [x] CI green, merged (#130, 2026-12-10, `23c63c7`)
   - [x] Staging counts (2026-12-10): 3 tier 1 wallets, none above 200k; no tier 0 above 200k
   - [ ] Production counts; any notice to tier 1 users above 200k (lead)
+
+## No Paystack money in once Anchor is on (2026-12-17)
+
+- [x] Card top up and Paystack virtual account refused. SOP `2026-12-17-no-paystack-for-anchor-users.md`
+- [ ] Release to production
+- [ ] Close issued Paystack virtual accounts (runbook step 8)
+

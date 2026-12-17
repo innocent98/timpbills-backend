@@ -1,0 +1,13 @@
+{
+  "status": 404,
+  "body": {
+    "success": false,
+    "data": null,
+    "error": {
+      "code": "NO_VIRTUAL_ACCOUNT",
+      "message": "No account number set up yet.",
+      "details": null
+    },
+    "request_id": "5d0d7072833b4d1baeef656b201f359f"
+  }
+}

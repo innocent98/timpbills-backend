@@ -1,0 +1,23 @@
+{
+  "status": 200,
+  "body": {
+    "success": true,
+    "data": {
+      "balance": "20000.00",
+      "balance_cap": "200000.00",
+      "currency": "NGN",
+      "provider": "paystack",
+      "card_funding_enabled": false,
+      "frozen_until_bvn": false,
+      "bank_transfers_enabled": false,
+      "spend_locked": false,
+      "spend_locked_reason": null,
+      "available_balance": "20000.00",
+      "amount_on_hold": "0.00",
+      "pockets_total": "0.00",
+      "pockets_enabled": false
+    },
+    "error": null,
+    "request_id": "2a0107175d8840d6b6c67bce6bfa367b"
+  }
+}

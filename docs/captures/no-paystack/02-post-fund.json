@@ -1,0 +1,13 @@
+{
+  "status": 409,
+  "body": {
+    "success": false,
+    "data": null,
+    "error": {
+      "code": "CARD_FUNDING_UNAVAILABLE",
+      "message": "Card top up is not available on your account. Add money by bank transfer to your Timpbills account number.",
+      "details": null
+    },
+    "request_id": "709ba66d954d46399776df75b0bcaa31"
+  }
+}

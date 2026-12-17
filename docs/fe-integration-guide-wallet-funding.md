@@ -10,6 +10,22 @@ changed with card-fee absorption (2026-09-15).
 > references, and request IDs in the examples are from throwaway test rows
 > and are obviously-fake placeholders. See the verification table at the end.
 
+## Users with the new account on get no Paystack money in (2026-12-17)
+
+This applies as soon as the new account is switched on for a user, before their
+account number is issued. Real responses (test users, in process app with the
+fake providers) are in `docs/captures/no-paystack/`.
+
+| Call | Status | What comes back |
+|---|---|---|
+| `GET /wallet` | 200 | `card_funding_enabled: false`, with `provider` still `paystack` until the account is open (`01-get-wallet.json`) |
+| `POST /wallet/fund` | 409 | `CARD_FUNDING_UNAVAILABLE` (`02-post-fund.json`) |
+| `POST /wallet/virtual-account` | 409 | `WALLET_ON_ANCHOR` (`03-post-virtual-account.json`) |
+| `GET /wallet/virtual-account` | 404 | `NO_VIRTUAL_ACCOUNT`, even if a Paystack account exists (`04-get-virtual-account.json`) |
+
+Show the step that gets the account number (`GET /account/bank`) instead of any
+top up form. Do not decide this from `provider`: it is still `paystack` here.
+
 ## The headline change
 
 Timpbills now ABSORBS the Paystack card fee. The user is charged EXACTLY the
