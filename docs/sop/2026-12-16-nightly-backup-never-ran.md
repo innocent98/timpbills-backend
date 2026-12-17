@@ -30,7 +30,8 @@ released.
 - `bash -n` and YAML load pass.
 - Local simulation with a fake `docker`: two stacks each dump their own database; alternating deploys
   keep both crontab lines.
-- Not yet verified on the server.
+- On the server, 2026-12-16: the script run by hand wrote a 426K backup; after the release `crontab -l`
+  shows both stacks' lines. The first 02:00 run is not yet seen.
 
 ## Operate
 
