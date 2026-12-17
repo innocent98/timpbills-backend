@@ -9,9 +9,18 @@ GitHub task lists so progress is visible at a glance. Complements the SOPs
 > feature. It currently maps the Admin console API surface (the area of active
 > work); other modules will be back-filled as they are touched.
 
+## 🟡 Anchor live for staff, SportyBet fix, Cloudflare (2026-12-17, backend #216)
+- [x] Released to production: Anchor on for staff only, webhook test accepted (`docs/sop/2026-12-17-anchor-staff-release.md`)
+- [x] Cloudflare in front of the API; real visitor address read; mail records fixed
+- [ ] Anchor live proof with real money (runbook Stage 2)
+- [ ] SportyBet ID check in the app on production
+- [ ] Mail aliases: support, hello, privacy, legal, dpo
+- [ ] Close the direct route to the server (firewall to Cloudflare only)
+
 ## 🟡 SportyBet ID without the leading 0 (2026-12-17, branch `fix/sportybet-id-leading-zero`)
 - [x] Add the 0 for SportyBet phone IDs; log why Sogo refuses a check
-- [ ] Release to production and check the same ID in the app
+- [x] Released 2026-12-17 (#216)
+- [ ] Check the same ID in the app
 
 ## Snapshot
 
@@ -911,3 +920,10 @@ SOP: `docs/sop/2026-12-14-service-logos.md`.
   - [x] CI green, merged (#130, 2026-12-10, `23c63c7`)
   - [x] Staging counts (2026-12-10): 3 tier 1 wallets, none above 200k; no tier 0 above 200k
   - [ ] Production counts; any notice to tier 1 users above 200k (lead)
+
+## No Paystack money in once Anchor is on (2026-12-17)
+
+- [x] Card top up and Paystack virtual account refused. SOP `2026-12-17-no-paystack-for-anchor-users.md`
+- [ ] Release to production
+- [ ] Close issued Paystack virtual accounts (runbook step 8)
+

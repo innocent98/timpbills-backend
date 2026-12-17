@@ -1,0 +1,13 @@
+{
+  "status": 409,
+  "body": {
+    "success": false,
+    "data": null,
+    "error": {
+      "code": "WALLET_ON_ANCHOR",
+      "message": "Use your Timpbills account number to receive money.",
+      "details": null
+    },
+    "request_id": "3799c96f85cf4b969abe15c2624dabe4"
+  }
+}

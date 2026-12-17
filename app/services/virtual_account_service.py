@@ -9,6 +9,7 @@ Provisioning is idempotent: an existing active/pending row is returned as-is
 with no second Paystack call. A prior `failed`/`deactivated` row is reused and
 reset to `pending_identity` on retry (mobile shows a Retry button).
 """
+
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -20,6 +21,7 @@ from app.db.models.user import User
 from app.db.models.virtual_account import VirtualAccount
 from app.db.models.wallet import Wallet
 from app.integrations.paystack.base import PaymentProvider
+from app.services.anchor_rollout import anchor_enabled_for
 
 # Statuses where a DVA already exists and must NOT be re-provisioned.
 _LIVE_STATUSES = frozenset(
@@ -65,11 +67,7 @@ class VirtualAccountService:
         self._paystack = paystack
 
     def get_for_user(self, *, user_id: UUID) -> VirtualAccount | None:
-        return (
-            self._db.query(VirtualAccount)
-            .filter(VirtualAccount.user_id == user_id)
-            .first()
-        )
+        return self._db.query(VirtualAccount).filter(VirtualAccount.user_id == user_id).first()
 
     async def provision(
         self,
@@ -84,7 +82,8 @@ class VirtualAccountService:
             raise KycRequired()
 
         wallet = self._db.query(Wallet).filter(Wallet.user_id == user.id).first()
-        if wallet is not None and wallet.provider is WalletProvider.anchor:
+        on_anchor = wallet is not None and wallet.provider is WalletProvider.anchor
+        if on_anchor or anchor_enabled_for(self._db, user):
             raise WalletOnAnchor()
 
         existing = self.get_for_user(user_id=user.id)
@@ -94,7 +93,10 @@ class VirtualAccountService:
         first, middle, last = split_full_name(user.full_name)
 
         customer = await self._paystack.create_customer(
-            email=user.email, first_name=first, last_name=last, phone=user.phone,
+            email=user.email,
+            first_name=first,
+            last_name=last,
+            phone=user.phone,
         )
 
         if existing is not None:

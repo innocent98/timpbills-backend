@@ -33,7 +33,7 @@ from app.services.anchor_money_errors import (
     CARD_FUNDING_RETIRED_MESSAGE,
     PaymentsUnavailable,
 )
-from app.services.anchor_rollout import balance_moving, public_switch_on
+from app.services.anchor_rollout import anchor_enabled_for, balance_moving, public_switch_on
 from app.services.bank_out_gate import guard_bank_out
 from app.services.idempotency_service import IdempotencyConflict, IdempotencyService
 from app.services.transaction_service import TransactionService
@@ -79,11 +79,13 @@ async def get_wallet(
         # The tier's cap now, not the stored column (it lags until a credit).
         balance_cap=live_cap_value(user.kyc_level),
         provider=provider,
-        card_funding_enabled=w.provider is not WalletProvider.anchor and not public,
+        # No Paystack money in once the new account is on for this user, even
+        # before their account number is issued.
+        card_funding_enabled=(
+            w.provider is not WalletProvider.anchor and not anchor_enabled_for(db, user)
+        ),
         frozen_until_bvn=(
-            public
-            and w.provider is WalletProvider.paystack
-            and not balance_moving(db, user.id)
+            public and w.provider is WalletProvider.paystack and not balance_moving(db, user.id)
         ),
         bank_transfers_enabled=_bank_transfers_enabled(db, user, w.provider),
         spend_locked=bool(w.spend_locked),
@@ -105,7 +107,9 @@ async def get_wallet(
     )
 
 
-@router.post("/fund", response_model=None, status_code=200, dependencies=[Depends(require_supported_app)])
+@router.post(
+    "/fund", response_model=None, status_code=200, dependencies=[Depends(require_supported_app)]
+)
 @limiter.limit("30/minute", key_func=per_user_or_ip)
 async def fund_wallet(
     request: Request,
@@ -151,9 +155,13 @@ async def fund_wallet(
             },
         )
 
-    # L2: no card top up for an Anchor wallet. Refused before the idempotency
-    # slot, any Paystack call or any tx row exists.
-    if wallet_svc.get_or_create(user_id=user.id).provider is WalletProvider.anchor:
+    # L2: no card top up for an Anchor wallet, or for a user the new account is
+    # on for. Refused before the idempotency slot, any Paystack call or any tx
+    # row exists. A checkout opened earlier is still credited by the webhook.
+    if (
+        anchor_enabled_for(db, user)
+        or wallet_svc.get_or_create(user_id=user.id).provider is WalletProvider.anchor
+    ):
         raise HTTPException(
             status_code=409,
             detail={
@@ -177,8 +185,10 @@ async def fund_wallet(
     except IdempotencyConflict:
         raise HTTPException(
             status_code=409,
-            detail={"code": "IDEMPOTENCY_CONFLICT",
-                    "message": "Idempotency key reused with different request"},
+            detail={
+                "code": "IDEMPOTENCY_CONFLICT",
+                "message": "Idempotency key reused with different request",
+            },
         )
     if state == "hit":
         assert cached is not None
@@ -186,8 +196,10 @@ async def fund_wallet(
     if state == "in_flight":
         raise HTTPException(
             status_code=409,
-            detail={"code": "TX_IN_FLIGHT",
-                    "message": "Transaction is still being processed; retry shortly"},
+            detail={
+                "code": "TX_IN_FLIGHT",
+                "message": "Transaction is still being processed; retry shortly",
+            },
         )
 
     try:
@@ -219,7 +231,7 @@ async def fund_wallet(
                     ),
                     "details": {
                         "remaining_headroom": str(remaining),
-                        "balance_cap":        str(cap),
+                        "balance_cap": str(cap),
                     },
                 },
             )
@@ -263,8 +275,11 @@ async def fund_wallet(
         )
 
         await idem.store(
-            user_id=str(user.id), key=idem_key, request_hash=req_hash,
-            response_status=200, response_body=body_out,
+            user_id=str(user.id),
+            key=idem_key,
+            request_hash=req_hash,
+            response_status=200,
+            response_body=body_out,
         )
         return body_out
     except HTTPException:
@@ -312,9 +327,7 @@ async def provision_virtual_account(
         # Our bank partner refused the request (bad preferred_bank, an account
         # the BVN does not own, a provider outage). Paystack's own wording is
         # operator-facing, so log it and hand the user something actionable.
-        log.warning(
-            "dva.provision.provider_rejected user_id=%s reason=%s", user.id, exc
-        )
+        log.warning("dva.provision.provider_rejected user_id=%s reason=%s", user.id, exc)
         raise HTTPException(
             status_code=502,
             detail={
@@ -345,8 +358,11 @@ async def get_virtual_account(
     request: Request,
     user: User = Depends(require_full_auth_gates),
     va_svc: VirtualAccountService = Depends(get_virtual_account_service),
+    db: Session = Depends(get_db),
 ):
-    va = va_svc.get_for_user(user_id=user.id)
+    # A Paystack account number is not shown once the new account is on. Money
+    # already sent to it is still credited by the webhook.
+    va = None if anchor_enabled_for(db, user) else va_svc.get_for_user(user_id=user.id)
     if va is None:
         raise HTTPException(
             status_code=404,
