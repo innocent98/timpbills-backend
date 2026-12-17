@@ -9,6 +9,10 @@ GitHub task lists so progress is visible at a glance. Complements the SOPs
 > feature. It currently maps the Admin console API surface (the area of active
 > work); other modules will be back-filled as they are touched.
 
+## 🟡 SportyBet ID without the leading 0 (2026-12-17, branch `fix/sportybet-id-leading-zero`)
+- [x] Add the 0 for SportyBet phone IDs; log why Sogo refuses a check
+- [ ] Release to production and check the same ID in the app
+
 ## Snapshot
 
 - Modules mapped: 5 (Admin console API, Wallet funding, Session resilience, Phase 2 biometric backend, Passwordless biometric sign in) (original 2026-09-12 count, kept for history)

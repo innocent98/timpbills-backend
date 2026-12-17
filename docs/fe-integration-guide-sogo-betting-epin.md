@@ -352,3 +352,9 @@ Useful `meta` keys: `title`, `network`, `network_name`, `denomination`, `quantit
 | Someone else's order gives 404 | **not captured**; covered by `tests/api/test_epin.py` (mutation-checked) |
 | `INSUFFICIENT_BALANCE`, `EPIN_PURCHASE_IN_PROGRESS`, `EPIN_PROVIDER_UNAVAILABLE`, daily and age limits | **not captured**; covered by `tests/api/test_epin.py` |
 | Push notification text | tested in code only, not seen on a device |
+
+## SportyBet: the returned `account_id` can differ from the one sent (2026-12-17)
+
+For `sportybet`, a 10 digit phone number without the leading 0 is accepted and the 0 is added: send `7000000000` (placeholder), get `account_id: "07000000000"`. Do not compare the returned `account_id` with the typed text to decide whether the check is current. SportyBet also returns the number as `account_name`.
+
+Not verified live through our endpoint (unit tests only). The need for the 0 was seen live at Sogo on 2026-12-17.
