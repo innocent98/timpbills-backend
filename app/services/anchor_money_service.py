@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
 from redis.exceptions import RedisError, WatchError
-from sqlalchemy import event, func, select
+from sqlalchemy import case, event, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -751,7 +751,17 @@ class AnchorMoneyService:
         nip = (
             self._db.query(
                 func.coalesce(
-                    func.sum(AnchorNipTransfer.amount_kobo + AnchorNipTransfer.levy_kobo),
+                    func.sum(
+                        AnchorNipTransfer.amount_kobo
+                        # A collected duty has its own book debit already.
+                        + case(
+                            (
+                                AnchorNipTransfer.levy_transaction_id.is_(None),
+                                AnchorNipTransfer.levy_kobo,
+                            ),
+                            else_=0,
+                        )
+                    ),
                     0,
                 )
             )

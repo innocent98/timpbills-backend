@@ -65,6 +65,7 @@ from app.utils.phone import InvalidPhoneFormat, normalize_to_e164
 # Minutes to wait after the 1st..4th consecutive kyc_error. A further failure
 # leaves the row in kyc_error with no next attempt (needs ops) and logs
 # anchor_account_stuck at ERROR.
+_EMAIL = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
 BACKOFF_MINUTES = (2, 5, 15, 60)
 _MAX_STEPS = 8
 LEASE_SECONDS = 90
@@ -507,6 +508,19 @@ class AnchorAccountService:
         self._db.commit()
 
     @staticmethod
+    def _refused(step: str, exc: AnchorError, seen: str | None) -> str:
+        """``last_error`` for a refusal, with Anchor's own reason: without it a
+        412 cannot be told from any other. Only for steps whose request holds no
+        personal data (ids and a product name); long digit runs and email
+        addresses are masked anyway. Logged only when it changes, because the
+        sweep retries every two minutes."""
+        reason = _EMAIL.sub("[redacted]", redact_digits(exc.detail or ""))[:200]
+        text = f"{step}_failed status={exc.status} {reason}".strip()
+        if text != seen:
+            log.error("anchor_account_refused %s", text)
+        return text
+
+    @staticmethod
     def _log_stuck(acct: AnchorAccount, reason: str) -> None:
         log.error(
             "anchor_account_stuck user_id=%s status=%s attempts=%s reason=%s",
@@ -626,6 +640,8 @@ class AnchorAccountService:
         except AnchorUnavailable as exc:
             outcome = f"verify_unavailable status={exc.status}"
         except AnchorError as exc:
+            # Status only: this request carries the BVN, date of birth and
+            # gender, so Anchor's reply may repeat them.
             outcome = f"verify_failed status={exc.status}"
         finally:
             del bvn
@@ -749,7 +765,7 @@ class AnchorAccountService:
         return acct.status == S.account_pending
 
     async def _account_pending(self, acct: AnchorAccount) -> bool:
-        customer_id, user_id = acct.customer_id, acct.user_id
+        customer_id, user_id, seen = acct.customer_id, acct.user_id, acct.last_error
         if acct.deposit_account_id:
             acct.status = S.number_pending
             self._db.commit()
@@ -768,7 +784,7 @@ class AnchorAccountService:
         except AnchorKycRequired:
             kyc_required = True
         except AnchorError as exc:
-            error = f"create_deposit_account_failed status={exc.status}"
+            error = self._refused("create_deposit_account", exc, seen)
 
         acct = self._lock(user_id)
         if self._stop_if_gone(acct, user_id, deposit_id=deposit.id if deposit else None):
@@ -790,14 +806,14 @@ class AnchorAccountService:
         return True
 
     async def _number_pending(self, acct: AnchorAccount) -> bool:
-        deposit_id, user_id = acct.deposit_account_id, acct.user_id
+        deposit_id, user_id, seen = acct.deposit_account_id, acct.user_id, acct.last_error
         self._db.commit()
         numbers = None
         error: str | None = None
         try:
             numbers = await self._client.get_account_numbers(deposit_id)
         except AnchorError as exc:
-            error = f"get_account_numbers_failed status={exc.status}"
+            error = self._refused("get_account_numbers", exc, seen)
 
         acct = self._lock(user_id)
         if self._stop_if_gone(acct, user_id):
