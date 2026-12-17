@@ -349,7 +349,7 @@ class AnchorBankTransferService:
         fee_tx_id: UUID | None = None
         if quote.fee > 0:
             try:
-                fee_tx_id, paid = await self._pay_charge(
+                taken = await self._pay_charge(
                     tx_id=tx_id,
                     user_id=user_id,
                     type_=TransactionType.transfer_fee,
@@ -360,6 +360,9 @@ class AnchorBankTransferService:
             except (PurchaseInFlight, WalletSpendLocked):
                 self._fail_tx(tx_id, "anchor_fee_blocked")
                 raise
+            if taken is None:
+                return BankResult(BankOutcome.failed, tx_ref, CODE_UNAVAILABLE, quote)
+            fee_tx_id, paid = taken
             if paid.outcome is not DebitOutcome.completed:
                 # failed: nothing moved. unknown: the sweep refunds the fee if
                 # it lands late. Either way no NIP is sent (L5).
@@ -383,7 +386,7 @@ class AnchorBankTransferService:
         duty_tx_id: UUID | None = None
         if collect_duty:
             try:
-                duty_tx_id, paid = await self._pay_charge(
+                taken = await self._pay_charge(
                     tx_id=tx_id,
                     user_id=user_id,
                     type_=TransactionType.levy,
@@ -394,6 +397,9 @@ class AnchorBankTransferService:
             except (PurchaseInFlight, WalletSpendLocked):
                 self._fail_before_nip(tx_id, fee_tx_id, "anchor_duty_blocked")
                 raise
+            if taken is None:
+                return BankResult(BankOutcome.failed, tx_ref, CODE_UNAVAILABLE, quote)
+            duty_tx_id, paid = taken
             if paid.outcome is not DebitOutcome.completed:
                 # failed: nothing moved. unknown: the sweep refunds the duty if
                 # it lands late. Either way the fee goes back and no NIP is sent.
@@ -468,13 +474,18 @@ class AnchorBankTransferService:
         amount: Decimal,
         prefix: str,
         meta_key: str,
-    ) -> tuple[UUID, DebitResult]:
+    ) -> tuple[UUID, DebitResult] | None:
         """Take a charge (the fee or the stamp duty) from the sender's account
         into Master: its own transaction and book debit, before any NIP. Its
         reference is committed on the transfer tx before the debit, so the
-        orphan sweep can find it."""
+        orphan sweep can find it. None, and nothing taken, when the transfer is
+        no longer pending: the sweep closed a slow request and returned what it
+        had paid, so a later charge would have nothing to give it back."""
         m = self._m
-        parent = self._db.get(Transaction, tx_id)
+        parent = self._lock_tx(tx_id)  # held until the charge is committed
+        if parent is None or parent.status != TransactionStatus.pending:
+            self._db.rollback()
+            return None
         charge = m._tx.create(
             user_id=user_id,
             type=type_,

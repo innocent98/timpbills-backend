@@ -584,6 +584,28 @@ async def test_orphan_with_a_duty_that_was_never_sent_returns_the_fee(env, monke
     assert env.fake._balances[DEP_A] == 5_000_000
 
 
+async def test_no_duty_taken_once_the_sweep_has_closed_the_transfer(env):
+    """A request stalls between the fee and the duty for longer than the orphan
+    window: the sweep cancels the transfer and returns the fee. The request must
+    not then take a duty that nothing would ever give back."""
+    _prior_bank_transfers(env, 3)
+    orig = env.fake.create_counterparty
+
+    async def stalls(bank_code, account_number, account_name):
+        env.clock["now"] += timedelta(minutes=11)
+        assert await AnchorBankTransferService(env.svc).sweep_orphans() == 1
+        return await orig(bank_code, account_number, account_name)
+
+    env.fake.create_counterparty = stalls
+    res = await _send(env, "10000.00", fee="10.00")
+    assert res.outcome is BankOutcome.failed
+    assert _txs(env, TransactionType.levy) == []
+    assert env.db.query(AnchorNipTransfer).count() == 0
+    await _land_credits(env)
+    assert _bal(env) == Decimal("50000.00")
+    assert env.fake._balances[DEP_A] == 5_000_000
+
+
 async def test_duty_mode_none_no_levy(env):
     _set(env, "anchor_nip_stamp_duty_mode", "none")
     res = await _send(env, "20000.00")
