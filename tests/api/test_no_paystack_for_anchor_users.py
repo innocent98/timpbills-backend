@@ -42,9 +42,9 @@ async def test_wallet_says_no_card_top_up(client, db_session, monkeypatch):  # n
 
 @pytest.mark.asyncio
 async def test_card_top_up_refused_without_calling_paystack(
-    client,
+    client,  # noqa: F811
     db_session,
-    monkeypatch,  # noqa: F811
+    monkeypatch,
 ):
     _, headers = await _seed_logged_in_user(client)
     _staff_user_on_paystack(db_session, monkeypatch)
@@ -64,9 +64,9 @@ async def test_card_top_up_refused_without_calling_paystack(
 
 @pytest.mark.asyncio
 async def test_no_paystack_virtual_account_is_created(
-    client,
+    client,  # noqa: F811
     db_session,
-    monkeypatch,  # noqa: F811
+    monkeypatch,
 ):
     _, headers = await _seed_logged_in_user(client)
     _staff_user_on_paystack(db_session, monkeypatch)
@@ -84,9 +84,9 @@ async def test_no_paystack_virtual_account_is_created(
 
 @pytest.mark.asyncio
 async def test_an_existing_paystack_account_is_no_longer_shown(
-    client,
+    client,  # noqa: F811
     db_session,
-    monkeypatch,  # noqa: F811
+    monkeypatch,
 ):
     _, headers = await _seed_logged_in_user(client)
     user = _staff_user_on_paystack(db_session, monkeypatch)
