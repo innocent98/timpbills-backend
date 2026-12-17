@@ -56,12 +56,12 @@ async def _save(env, uid, amount):
 
 
 async def test_every_outbound_path_uses_available_balance_p2p(env):
-    await _save(env, env.a, "4950.00")
+    await _save(env, env.a, "4900.00")
     with pytest.raises(InsufficientBalance):
-        await _send(env, "100.00")
+        await _send(env, "200.00")
     assert _bal(env, env.a) == Decimal("5000.00")
-    await _send(env, "50.00")
-    assert _bal(env, env.a) == Decimal("4950.00")
+    await _send(env, "100.00")
+    assert _bal(env, env.a) == Decimal("4900.00")
 
 
 async def test_every_outbound_path_uses_available_balance_anchor_purchase(env):

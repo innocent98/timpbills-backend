@@ -26,7 +26,7 @@ from app.services.setting_bounds import read_bounded_decimal
 
 _LAGOS = ZoneInfo("Africa/Lagos")
 
-MIN_TRANSFER = Decimal("50.00")
+MIN_TRANSFER = Decimal("100.00")
 
 # (per transfer, per day), N1. These are the DEFAULTS: the live values are read
 # from ``app_settings`` (keys below, changed through the approval flow) and fall

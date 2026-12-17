@@ -6,8 +6,11 @@
   and never ``bank_transfer`` rows, so they never use a slot (N1).
 * The fee is the app setting ``anchor_bank_fee_naira`` (default 10) from the
   transfer after ``anchor_bank_free_per_day`` (default 3).
-* Stamp duty is a fixed 50 naira from 10,000 naira, only while the app setting
-  ``anchor_nip_stamp_duty_mode`` is ``anchor_deducts`` (the default).
+* Stamp duty is a fixed 50 naira from 10,000 naira. The app setting
+  ``anchor_nip_stamp_duty_mode`` says who moves it: ``we_collect`` (the
+  default) debits the sender into Master, because Anchor takes the duty from
+  our account; ``anchor_deducts`` only records it, for when Anchor takes it
+  from the sender's account itself; ``none`` charges nothing.
 
 Callers compute the quote inside the sender's money lock; nothing here moves
 money, and nothing here is logged.
@@ -31,6 +34,7 @@ FREE_PER_DAY_KEY = "anchor_bank_free_per_day"
 FEE_NAIRA_KEY = "anchor_bank_fee_naira"
 DUTY_MODE_KEY = "anchor_nip_stamp_duty_mode"
 DUTY_ANCHOR_DEDUCTS = "anchor_deducts"
+DUTY_WE_COLLECT = "we_collect"
 DUTY_NONE = "none"
 
 DEFAULT_FREE_PER_DAY = 3
@@ -101,7 +105,10 @@ class BankTransferFeeService:
         return value if value >= 0 else DEFAULT_FEE
 
     def _duty_mode(self) -> str:
-        return self._settings.get_str(DUTY_MODE_KEY, default=DUTY_ANCHOR_DEDUCTS)
+        return self._settings.get_str(DUTY_MODE_KEY, default=DUTY_WE_COLLECT)
+
+    def collects_duty(self) -> bool:
+        return self._duty_mode() == DUTY_WE_COLLECT
 
     # public ------------------------------------------------------------
 
@@ -125,7 +132,7 @@ class BankTransferFeeService:
         return _ZERO if self.free_left_today(user) > 0 else self._fee_amount()
 
     def stamp_duty(self, amount: Decimal) -> Decimal:
-        if self._duty_mode() != DUTY_ANCHOR_DEDUCTS:
+        if self._duty_mode() not in (DUTY_WE_COLLECT, DUTY_ANCHOR_DEDUCTS):
             return _ZERO
         return STAMP_DUTY if Decimal(amount) >= STAMP_DUTY_THRESHOLD else _ZERO
 

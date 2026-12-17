@@ -6,7 +6,15 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import uuid4
 
-from app.db.models._enums import NipStatus, TransactionStatus, TransactionType
+from app.db.models._enums import (
+    BookDirection,
+    BookPurpose,
+    BookStatus,
+    NipStatus,
+    TransactionStatus,
+    TransactionType,
+)
+from app.db.models.anchor_book_transfer import AnchorBookTransfer
 from app.db.models.transaction import Transaction
 from app.services.anchor_money_service import _aware
 from app.workers.tasks.anchor_tasks import settle_anchor_nip_transfers_impl
@@ -301,6 +309,16 @@ async def test_orphan_with_unresolved_fee_debit_is_deferred(env):
         meta={"fee_reference": fee_tx.reference}, created_at=old,
     )
     env.db.add(tx)
+    env.db.commit()
+    # Unresolved means the debit was sent: its book row is open. (A pending
+    # charge with no book row was never sent; the sweep closes that one.)
+    env.db.add(
+        AnchorBookTransfer(
+            id=uuid4(), user_id=env.a, transaction_id=fee_tx.id,
+            direction=BookDirection.debit, purpose=BookPurpose.fee, status=BookStatus.sending,
+            amount_kobo=1_000, base_reference=f"{fee_tx.reference.lower()}-d", last_attempt=1,
+        )
+    )
     env.db.commit()
     await _sweep(env)
     env.db.expire_all()

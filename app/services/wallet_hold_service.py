@@ -24,7 +24,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func
+from sqlalchemy import case, func
 from sqlalchemy.orm import Session
 
 from app.core.logger import log
@@ -143,7 +143,14 @@ def unmirrored_outbound(db: Session, user_id: UUID) -> Decimal:
                 func.sum(
                     AnchorNipTransfer.amount_kobo
                     + AnchorNipTransfer.fee_kobo
-                    + AnchorNipTransfer.levy_kobo
+                    # A collected duty has its own book debit already.
+                    + case(
+                        (
+                            AnchorNipTransfer.levy_transaction_id.is_(None),
+                            AnchorNipTransfer.levy_kobo,
+                        ),
+                        else_=0,
+                    )
                 ),
                 0,
             )

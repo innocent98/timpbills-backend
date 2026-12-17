@@ -2,6 +2,20 @@
 
 Every body in this guide is copied from a live call against **staging** on 2026-12-08, image `ca625fa`. The captures are in `docs/fe-integration-captures/anchor-phase6-staging/`, cited as `[P6-NN]`, and their README explains the placeholders and what money moved. Anything not exercised live is marked **NOT verified live**, with the reason and where the shape comes from instead. See the verification table at the end.
 
+## Changes 2026-12-17 (NOT verified live)
+
+- **Minimum is ₦100** (was ₦50) for bank transfers, Timpbills sends, money requests, scan to pay and business payments. The reply below was captured from the app running in the test harness, not from staging:
+
+```json
+{"success": false, "data": null, "error": {"code": "AMOUNT_TOO_LOW", "message": "The least you can send is ₦100.", "details": null}, "request_id": "6132008a37f0464fbf8d2f3ffb2b8bd4"}
+```
+
+- **Stamp duty is now collected before the transfer is sent.** Preview and send bodies are unchanged. What changes in history (from tests, not a live capture):
+  - The `levy` row exists from the moment the user confirms, not only once the bank accepts. The balance drops by the ₦50 even while the outcome is unknown.
+  - A transfer the bank rejects: the `levy` row ends `failed` and a `refund` row returns the ₦50, the same as the ₦10 fee.
+  - A transfer returned later: the `levy` row ends `refunded` and a `refund` row returns the ₦50.
+  - The ₦50 and the fee come back a moment **after** the amount. Show each refund row; do not expect one combined credit.
+
 ## What the feature is (app terms)
 - **Send to bank.** A user sends naira from their Timpbills balance to any Nigerian bank account. Flow: pick a bank, type the 10 digit account number, see the account name, enter the amount and an optional note, see the preview (fee, free transfers left today, stamp duty, total), approve with the PIN, then a status page.
 - **Fees.** The first 3 bank transfers a day are free. From the 4th, each costs ₦10. Transfers of ₦10,000 or more also carry ₦50 stamp duty. The preview shows both; the user never pays more than the preview showed (see `FEE_CHANGED`).
@@ -93,7 +107,7 @@ Free, 200 [P6-08]:
 ### Preview errors (exact bodies)
 | Case | HTTP | `error` |
 |---|---|---|
-| below ₦50 [P6-09] | 422 | `{"code": "AMOUNT_TOO_LOW", "message": "The least you can send is ₦50.", "details": null}` |
+| below ₦100 (changed 2026-12-17, see "Changes") | 422 | `{"code": "AMOUNT_TOO_LOW", "message": "The least you can send is ₦100.", "details": null}` |
 | over the per transfer limit [P6-10] | 422 | `{"code": "TRANSFER_LIMIT_EXCEEDED", "message": "The most you can send at once is ₦100,000.", "details": {"limit": "per_transaction", "remaining": "100000.00"}}` |
 | amount + fee + duty above the balance [P6-30] | 402 | `{"code": "INSUFFICIENT_BALANCE", "message": "Wallet balance is not enough for this purchase", "details": null}` |
 | junk or expired `beneficiary_ref` [P6-12] | 400 | `{"code": "BENEFICIARY_EXPIRED", "message": "Check the account again.", "details": null}` |

@@ -60,7 +60,7 @@ Response 200 [P5-13]:
 | same key, different body [P5-19] | 409 | `{"code": "IDEMPOTENCY_CONFLICT", "message": "Idempotency key reused with different request", "details": null}` |
 | note over 100 characters [P5-21] | 422 | `{"code": "NARRATION_TOO_LONG", "message": "Keep your note to 100 characters or fewer.", "details": null}` |
 | above the per transfer limit [P5-22] | 422 | `{"code": "TRANSFER_LIMIT_EXCEEDED", "message": "The most you can send at once is ₦100,000.", "details": {"limit": "per_transaction", "remaining": "100000.00"}}` |
-| below ₦50 [P5-24] | 422 | `{"code": "AMOUNT_TOO_LOW", "message": "The least you can send is ₦50.", "details": null}` |
+| below ₦100 (was ₦50 when [P5-24] was captured; changed 2026-12-17, NOT verified live) | 422 | `{"code": "AMOUNT_TOO_LOW", "message": "The least you can send is ₦100.", "details": null}` |
 | more than the balance [P5-25] | 402 | `{"code": "INSUFFICIENT_BALANCE", "message": "Wallet balance is not enough for this purchase", "details": null}` |
 | expired `recipient_ref` (older than 10 minutes) | 400 | NOT verified live: the capture after expiry could not sign in again; unit tested. Treat it as "look the person up again" |
 | daily limit | 422 | `TRANSFER_LIMIT_EXCEEDED` with `details.limit: "daily"` (from the backend code). **NOT verified live** (the test user's balance cannot reach the ₦200,000 tier 2 daily limit); unit tested |

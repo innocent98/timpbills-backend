@@ -83,7 +83,7 @@ class LimitExceeded(Exception):
 
 
 class AmountTooLow(Exception):
-    """Below the minimum transfer (₦50)."""
+    """Below the minimum transfer (₦100)."""
 
 
 class SelfTransfer(Exception):

@@ -394,7 +394,7 @@ async def test_limit_errors_exact_copy_and_details(client, db_session):
     for _ in range(2):
         ok = await client.post(URL, json=_body(ref, "100000.00"), headers=_hdrs(headers, pin))
         assert ok.status_code == 200, ok.text
-    r = await client.post(URL, json=_body(ref, "50.00"), headers=_hdrs(headers, pin))
+    r = await client.post(URL, json=_body(ref, "100.00"), headers=_hdrs(headers, pin))
     assert r.status_code == 422
     assert _err(r)["message"] == "You have reached your daily sending limit."
     assert _err(r)["details"] == {"limit": "daily", "remaining": "0.00"}
@@ -417,10 +417,10 @@ async def test_daily_limit_remaining_copy(client, db_session):
 async def test_amount_too_low_422(client, db_session):
     sender, rcpt, headers, pin = await _setup(client, db_session)
     ref = _ref(db_session, client, sender, rcpt)
-    r = await client.post(URL, json=_body(ref, "49.99"), headers=_hdrs(headers, pin))
+    r = await client.post(URL, json=_body(ref, "99.99"), headers=_hdrs(headers, pin))
     assert r.status_code == 422
     assert _err(r)["code"] == "AMOUNT_TOO_LOW"
-    assert _err(r)["message"] == "The least you can send is ₦50."
+    assert _err(r)["message"] == "The least you can send is ₦100."
 
 
 @pytest.mark.asyncio
