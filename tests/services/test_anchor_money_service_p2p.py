@@ -351,7 +351,7 @@ async def test_daily_limit_counts_pending_and_success_not_failed(env):
     env.db.query(AnchorBookTransfer).update({"status": BookStatus.failed})  # lift the L8 guard only
     env.db.commit()
     with pytest.raises(LimitExceeded) as e:
-        await _send(env, "50.00")  # the pending tx still counts: 200,000 used
+        await _send(env, "100.00")  # the pending tx still counts: 200,000 used
     assert e.value.kind == "daily" and e.value.remaining == Decimal("0.00")
     for t in _txs(env, TransactionType.p2p_sent):
         if t.status == TransactionStatus.pending:
@@ -374,9 +374,9 @@ async def test_daily_total_resets_at_lagos_midnight(env):
         t.created_at = env.clock["now"]
     env.db.commit()
     with pytest.raises(LimitExceeded):
-        await _send(env, "50.00")
+        await _send(env, "100.00")
     env.clock["now"] = datetime(2026, 12, 8, 23, 10, tzinfo=UTC)  # 00:10 Lagos next day
-    res = await _send(env, "50.00")
+    res = await _send(env, "100.00")
     assert res.outcome is P2POutcome.completed
 
 
@@ -391,14 +391,14 @@ async def test_limit_checked_inside_lock_two_sends_cannot_both_pass(env):
     await _send(env, "100000.00")
     await _send(env, "100000.00")
     with pytest.raises(LimitExceeded):
-        await _send(env, "50.00")
+        await _send(env, "100.00")
     assert len(env.fake._transfers) == 2
 
 
 async def test_amount_below_minimum(env):
     with pytest.raises(AmountTooLow):
-        await _send(env, "49.99")
-    res = await _send(env, "50.00")
+        await _send(env, "99.99")
+    res = await _send(env, "100.00")
     assert res.outcome is P2POutcome.completed
 
 
@@ -586,7 +586,7 @@ async def test_open_row_as_counterparty_does_not_block_that_user(env):
         env.fake
     )
     env.fake.create_book_transfer = FakeAnchorClient.create_book_transfer.__get__(env.fake)
-    res = await _send(env, "50.00", sender=env.b, recipient=env.a)
+    res = await _send(env, "100.00", sender=env.b, recipient=env.a)
     assert res.outcome is P2POutcome.completed
 
 
@@ -610,18 +610,18 @@ async def test_kill_switches(env):
         return AnchorMoneyService(env.db, env.fake, env.redis)
 
     # p2p switch absent means on
-    assert (await _send(env, "50.00", svc=fresh())).outcome is P2POutcome.completed
+    assert (await _send(env, "100.00", svc=fresh())).outcome is P2POutcome.completed
     settings.ANCHOR_ENABLED = False
     try:
         with pytest.raises(PaymentsUnavailable):
-            await _send(env, "50.00", svc=fresh())
+            await _send(env, "100.00", svc=fresh())
     finally:
         settings.ANCHOR_ENABLED = True
     for key in ("anchor_money_out_enabled", "anchor_p2p_enabled"):
         env.db.add(AppSetting(key=key, value="false"))
         env.db.commit()
         with pytest.raises(PaymentsUnavailable):
-            await _send(env, "50.00", svc=fresh())
+            await _send(env, "100.00", svc=fresh())
         env.db.query(AppSetting).filter_by(key=key).delete()
         env.db.commit()
     assert len(env.fake._transfers) == 1
@@ -680,7 +680,7 @@ async def test_opposite_direction_sends_no_deadlock(env, monkeypatch):
 
     monkeypatch.setattr(WalletService, "_lock_wallet", spy)
     await _send(env, "100.00")
-    await _send(env, "50.00", sender=env.b, recipient=env.a)
+    await _send(env, "100.00", sender=env.b, recipient=env.a)
     assert len(seen) == 4
     for i in (0, 2):
         assert seen[i] < seen[i + 1]

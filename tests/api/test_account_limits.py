@@ -35,7 +35,7 @@ async def test_tier_2_numbers_match_the_enforced_tables(client, db_session):
     assert Decimal(d["daily"]) == daily
     assert Decimal(d["wallet_balance_max"]) == balance_cap_for(KycLevel.tier_2)
     assert d["daily_used"] == "0.00" and Decimal(d["daily_remaining"]) == daily
-    assert d["min_transaction"] == "50.00"
+    assert d["min_transaction"] == "100.00"
     assert d["next_tier"]["tier"] == 3
     assert d["next_tier"]["requirements"] == ["NIN", "Selfie"]
 

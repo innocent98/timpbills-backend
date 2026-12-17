@@ -176,11 +176,11 @@ async def test_request_self_422(client, db_session):
 @pytest.mark.asyncio
 async def test_request_amount_bounds(client, db_session):
     me, other, headers, _ = await _ctx(client, db_session)
-    low = await _create(client, db_session, headers, me, other, "49.99")
+    low = await _create(client, db_session, headers, me, other, "99.99")
     assert low.status_code == 422 and _err(low)["code"] == "AMOUNT_TOO_LOW"
     high = await _create(client, db_session, headers, me, other, "5000000.01")
     assert high.status_code == 422 and _err(high)["code"] == "TRANSFER_LIMIT_EXCEEDED"
-    assert (await _create(client, db_session, headers, me, other, "50.00")).status_code == 201
+    assert (await _create(client, db_session, headers, me, other, "100.00")).status_code == 201
     assert (await _create(client, db_session, headers, me, other, "5000000.00")).status_code == 201
 
 
