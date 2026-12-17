@@ -214,11 +214,11 @@ async def test_lookup_by_sogo_reference_fallback(client, db_session, enqueued):
 @pytest.mark.asyncio
 async def test_stored_raw_has_no_codes(client, db_session, enqueued):
     await _seed_tx(client, db_session)
-    codes = [{"code": "SECRET-CODE-9999", "pin": "4321"}]
+    codes = [{"code": "SECRET-CODE-9999", "pin": "ZQ-4321"}]
     await _post(client, _body(extra={"gift_card_codes": codes}))
     ev = db_session.query(WebhookEvent).filter_by(provider="sogo").one()
     assert "SECRET-CODE-9999" not in json.dumps(ev.raw)
-    assert "4321" not in json.dumps(ev.raw)
+    assert "ZQ-4321" not in json.dumps(ev.raw)
 
 
 async def _balance(db, user):
