@@ -42,8 +42,16 @@ def _pockets_on(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _clock(env):
+def _clock(env, monkeypatch):
     env.clock["now"] = NOW
+    # A forced debit reads the real clock (rightly, in the app). Here it must
+    # read the test clock, or lock and break dates expire as real time passes.
+    real = pocket_mod.cover_shortfall
+    monkeypatch.setattr(
+        pocket_mod,
+        "cover_shortfall",
+        lambda db, wallet, **kw: real(db, wallet, now=env.clock["now"], **kw),
+    )
 
 
 @pytest.fixture
