@@ -10,6 +10,11 @@ The contract for the app's Earn tab (C5). It grows with each backend step; each 
 | C3 | `POST /earn/move`, cashback removed when a bill is refunded | Shipped, verified on the local app (staging below when deployed) |
 | C4 | `GET /earn`, `POST /earn/tasks/{id}/claim`, referral milestones, referral transfer rule | Shipped, verified on the local app (staging below when deployed) |
 
+> **From 2026-12-17 the qualifying rule covers money sent as well as bills** (migration
+> `202701010001`). The referral text in the captures below is the older bills only wording.
+> The new wording comes from `reward_settings._qualifies` and was not captured live.
+> Response shapes are unchanged: show the server's text as it comes.
+
 ## C2: what changes for the app
 
 Nothing the app can call yet. From C2, when `CASHBACK_ENABLED` is on for an environment, each successful airtime, data, electricity or cable bill may add cashback to the user's Earn pot. The pot is not part of the wallet balance and the wallet balance does not change. There is no response field, push or history row for it in this step: the first time the app sees cashback is `GET /earn` (C4).

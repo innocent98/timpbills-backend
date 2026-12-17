@@ -920,3 +920,10 @@ SOP: `docs/sop/2026-12-14-service-logos.md`.
   - [x] CI green, merged (#130, 2026-12-10, `23c63c7`)
   - [x] Staging counts (2026-12-10): 3 tier 1 wallets, none above 200k; no tier 0 above 200k
   - [ ] Production counts; any notice to tier 1 users above 200k (lead)
+
+## Referral: any payment qualifies (2026-12-17)
+
+- [x] Migration `202701010001`: bills or money sent, 1,000 naira floor for both. SOP `2026-12-17-referral-any-payment.md`
+- [ ] Release to production
+- [ ] Check on production that a friend's transfer is paid after 24 hours
+
