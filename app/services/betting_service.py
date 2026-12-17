@@ -42,6 +42,7 @@ ALL_PROVIDERS: dict[str, str] = {
 }
 
 _ACCOUNT_RE = re.compile(r"^[A-Za-z0-9]{3,30}$")
+_NG_MOBILE_NO_ZERO_RE = re.compile(r"[789][01]\d{8}")
 _VELOCITY_STATUSES = (
     TransactionStatus.pending,
     TransactionStatus.processing,
@@ -99,10 +100,14 @@ class VerifiedBetAccount:
     min_amount: Decimal | None
 
 
-def normalise_account_id(raw: str) -> str:
+def normalise_account_id(raw: str, provider: str | None = None) -> str:
     value = (raw or "").strip()
     if not _ACCOUNT_RE.match(value):
         raise InvalidBettingAccount("Enter a valid betting account ID.")
+    # SportyBet's ID is the phone number, shown there without the leading 0;
+    # Sogo refuses it unless the 0 is put back.
+    if provider == "sportybet" and _NG_MOBILE_NO_ZERO_RE.fullmatch(value):
+        value = f"0{value}"
     return value
 
 
@@ -212,7 +217,7 @@ class BettingService:
         self, user: User, provider_slug: str, raw_account_id: str
     ) -> VerifiedBetAccount:
         provider = self.require_provider(provider_slug)
-        account_id = normalise_account_id(raw_account_id)
+        account_id = normalise_account_id(raw_account_id, provider.slug)
         check_age(user)
         check_account_age(user)  # also stops a fresh account harvesting holder names
         fp = account_fingerprint(provider.slug, account_id)
@@ -225,6 +230,13 @@ class BettingService:
             )
         except SogoPermanentError as exc:
             if exc.http_status in (400, 404, 422) and exc.code not in _SCOPE_CODES:
+                # The user only sees "not found"; keep the reason for us (no ID).
+                log.info(
+                    "betting verify not found: provider=%s code=%s status=%s",
+                    provider.slug,
+                    exc.code,
+                    exc.http_status,
+                )
                 raise InvalidBettingAccount(
                     "We could not find that account. Check the ID and the site."
                 ) from None
@@ -248,7 +260,7 @@ class BettingService:
         self, user: User, provider_slug: str, raw_account_id: str
     ) -> VerifiedBetAccount:
         provider = self.require_provider(provider_slug)
-        account_id = normalise_account_id(raw_account_id)
+        account_id = normalise_account_id(raw_account_id, provider.slug)
         fp = account_fingerprint(provider.slug, account_id)
         found = await self._read_marker(user, provider.slug, fp, account_id)
         if found is None:

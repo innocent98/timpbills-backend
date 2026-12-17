@@ -9,11 +9,15 @@ GitHub task lists so progress is visible at a glance. Complements the SOPs
 > feature. It currently maps the Admin console API surface (the area of active
 > work); other modules will be back-filled as they are touched.
 
+## 🟡 SportyBet ID without the leading 0 (2026-12-17, branch `fix/sportybet-id-leading-zero`)
+- [x] Add the 0 for SportyBet phone IDs; log why Sogo refuses a check
+- [ ] Release to production and check the same ID in the app
+
 ## Snapshot
 
 - Modules mapped: 5 (Admin console API, Wallet funding, Session resilience, Phase 2 biometric backend, Passwordless biometric sign in) (original 2026-09-12 count, kept for history)
 - Reconciled 2026-12-11: 38 module sections. ✅ done: 8. 🟨 merged or built, not finished or not in production: 23. 🟦 planned, not built: 0. No status marker (older sections): 7.
-- Production backend: `0b33a6f` (release of 2026-11-18). Everything merged since then is on `develop` (`f2030b32` on 2026-12-16, single alembic head 202612310001) and staging only; the production release waits for Adebayo's word.
+- Production backend: `efc5811` (released 2026-12-16; admin console released the same night). Where a section below says "production pending", the code is now in production; its feature switch decides whether users see it. Gift cards, betting and ePIN are on; Anchor, Showmax and JAMB are off; other switches were not changed.
 - 2026-12-16 (lead 15 reconcile): pocket free lock and pocket gaps (#195, #199), business officers and KYB documents (#198, #200 to #202), business staging proof (#203) and the release switches (#204 to #207) are merged. No open PRs in any repo.
 - 2026-12-14 (lead 13): AML Tasks 7 to 11, broadcast, send shortcuts, editable rewards and the admin console screens merged and on staging. Mobile design branch merged into timpbills `main` (#5, `444ead7`). Running: newest iOS fix, app polish, business B6 and B10.
 - Added 2026-12-11: Scan to pay, Savings pockets, Cashback and Earn, Virtual cards, Business customers framework. AML and Post-Anchor products moved from 🟦 to 🟨.
@@ -412,7 +416,7 @@ Plan: `docs/superpowers/plans/2026-12-04-anchor-phase4-money-out.md` (approved 2
 - [ ] L3 option A executed in phase 7 (no-BVN users browse only; card rail and PendingBillIntent deleted)
 - Deferred minors: see the ledger (triage table in the final review entry) and the PR body
 
-## 🟨 Production release preparation (2026-12-15/16; release itself NOT approved)
+## ✅ Production release 2026-12-16 (backend #209, console marketing #24)
 
 SOP: `docs/sop/2026-12-16-prod-release-switches.md`. Merging `develop` into `main` auto deploys production.
 
@@ -421,11 +425,18 @@ SOP: `docs/sop/2026-12-16-prod-release-switches.md`. Merging `develop` into `mai
 - [x] #206 first live Sogo purchase recorded (Sogo marked it failed, customer refunded in full) and the webhook release step
 - [x] #207 production env: `ANCHOR_ENABLED`, `BILL_SHOWMAX_ENABLED`, `BILL_JAMB_ENABLED` set to false; `AML_COUNTERPARTY_HASH_KEY` added (never change it)
 - [x] Production count of tier 0/1 wallets above the new ₦200,000 cap: 0 (Adebayo, 2026-12-16; rerun if the release slips weeks)
-- [ ] Database backup taken immediately before the release
-- [ ] Release `develop` to `main` (Adebayo's word); watch migrations and the new `broadcast-worker` container
-- [ ] Release the admin console (marketing `develop` to `main`) right after, or admins cannot sign in
-  - Do NOT merge marketing `develop` into `main` directly: `main` reverted console PRs #4 to #6 (2026-12-11, #8), so a plain merge conflicts and silently leaves those files out. On a release branch from `develop`, run `git merge -s ours origin/main`, copy `docs/sop/2026-12-11-admin-console-prod-revert-and-staging-branch.md` from `main`, then open the PR into `main` (rehearsed locally 2026-12-16: merges cleanly, code equals `develop`)
-- [ ] Check `/webhooks/sogo` no longer answers 404, then re-enable the webhook in the Sogo dashboard
+- [x] Database backup taken before the release (17:01 and 17:09 WAT)
+- [x] Release `develop` to `main` (#209, deployed 23:27 WAT); broadcast worker healthy
+- [x] Release the admin console (marketing #24); Adebayo signed in
+  - Released with `git merge -s ours origin/main` on a release branch, because `main` had reverted PRs #4 to #6
+- [x] `/webhooks/sogo` answers and the webhook is on again in the Sogo dashboard
+- [x] Betting and ePIN switched on (#210); ePIN bought and delivered on the Sogo sandbox first
+- [x] Nightly backup fixed (#211): production had none; verified by a manual run and two crontab lines
+- [ ] Store app 1.2.7 checked against the new server (sign in, balance, one small purchase)
+- [ ] Live delivery on production: gift card, betting, ePIN (needs a new app build)
+- [ ] After the next staging deploy, `crontab -l` still shows both backup lines
+- [ ] Backups off the server, an alert for a missed night, one restore rehearsal
+- [ ] CI: a `develop` into `main` pull request should not start a staging deploy
 
 Rule that holds after release: do not set `min_app_build_*` (would block the 1.2.7 app's purchases) or `anchor_rollout`.
 
