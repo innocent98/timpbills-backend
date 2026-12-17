@@ -30,10 +30,10 @@ Scripts run inside the api container (`docker compose exec -T api python scripts
 ## Stage 1: production readiness (Task 14), nothing user-visible
 | # | Do | Watch | Tick |
 |---|---|---|---|
-| 1.1 | PR A, PR B merged to `develop`; develop to main merged on Adebayo's word; prod deployed | CD green, `/health` | |
-| 1.2 | Prod settings **before** the env flag: `anchor_rollout = staff`, `anchor_staff_user_ids = <N2 ids>`, `anchor_bank_out_enabled = false`, `min_app_build_ios = 0`, `min_app_build_android = 0` | `SELECT key, value FROM app_settings WHERE key LIKE 'anchor_%' OR key LIKE 'min_app_build_%';` | |
-| 1.3 | Adebayo: live Anchor API key, live webhook secret, live `ANCHOR_BASE_URL`, `ANCHOR_ENABLED=true` in the prod env file; restart | No public user sees any change (`GET /account/bank` for a non-staff user is the Paystack shape) | |
-| 1.4 | Live webhook registered to the prod URL (AtLeastOnce) | First event: signature form and sender IP logged as matched | |
+| 1.1 | PR A, PR B merged to `develop`; develop to main merged on Adebayo's word; prod deployed | CD green, `/health` | done 2026-12-17 14:52 WAT (backend #216, main `cc341361`) |
+| 1.2 | Prod settings **before** the env flag: `anchor_rollout = staff`, `anchor_staff_user_ids = <N2 ids>`, `anchor_bank_out_enabled = false`, `min_app_build_ios = 0`, `min_app_build_android = 0` | `SELECT key, value FROM app_settings WHERE key LIKE 'anchor_%' OR key LIKE 'min_app_build_%';` | done 2026-12-17: `anchor_rollout=staff`, one staff id; bank out and minimum builds left unset (both mean off) |
+| 1.3 | Adebayo: live Anchor API key, live webhook secret, live `ANCHOR_BASE_URL`, `ANCHOR_ENABLED=true` in the prod env file; restart | No public user sees any change (`GET /account/bank` for a non-staff user is the Paystack shape) | done 2026-12-17 (live keys, live address, switch on) |
+| 1.4 | Live webhook registered to the prod URL (AtLeastOnce) | First event: signature form and sender IP logged as matched | done 2026-12-17 14:54: dashboard Test accepted through Cloudflare; no real money event yet |
 | 1.5 | Anchor: customer limit ₦5M (tier 3); tier 2 balance cap answer in writing (N12) | | |
 | 1.6 | Master funded for the live proof (₦20,000); Master float alert set | Master balance | |
 
