@@ -23,6 +23,14 @@ Only a bill qualified. A friend who sends money should count too.
 
 Transfers must be made within 30 days of sign up, and need a verified BVN.
 
+## Known risk: the same money can be passed around
+
+A transfer costs the friend nothing when the money comes back through a third
+person. Bounded by: one BVN per friend, 5 paid referrals a day, 50,000 naira per
+inviter for life, and no credit for a transfer to the inviter. Raised by the
+automated security review on 2026-12-17; the owner asked for money sent to
+count. If it is abused, set `REFERRAL_TRIGGER` back to `bill`.
+
 ## Text the app shows
 
 `reward_settings._qualifies` builds it: "sends N1,000 or more to someone other
