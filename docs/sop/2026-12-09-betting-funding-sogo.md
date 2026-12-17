@@ -56,3 +56,17 @@ Verified live on staging (2026-12-09, `scripts/capture_betting_staging.py`, test
 - Capture the real sandbox bills webhook and outcomes on staging, then write the FE guide from those captures.
 - Live Sogo operator catalogue fetch (the list of 14 is static today).
 - Production needs Sogo live keys and Agent Tier (Adebayo's word only).
+
+## SportyBet IDs typed without the leading 0 (2026-12-17)
+
+**Problem:** on production, a correct SportyBet ID showed "We could not find that account". SportyBet shows the ID as the phone number without the leading 0, and Sogo refuses it that way. Checked from the production server with a real ID (not recorded here): without the 0, 422 `verification_failed` ("Invalid phone number for SportyBet"); with it, 200.
+
+**Fix:** `normalise_account_id(raw, provider)` in `app/services/betting_service.py` puts the 0 back for `sportybet` only, when the ID is 10 digits starting 70, 71, 80, 81, 90 or 91. It applies to check and pay alike, so both ways of typing it match. Other sites are untouched: no evidence they need it.
+
+**Also:** the "not found" path logged nothing, so the cause could not be read from the logs. It now logs `betting verify not found: provider=... code=... status=...` (never the ID).
+
+**Note:** SportyBet returns the number itself as the account name, so the user sees the number, not a holder name.
+
+**Verification:** 22 betting service tests pass (the 8 new ones failed before the fix); ruff clean. Not yet checked through our endpoint on production.
+
+**Roll back:** revert the commit; no data or settings involved.
