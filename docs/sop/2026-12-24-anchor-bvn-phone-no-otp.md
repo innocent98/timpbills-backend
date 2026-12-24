@@ -28,3 +28,22 @@ Backend only. After release the second user's parked row resumes within about 2 
 ## Follow-ups
 - Watch the first mismatched BVN go through on production: what Anchor does with a phone it did not get at sign up is still unobserved.
 - BVN records with no phone still need the typed phone and code. How often Dojah returns no phone is unknown.
+
+## Released and what the first live runs showed (2026-12-25)
+Released to production as PR 228 (`9a3834d6`), deploy green, health 200. Two real users went through it:
+
+| Check | Second user (`6a573b31`, BVN phone equals login phone, hand made Anchor customer from 1 Dec linked by SQL) | Third user (`7013b34a`, BVN phone differs from login phone) |
+|---|---|---|
+| Our row | `active`, 9 Payment Service Bank number | `kyc_rejected`, reason `rejected` (Anchor gave no detail) |
+| Anchor verification | TIER_1 `approved` (BVN item approved) | TIER_1 `rejected` (BVN item rejected, no reason text) |
+| Customer phone at Anchor equals BVN phone | yes | yes (our phone update worked) |
+| Name at Anchor matches Timpbills name (token check) | yes | yes |
+
+- **Account numbers arrive by themselves for accounts our code opens.** Second user: KYC submitted 23:20:01 UTC, deposit account created 23:20:07, account number entry `ACTIVE` created 23:20:11, no dashboard click. Only the account Anchor staff made by hand on 22 Dec had no number. (Assumes nobody pressed the dashboard button in those 4 seconds.)
+- **Open question, not a bug yet:** the third user was rejected with the BVN phone already on the Anchor customer, but only after we *updated* the phone (the customer was created earlier, with the login phone). Anchor's guide says the phone given at customer creation must match the BVN. Hypothesis, unproven: the check uses the creation-time phone, so an update does not count. New users are not affected by this hypothesis: the BVN phone is known before the customer is created, so it is sent at creation. Other possible causes: date of birth, gender or name spelling against the BVN record.
+- **How the second user was unblocked:** their new customer was rejected `bvn_in_use` because the same person already had a hand made customer from 1 Dec. A one-off script (dry run first, then apply) linked their row to that customer and restored the original email. No code path links customers automatically, on purpose.
+
+## Follow-ups (added 2026-12-25)
+- Third user: get Anchor's reason for the rejection (customer id from the row), or retry with a fresh customer created with the BVN phone from the start, which also tests the new-user path.
+- Each rejected verification may be a paid KYC check: confirm pricing with Anchor before repeated retries.
+
