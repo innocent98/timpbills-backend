@@ -942,4 +942,4 @@ SOP: `docs/sop/2026-12-14-service-logos.md`.
 - [x] ERROR `anchor_number_stuck` plus ops email when a row waits over an hour in `number_pending` (once an hour per row, Redis first sighting). SOP `2026-12-24-anchor-number-pending-alert.md`. PR to develop open, CI pending
 - [x] `OPS_ALERT_EMAIL` (two addresses) added to the staging and production encrypted env files (2026-12-24, in PR 225); [ ] live on production only after the next release; [ ] `SENTRY_DSN` still unset (needs a Sentry project)
 - [ ] Anchor issues the account number for the staff account (Anchor's side; asked 2026-12-24)
-- [ ] Capture a live `accountNumber.created` webhook; ask Anchor whether live 9PSB accounts use deposit account numbers or `ReservedAccount`
+- [ ] Capture a live `accountNumber.created` webhook (handler exists, never fired live; check it finds the account); ask Anchor whether live 9PSB accounts use deposit account numbers or `ReservedAccount`
