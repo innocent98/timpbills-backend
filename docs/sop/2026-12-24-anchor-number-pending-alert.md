@@ -42,3 +42,7 @@ Anchor's webhook events for the account (2026-12-24 `webhook_events`): `account.
 - Anchor has to issue the number for the staff account (open question sent to Anchor 2026-12-24).
 - Correction (2026-12-24): we DO handle `accountNumber.created` (`handle_account_number_created` in `app/services/anchor_events.py`): it queues an immediate advance of the matching account, found by its deposit account id. That is only a speed-up; the 2 minute sweep polls anyway, so a missing or unrecognised event can never block an account. The handler has never fired live (Anchor has sent no such event yet), and it guesses where the account id sits in the payload (`settlementAccount` or `account`), so capture a real one and check it.
 - Anchor's docs describe 9PSB numbers through a separate `ReservedAccount` resource (`POST /pay/reserved-account`, `provider` `ninepsb`, production only). We use deposit account numbers; ask Anchor which one live 9PSB accounts are meant to use.
+
+## Update 2026-12-25: numbers do arrive automatically
+A second user's account opened by our code got its account number 4 seconds after the deposit account was created, with no dashboard action. The 22 Dec case (no number) was an account Anchor staff made by hand. The alert stays as a safety net.
+

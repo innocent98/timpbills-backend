@@ -939,14 +939,16 @@ SOP: `docs/sop/2026-12-14-service-logos.md`.
 
 ## Anchor account number alert (2026-12-24)
 
-- [x] ERROR `anchor_number_stuck` plus ops email when a row waits over an hour in `number_pending` (once an hour per row, Redis first sighting). SOP `2026-12-24-anchor-number-pending-alert.md`. PR to develop open, CI pending
+- [x] ERROR `anchor_number_stuck` plus ops email when a row waits over an hour in `number_pending` (once an hour per row, Redis first sighting). SOP `2026-12-24-anchor-number-pending-alert.md`. PR #227, released in #228 (2026-12-25)
 - [x] `OPS_ALERT_EMAIL` (two addresses) added to the staging and production encrypted env files (2026-12-24, in PR 225); [ ] live on production only after the next release; [ ] `SENTRY_DSN` still unset (needs a Sentry project)
 - [ ] Anchor issues the account number for the staff account (Anchor's side; asked 2026-12-24)
 - [ ] Capture a live `accountNumber.created` webhook (handler exists, never fired live; check it finds the account); ask Anchor whether live 9PSB accounts use deposit account numbers or `ReservedAccount`
 
 ## Anchor BVN phone without a code (2026-12-24)
 
-- [x] Send Anchor the BVN's own phone instead of asking the user for a code (backend only). SOP `2026-12-24-anchor-bvn-phone-no-otp.md`. PR to develop open, CI pending
-- [ ] Release to production (Adebayo's word) and watch the first mismatched BVN phone go through
-- [ ] Second staff user `6a573b31…`: Anchor row is `kyc_rejected` (reason not yet read); third user `7013b34a…` is parked at the phone screen and resumes after release
+- [x] Send Anchor the BVN's own phone instead of asking the user for a code (backend only). SOP `2026-12-24-anchor-bvn-phone-no-otp.md`. PR #227, released in #228 (2026-12-25)
+- [x] Released to production 2026-12-25 (PR #228, `9a3834d6`, deploy green, health 200)
+- [ ] First mismatched BVN phone on production: third user `7013b34a` was REJECTED by Anchor (BVN item rejected, no reason); phone and name at Anchor match. Needs Anchor's reason or a retry with a customer created with the BVN phone
+- [x] Second staff user `6a573b31`: linked by one-off script to their 1 Dec hand made customer (BVN was in use there), original email restored, account `active` with number 2026-12-25
+- [x] Account numbers arrive automatically for accounts our code opens (4 seconds, live 2026-12-25)
 
