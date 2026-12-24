@@ -18,7 +18,9 @@ Decisions:
 
 ## What's involved
 - `app/workers/tasks/anchor_tasks.py`: `alert_number_pending_impl`, `_alert_number_pending_then_close`, call at the end of `sweep_anchor_accounts`.
-- `tests/workers/test_anchor_number_pending_alert.py` (7 tests).
+- `app/workers/tasks/ops_tasks.py`: comma separated recipients.
+- `.env.staging.enc`, `.env.production.enc`: `OPS_ALERT_EMAIL`.
+- `tests/workers/test_anchor_number_pending_alert.py` (7 tests), `tests/workers/test_ops_tasks.py` (2 new).
 - No migration, no setting, no API or app change, so no FE guide change.
 
 ## Verification
@@ -26,15 +28,17 @@ Decisions:
 - Not verified live: the log line has not been seen on the server yet.
 
 ## Operate / roll back
-**Production has neither channel on today** (checked 2026-12-24: `OPS_ALERT_EMAIL` NOT set, `SENTRY_DSN` NOT set), so until `OPS_ALERT_EMAIL` is set in the production env file nobody is told: the ERROR line stays in the worker log only. Setting it (Adebayo's) also switches on the other ops emails (AML, freeze, card, business payment alerts).
+**Ops mailbox now set (2026-12-24, Adebayo's word):** `OPS_ALERT_EMAIL=timpbills001@gmail.com,adevictor98@gmail.com` is added to `.env.staging.enc` and `.env.production.enc` (decrypt, one line added, re-encrypt; verified; no other variable changed). Staging takes it on the next `develop` deploy. **Production takes it only with the next release (develop to main), which needs Adebayo's word.** Until then production has no channel (checked on the server: `OPS_ALERT_EMAIL` and `SENTRY_DSN` both NOT set), and the ERROR line stays in the worker log only.
 
-After deploy: `docker logs timpbills_worker --since 2h 2>&1 | grep anchor_number_stuck`. Roll back by reverting the PR; nothing is stored apart from two expiring Redis keys per row.
+`send_ops_email` now accepts several addresses separated by commas and sends one mail to each (the mail client wraps a single address, so a comma list would have been one invalid address). One failing address does not block the others. Setting the address also switches on the other ops emails (AML, freeze, card, business payment alerts), which were silent.
+
+`SENTRY_DSN` is NOT set and was left alone: it needs a Sentry project (a DSN from Adebayo's Sentry account), and our loguru ERROR lines do not reach Sentry by themselves in the current wiring (not verified).
 
 ## What the live case showed
 Anchor's webhook events for the account (2026-12-24 `webhook_events`): `account.opened` and `account.initiated` at 2026-12-22 13:12:01 UTC, and no `accountNumber.created` ever. The account was opened by hand by Anchor after the SAVINGS product was enabled (we had asked for it), not by our API call. A hand-made account probably skips the automatic number step. The first account made by our own API call is the real test of automatic issuance (not yet seen live).
 
 ## Follow-ups
-- Set `OPS_ALERT_EMAIL` in the production env (Adebayo). Decide on Sentry (`SENTRY_DSN`); loguru ERROR lines do not reach Sentry by themselves in our wiring (not verified).
+- Production gets `OPS_ALERT_EMAIL` at the next release. Decide on Sentry (`SENTRY_DSN`); loguru ERROR lines do not reach Sentry by themselves in our wiring (not verified).
 - Anchor has to issue the number for the staff account (open question sent to Anchor 2026-12-24).
 - We do not yet handle the `accountNumber.created` webhook; the sweep polls instead. Its payload is not documented, so capture a live one first.
 - Anchor's docs describe 9PSB numbers through a separate `ReservedAccount` resource (`POST /pay/reserved-account`, `provider` `ninepsb`, production only). We use deposit account numbers; ask Anchor which one live 9PSB accounts are meant to use.

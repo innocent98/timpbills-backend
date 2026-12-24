@@ -41,3 +41,27 @@ def test_provider_failure_is_swallowed_and_logged(inbox, monkeypatch):
 
     monkeypatch.setattr(inbox, "send_text", boom)
     send_ops_email(subject="s", body="b")  # must not raise: ops mail is best effort
+
+
+def test_several_comma_separated_addresses_each_get_the_mail(inbox, monkeypatch):
+    monkeypatch.setattr(
+        settings, "OPS_ALERT_EMAIL", " one@example.invalid , two@example.invalid,, ", raising=False
+    )
+    send_ops_email(subject="S", body="B")
+    assert [m.to for m in inbox.sent] == ["one@example.invalid", "two@example.invalid"]
+
+
+def test_one_failing_address_does_not_block_the_next(inbox, monkeypatch):
+    monkeypatch.setattr(
+        settings, "OPS_ALERT_EMAIL", "bad@example.invalid,good@example.invalid", raising=False
+    )
+    real = inbox.send_text
+
+    async def flaky(*, to, **kw):
+        if to.startswith("bad"):
+            raise RuntimeError("rejected")
+        await real(to=to, **kw)
+
+    monkeypatch.setattr(inbox, "send_text", flaky)
+    send_ops_email(subject="S", body="B")
+    assert [m.to for m in inbox.sent] == ["good@example.invalid"]
