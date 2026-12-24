@@ -115,3 +115,29 @@ async def test_deleted_and_anonymised_users_are_not_swept(db_session):
     live = _row(db_session, S.customer_pending, 300)
     db_session.commit()
     assert await _run(db_session) == [live.user_id]
+
+
+async def test_sweep_picks_phone_reverify_only_when_it_is_ours_to_resolve(db_session, monkeypatch):
+    import base64
+
+    from app.core.config import settings
+    from app.core.pii_crypto import encrypt_pii
+
+    monkeypatch.setattr(
+        settings, "PII_ENCRYPTION_KEYS", "k1:" + base64.b64encode(b"\x01" * 32).decode()
+    )
+    monkeypatch.setattr(settings, "PII_ACTIVE_KEY_ID", "k1")
+    monkeypatch.setattr(settings, "PII_BLIND_INDEX_KEY", "b" * 40)
+
+    ours = _row(
+        db_session, S.phone_reverify, 300, bvn_phone_ciphertext=encrypt_pii("08099998888")
+    )  # parked by our own precheck: no Anchor reason
+    _row(
+        db_session,
+        S.phone_reverify,
+        300,
+        bvn_phone_ciphertext=encrypt_pii("08099998888"),
+        rejection_reason="phone does not match",
+    )  # Anchor rejected it: the user has to act
+    _row(db_session, S.phone_reverify, 300)  # BVN phone unknown: the user has to type it
+    assert await _run(db_session) == [ours.user_id]
