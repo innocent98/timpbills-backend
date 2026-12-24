@@ -180,3 +180,8 @@ Event `anchor_account_opened`, push data `{"event": "anchor_account_opened", "re
 | Push `anchor_account_opened` | **NOT verified live** | code |
 | The real Dojah selfie widget with the new BVN step, and what Dojah sandbox returns (full BVN? phone?) | verified live on staging (Android, APK `a158968`, after two app fixes: `285a747` white screen, `c0fd2ca` session closed on a non-final `onError`). Dojah sandbox returns a **full 11-digit BVN** at `government_data.data.bvn.entity.bvn` and a phone at `phone_number1`; for the sandbox test BVN it returns a fixed identity whose BVN differs from the one typed, so the journey ends in `id_mismatch` on staging | [S-10], [S-11] |
 | Staging deployment with the flag on | verified live: deploy healthy (image `bf8f00f`), full journey run on staging to `active` on a device (run 2, 2026-12-03) | [S-01] to [S-19] |
+
+## Update 2026-12-24: the phone code step is now rare (backend only, no app change)
+
+The backend no longer parks a user at `phone_reverify` just because the BVN phone differs from the login phone. It sends Anchor the BVN's own phone and carries on, so the user never needs to reach that phone. `phone_reverify` now appears only when **Anchor itself rejected the check for phone** or **the BVN record has no phone** (`needs_phone_input: true`). The screens, endpoints and error codes in section 6 are unchanged. A row already parked at `phone_reverify` by the old rule moves on by itself within about 2 minutes, so the app may see the status change to `kyc_pending` or `active` while the user sits on the phone page: keep polling and leave the page when the status moves on. **NOT verified live**: this section comes from the code and backend tests; no live capture exists yet for a mismatched BVN phone.
+

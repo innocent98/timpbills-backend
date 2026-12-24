@@ -13,8 +13,8 @@ GitHub task lists so progress is visible at a glance. Complements the SOPs
 
 - [x] Stamp duty moved sender to Master before the transfer, returned on failure or return (backend #221; SOP `docs/sop/2026-12-17-stamp-duty-collection-and-min-transfer.md`)
 - [x] Minimum transfer and money request ₦100 (backend #221, app #25 merged)
-- [ ] Anchor's refusal reason kept and logged (backend #222)
-- [ ] Merge #221 and #222 after release #220, then release to production (owner's word)
+- [x] Anchor's refusal reason kept and logged (backend #222)
+- [x] Released to production 2026-12-17 (release #223, merge 154de60b, deploy green, health 200)
 - [ ] Anchor to enable the SAVINGS product on the live organisation (message sent 2026-12-17; blocks every account)
 - [ ] Anchor to explain `customer.identification.approved` while the customer record says Tier 0 unverified
 - [ ] Live proof: ₦10,000 bank transfer, check the sender's Anchor account lost the duty once only
@@ -936,4 +936,17 @@ SOP: `docs/sop/2026-12-14-service-logos.md`.
 - [x] Card top up and Paystack virtual account refused. SOP `2026-12-17-no-paystack-for-anchor-users.md`
 - [ ] Release to production
 - [ ] Close issued Paystack virtual accounts (runbook step 8)
+
+## Anchor account number alert (2026-12-24)
+
+- [x] ERROR `anchor_number_stuck` plus ops email when a row waits over an hour in `number_pending` (once an hour per row, Redis first sighting). SOP `2026-12-24-anchor-number-pending-alert.md`. PR to develop open, CI pending
+- [x] `OPS_ALERT_EMAIL` (two addresses) added to the staging and production encrypted env files (2026-12-24, in PR 225); [ ] live on production only after the next release; [ ] `SENTRY_DSN` still unset (needs a Sentry project)
+- [ ] Anchor issues the account number for the staff account (Anchor's side; asked 2026-12-24)
+- [ ] Capture a live `accountNumber.created` webhook (handler exists, never fired live; check it finds the account); ask Anchor whether live 9PSB accounts use deposit account numbers or `ReservedAccount`
+
+## Anchor BVN phone without a code (2026-12-24)
+
+- [x] Send Anchor the BVN's own phone instead of asking the user for a code (backend only). SOP `2026-12-24-anchor-bvn-phone-no-otp.md`. PR to develop open, CI pending
+- [ ] Release to production (Adebayo's word) and watch the first mismatched BVN phone go through
+- [ ] Second staff user `6a573b31…`: Anchor row is `kyc_rejected` (reason not yet read); third user `7013b34a…` is parked at the phone screen and resumes after release
 
