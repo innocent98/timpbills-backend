@@ -11,6 +11,7 @@ from app.core.config import settings
 from app.core.pii_access import PiiMissing, read_bvn
 from app.core.pii_crypto import blind_index, encrypt_pii
 from app.db.models.anchor_account import AnchorAccount, AnchorAccountStatus as S
+from app.db.models.otp import OtpCode
 from app.db.models.user import User
 from app.integrations.anchor.errors import AnchorError
 from app.integrations.anchor.errors import AnchorUnavailable
@@ -161,14 +162,91 @@ def test_phone_login_plus234_vs_bvn_local_matches(db_session):
     assert _adv(svc, user).status == S.active
 
 
-def test_phone_mismatch_precheck_goes_to_reverify_without_verify_call(db_session):
+def test_phone_mismatch_uses_the_bvn_phone_with_no_code_step(db_session):
+    """The BVN phone differs from the login phone: Anchor gets the BVN phone
+    (its docs want name and phone to match the BVN). No OTP, no phone_reverify;
+    the login phone is untouched."""
     user, fake, svc = _ready(db_session, phone="+2348031234567")
     row = _row(db_session, user)
     row.bvn_phone_ciphertext = encrypt_pii("08099998888")
     db_session.commit()
+    acct = _adv(svc, user)
+    assert acct.status == S.active
+    (inp,) = fake._customer_inputs.values()
+    assert inp.phone_local == "08099998888"
+    assert _row(db_session, user).kyc_phone == "08099998888"
+    db_session.refresh(user)
+    assert user.phone == "+2348031234567"
+    assert db_session.query(OtpCode).filter_by(user_id=user.id).count() == 0
+
+
+def _customer_with_login_phone(db, user, fake, *, status=S.customer_pending):
+    """An Anchor customer created earlier with the LOGIN phone (as before this fix)."""
+    row = _row(db, user)
+    cust = asyncio.run(
+        fake.create_customer(
+            CustomerInput(
+                first_name="Ada",
+                last_name="Obi",
+                email=user.email,
+                phone_local="08031234567",
+                address_line1="12 Marina Road",
+                city="Ikeja",
+                state="Lagos",
+                user_ref=str(user.id),
+            )
+        )
+    )
+    row.customer_id = cust.id
+    row.kyc_phone = "08031234567"
+    row.bvn_phone_ciphertext = encrypt_pii("08099998888")
+    row.status = status
+    db.commit()
+    return cust
+
+
+def test_existing_customer_phone_is_updated_to_the_bvn_phone_before_verify(db_session):
+    user, fake, svc = _ready(db_session, phone="+2348031234567")
+    cust = _customer_with_login_phone(db_session, user, fake)
+    assert _adv(svc, user).status == S.active
+    assert fake._customer_inputs[cust.id].phone_local == "08099998888"
+    assert _row(db_session, user).kyc_phone == "08099998888"
+
+
+def test_phone_update_refused_after_kyc_submitted_still_goes_on_to_verify(db_session):
+    user, fake, svc = _ready(db_session, phone="+2348031234567")
+    cust = _customer_with_login_phone(db_session, user, fake)
+    fake._submitted.add(cust.id)  # Anchor: "Kyc information already submitted"
+    acct = _adv(svc, user)
+    assert acct.status != S.phone_reverify
+    assert fake._customer_inputs[cust.id].phone_local == "08031234567"
+
+
+def test_phone_update_failure_is_a_retry_not_a_rejection(db_session):
+    user, fake, svc = _ready(db_session, phone="+2348031234567")
+    _customer_with_login_phone(db_session, user, fake)
+    fake.fail_next(500)
+    acct = _adv(svc, user)
+    assert acct.status == S.kyc_error
+    assert acct.last_error.startswith("update_phone_failed")
+
+
+def test_row_parked_in_reverify_by_our_precheck_moves_on_by_itself(db_session):
+    """Rows parked at the old code screen (our own precheck, no Anchor reason)
+    continue once the fix is live, with no code from the user."""
+    user, fake, svc = _ready(db_session, phone="+2348031234567")
+    cust = _customer_with_login_phone(db_session, user, fake, status=S.phone_reverify)
+    assert _row(db_session, user).rejection_reason is None
+    assert _adv(svc, user).status == S.active
+    assert fake._customer_inputs[cust.id].phone_local == "08099998888"
+
+
+def test_row_rejected_by_anchor_for_phone_stays_for_the_user(db_session):
+    user, fake, svc = _ready(db_session)
+    fake.set_kyc_outcome("rejected_phone")
     assert _adv(svc, user).status == S.phone_reverify
-    assert fake.bvn_registry == {}
-    assert _row(db_session, user).customer_id is not None
+    assert _row(db_session, user).rejection_reason  # Anchor's own reason: not ours to skip
+    assert _adv(svc, user).status == S.phone_reverify
 
 
 def test_anchor_reject_phone_goes_to_reverify(db_session):
@@ -412,7 +490,10 @@ def test_notification_event_registered_and_copy():
     assert EVENT_CATEGORY[e] == NotificationCategory.transaction_alerts
     ctx = {"account_number": "2614785318", "bank_name": "Providus Bank"}
     copy = _push_copy(e, ctx)
-    assert copy.body == "Your Timpbills account is ready. Account number 2614785318, Providus Bank. Share it to receive money from any bank."
+    assert (
+        copy.body
+        == "Your Timpbills account is ready. Account number 2614785318, Providus Bank. Share it to receive money from any bank."
+    )
     html, text = render_email(_EMAIL_TEMPLATES[e], ctx)
     for s in (copy.title, copy.body, _email_subject(e, ctx), html, text):
         assert "—" not in s and "–" not in s
@@ -448,7 +529,10 @@ def test_deposit_create_timeout_then_retry_reuses_existing_account(db_session, d
 
 class _ProductOff(FakeAnchorClient):
     async def create_deposit_account(self, customer_id):
-        raise AnchorError(412, "SAVINGS product is not enabled in this organization. ref 12345678901 ada@example.com")
+        raise AnchorError(
+            412,
+            "SAVINGS product is not enabled in this organization. ref 12345678901 ada@example.com",
+        )
 
 
 def test_refusal_reason_is_kept_and_logged_once(db_session, dispatched, log_lines):
@@ -644,9 +728,8 @@ def test_kyc_pending_unverified_over_24h_goes_to_kyc_error_then_resubmits(db_ses
     _past(db_session, user)
     assert _adv(svc, user).status == S.active  # kyc_error + unverified -> resubmit -> approved
     assert _row(db_session, user).kyc_submitted_at is not None
-    assert (
-        datetime.now(UTC) - _aware_utc(_row(db_session, user).kyc_submitted_at)
-        < timedelta(minutes=5)
+    assert datetime.now(UTC) - _aware_utc(_row(db_session, user).kyc_submitted_at) < timedelta(
+        minutes=5
     )
 
 

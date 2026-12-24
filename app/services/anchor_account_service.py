@@ -71,7 +71,7 @@ _MAX_STEPS = 8
 LEASE_SECONDS = 90
 # A verify Anchor accepted but left `unverified` this long is resubmitted.
 VERIFY_START_TIMEOUT = timedelta(hours=24)
-_NO_ACTION = {S.active, S.frozen, S.kyc_rejected, S.phone_reverify}
+_NO_ACTION = {S.active, S.frozen, S.kyc_rejected}
 _REVERIFY_STATUSES = {"rejected"}
 _REJECT_STATUSES = {"rejected", "manualReview", "reenter_information"}
 
@@ -479,6 +479,12 @@ class AnchorAccountService:
 
     def _handler(self, acct: AnchorAccount) -> Callable[[AnchorAccount], Awaitable[bool]] | None:
         st = acct.status
+        if st == S.phone_reverify:
+            # Parked by our own precheck (no Anchor reason, BVN phone known):
+            # nothing for the user to do, the phone is sent to Anchor for them.
+            if acct.rejection_reason is None and acct.bvn_phone_ciphertext:
+                return self._resume_after_phone_precheck
+            return None
         if st in _NO_ACTION:
             return None
         if st == S.kyc_error:
@@ -553,6 +559,12 @@ class AnchorAccountService:
         self._db.commit()
         return True
 
+    async def _resume_after_phone_precheck(self, acct: AnchorAccount) -> bool:
+        acct.status = S.customer_pending if acct.customer_id else S.awaiting_bvn
+        self._clear_error(acct, reset_attempts=False)
+        self._db.commit()
+        return True
+
     async def _customer_pending(self, acct: AnchorAccount) -> bool:
         user = self._user(acct.user_id)
         expected = acct.status
@@ -562,7 +574,7 @@ class AnchorAccountService:
 
     async def _create_customer(self, acct: AnchorAccount, user: User, expected: S) -> bool:
         first, last, middle = _split_name(user.full_name)
-        phone = normalize_phone(acct.kyc_phone or user.phone)
+        phone = normalize_phone(acct.kyc_phone or self._bvn_phone(acct) or user.phone)
         inp = CustomerInput(
             first_name=acct.first_name or first,
             last_name=acct.last_name or last,
@@ -610,16 +622,41 @@ class AnchorAccountService:
         self._db.commit()  # persist the customer id immediately
         return True
 
+    @staticmethod
+    def _bvn_phone(acct: AnchorAccount) -> str | None:
+        """The phone on the user's BVN record, in local form, or None when the
+        record has none."""
+        if not acct.bvn_phone_ciphertext:
+            return None
+        return normalize_phone(decrypt_pii(acct.bvn_phone_ciphertext))
+
     async def _verify(self, acct: AnchorAccount, user: User, expected: S) -> bool:
-        # L3(a): the phone on the BVN record must equal the login phone, or
-        # Anchor rejects the verification and burns a paid KYC check.
-        if acct.bvn_phone_ciphertext:
-            bvn_phone = normalize_phone(decrypt_pii(acct.bvn_phone_ciphertext))
-            if bvn_phone != normalize_phone(acct.kyc_phone or user.phone):
-                acct.status = S.phone_reverify
-                self._clear_error(acct, reset_attempts=False)
-                self._db.commit()
+        # L3(a): Anchor wants the phone given at customer creation to match the
+        # phone on the BVN record, or it may reject the verification and burn a
+        # paid KYC check. When they differ we send Anchor the BVN's own phone (it
+        # is on the record we already hold, so it matches by construction). The
+        # user never needs to reach that phone and the login phone stays as is.
+        bvn_phone = self._bvn_phone(acct)
+        if bvn_phone is not None and bvn_phone != normalize_phone(acct.kyc_phone or user.phone):
+            customer_id, user_id = acct.customer_id, user.id
+            self._db.commit()  # release the lock before HTTP
+            update_error: str | None = None
+            try:
+                await self._client.update_customer_phone(customer_id, bvn_phone)
+            except AnchorKycAlreadySubmitted:
+                pass  # too late to change the phone: go on to the verify below
+            except AnchorError as exc:
+                update_error = f"update_phone_failed status={exc.status}"
+            acct = self._lock(user_id)
+            if self._stop_if_gone(acct, user_id):
                 return False
+            if acct.status != expected or acct.customer_id != customer_id:
+                return False
+            if update_error is not None:
+                self._enter_error(acct, update_error)
+                return False
+            acct.kyc_phone = bvn_phone
+            self._db.commit()
         gender = acct.gender or map_gender(user.gender)
         dob: date = user.date_of_birth
         bvn = read_bvn(user, purpose="anchor_kyc_verify")
@@ -912,7 +949,9 @@ class AnchorAccountService:
         try:
             await send_sms(phone=e164, code=code, user_id=user_id)
         except Exception as exc:  # noqa: BLE001
-            log.warning("anchor phone reverify: sms failed user=%s err=%s", user_id, type(exc).__name__)
+            log.warning(
+                "anchor phone reverify: sms failed user=%s err=%s", user_id, type(exc).__name__
+            )
             self._db.delete(otp)  # a failed send must not start the cooldown
             self._db.commit()
             raise OtpSendFailed() from None
@@ -965,7 +1004,8 @@ class AnchorAccountService:
         # and require it to still be the BVN phone when one is known.
         if not otp.phone or (
             acct.bvn_phone_ciphertext
-            and normalize_phone(otp.phone) != normalize_phone(decrypt_pii(acct.bvn_phone_ciphertext))
+            and normalize_phone(otp.phone)
+            != normalize_phone(decrypt_pii(acct.bvn_phone_ciphertext))
         ):
             self._db.commit()
             raise OtpInvalid()
@@ -990,7 +1030,9 @@ class AnchorAccountService:
         except AnchorKycAlreadySubmitted:
             refused = True
         except AnchorError as exc:
-            log.warning("anchor phone reverify: update failed user=%s status=%s", user_id, exc.status)
+            log.warning(
+                "anchor phone reverify: update failed user=%s status=%s", user_id, exc.status
+            )
             self._release_lease(user_id)
             raise AnchorPhoneUpdateUnavailable() from None
 
@@ -1045,7 +1087,9 @@ class AnchorAccountService:
         except AnchorBvnInUse:
             return "bvn_in_use"
         except AnchorError as exc:
-            log.warning("anchor phone reverify: verify failed user=%s status=%s", user_id, exc.status)
+            log.warning(
+                "anchor phone reverify: verify failed user=%s status=%s", user_id, exc.status
+            )
             return "retry"
         finally:
             del bvn

@@ -125,6 +125,7 @@ _SWEEP_STATUSES = (
     AnchorAccountStatus.kyc_error,
     AnchorAccountStatus.account_pending,
     AnchorAccountStatus.number_pending,
+    AnchorAccountStatus.phone_reverify,
 )
 _SWEEP_MIN_AGE_SECONDS = 60
 _SWEEP_LIMIT = 50
@@ -152,6 +153,16 @@ async def sweep_anchor_accounts_impl(
                     AnchorAccount.user_id.in_(
                         select(User.id).where(User.bvn_ciphertext.isnot(None))
                     ),
+                ),
+            ),
+            # A row parked at the phone screen by our own precheck (no Anchor
+            # reason, BVN phone known) resolves itself; any other phone_reverify
+            # row waits for the user and is left alone.
+            or_(
+                AnchorAccount.status != AnchorAccountStatus.phone_reverify,
+                and_(
+                    AnchorAccount.rejection_reason.is_(None),
+                    AnchorAccount.bvn_phone_ciphertext.isnot(None),
                 ),
             ),
             # Permanently stuck rows (backoff used up, needs ops) and rows of
