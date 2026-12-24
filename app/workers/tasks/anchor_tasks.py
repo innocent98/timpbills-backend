@@ -220,9 +220,10 @@ def sweep_anchor_accounts() -> int:
         )
     try:
         asyncio.run(_alert_number_pending_then_close())
-    except Exception:
-        # An alert must never fail the sweep that opens accounts.
-        log.exception("anchor_number_stuck: check failed")
+    except Exception as exc:  # noqa: BLE001
+        # An alert must never fail the sweep that opens accounts. Only the
+        # type is kept: a Redis or DB error text can carry connection details.
+        log.error("anchor_number_stuck: check failed err=%s", type(exc).__name__)
     return advanced
 
 
