@@ -25,18 +25,24 @@ def send_compliance_email(*, subject: str, body: str) -> None:
 
 
 def _send(to: str, subject: str, body: str) -> None:
-    if not to:
+    """``to`` may hold several addresses separated by commas; each gets its own
+    mail, so one bad address never blocks the others."""
+    addresses = [a.strip() for a in to.split(",") if a.strip()]
+    if not addresses:
         return
     from app.integrations.email.factory import select_email_client  # noqa: PLC0415
 
-    try:
-        client = select_email_client()
-        _run_async(client.send_text(to=to, subject=subject, html=_as_html(body), text=body))
-    except Exception as exc:  # noqa: BLE001 - ops mail must never raise
-        log.warning("ops email failed: {}", exc)
+    for address in addresses:
+        try:
+            client = select_email_client()
+            _run_async(
+                client.send_text(to=address, subject=subject, html=_as_html(body), text=body)
+            )
+        except Exception as exc:  # noqa: BLE001 - ops mail must never raise
+            log.warning("ops email failed: {}", exc)
 
 
 def _as_html(body: str) -> str:
     from html import escape  # noqa: PLC0415
 
-    return "<pre style=\"font-family:monospace\">" + escape(body) + "</pre>"
+    return '<pre style="font-family:monospace">' + escape(body) + "</pre>"
