@@ -215,9 +215,83 @@ def sweep_anchor_accounts() -> int:
         return 0
     client = select_anchor_client()
     with _session_scope() as db:
-        return asyncio.run(
+        advanced = asyncio.run(
             _sweep_then_close(db, _session_scope, lambda s: AnchorAccountService(s, client))
         )
+    try:
+        asyncio.run(_alert_number_pending_then_close())
+    except Exception:
+        # An alert must never fail the sweep that opens accounts.
+        log.exception("anchor_number_stuck: check failed")
+    return advanced
+
+
+_NUMBER_SINCE_KEY = "anchor:number_pending_since:{row_id}"
+_NUMBER_SINCE_TTL_SECONDS = 7 * 24 * 3600
+_NUMBER_ALERT_KEY = "anchor:number_pending_alert:{row_id}"
+_NUMBER_ALERT_TTL_SECONDS = 3600
+_NUMBER_STUCK_AFTER = timedelta(hours=1)
+
+
+async def alert_number_pending_impl(
+    session_scope: Callable[[], AbstractContextManager[Session]],
+    redis: Any,
+    now: datetime | None = None,
+) -> int:
+    """Log ERROR ``anchor_number_stuck`` for an account that has waited over an
+    hour for its account number, at most once an hour per account.
+
+    Anchor can accept a deposit account and still not issue its number (live,
+    2026-12-24: account ACTIVE, number list empty). The row then sits in
+    ``number_pending`` with no error, so nothing else flags it. The row has no
+    "entered number_pending" timestamp (``updated_at`` moves with every lease),
+    so the first sighting is remembered in Redis. A Redis flush only restarts
+    the hour. Logs the user id and minutes only: never the Anchor account id or
+    number. Returns how many accounts alerted."""
+    now = now or datetime.now(UTC)
+    with session_scope() as db:
+        rows = (
+            db.query(AnchorAccount.id, AnchorAccount.user_id)
+            .filter(
+                AnchorAccount.status == AnchorAccountStatus.number_pending,
+                AnchorAccount.deposit_account_id.isnot(None),
+                AnchorAccount.user_id.in_(
+                    select(User.id).where(User.deleted_at.is_(None), User.anonymized_at.is_(None))
+                ),
+            )
+            .all()
+        )
+    alerted = 0
+    for row_id, user_id in rows:
+        since_key = _NUMBER_SINCE_KEY.format(row_id=row_id)
+        await redis.set(since_key, now.isoformat(), nx=True, ex=_NUMBER_SINCE_TTL_SECONDS)
+        raw = await redis.get(since_key)
+        try:
+            since = datetime.fromisoformat(raw)
+        except (TypeError, ValueError):
+            continue
+        waited = now - since
+        if waited < _NUMBER_STUCK_AFTER:
+            continue
+        alert_key = _NUMBER_ALERT_KEY.format(row_id=row_id)
+        if await redis.set(alert_key, "1", nx=True, ex=_NUMBER_ALERT_TTL_SECONDS):
+            log.error(
+                "anchor_number_stuck user_id=%s waiting_minutes=%s",
+                user_id,
+                int(waited.total_seconds() // 60),
+            )
+            alerted += 1
+    return alerted
+
+
+async def _alert_number_pending_then_close() -> None:
+    from redis.asyncio import Redis
+
+    redis = Redis.from_url(settings.REDIS_URL, decode_responses=True)
+    try:
+        await alert_number_pending_impl(_session_scope, redis)
+    finally:
+        await redis.aclose()
 
 
 _REPLAY_MIN_AGE_SECONDS = 60

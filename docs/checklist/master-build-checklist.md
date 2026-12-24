@@ -937,3 +937,8 @@ SOP: `docs/sop/2026-12-14-service-logos.md`.
 - [ ] Release to production
 - [ ] Close issued Paystack virtual accounts (runbook step 8)
 
+## Anchor account number alert (2026-12-24)
+
+- [x] ERROR `anchor_number_stuck` when a row waits over an hour in `number_pending` (once an hour per row, Redis first sighting). SOP `2026-12-24-anchor-number-pending-alert.md`. PR to develop open, CI pending
+- [ ] Anchor issues the account number for the staff account (Anchor's side; asked 2026-12-24)
+- [ ] Capture a live `accountNumber.created` webhook; ask Anchor whether live 9PSB accounts use deposit account numbers or `ReservedAccount`
