@@ -17,6 +17,15 @@ from app.db.models.user import User
 from app.workers.tasks import anchor_tasks
 
 
+@pytest.fixture(autouse=True)
+def emails(monkeypatch):
+    from app.workers.tasks import ops_tasks
+
+    sent: list[dict] = []
+    monkeypatch.setattr(ops_tasks.send_ops_email, "delay", lambda **kw: sent.append(kw))
+    return sent
+
+
 @pytest.fixture
 def errors():
     from loguru import logger as log
@@ -57,17 +66,18 @@ def _stuck(errors):
     return [e for e in errors if "anchor_number_stuck" in e]
 
 
-async def test_silent_during_the_first_hour(db_session, fake_redis, scope, errors):
+async def test_silent_during_the_first_hour(db_session, fake_redis, scope, errors, emails):
     _row(db_session)
     t0 = datetime.now(UTC)
     assert await anchor_tasks.alert_number_pending_impl(scope, fake_redis, now=t0) == 0
     later = t0 + timedelta(minutes=59)
     assert await anchor_tasks.alert_number_pending_impl(scope, fake_redis, now=later) == 0
     assert _stuck(errors) == []
+    assert emails == []
 
 
 async def test_alerts_after_an_hour_once_an_hour_without_personal_data(
-    db_session, fake_redis, scope, errors
+    db_session, fake_redis, scope, errors, emails
 ):
     row = _row(db_session)
     t0 = datetime.now(UTC)
@@ -78,6 +88,11 @@ async def test_alerts_after_an_hour_once_an_hour_without_personal_data(
     assert len(lines) == 1
     assert str(row.user_id) in lines[0] and "waiting_minutes=61" in lines[0]
     assert "dep-0001" not in lines[0]  # never the Anchor account id
+    # one ops email for the same alert: ids and minutes only
+    assert len(emails) == 1
+    assert "number" in emails[0]["subject"].lower()
+    assert str(row.user_id) in emails[0]["body"] and "61" in emails[0]["body"]
+    assert "dep-0001" not in emails[0]["body"] and "@t.co" not in emails[0]["body"]
     # inside the next hour: quiet
     assert (
         await anchor_tasks.alert_number_pending_impl(
@@ -85,7 +100,7 @@ async def test_alerts_after_an_hour_once_an_hour_without_personal_data(
         )
         == 0
     )
-    assert len(_stuck(errors)) == 1
+    assert len(_stuck(errors)) == 1 and len(emails) == 1
     # an hour later the Redis key has expired (the test clock is fake, so expire it by hand)
     await fake_redis.delete(f"anchor:number_pending_alert:{row.id}")
     assert (
@@ -94,7 +109,7 @@ async def test_alerts_after_an_hour_once_an_hour_without_personal_data(
         )
         == 1
     )
-    assert len(_stuck(errors)) == 2
+    assert len(_stuck(errors)) == 2 and len(emails) == 2
 
 
 async def test_ignores_rows_in_other_states_or_without_a_deposit(
@@ -158,3 +173,21 @@ def test_sweep_task_runs_the_alert_and_survives_its_failure(monkeypatch):
     monkeypatch.setattr("app.integrations.anchor.factory.select_anchor_client", lambda: object())
     assert anchor_tasks.sweep_anchor_accounts() == 0
     assert calls == ["sweep", "alert"]
+
+
+async def test_a_broken_email_queue_does_not_stop_the_alert(
+    db_session, fake_redis, scope, errors, monkeypatch
+):
+    from app.workers.tasks import ops_tasks
+
+    def boom(**kw):
+        raise RuntimeError("broker down")
+
+    monkeypatch.setattr(ops_tasks.send_ops_email, "delay", boom)
+    _row(db_session)
+    t0 = datetime.now(UTC)
+    await anchor_tasks.alert_number_pending_impl(scope, fake_redis, now=t0)
+    n = await anchor_tasks.alert_number_pending_impl(
+        scope, fake_redis, now=t0 + timedelta(minutes=61)
+    )
+    assert n == 1 and len(_stuck(errors)) == 1

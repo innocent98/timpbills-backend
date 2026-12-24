@@ -939,6 +939,7 @@ SOP: `docs/sop/2026-12-14-service-logos.md`.
 
 ## Anchor account number alert (2026-12-24)
 
-- [x] ERROR `anchor_number_stuck` when a row waits over an hour in `number_pending` (once an hour per row, Redis first sighting). SOP `2026-12-24-anchor-number-pending-alert.md`. PR to develop open, CI pending
+- [x] ERROR `anchor_number_stuck` plus ops email when a row waits over an hour in `number_pending` (once an hour per row, Redis first sighting). SOP `2026-12-24-anchor-number-pending-alert.md`. PR to develop open, CI pending
+- [ ] Set `OPS_ALERT_EMAIL` in the production env (not set 2026-12-24; without it nobody is told)
 - [ ] Anchor issues the account number for the staff account (Anchor's side; asked 2026-12-24)
 - [ ] Capture a live `accountNumber.created` webhook; ask Anchor whether live 9PSB accounts use deposit account numbers or `ReservedAccount`

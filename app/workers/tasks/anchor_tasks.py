@@ -276,13 +276,32 @@ async def alert_number_pending_impl(
             continue
         alert_key = _NUMBER_ALERT_KEY.format(row_id=row_id)
         if await redis.set(alert_key, "1", nx=True, ex=_NUMBER_ALERT_TTL_SECONDS):
-            log.error(
-                "anchor_number_stuck user_id=%s waiting_minutes=%s",
-                user_id,
-                int(waited.total_seconds() // 60),
-            )
+            minutes = int(waited.total_seconds() // 60)
+            log.error("anchor_number_stuck user_id=%s waiting_minutes=%s", user_id, minutes)
+            _email_number_stuck(user_id, minutes)
             alerted += 1
     return alerted
+
+
+def _email_number_stuck(user_id: UUID, minutes: int) -> None:
+    """Best-effort ops email for the same alert (sent only where OPS_ALERT_EMAIL
+    is set). Ids and minutes only; a failure here never stops the alert."""
+    try:
+        from app.workers.tasks.ops_tasks import send_ops_email
+
+        send_ops_email.delay(
+            subject="[Timpbills ops] Anchor account number not issued",
+            body=(
+                "An Anchor account has been waiting for its account number.\n\n"
+                f"user_id: {user_id}\n"
+                f"waiting_minutes: {minutes}\n\n"
+                "Anchor accepted the deposit account but has not issued its number. "
+                "Nothing to reset on our side: ask Anchor to issue it. This repeats "
+                "once an hour until the number arrives."
+            ),
+        )
+    except Exception as exc:  # noqa: BLE001 - the alert must never fail the sweep
+        log.warning("anchor_number_stuck: ops email not queued err=%s", type(exc).__name__)
 
 
 async def _alert_number_pending_then_close() -> None:
